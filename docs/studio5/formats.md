@@ -1,0 +1,120 @@
+# File formats, presets, metadata and web export
+
+## Purpose
+
+This area reads and writes preset files of other editors, OpenRaster files, image metadata and
+files for web pages. The code is in `rust-engine/src/studio5/formats/` and
+`rust-engine/src/studio5/zip.rs`.
+
+## Commands
+
+A parameter in *italics* is mandatory. All other parameters have a default value.
+
+| Command | Parameters | Result |
+|---|---|---|
+| `file.export.exportOra` | `path` | `path`, `bytes`, `layers`, `groups`, `notes` |
+| `presets.list` | `kind` (`swatches`, `gradients`, `patterns`), `group` | `count`, `groups` with `items` (`index`, `name`, and `color`, `css` or `width` and `height`) |
+| `presets.import` | *`path`*, `group` (default: file name) | `kind`, `count`, `skipped`, `groups` |
+| `presets.export` | `kind`, `path`, `group`, `index` (-1 = all), `palFormat` (`jasc`, `riff`), `patFormat` (`photoshop`, `gimp`) | `path`, `bytes`, `count`, `kind` |
+| `presets.rename` | `kind`, `index` or `group`, *`name`* | `oldName`, `name` |
+| `presets.delete` | `kind`, `index` or `group` | `deleted`, `count` |
+| `presets.move` | `kind`, *`index`*, `to` (0), `group` | `index`, `to`, `group` |
+| `presets.newGroup` | `kind`, *`name`* | `name`, `groups` |
+| `presets.reset` | `kind` | `count` |
+| `presets.addSwatch` | `name` (default: color value), `group` | `count`, `index`, `name`, `group` |
+| `presets.applyGradient` | `index` (0), `shape` (`linear`, `radial`, `angle`, `reflected`, `diamond`), `angle` (-360 to 360, 90), `scale` (1 to 1000 %, 100), `reverse` (false), `opacity` (0 to 100 %, 100) | `index`, `name`, `shape` |
+| `presets.fillPattern` | `index` (0), `scale` (1 to 1000 %, 100), `opacity` (0 to 100 %, 86.27) | `index`, `name`, `tileWidth`, `tileHeight` |
+| `presets.exportAco` | `path`, `group` | `path`, `bytes`, `count` |
+| `presets.exportGrd`, `presets.exportPat` | `path`, `group`, `index` | `path`, `bytes`, `count` |
+| `file.fileInfo` | `title`, `author`, `copyright`, `description`, `keywords`, `rating` (-1 to 5) | the values, `camera`, `gps`, `resolution`, `blocks` |
+| `file.metadata.remove` | `what` (`all`, `gps`, `camera`) | the same as `file.fileInfo` |
+| `file.export.saveForWeb` | `path`, web settings | `path`, `bytes`, `format`, `w`, `h`, `quality`, `colors` |
+| `file.export.webPreview` | `variant` (0 to 3), web settings | `variant`, `bytes`, `format`, `w`, `h`, `quality`, `colors` |
+| `file.export.webSlices` | `dir`, `html` (true), `autoSlices` (same as `html`), web settings | `count`, `files`, `slices`, `html`, `bytes`. Without `dir`: `ui_action` |
+| `slices.list` | none | `count`, `slices` |
+| `slices.add` | `x` (0), `y` (0), `w` (100), `h` (100), `name`, `url`, `target`, `alt` | `count`, `index` |
+| `slices.set` | `index` (0) and the parameters of `slices.add` | `count`, `index` |
+| `slices.fromLayer` | `name`, `url`, `target`, `alt` | `count`, `index` |
+| `slices.divide` | `columns` (1 to 30, 2), `rows` (1 to 30, 2) | `count`, `index` |
+| `slices.delete` | `index` (-1 = all) | `count`, `index` |
+
+Web settings: `format` (`png-24`, `png-8`, `jpeg`, `gif`, `webp`), `quality` (1 to 100, 80, only
+JPEG), `colors` (2 to 256, 256), `dither` (`diffusion`, `pattern`, `none`), `ditherAmount` (0 to
+100 %, 100), `transparency` (true), `matte` (white), `targetBytes` (0 = off), `scale` (1 to
+1600 %, 100), `resample` (`lanczos`, `bicubic`, `bilinear`, `nearest`).
+
+All save commands for JPEG, PNG, WebP and TIFF also accept `metadata` (`all`, `copyright`,
+`none`; default `all`) and `removeGps` (default false).
+
+## Session state
+
+The state is `session.v5.formats`:
+
+- `library`: the preset library with `swatches`, `gradients` and `patterns`. Each one has
+  `groups`, `get(index)`, `iter()` and `len()`. The library is an application setting. Undo and a
+  new document do not change it.
+- `metadata`: EXIF, XMP and IPTC data. `metadata.info()` gives the texts for the dialog.
+- `slices`: the slices of the document. `web::current(session)` gives the list.
+- `previews`: up to four variants with `bytes` and `pixels`.
+- `open_notes`: messages about content that a reader converted or skipped.
+
+Call `formats::library::sync(session)` one time after the start. Then the panels show the
+built-in presets. The functions `swatch_thumbnail`, `gradient_thumbnail` and `pattern_thumbnail`
+of the library make the preview pictures.
+
+The project file keeps the slices and the metadata.
+
+## File formats
+
+| Format | Read | Write |
+|---|---|---|
+| OpenRaster `.ora` | yes | yes |
+| ACO, ACT, ASE, GPL, PAL (JASC and RIFF) | yes | yes |
+| GRD version 5, GGR | yes | yes |
+| GRD version 3 | yes | no |
+| PAT (Photoshop), PAT (GIMP) | yes | yes |
+| Gradients as SVG and CSS | no | yes |
+| EXIF, XMP and IPTC in JPEG, PNG, WebP and TIFF | yes | yes (IPTC only in JPEG and TIFF) |
+| AVIF, HEIC, JPEG XL | no. The error names the format. | no |
+
+A file without a preset that the program can read gives an error. The reader never makes a
+replacement preset.
+
+The reader applies the EXIF orientation when it opens a file with one flat layer.
+
+## Checks
+
+These checks ran:
+
+- OpenRaster and the complete test suite at commit `0c32f42`: 53 tests passed, 0 failed.
+- Palette files: the tests of this area at commit `a8364d9`: 34 passed, 0 failed.
+- An independent program drew the layers of an exported OpenRaster file. The largest difference
+  to the expected picture was 0.0025 on a scale from 0 to 1.
+- Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
+
+The code for gradients, patterns, the library, web export, slices and metadata has tests, but
+they did not run yet. No independent program read these files yet.
+
+## Performance
+
+Not measured.
+
+## Limits
+
+- The curve of the Photoshop option "smoothness" and the Photoshop generator for noise gradients
+  are not public. Colors change in a straight line on each side of the midpoint. Noise gradients
+  keep their settings but look different.
+- The GRD version 3 layout is not public. The reader was tested only with a file made by hand.
+- Gray colors in ACO files are written as RGB, because programs do not agree about the direction
+  of the gray scale.
+- The JPEG encoder writes only baseline files and has no option for the chroma resolution. The
+  WebP encoder is lossless.
+- An XMP or EXIF block that is larger than 65,533 bytes cannot go into a JPEG file. The save
+  command gives an error.
+- The reader removes the preview picture and the private notes of the camera maker.
+- `mergedimage.png` in an OpenRaster file shows groups and clipping only if the compositor of the
+  program does.
+- These parts of the plan do not exist: ASL, CSH and SHC files, CUBE and 3DL export, ACV, AHU,
+  ALV and CHA files, XCF and KRA readers, own ICO, CUR, ICNS, PCX, DDS, WBMP, XBM and XPM code,
+  image maps, asset generation from layer names, the favicon set, the sprite sheet, and CSS export
+  of layer styles.

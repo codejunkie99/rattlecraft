@@ -86,7 +86,7 @@ fn exact(px: &[[u8; 4]], max: usize) -> Option<Indexed> {
     let mut palette: Vec<[u8; 4]> = seen.keys().copied().collect();
     // Transparent entries first, so that the transparency table of a PNG file is short.
     palette.sort_unstable_by_key(|c| (c[3], *c));
-    palette.iter().enumerate().for_each(|(i, c)| *seen.get_mut(c).expect("the color is in the map") = i);
+    seen.extend(palette.iter().enumerate().map(|(i, c)| (*c, i)));
     Some(Indexed { index: px.iter().map(|c| seen[c] as u8).collect(), palette })
 }
 

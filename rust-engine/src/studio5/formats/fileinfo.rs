@@ -137,7 +137,7 @@ fn turn(session: &mut StudioSession, o: u16) -> bool {
     }
     let id = layer.id;
     let (data, nw, nh) = orient(&layer.pixels.data, w, h, 4, o);
-    layer.pixels = Surface { w: nw, h: nh, fmt: layer.pixels.fmt.clone(), data };
+    layer.pixels = Surface { w: nw, h: nh, fmt: layer.pixels.fmt, data };
     let blank = Document::new(nw, nh, Rgba8::transparent());
     session.doc.selection = blank.selection;
     session.doc.has_selection = false;

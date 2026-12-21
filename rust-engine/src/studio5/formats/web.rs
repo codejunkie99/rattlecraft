@@ -447,7 +447,7 @@ fn crop(s: &Surface, (x, y, w, h): (u32, u32, u32, u32)) -> Surface {
         let at = (row as usize * s.w as usize + x as usize) * 4;
         data.extend_from_slice(&s.data[at..at + w as usize * 4]);
     }
-    Surface { w, h, fmt: s.fmt.clone(), data }
+    Surface { w, h, fmt: s.fmt, data }
 }
 
 struct PagePart {
