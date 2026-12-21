@@ -8,10 +8,12 @@ a different source tree. It is not available in the environment where this versi
 [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md) has the list of the files, the
 audit of the first 100 theorems and the commands for `antt`.
 
-Studio v5 adds 136 theorems in seven files. They are about whole-number formulas of the engine and of
+Studio v5 adds 136 theorems in seven files. They are about whole-number formulas of the engine and
+of
 the file formats. This page describes the tests that ran in place of the checker:
 
-- a program that reads the AnTT files and tests each statement with numbers: `tools/check_proofs.py`;
+- a program that reads the AnTT files and tests each statement with numbers:
+  `tools/check_proofs.py`;
 - a Rust test that compares the definitions with the engine:
   `rust-engine/tests/verification_formulas.rs`.
 
@@ -93,37 +95,93 @@ All results are for the files of this version.
    It checks the module header, imports, definitions, theorem types, records, parentheses, the order
    of the names, the number of arguments and duplicate names. It accepts only the part of AnTT that
    the first files use.
-2. **Test of the program itself.** The program made 50 files with a typical error. It rejected all 50, each with the correct kind of message. It also removed one random word or symbol from a file 200 times and rejected all 200 files.
+2. **Test of the program itself.** The program made 50 files with a typical error. It rejected all
+   50, each with the correct kind of message. It also removed one random word or symbol from a file
+   200 times and rejected all 200 files.
 3. **Steps.** The program calculated the statement of each intermediate step and compared it with
    the text. It derived 307 `omega` steps and 7 of 17 `grind` steps again with its own
    arithmetic, from only the facts that the step names. The new files have no `grind` step. Ten
    `grind` steps of the first files are not derived. Only the numbers test them.
-4. **Numbers.** Each theorem was tested with all small numbers (up to 30,000 samples), with a grid of
+4. **Numbers.** Each theorem was tested with all small numbers (up to 30,000 samples), with a grid
+   of
    the constants in the statement plus and minus 1 (up to 15,000 samples), and with 3,000 random
    samples that satisfy the hypotheses. The random numbers have up to 40 bits before the program
-   changes them to satisfy a hypothesis. The 236 theorems had 7,338,018 samples. In 5,468,728 of them all hypotheses were true. No statement was false.
+   changes them to satisfy a hypothesis. The 236 theorems had 7,338,103 samples. In 5,445,520 of
+   them all hypotheses were true. No statement was false.
 5. **Copies.** The 136 new theorems and 28 definitions agree with their copies for each sample.
-6. **Library lemmas.** The files use nine lemmas of the AnTT library. Their types come from their use
+6. **Library lemmas.** The files use nine lemmas of the AnTT library. Their types come from their
+   use
    in the first files. The numbers show that these types are true statements.
-7. **Changed statements.** The program made 1,455 small changes in the statements of the new theorems, for example a different number or `<` in place of `≤`. The checks detected 1,288 of them. For the other 167, no sample made the changed statement false. For example, `4294967294 < 300000 * 300000` is also true.
+7. **Changed statements.** The program made 1,461 small changes in the statements of the new
+   theorems, for example a different number or `<` in place of `≤`. The checks detected 1,295 of
+   them. For the other 166, no sample made the changed statement false. For example, `4294967294 <
+   300000 * 300000` is also true.
 8. **SMT solver.** None ran. `z3`, `cvc5`, `cvc4` and `yices` are not installed.
 
 ### The Rust test
 
-`rust-engine/tests/verification_formulas.rs` has 20 tests. All passed in a test build. A test
-build stops at an integer overflow and at an unsigned result below zero.
+`rust-engine/tests/verification_formulas.rs` has 20 tests. All passed in a test build of this
+branch. A
+test build stops at an integer overflow and at an unsigned result below zero. After this run, the
+session part of `undo_stacks_keep_the_newest_states_in_order` changed. The new form reads the states
+with undo and redo, because another branch changes the type of the history list. The new form was
+not
+compiled and did not run in this branch.
 
-- `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values. They belong to 23 definitions.
+- `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values.
+  They belong to 23 definitions.
 - The other tests check the conclusions of the theorems on the engine functions: all pixels of 1,105
   document sizes are in exactly one tile; all intersections of small intervals; 200,000 random color
   mixes and 32,768 critical ones; 33 blend modes for all pairs of values, and Soft Light for the
-  pairs outside of the defect below; undo stacks with the limits 4, 5, 9 and 32; 300 random history
+  pairs outside of the defect below; `HistoryStack` with the limits 4, 5 and 9, and the session with
+  its own limit; 300 random history
   jumps; 300 changes of a layer list; all path lists with up to six components from `a`, `..` and
   `.`; sizes of BMP, PNG, PackBits rows and ZIP files; ZIP comments up to 65,535 bytes.
 
-Twelve engine names have the mark `?`, because the code is in other branches. Four definitions for the timecode are in `links.txt` with this mark. The Rust test leaves them out (list `WAITING`). After the
-merge: remove the `?` marks, connect these definitions in the function `engine` of the Rust test, and
-run `--write-vectors`.
+### Functions of other branches
+
+Thirteen engine names have the mark `?`, because the code is in other branches. Four definitions for
+the timecode are in `links.txt` with this mark. The Rust test leaves them out (list `WAITING`).
+After
+the merge, `check_proofs.py` lists each of these functions that exists. Then do these steps:
+
+1. Connect the four timecode definitions in the Rust test, as below. Remove them from `WAITING`.
+2. Remove the `?` marks from `links.txt` and from the AnTT files, and name the theorems in the
+   comment
+   above a test. `check_proofs.py` reports each theorem that no test names.
+
+```rust
+use rattlecraft_engine::studio5::motion::time::FrameRate;
+
+fn rate(name: &str) -> FrameRate {
+    if name.contains("60") { FrameRate::new(60_000, 1001).unwrap() } else { FrameRate::NTSC }
+}
+
+/// The number of the timecode of a frame, as if no number was left out.
+fn label(r: FrameRate, frame: u64) -> u64 {
+    let text = r.timecode(frame as i64, true);
+    let p: Vec<u64> = text.split([':', ';']).map(|f| f.parse().unwrap()).collect();
+    ((p[0] * 60 + p[1]) * 60 + p[2]) * r.nominal() as u64 + p[3]
+}
+
+/// The frame of a timecode number. `None` for a timecode that does not exist.
+fn frame(r: FrameRate, label: u64) -> Option<u64> {
+    let fps = r.nominal() as u64;
+    let s = label / fps;
+    let text = format!("{:02}:{:02}:{:02};{:02}", s / 3600, s / 60 % 60, s % 60, label % fps);
+    r.parse_timecode(&text, true).ok().map(|f| f as u64)
+}
+
+// In `engine`:
+"StudioV5Time.df_label" | "StudioV5Time.df60_label" => label(rate(name), a[0]),
+"StudioV5Time.df_frame" | "StudioV5Time.df60_frame" => return frame(rate(name), a[0]),
+// In `vectors_agree_with_the_engine`, before the comparison of a sample:
+if name.ends_with("_frame") && engine(name, &a).is_none() {
+    continue; // This timecode does not exist.
+}
+```
+
+This code was not compiled. Its types come from the source of the motion branch.
 
 ### Independent comparison
 
@@ -137,7 +195,7 @@ A script outside of the repository compared the AnTT definitions with other prog
 | `packed_row` | Pillow: row sizes of TIFF files with 1, 8, 16 and 24 bits | 356 files, equal |
 | `packbits_max` | libtiff through Pillow: size of packed rows | 300 rows, none above the limit |
 | `zip_size` | Python `zipfile`, files without compression | 200 archives, equal |
-| `riff_size` | ffmpeg: size field and file size of WAV files with 1 to 21 samples of 8 bits | 21 files, equal |
+| `riff_size` with the header value 36 | ffmpeg: size field and file size of WAV files with 1 to 21 samples of 8 bits | 21 files, equal |
 | `apng_fctl`, `apng_fdat` | ffmpeg: sequence numbers of files with 2 and 7 frames | 2 files, equal |
 | `stored_zlib` | Python `zlib`, level 0 | Not comparable: this library uses more and smaller blocks. The Rust test compares the formula with the engine. |
 
@@ -165,9 +223,9 @@ Measured on the shared machine of this version, one run each, while other progra
 
 | Command | Time |
 | --- | ---: |
-| `check_proofs.py --syntax` | 0.5 s |
-| `check_proofs.py` | 34.9 s |
-| `check_proofs.py --self-test --changes --notes` | 73.9 s |
+| `check_proofs.py --syntax` | 0.2 s |
+| `check_proofs.py` | 13.9 s |
+| `check_proofs.py --self-test --changes --notes` | 34.2 s |
 | Rust test, without the build | 0.26 s |
 
 ## Limits
@@ -179,8 +237,11 @@ Measured on the shared machine of this version, one run each, while other progra
 - The theorems are about natural numbers. They do not cover `f32` and `f64` calculations. The page
   layout of the print area uses `f64` values with a tolerance of 0.001.
 - There is no mechanical connection between AnTT and Rust. The Rust test compares values.
-- The theorems about the shader budget, WAV, IPP and the project container use the published formats
-  or a general rule. No engine code for them was in this checkout.
+- The theorems about the shader budget, WAV, APNG, IPP, poster pages and the project container use
+  the
+  published formats or a general rule. No engine code for them was in this checkout, so no Rust test
+  connects them.
+- The complete test suite of the engine did not run in this branch.
 - `antt-project.json` has no list of source files. A new file needs only a `pub mod` line in
   `verification/src/Lib.antt`.
 
@@ -192,7 +253,8 @@ Measured on the shared machine of this version, one run each, while other progra
 
 ### Proposed Rattle functions
 
-These pure functions would connect the proofs and the engine better. Each one is now a formula inside
+These pure functions would connect the proofs and the engine better. Each one is now a formula
+inside
 a larger function, or it is in Rust code that a person wrote.
 
 | Function in Rattle | Definition in AnTT | Use |
@@ -215,7 +277,8 @@ a larger function, or it is in Rust code that a person wrote.
 2. Run the commands in [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md). They
    check all files and the three values.
 3. Correct the proof steps that `antt` rejects. Run `python3 -I tools/check_proofs.py` again.
-4. Remove the line "Not checked by antt in this environment" from the files that pass, and record the
+4. Remove the line "Not checked by antt in this environment" from the files that pass, and record
+   the
    output of the run in `VERIFICATION.md`.
 
 ## Tests of each new theorem
@@ -345,19 +408,19 @@ variable in these samples. The last column names the engine functions that must 
 | `df60_round_trip` | 33,021 | 33,021 | 1,090,250,540,549 | `studio5::motion::time::FrameRate::timecode` (other branch), `studio5::motion::time::FrameRate::parse_timecode` (other branch) |
 | `df60_label_is_valid` | 33,021 | 3,010 | 35,965 | `studio5::motion::time::FrameRate::timecode` (other branch) |
 | `clock_round_trip` | 33,010 | 33,010 | 1,070,605,539,012 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `apng_starts_at_zero` | 1 | 1 | 0 | `studio5::motion` (other branch) |
-| `apng_data_follows_control` | 33,004 | 33,002 | 1,090,588,673,454 | `studio5::motion` (other branch) |
-| `apng_control_follows_data` | 33,004 | 33,004 | 1,064,190,417,982 | `studio5::motion` (other branch) |
-| `apng_number_count` | 33,004 | 33,002 | 1,092,505,822,048 | `studio5::motion` (other branch) |
+| `apng_starts_at_zero` | 1 | 1 | 0 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
+| `apng_data_follows_control` | 33,004 | 33,002 | 1,090,588,673,454 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
+| `apng_control_follows_data` | 33,004 | 33,004 | 1,064,190,417,982 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
+| `apng_number_count` | 33,004 | 33,002 | 1,092,505,822,048 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
 
 ### `StudioV5Format.antt`
 
 | Theorem | Samples | True hypotheses | Largest number | Engine |
 |---|---:|---:|---:|---|
-| `chunk_ends_inside` | 31,817 | 4,855 | 1,546,721,739,191 | `studio5::project` (other branch) |
-| `chunk_check_is_exact` | 31,817 | 4,855 | 1,796,176,620,380 | `studio5::project` (other branch) |
-| `chunk_walk_advances` | 32,855 | 31,878 | 1,097,967,313,164 | `studio5::project` (other branch) |
-| `chunk_count_limit` | 32,855 | 5,443 | 530,883,873,415,611,091 | `studio5::project` (other branch) |
+| `chunk_ends_inside` | 31,817 | 4,855 | 1,546,721,739,191 | `studio5::project::container::read_trailer` (other branch) |
+| `chunk_check_is_exact` | 31,817 | 4,855 | 1,796,176,620,380 | `studio5::project::container::read_trailer` (other branch) |
+| `chunk_walk_advances` | 32,855 | 31,878 | 1,097,967,313,164 | `studio5::project::container::read_trailer` (other branch) |
+| `chunk_count_limit` | 32,855 | 5,443 | 530,883,873,415,611,091 | `studio5::project::container::read_trailer` (other branch) |
 | `png_data_fits` | 33,218 | 33,010 | 16,384 | `rt_core::format::encode_png_rgba` |
 | `dib_stride_fits` | 33,013 | 33,013 | 1,091,273,977,532 | `rt_core::format::bmp_row_stride` |
 | `dib_stride_is_least` | 33,013 | 33,013 | 1,050,582,831,781 | `rt_core::format::bmp_row_stride` |
@@ -373,15 +436,15 @@ variable in these samples. The last column names the engine functions that must 
 | `packbits_u16_limit_is_exact` | 1 | 1 | 0 | `studio5::psd::codec::encode_with_code` (other branch) |
 | `psd_channel_fits_u32` | 33,098 | 32,983 | 65,535 | `rt_core::psd::encode_psd` |
 | `psb_needs_u64` | 1 | 1 | 0 | `studio5::psd::bytes` (other branch) |
-| `wav_frames_round_trip` | 32,945 | 32,768 | 1,091,051,930,823 | `studio5::motion` (other branch) |
-| `wav_padding_is_even` | 33,004 | 33,004 | 1,073,992,522,507 | `studio5::motion` (other branch) |
-| `wav_size_fits_u32` | 33,013 | 33,009 | 4,294,967,258 | `studio5::motion` (other branch) |
-| `wav_limit_is_exact` | 1 | 1 | 0 | `studio5::motion` (other branch) |
+| `wav_frames_round_trip` | 32,945 | 32,768 | 1,091,051,930,823 | `studio5::motion::audio::write_wav` (other branch) |
+| `wav_padding_is_even` | 33,004 | 33,004 | 1,073,992,522,507 | `studio5::motion::audio::write_wav` (other branch) |
+| `wav_size_fits_u32` | 33,098 | 9,801 | 4,294,967,256 | `studio5::motion::audio::write_wav` (other branch) |
+| `wav_limit_is_exact` | 1 | 1 | 0 | `studio5::motion::audio::write_wav` (other branch) |
 | `zip_file_adds` | 27,583 | 27,583 | 1,093,279,646,240 | `studio5::zip::write` |
 | `zip_end_is_found` | 33,125 | 14,532 | 1,096,687,641,058 | `studio5::zip::read` |
 | `zip_end_is_inside` | 32,993 | 14,479 | 1,093,835,036,371 | `studio5::zip::read` |
-| `ipp_attribute_ends_inside` | 33,962 | 3,335 | 1,101,154,047,222 | `studio5::print` (other branch) |
-| `ipp_walk_advances` | 33,134 | 33,134 | 1,098,260,355,056 | `studio5::print` (other branch) |
+| `ipp_attribute_ends_inside` | 33,962 | 3,335 | 1,101,154,047,222 | `studio5::print::ipp::Message::decode` (other branch) |
+| `ipp_walk_advances` | 33,134 | 33,134 | 1,098,260,355,056 | `studio5::print::ipp::Message::decode` (other branch) |
 
 ### `StudioV5Print.antt`
 

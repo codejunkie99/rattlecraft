@@ -1,7 +1,8 @@
 # Proof files of RattleCraft (AnTT)
 
 **No proof was checked for this version.** The program `antt` is not available in the environment
-where this version was made. The files `StudioV5*.antt`, `StudioV5.antt` and `Complete.antt` are new.
+where this version was made. The files `StudioV5*.antt`, `StudioV5.antt` and `Complete.antt` are
+new.
 `antt` has never checked them. The comments at the top of `All.antt` and `Lib.antt` are changed. The
 statements and proofs in the first nine files are not changed.
 
@@ -75,11 +76,12 @@ rm -rf "$TMP"
 ```
 
 The first command must report no error for all 20 files. The three `antt-core` runs must report
-`passed`. After this, change the first section of this page, and remove the line "Not checked by antt
+`passed`. After this, change the first section of this page, and remove the line "Not checked by
+antt
 in this environment" from the new files.
 
-If `antt` rejects a new proof, the statement can still be true. The numbers tests support the
-statement, not the proof steps.
+If `antt` rejects a new proof, the statement can still be true. The tests with numbers
+support the statement, not the proof steps.
 
 This command runs without `antt`. It is not a proof check.
 
