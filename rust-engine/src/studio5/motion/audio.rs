@@ -294,7 +294,7 @@ fn mix_clips(clips: &[AudioClip], sound: impl Fn(u32) -> Option<Arc<Sound>>, fro
         let (fade_in, fade_out) = (index(c.fade_in), index(c.fade_out));
         // Only the samples that are inside the clip, the sound and the time range.
         let total = resampled_frames(s.frames(), s.rate, rate) as i64;
-        let first = 0.max(-start).max(-offset);
+        let first = (-start).max(-offset).max(0);
         let last = length.min(count as i64 - start).min(total - offset);
         if first >= last {
             continue;
