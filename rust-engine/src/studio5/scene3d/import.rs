@@ -9,10 +9,10 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::material::{AlphaMode, MapSlot, Material};
-use super::math::{Aabb, Mat4, Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
+use super::math::{Mat4, Quat, Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use super::mesh::{Corner, FaceSet, MAX_TRIANGLES, MAX_VERTICES, Mesh, NO_INDEX, SMOOTH_BY_ANGLE, Slot};
 use super::scene::{Light, LightKind, MAX_LIGHTS, MAX_MATERIALS, MAX_NODES, MAX_TEXTURES, NodeKind, Scene};
-use super::texture::{Channel, MapRef, MapSource, Texture, Wrap, color_from_srgb8, srgb_to_linear};
+use super::texture::{Channel, MapRef, MapSource, Texture, Wrap, srgb_to_linear};
 use super::triangulate::triangulate_face;
 
 pub const UP_AXES: &[&str] = &["auto", "y", "z"];
@@ -261,7 +261,7 @@ fn obj(bytes: &[u8], load: Loader) -> Result<Model, String> {
                     parts.push(Part { name: rest.to_string(), ..Part::default() });
                 }
             }
-            "s" => smooth = if rest == "off" { 0 } else { rest.parse().unwrap_or(0).min(u32::MAX - 1) },
+            "s" => smooth = if rest == "off" { 0 } else { rest.parse::<u32>().unwrap_or(0).min(u32::MAX - 1) },
             "usemtl" => {
                 if mats.len() < MAX_MATERIALS {
                     mat = use_mat(rest, &mut mats);
@@ -283,7 +283,7 @@ fn obj(bytes: &[u8], load: Loader) -> Result<Model, String> {
     let mut found: HashMap<String, Material> = HashMap::new();
     for lib in &libs {
         // A name with spaces is one file, and without such a file it is a list.
-        let files: Vec<&str> = if load(lib).is_ok() { vec![lib] } else { lib.split_whitespace().collect() };
+        let files: Vec<&str> = if load(lib).is_ok() { vec![lib.as_str()] } else { lib.split_whitespace().collect() };
         for f in files.into_iter().take(64) {
             match load(&f.replace('\\', "/")) {
                 Ok(b) => mtl(&b, f, load, &mut scene, &mut found, &mut notes),
@@ -999,10 +999,8 @@ fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
         let name = m["name"].as_str().map_or_else(|| format!("Mesh {}", i + 1), |n| n.chars().take(200).collect());
         let mut mesh = Mesh::new(&name);
         let mut own = Vec::new();
-        let mut colored = false;
         for p in m["primitives"].as_array().into_iter().flatten() {
             let Some(part) = gltf_primitive(&g, p, &mut notes)? else { continue };
-            colored |= !part.colors.is_empty();
             if mesh.triangles.len() + part.triangles.len() > MAX_TRIANGLES || mesh.positions.len() + part.positions.len() > MAX_VERTICES {
                 return Err("The glTF file has too many triangles".into());
             }
@@ -1013,7 +1011,6 @@ fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
                 None => *fallback.get_or_insert_with(|| scene.add_material(Material { base_color: Vec3::ONE, metallic: 0.0, roughness: 0.6, ..Material::named("Default") })),
             });
         }
-        let _ = colored;
         if mesh.triangles.is_empty() {
             meshes.push(None);
             continue;
@@ -1330,14 +1327,4 @@ fn gltf_image(g: &Gltf, i: usize) -> Result<Texture, String> {
         _ => return Err("The glTF file has an image without data".into()),
     };
     Texture::decode(&name, bytes)
-}
-
-/// The box of a model, for tests.
-pub fn bounds(m: &Model) -> Aabb {
-    m.scene.bounds()
-}
-
-/// A default color for materials without a file.
-pub fn neutral() -> Vec3 {
-    color_from_srgb8([200, 200, 200])
 }
