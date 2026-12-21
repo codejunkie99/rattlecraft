@@ -826,3 +826,595 @@ fn ink_coverage(session: &StudioSession, v: &Value) -> Result<Value, String> {
 pub fn is_length(spec: &ParamSpec) -> bool {
     matches!(spec.kind, ParamKind::Float { max, .. } if max == 1_000_000.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::cups::tests::tcp_server;
+    use super::super::icc;
+    use super::super::pdf::tests::{Reader, numbers, reference, value};
+    use super::*;
+    use crate::io_policy::IoPolicy;
+    use crate::rt_core::color::Rgba8;
+    use crate::rt_core::raster::Mask8;
+    use crate::studio_pro3::AlphaChannel;
+    use crate::studio5::AreaState;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    /// A session with its own folder, so no test writes to the folder of the user.
+    struct Case {
+        s: StudioSession,
+        dir: PathBuf,
+    }
+
+    impl Case {
+        fn new(name: &str, w: u32, h: u32, ppi: u32) -> Self {
+            let dir = std::env::temp_dir().join(format!("rc_print_{name}_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut s = StudioSession::new_blank("Büro 東京.psd", w, h, Rgba8::new(200, 40, 90, 255));
+            s.doc.ppi = ppi;
+            s.doc.layers.truncate(1);
+            s.v5.print.queue.folder = Some(dir.join("queue"));
+            Self { s, dir }
+        }
+
+        fn run(&mut self, id: &str, v: Value) -> Result<Value, String> {
+            self.s.dispatch(id, &v)
+        }
+
+        /// Runs a command with an output path in the folder of the test.
+        fn file(&mut self, id: &str, mut v: Value) -> (Value, Vec<u8>) {
+            let path = self.dir.join("ä out.pdf");
+            v["path"] = json!(path.to_str().unwrap());
+            let out = self.run(id, v).unwrap();
+            assert_eq!((out["ok"].as_bool(), out["path"].as_str()), (Some(true), path.to_str()));
+            let data = std::fs::read(path).unwrap();
+            assert_eq!(out["bytes"], data.len());
+            (out, data)
+        }
+
+        fn error(&mut self, id: &str, v: Value) -> String {
+            let (dirty, history) = (self.s.dirty, self.s.v5.print.setup.clone());
+            let e = self.run(id, v).unwrap_err();
+            assert_eq!((self.s.dirty, &self.s.v5.print.setup), (dirty, &history), "a failure changes nothing");
+            e
+        }
+    }
+
+    impl Drop for Case {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn page_box(page: &str, key: &str) -> Vec<f64> {
+        numbers(&value(page, key))
+    }
+
+    fn near(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01)
+    }
+
+    #[test]
+    fn each_command_accepts_its_own_defaults() {
+        let mut c = Case::new("defaults", 90, 60, 100);
+        let ids = COMMANDS.iter().map(|k| k.id).chain(["file.print", "file.submitPrintJob", "file.printQueue"]);
+        for id in ids {
+            let list = params(id);
+            assert!(!list.is_empty(), "{id}");
+            let mut all = serde_json::Map::new();
+            for p in list {
+                all.insert(p.key.into(), match &p.kind {
+                    ParamKind::Int { default, .. } => json!(default),
+                    ParamKind::Float { default, .. } => json!(default),
+                    ParamKind::Bool { default } => json!(default),
+                    ParamKind::Choice { options, default } => json!(options[*default]),
+                    _ => continue,
+                });
+            }
+            let all = Value::Object(all);
+            assert_eq!(setup::check(list, &all), Ok(Vec::new()), "{id}");
+            if ["file.print.printers", "file.printOneCopy", "file.printQueue", "file.submitPrintJob"].contains(&id) {
+                continue;
+            }
+            let ext = if id == "file.print.preview" || id == "file.print.inkCoverage" { "png" } else { "pdf" };
+            let mut v = all.clone();
+            v["path"] = json!(c.dir.join(format!("x.{ext}")).to_str());
+            if id == "file.pageSetup" {
+                v.as_object_mut().unwrap().remove("path");
+            }
+            let r = c.run(id, v).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert_eq!(r["ok"], true, "{id}");
+        }
+    }
+
+    #[test]
+    fn export_has_the_physical_size_of_the_document() {
+        let mut c = Case::new("size", 300, 600, 300);
+        let (out, data) = c.file("file.export.exportPdf", json!({}));
+        assert_eq!((out["pageWidth"].as_f64(), out["pageHeight"].as_f64()), (Some(1.0), Some(2.0)));
+        assert_eq!((out["ppi"].as_f64(), out["colorSpace"].as_str(), out["bitDepth"].as_i64()), (Some(300.0), Some("ICC sRGB"), Some(8)));
+        let r = Reader::new(&data);
+        let page = &r.pages()[0];
+        assert!(near(&page_box(page, "MediaBox"), &[0.0, 0.0, 72.0, 144.0]));
+        let image = r.images(page)[0];
+        assert_eq!(value(&r.dict(image), "Width"), "300");
+        assert_eq!(r.stream(image)[..6], [200, 40, 90, 200, 40, 90]);
+        // The same document with another resolution has another size.
+        c.s.doc.ppi = 72;
+        let (_, data) = c.file("file.export.exportPdf", json!({}));
+        assert!(near(&page_box(&Reader::new(&data).pages()[0], "MediaBox"), &[0.0, 0.0, 300.0, 600.0]));
+    }
+
+    #[test]
+    fn a_document_with_one_pixel_works_everywhere() {
+        let mut c = Case::new("one", 1, 1, 72);
+        for id in ["file.export.exportPdf", "file.print", "file.printTiles", "file.print.picturePackage", "file.export.separations"] {
+            let path = c.dir.join("one.pdf");
+            c.run(id, json!({"path": path.to_str()})).unwrap_or_else(|e| panic!("{id}: {e}"));
+            Reader::new(&std::fs::read(&path).unwrap());
+        }
+        let v = c.run("file.print.inkCoverage", json!({"path": c.dir.join("one.png").to_str()})).unwrap();
+        assert_eq!(v["ok"], true);
+    }
+
+    #[test]
+    fn print_uses_the_saved_setup_and_the_parameters_win() {
+        let mut c = Case::new("setup", 400, 200, 100);
+        // Without a setup: Letter, and the large image shrinks to the margins only when necessary.
+        let (out, data) = c.file("file.print", json!({}));
+        assert_eq!((out["pageWidth"].as_f64(), out["pageHeight"].as_f64(), out["scale"].as_f64()), (Some(8.5), Some(11.0), Some(100.0)));
+        assert!(near(&page_box(&Reader::new(&data).pages()[0], "MediaBox"), &[0.0, 0.0, 612.0, 792.0]));
+        let set = c.run("file.pageSetup", json!({"paper": "a4", "orientation": "landscape", "units": "mm", "scaleMode": "fit", "marginLeft": 20})).unwrap();
+        assert_eq!((set["pageWidth"].as_f64(), set["pageHeight"].as_f64()), (Some(297.0), Some(210.0)));
+        assert_eq!(set["setup"]["paper"], "a4");
+        assert!(c.s.dirty, "the page setup is a part of the project");
+        let (out, _) = c.file("file.print", json!({}));
+        assert_eq!(out["pageWidth"].as_f64(), Some(297.0));
+        let (out, _) = c.file("file.print", json!({"orientation": "portrait"}));
+        assert_eq!(out["pageWidth"].as_f64(), Some(210.0));
+        // A parameter of one print does not change the setup.
+        let (out, _) = c.file("file.print", json!({}));
+        assert_eq!(out["pageWidth"].as_f64(), Some(297.0));
+        // The project file keeps the setup.
+        let chunks = c.s.v5.print.save_chunks();
+        let mut other = Case::new("setup2", 10, 10, 72);
+        other.s.v5.print.load_chunks(&chunks).unwrap();
+        assert_eq!(other.s.v5.print.setup, c.s.v5.print.setup);
+        let out = c.run("file.pageSetup", json!({"reset": true})).unwrap();
+        assert_eq!(out["setup"]["paper"], "letter");
+    }
+
+    #[test]
+    fn an_impossible_setup_changes_nothing() {
+        let mut c = Case::new("impossible", 40, 20, 100);
+        let e = c.error("file.pageSetup", json!({"marginLeft": 5, "marginRight": 5}));
+        assert!(!e.is_empty());
+        for (v, key) in [
+            (json!({"paper": 7}), "paper"),
+            (json!({"paper": "a99"}), "paper"),
+            (json!({"scale": "big"}), "scale"),
+            (json!({"scale": -4}), "scale"),
+            (json!({"marginTop": -1}), "marginTop"),
+            (json!({"cornerCropMarks": "yes"}), "cornerCropMarks"),
+            (json!({"background": 12}), "background"),
+        ] {
+            let e = c.error("file.pageSetup", v.clone());
+            assert!(e.contains(key), "{v}: {e}");
+            let e = c.error("file.print", v);
+            assert!(e.contains(key), "{e}");
+        }
+        let v = c.run("file.pageSetup", json!({"noSuchKey": 1})).unwrap();
+        assert!(v["warnings"].to_string().contains("noSuchKey"));
+    }
+
+    #[test]
+    fn marks_make_the_sheet_larger_than_the_trim_box() {
+        let mut c = Case::new("marks", 200, 100, 100);
+        let marks = json!({"bleed": 0.125, "cornerCropMarks": true, "registrationMarks": true, "colorBars": true, "labels": true});
+        let (_, data) = c.file("file.export.exportPdf", marks);
+        let r = Reader::new(&data);
+        let page = &r.pages()[0];
+        let (media, bleed, trim) = (page_box(page, "MediaBox"), page_box(page, "BleedBox"), page_box(page, "TrimBox"));
+        assert!((trim[2] - trim[0] - 144.0).abs() < 0.01 && (trim[3] - trim[1] - 72.0).abs() < 0.01, "{trim:?}");
+        assert!(near(&bleed, &[trim[0] - 9.0, trim[1] - 9.0, trim[2] + 9.0, trim[3] + 9.0]), "{bleed:?}");
+        assert!(media[0] <= bleed[0] && media[2] >= bleed[2] && media[2] > trim[2] + 18.0, "{media:?}");
+        assert!(r.content(page).contains(" l\n"), "the marks are lines");
+    }
+
+    #[test]
+    fn areas_and_the_selection_choose_the_pixels() {
+        let mut c = Case::new("areas", 40, 30, 72);
+        let sizes = json!({"areas": [{"x": 0, "y": 0, "w": 10, "h": 20}, {"name": "ü", "x": 30, "y": 10, "w": 10, "h": 5}]});
+        let (out, data) = c.file("file.export.exportPdf", sizes);
+        assert_eq!(out["pages"], 2);
+        let r = Reader::new(&data);
+        let pages = r.pages();
+        assert!(near(&page_box(&pages[0], "MediaBox"), &[0.0, 0.0, 10.0, 20.0]));
+        assert!(near(&page_box(&pages[1], "MediaBox"), &[0.0, 0.0, 10.0, 5.0]));
+        for bad in [json!([{"x": 0, "y": 0, "w": 41, "h": 1}]), json!([{"x": 0, "y": 0, "w": 0, "h": 1}]), json!([{"x": 0}]), json!([7]), json!("x")] {
+            assert!(!c.error("file.export.exportPdf", json!({"areas": bad})).is_empty());
+        }
+        assert!(!c.error("file.print", json!({"area": "selection"})).is_empty(), "there is no selection");
+        c.s.doc.has_selection = true;
+        c.s.doc.selection = Mask8::new(40, 30, 0);
+        for y in 4..9 {
+            for x in 6..18 {
+                c.s.doc.selection.data[y * 40 + x] = 255;
+            }
+        }
+        let (_, data) = c.file("file.export.exportPdf", json!({"area": "selection"}));
+        let r = Reader::new(&data);
+        assert!(near(&page_box(&r.pages()[0], "MediaBox"), &[0.0, 0.0, 12.0, 5.0]));
+    }
+
+    #[test]
+    fn a_press_profile_gives_an_output_intent() {
+        let mut c = Case::new("press", 8, 6, 72);
+        let (out, data) = c.file("file.export.exportPdf", json!({"colorSpace": "cmyk"}));
+        assert_eq!((out["colorSpace"].as_str(), out["outputIntent"].as_bool()), (Some("CMYK"), Some(false)));
+        let r = Reader::new(&data);
+        assert!(!r.root().contains("OutputIntents"));
+        let image = r.images(&r.pages()[0])[0];
+        assert!(r.dict(image).contains("/DeviceCMYK"));
+        assert_eq!(r.stream(image).len(), 8 * 6 * 4);
+        c.s.v5.color.press_profile = Some(Arc::new(icc::tests::stub(b"prtr", b"CMYK", "Test press")));
+        let request = json!({"colorSpace": "cmyk"});
+        // A stub has no color tables. The color area can refuse it. The file is then not written.
+        if let Ok(out) = c.run("file.export.exportPdf", {
+            let mut v = request.clone();
+            v["path"] = json!(c.dir.join("p.pdf").to_str());
+            v
+        }) {
+            assert_eq!(out["outputIntent"], true);
+            let data = std::fs::read(c.dir.join("p.pdf")).unwrap();
+            let r = Reader::new(&data);
+            assert!(r.root().contains("OutputIntents"));
+        }
+        // An RGB profile is not a press profile.
+        c.s.v5.color.press_profile = Some(Arc::new(icc::tests::stub(b"mntr", b"RGB ", "Screen")));
+        if let Ok(out) = c.run("file.export.exportPdf", json!({"colorSpace": "cmyk", "path": c.dir.join("p.pdf").to_str()})) {
+            assert_eq!(out["outputIntent"], false);
+            assert!(out["warnings"].to_string().contains("press profile"));
+        }
+    }
+
+    #[test]
+    fn spot_channels_become_inks() {
+        let mut c = Case::new("spots", 10, 4, 72);
+        let mut mask = Mask8::new(10, 4, 0);
+        mask.data[3] = 255;
+        c.s.alpha_channels.push(AlphaChannel { name: "Gold ä".into(), mask, visible: true, tint: Rgba8::new(200, 160, 40, 255) });
+        let e = c.error("file.export.exportPdf", json!({"spotChannels": "Gold ä"}));
+        assert!(e.contains("cmyk"), "{e}");
+        let e = c.error("file.export.exportPdf", json!({"spotChannels": ["Silver"], "colorSpace": "cmyk"}));
+        assert!(e.contains("Silver") && e.contains("Gold ä"), "{e}");
+        let (out, data) = c.file("file.export.exportPdf", json!({"spotChannels": "Gold ä", "colorSpace": "cmyk"}));
+        assert!(out["colorSpace"].as_str().unwrap().contains("Gold ä"));
+        let r = Reader::new(&data);
+        let image = r.images(&r.pages()[0])[0];
+        let px = r.stream(image);
+        assert_eq!(px.len(), 10 * 4 * 5);
+        assert_eq!((px[3 * 5 + 4], px[4 * 5 + 4]), (255, 0));
+        let (out, data) = c.file("file.export.separations", json!({"spotChannels": "Gold ä"}));
+        assert_eq!(out["ok"], true);
+        assert_eq!(Reader::new(&data).pages().len(), 5);
+        let (_, data) = c.file("file.export.separations", json!({"spotChannels": "Gold ä", "inks": "Black, gold ä"}));
+        assert_eq!(Reader::new(&data).pages().len(), 2);
+        let e = c.error("file.export.separations", json!({"inks": "Pink"}));
+        assert!(e.contains("Pink") && e.contains("Cyan"), "{e}");
+    }
+
+    #[test]
+    fn transparency_bits_and_resolution_follow_the_options() {
+        let mut c = Case::new("options", 200, 100, 200);
+        c.s.doc.layers[0].opacity = 128;
+        let (_, flat) = c.file("file.export.exportPdf", json!({}));
+        let r = Reader::new(&flat);
+        assert!(!r.dict(r.images(&r.pages()[0])[0]).contains("SMask"));
+        let (_, soft) = c.file("file.export.exportPdf", json!({"transparency": "softMask"}));
+        let r = Reader::new(&soft);
+        let d = r.dict(r.images(&r.pages()[0])[0]);
+        let mask = r.stream(reference(&d, "SMask"));
+        assert!((mask[0] as i32 - 128).abs() <= 1 && mask.len() == 200 * 100, "{}", mask[0]);
+        let (out, deep) = c.file("file.export.exportPdf", json!({"bitDepth": "16"}));
+        assert_eq!(out["bitDepth"], 16);
+        let r = Reader::new(&deep);
+        assert_eq!(value(&r.dict(r.images(&r.pages()[0])[0]), "BitsPerComponent"), "16");
+        let (out, _) = c.file("file.export.exportPdf", json!({"bitDepth": "16", "compression": "jpeg"}));
+        assert!(out["bitDepth"] == 8 && out["warnings"].to_string().contains("8 bits"));
+        // The pixels shrink and the page keeps its size.
+        let (out, small) = c.file("file.export.exportPdf", json!({"maxPpi": 50}));
+        assert_eq!(out["pageWidth"].as_f64(), Some(1.0));
+        let r = Reader::new(&small);
+        assert_eq!(value(&r.dict(r.images(&r.pages()[0])[0]), "Width"), "50");
+    }
+
+    #[test]
+    fn tiles_and_packages_have_the_expected_pages() {
+        let mut c = Case::new("tiles", 1440, 1000, 72);
+        let (out, data) = c.file("file.printTiles", json!({"pagesWide": 3, "overlap": 0.5}));
+        assert_eq!(out["columns"], 3);
+        let pages = Reader::new(&data).pages().len();
+        assert_eq!(pages as u64, out["rows"].as_u64().unwrap() * 3);
+        let (out, data) = c.file("file.print.picturePackage", json!({"package": "grid", "rows": 2, "columns": 3}));
+        assert_eq!(out["pages"], 1);
+        let r = Reader::new(&data);
+        let page = &r.pages()[0];
+        assert_eq!(r.content(page).matches(" Do\n").count(), 6);
+        assert_eq!(r.images(page).len(), 1, "the pixels are in the file one time");
+        let (_, data) = c.file("file.print.picturePackage", json!({"sizes": [{"count": 2, "w": 3, "h": 2}]}));
+        assert_eq!(Reader::new(&data).content(&Reader::new(&data).pages()[0]).matches(" Do\n").count(), 2);
+        assert!(!c.error("file.print.picturePackage", json!({"package": "custom"})).is_empty());
+        assert!(!c.error("file.print.picturePackage", json!({"sizes": [{"count": 2, "w": 50, "h": 50}]})).is_empty());
+    }
+
+    #[test]
+    fn a_confined_session_stays_in_its_folder() {
+        let mut c = Case::new("confined", 20, 20, 72);
+        c.s.io = IoPolicy::confined(&c.dir, &c.dir).unwrap();
+        c.s.v5.print.queue.folder = None;
+        let e = c.error("file.print", json!({"path": "/etc/x.pdf"}));
+        assert!(!e.is_empty() && !Path::new("/etc/x.pdf").exists());
+        for id in ["file.print.printers", "file.printOneCopy"] {
+            assert!(c.error(id, json!({})).contains("confined"));
+        }
+        for id in ["file.print", "file.export.exportPdf", "file.printTiles", "file.print.picturePackage", "file.export.separations", "file.print.preview"] {
+            let v = c.run(id, json!({})).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let path = v["path"].as_str().unwrap_or_else(|| panic!("{id} {v}"));
+            assert!(Path::new(path).starts_with(std::fs::canonicalize(&c.dir).unwrap()), "{id}: {path}");
+        }
+        let job = c.run("file.submitPrintJob", json!({})).unwrap();
+        assert!(Path::new(job["path"].as_str().unwrap()).starts_with(std::fs::canonicalize(&c.dir).unwrap()));
+    }
+
+    #[test]
+    fn a_job_goes_to_the_print_server_and_can_be_cancelled() {
+        let mut c = Case::new("job", 100, 50, 100);
+        let (server, seen) = tcp_server();
+        c.s.v5.print.queue.server = Some(server);
+        let list = c.run("file.print.printers", json!({"printer": "Color"})).unwrap();
+        assert_eq!((list["printers"].as_array().unwrap().len(), list["chosen"].as_str()), (2, Some("Color")));
+        assert!(c.error("file.print.printers", json!({"printer": "Nope"})).contains("Laser"));
+        let job = c.run("file.print", json!({"destination": "printer", "copies": 2, "paper": "a4", "sides": "two-sided-long-edge"})).unwrap();
+        assert_eq!((job["state"].as_str(), job["id"].as_u64(), job["remote"].as_str()), (Some("printing"), Some(1), Some("41")));
+        {
+            let s = seen.lock().unwrap();
+            assert!(s.jobs[0].0.ends_with("/Color"));
+            // The server has the complete file.
+            Reader::new(&s.jobs[0].2);
+        }
+        let q = c.run("file.printQueue", json!({"action": "cancel", "id": 1})).unwrap();
+        assert_eq!((q["jobs"][0]["state"].as_str(), q["ui_action"].as_str()), (Some("cancelled"), Some("printQueue")));
+        assert_eq!(seen.lock().unwrap().cancelled, [41]);
+        assert!(!Path::new(job["path"].as_str().unwrap()).exists());
+        // The old queue dialog changes only its own list. The next command cancels the job.
+        let job = c.run("file.submitPrintJob", json!({})).unwrap();
+        let path = PathBuf::from(job["path"].as_str().unwrap());
+        assert!(path.exists());
+        c.s.print_queue.jobs.last_mut().unwrap().status = crate::studio_pro4::PrintJobStatus::Cancelled;
+        c.run("file.printQueue", json!({})).unwrap();
+        assert!(!path.exists() && seen.lock().unwrap().cancelled.len() == 2);
+        // Finished jobs leave the list, and the old list stays correct.
+        seen.lock().unwrap().state = 9;
+        c.run("file.printOneCopy", json!({})).unwrap();
+        let q = c.run("file.printQueue", json!({"action": "refresh"})).unwrap();
+        assert_eq!(q["jobs"][2]["state"], "done");
+        let q = c.run("file.printQueue", json!({"action": "clearHistory"})).unwrap();
+        assert_eq!((q["removed"].as_u64(), q["jobs"].as_array().unwrap().len()), (Some(3), 0));
+    }
+
+    #[test]
+    fn the_queue_works_without_a_printer() {
+        let mut c = Case::new("noprinter", 30, 30, 72);
+        for i in 1..=3 {
+            let job = c.run("file.submitPrintJob", json!({"copies": i})).unwrap();
+            assert_eq!((job["id"].as_u64(), job["state"].as_str()), (Some(i), Some("waiting")));
+            assert!(Path::new(&c.s.print_queue.jobs.last().unwrap().spool_path).exists());
+        }
+        let q = c.run("file.printQueue", json!({"action": "moveTo", "id": 3, "place": 1})).unwrap();
+        assert_eq!(q["jobs"][0]["id"], 3);
+        let q = c.run("file.printQueue", json!({"action": "moveDown", "id": 3})).unwrap();
+        assert_eq!(q["jobs"][1]["id"], 3);
+        let q = c.run("file.printQueue", json!({"action": "hold", "id": 1})).unwrap();
+        assert_eq!(q["jobs"][0]["state"], "held");
+        c.run("file.printQueue", json!({"action": "release", "id": 1})).unwrap();
+        assert_eq!(c.run("file.printQueue", json!({"action": "pause"})).unwrap()["paused"], true);
+        assert!(c.error("file.printQueue", json!({"action": "hold"})).contains("id"));
+        assert!(c.error("file.printQueue", json!({"action": "cancel", "id": 77})).contains("77"));
+        assert!(c.error("file.printQueue", json!({"action": "explode"})).contains("action"));
+        // A second session sees the same jobs.
+        let mut d = Case::new("noprinter2", 5, 5, 72);
+        d.s.v5.print.queue.folder = c.s.v5.print.queue.folder.clone();
+        assert_eq!(super::queue(&mut d.s).jobs.len(), 3);
+        // An unreachable server makes the job fail with a reason, and the job stays.
+        let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+        c.s.v5.print.queue.server = Some(super::super::ipp::Endpoint::Tcp("127.0.0.1".into(), closed));
+        c.run("file.printQueue", json!({"action": "resume"})).unwrap();
+        let e = c.run("file.print", json!({"destination": "printer", "printer": "P"})).unwrap_err();
+        assert!(e.contains("Cannot connect") && e.contains("job 4"), "{e}");
+    }
+
+    #[test]
+    fn separations_have_one_plate_for_each_ink() {
+        let mut c = Case::new("plates", 60, 30, 100);
+        let (out, data) = c.file("file.export.separations", json!({}));
+        assert_eq!(out["ok"], true);
+        assert_eq!(Reader::new(&data).pages().len(), 4);
+        let (_, data) = c.file("file.export.separations", json!({"screen": "halftone", "deviceResolution": 600, "frequency": 60}));
+        let r = Reader::new(&data);
+        let d = r.dict(r.images(&r.pages()[0])[0]);
+        assert_eq!((value(&d, "Width"), value(&d, "BitsPerComponent")), ("360".into(), "1".into()));
+        for (format, kind) in [("png", image::ImageFormat::Png), ("tiff", image::ImageFormat::Tiff)] {
+            let path = c.dir.join(format!("plate.{format}"));
+            let out = c.run("file.export.separations", json!({"path": path.to_str(), "format": format})).unwrap();
+            let files = out["files"].as_array().unwrap();
+            assert_eq!(files.len(), 4);
+            for f in files {
+                let data = std::fs::read(f.as_str().unwrap()).unwrap();
+                let i = image::load_from_memory_with_format(&data, kind).unwrap();
+                assert_eq!((i.width(), i.height()), (60, 30));
+            }
+        }
+        assert!(c.error("file.export.separations", json!({"screen": "halftone", "frequency": 900, "deviceResolution": 600})).contains("frequency"));
+        assert!(c.error("file.export.separations", json!({"screens": [{"ink": "Cyan", "shape": "star"}]})).contains("shape"));
+        let v = c.run("file.print.inkCoverage", json!({"limit": 10, "path": c.dir.join("c.png").to_str()})).unwrap();
+        assert!(v["max"].as_f64().unwrap() > 10.0, "{v}");
+        assert!(c.dir.join("c.png").exists());
+    }
+
+    #[test]
+    fn the_preview_command_shows_a_page() {
+        let mut c = Case::new("preview", 144, 72, 72);
+        let path = c.dir.join("p.png");
+        let v = json!({"path": path.to_str(), "maxWidth": 400, "maxHeight": 400, "command": "file.export.exportPdf", "showMargins": false});
+        let out = c.run("file.print.preview", v).unwrap();
+        assert_eq!((out["width"].as_u64(), out["height"].as_u64()), (Some(400), Some(200)));
+        let i = image::load_from_memory(&std::fs::read(&path).unwrap()).unwrap().to_rgba8();
+        assert_eq!(i.get_pixel(200, 100).0, [200, 40, 90, 255]);
+        assert!(c.error("file.print.preview", json!({"page": 2})).contains("1 pages"));
+        assert!(!c.error("file.print.preview", json!({"maxWidth": 4})).is_empty());
+    }
+
+    #[test]
+    fn save_as_pdf_keeps_the_resolution() {
+        let c = Case::new("saveas", 144, 72, 144);
+        let none = json!({});
+        let q = SaveRequest { ext: "pdf", quality: 90, scale_pct: 50, params: &none };
+        let data = save_as_pdf(&c.s, &q).unwrap();
+        let r = Reader::new(&data);
+        assert!(near(&page_box(&r.pages()[0], "MediaBox"), &[0.0, 0.0, 36.0, 18.0]));
+        assert_eq!(value(&r.dict(r.images(&r.pages()[0])[0]), "Width"), "72");
+    }
+
+    /// Pixels with known values: (x, y) has the color (4 x, 4 y, 90) in a grid of 64 x 48.
+    fn known_pixels(s: &mut Surface) {
+        let w = s.w as usize;
+        for (i, p) in s.data.chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[(i % w * 4) as u8, (i / w * 4) as u8, 90, 255]);
+        }
+    }
+
+    /// Writes files for the checks with other programs. See `docs/studio5/print.md`.
+    /// The environment variable `PRINT_SAMPLES` names the folder.
+    #[test]
+    #[ignore = "makes sample files and measures the time, but checks nothing"]
+    fn write_sample_files() {
+        let Some(dir) = std::env::var_os("PRINT_SAMPLES").map(PathBuf::from) else { return };
+        let mut c = Case::new("samples", 64, 48, 72);
+        for l in &mut c.s.doc.layers {
+            known_pixels(&mut l.pixels);
+        }
+        let mut facts = serde_json::Map::new();
+        let run = |c: &mut Case, name: &str, id: &str, mut v: Value, facts: &mut serde_json::Map<String, Value>| {
+            v["path"] = json!(dir.join(name).to_str());
+            let out = c.run(id, v).unwrap_or_else(|e| panic!("{name}: {e}"));
+            facts.insert(name.into(), out);
+        };
+        let export = "file.export.exportPdf";
+        run(&mut c, "rgb.pdf", export, json!({"colorSpace": "rgb"}), &mut facts);
+        run(&mut c, "icc.pdf", export, json!({}), &mut facts);
+        run(&mut c, "icc16.pdf", export, json!({"bitDepth": "16"}), &mut facts);
+        run(&mut c, "gray.pdf", export, json!({"colorSpace": "gray"}), &mut facts);
+        run(&mut c, "cmyk.pdf", export, json!({"colorSpace": "cmyk"}), &mut facts);
+        run(&mut c, "jpeg.pdf", export, json!({"colorSpace": "rgb", "compression": "jpeg", "quality": 100}), &mut facts);
+        run(&mut c, "jpeg_cmyk.pdf", export, json!({"colorSpace": "cmyk", "compression": "jpeg", "quality": 100}), &mut facts);
+        run(&mut c, "jpeg_gray.pdf", export, json!({"colorSpace": "gray", "compression": "jpeg", "quality": 100}), &mut facts);
+        let areas: Vec<Value> = (0..40).map(|i| json!({"name": format!("Seite {i} ä"), "x": i, "y": i % 8, "w": 10 + i % 5, "h": 7})).collect();
+        run(&mut c, "areas.pdf", export, json!({"colorSpace": "rgb", "areas": areas}), &mut facts);
+        let marks = json!({"colorSpace": "rgb", "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true,
+            "colorBars": true, "labels": true, "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"});
+        run(&mut c, "marks.pdf", export, marks.clone(), &mut facts);
+        run(&mut c, "marks.png", "file.print.preview", json!({"command": export, "maxWidth": 1000, "maxHeight": 1000, "showMargins": false, "colorSpace": "rgb",
+            "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true, "colorBars": true, "labels": true,
+            "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"}), &mut facts);
+        run(&mut c, "film.pdf", export, json!({"colorSpace": "rgb", "negative": true, "emulsionDown": true}), &mut facts);
+        run(&mut c, "print.pdf", "file.print", json!({"colorSpace": "rgb", "paper": "a4", "scaleMode": "percent", "scale": 200}), &mut facts);
+        run(&mut c, "tiles.pdf", "file.printTiles", json!({"colorSpace": "rgb", "paper": "a5", "scaleMode": "percent", "scale": 1000, "overlap": 0.25}), &mut facts);
+        run(&mut c, "package.pdf", "file.print.picturePackage", json!({"colorSpace": "rgb", "sizes": [{"count": 2, "w": 3, "h": 4}, {"count": 3, "w": 2, "h": 1.5}]}), &mut facts);
+        run(&mut c, "plates.pdf", "file.export.separations", json!({}), &mut facts);
+        run(&mut c, "halftone.pdf", "file.export.separations", json!({"screen": "halftone", "deviceResolution": 600, "frequency": 60}), &mut facts);
+        run(&mut c, "plates.png", "file.export.separations", json!({}), &mut facts);
+        run(&mut c, "plates.tif", "file.export.separations", json!({}), &mut facts);
+        let mut mask = Mask8::new(64, 48, 0);
+        mask.data.iter_mut().enumerate().for_each(|(i, v)| *v = (i % 64 * 4) as u8);
+        c.s.alpha_channels.push(AlphaChannel { name: "Gold ä".into(), mask, visible: true, tint: Rgba8::new(200, 160, 40, 255) });
+        run(&mut c, "spots.pdf", export, json!({"colorSpace": "cmyk", "spotChannels": "Gold ä"}), &mut facts);
+        c.s.v5.color.press_profile = Some(Arc::new(icc::tests::stub(b"prtr", b"CMYK", "Test press")));
+        if let Err(e) = c.run(export, json!({"colorSpace": "cmyk", "path": dir.join("intent.pdf").to_str()})) {
+            facts.insert("intent.pdf".into(), json!(e));
+        }
+        c.s.v5.color.press_profile = None;
+        c.s.doc.layers[0].opacity = 128;
+        run(&mut c, "soft.pdf", export, json!({"colorSpace": "rgb", "transparency": "softMask"}), &mut facts);
+        run(&mut c, "flat.pdf", export, json!({"colorSpace": "rgb", "background": "#0000FF"}), &mut facts);
+        let mut one = Case::new("samples1", 1, 1, 72);
+        run(&mut one, "one.pdf", export, json!({"colorSpace": "rgb"}), &mut facts);
+        let mut even = Case::new("samples2", 1, 1, 72);
+        even.s.doc.layers[0].pixels.data.copy_from_slice(&[128, 128, 128, 255]);
+        let even_tint = json!({"format": "tiff", "screen": "halftone", "deviceResolution": 1200, "frequency": 75, "paper": "image", "scaleMode": "percent", "scale": 14400});
+        run(&mut even, "tint.tif", "file.export.separations", even_tint, &mut facts);
+        let thumbs: Vec<(String, Surface)> = (1..=12).map(|i| (format!("Bild {i} ä.png"), known(20 * i, 48))).collect();
+        let list: Vec<(String, &Surface)> = thumbs.iter().map(|(n, s)| (n.clone(), s)).collect();
+        let contact = super::super::layout::ContactOptions { rows: 3, columns: 3, title: "Übersicht".into(), ..Default::default() };
+        let sheet = output::contact_sheet(&PageSetup::default(), &list, &contact, &OutputOptions::default(), None).unwrap();
+        std::fs::write(dir.join("contact.pdf"), &sheet.bytes).unwrap();
+        facts.insert("contact.pdf".into(), sheet.summary(&PageSetup::default()));
+
+        let mut big = Case::new("samples3", 1920, 1080, 300);
+        for l in &mut big.s.doc.layers {
+            let s = &mut l.pixels;
+            for (i, p) in s.data.chunks_exact_mut(4).enumerate() {
+                let (x, y) = ((i % 1920) as f32, (i / 1920) as f32);
+                let wave = |a: f32, b: f32| (127.0 + 80.0 * (x * a).sin() * (y * b).cos() + (i * 7919 % 13) as f32) as u8;
+                p.copy_from_slice(&[wave(0.011, 0.007), wave(0.005, 0.013), wave(0.017, 0.003), 255]);
+            }
+        }
+        let mut times = serde_json::Map::new();
+        for (name, id, v) in [
+            ("big_flate.pdf", export, json!({})),
+            ("big_flate16.pdf", export, json!({"bitDepth": "16"})),
+            ("big_jpeg.pdf", export, json!({"compression": "jpeg"})),
+            ("big_cmyk.pdf", export, json!({"colorSpace": "cmyk"})),
+            ("big_plates.pdf", "file.export.separations", json!({})),
+            ("big_halftone.pdf", "file.export.separations", json!({"screen": "halftone"})),
+            ("big_preview.png", "file.print.preview", json!({})),
+            ("big_coverage.png", "file.print.inkCoverage", json!({})),
+        ] {
+            let mut best = f64::INFINITY;
+            for _ in 0..3 {
+                let start = std::time::Instant::now();
+                run(&mut big, name, id, v.clone(), &mut facts);
+                best = best.min(start.elapsed().as_secs_f64());
+            }
+            times.insert(name.into(), json!(best));
+        }
+        let r = Request::page(PageSetup::default(), OutputOptions::default());
+        let images = output::preview_images(&big.s, &r).unwrap();
+        let start = std::time::Instant::now();
+        for _ in 0..10 {
+            let l = output::layout(&big.s, &r).unwrap();
+            preview::draw(&l.pages[0], &images.iter().collect::<Vec<_>>(), &PreviewOptions::default()).unwrap();
+        }
+        times.insert("layout and preview without the composite".into(), json!(start.elapsed().as_secs_f64() / 10.0));
+        facts.insert("times".into(), Value::Object(times));
+        std::fs::write(dir.join("facts.json"), Value::Object(facts).to_string()).unwrap();
+    }
+
+    fn known(w: u32, h: u32) -> Surface {
+        let mut s = Surface::blank(w, h);
+        known_pixels(&mut s);
+        s
+    }
+
+    #[test]
+    fn titles_become_safe_file_names() {
+        assert_eq!(file_stem("Büro 東京.psd"), "Büro 東京");
+        assert_eq!(file_stem("../a/b:c?.png"), "_a_b_c_");
+        assert_eq!(file_stem("v1.2 final version"), "v1.2 final version");
+        assert_eq!(file_stem("..."), "print");
+        assert_eq!(file_stem(""), "print");
+        assert_eq!(file_stem(&"é".repeat(300)).chars().count(), 80);
+    }
+}

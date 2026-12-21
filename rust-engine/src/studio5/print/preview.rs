@@ -216,3 +216,114 @@ impl Canvas {
         self.fill(&Shape::stroke(o, Paint::Registration(1.0), 1.0 / self.scale), color);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::layout::{Art, Info, single};
+    use super::super::marks::{Bars, PageText};
+    use super::super::raster::luminance8;
+    use super::super::setup::{PageSetup, PaperSize, ScaleMode};
+    use super::super::shape::Edges;
+    use super::*;
+    use crate::rt_core::color::Rgba8;
+
+    const RED: [u8; 4] = [220, 20, 30, 255];
+    const GREEN: [u8; 4] = [10, 200, 40, 255];
+    const BLUE: [u8; 4] = [20, 30, 210, 255];
+    const GRAY: [u8; 4] = [120, 120, 120, 255];
+
+    /// 100 x 50 pixels with another color in each quarter.
+    fn quarters() -> Surface {
+        let mut s = Surface::blank(100, 50);
+        for y in 0..50 {
+            for x in 0..100 {
+                let c = [[RED, GREEN], [BLUE, GRAY]][(y / 25) as usize][(x / 50) as usize];
+                s.set_pixel(x, y, Rgba8::new(c[0], c[1], c[2], c[3]));
+            }
+        }
+        s
+    }
+
+    /// The image has 72 x 36 points in the center of a page with 144 x 72 points.
+    fn page(change: impl Fn(&mut PageSetup)) -> Page {
+        let mut setup =
+            PageSetup { paper: PaperSize::Custom, custom: (144.0, 72.0), margins: Edges::default(), scale_mode: ScaleMode::PrintSize, ..PageSetup::default() };
+        change(&mut setup);
+        let text = PageText { label: String::new(), description: String::new() };
+        single(&setup, &Art::new(100, 50, 100.0), Info { text: &text, bars: Bars::Rgb }).unwrap().pages.remove(0)
+    }
+
+    fn show(p: &Page) -> Surface {
+        let o = PreviewOptions { max_w: 288, max_h: 1000, margins: false, ..PreviewOptions::default() };
+        let v = draw(p, &[&quarters()], &o).unwrap();
+        assert_eq!((v.image.w, v.image.h, v.scale), (288, 144, 2.0));
+        v.image
+    }
+
+    fn at(s: &Surface, x: u32, y: u32) -> [u8; 4] {
+        let i = (y * s.w + x) as usize * 4;
+        s.data[i..i + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn the_image_is_at_its_place_on_the_page() {
+        let s = show(&page(|_| {}));
+        let white = [255; 4];
+        // The image covers the pixels 72..216 and 36..108.
+        assert_eq!([at(&s, 71, 60), at(&s, 216, 60), at(&s, 100, 35), at(&s, 100, 108)], [white; 4]);
+        assert_eq!([at(&s, 72, 36), at(&s, 215, 36), at(&s, 72, 107), at(&s, 215, 107)], [RED, GREEN, BLUE, GRAY]);
+        assert_eq!([at(&s, 143, 71), at(&s, 144, 71), at(&s, 143, 72), at(&s, 144, 72)], [RED, GREEN, BLUE, GRAY]);
+    }
+
+    #[test]
+    fn film_options_change_the_whole_page() {
+        let s = show(&page(|p| p.emulsion_down = true));
+        assert_eq!([at(&s, 72, 36), at(&s, 215, 36)], [GREEN, RED]);
+        let s = show(&page(|p| p.negative = true));
+        assert_eq!(at(&s, 0, 0), [0, 0, 0, 255]);
+        assert_eq!(at(&s, 72, 36), [35, 235, 225, 255]);
+    }
+
+    #[test]
+    fn a_turned_image_follows_the_map_of_the_layout() {
+        for turns in 0..4u8 {
+            let mut p = page(|_| {});
+            let i = &mut p.images[0];
+            i.turns = turns;
+            if turns % 2 == 1 {
+                i.dst = Rect::new(54.0, 0.0, 36.0, 72.0);
+                i.clip = i.dst;
+            }
+            let s = show(&p);
+            for ((x, y), color) in [((25.0, 12.0), RED), ((75.0, 12.0), GREEN), ((25.0, 37.0), BLUE), ((75.0, 37.0), GRAY)] {
+                let (u, v) = p.images[0].map(x, y);
+                assert_eq!(at(&s, (u * 2.0) as u32, (v * 2.0) as u32), color, "{turns} {x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_paper_color_shows_under_the_ink() {
+        let p = page(|p| p.border = 3.0);
+        let o = PreviewOptions { max_w: 288, max_h: 144, paper: [250, 240, 200], margins: true, boxes: true };
+        let s = draw(&p, &[&quarters()], &o).unwrap().image;
+        assert_eq!(at(&s, 40, 20), [250, 240, 200, 255]);
+        let c = at(&s, 90, 50);
+        assert_eq!(c[0], (220.0f64 * 250.0 / 255.0).round() as u8);
+        assert!(luminance8([c[0], c[1], c[2]]) < 90);
+    }
+
+    #[test]
+    fn extreme_sizes_give_a_result_or_an_error() {
+        let p = page(|_| {});
+        let q = quarters();
+        for (w, h) in [(0, 0), (1, 1), (1, 9000), (20_000, 3)] {
+            let v = draw(&p, &[&q], &PreviewOptions { max_w: w, max_h: h, boxes: true, ..PreviewOptions::default() }).unwrap();
+            assert!(v.image.w >= 1 && v.image.w <= w.max(1) && v.image.h >= 1 && v.image.h <= h.max(1));
+        }
+        assert!(draw(&p, &[], &PreviewOptions::default()).is_err());
+        for (w, h) in [(0.0, 10.0), (f64::NAN, 10.0), (10.0, f64::INFINITY)] {
+            assert!(draw(&Page { w, h, ..page(|_| {}) }, &[&q], &PreviewOptions::default()).is_err());
+        }
+    }
+}

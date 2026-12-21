@@ -410,3 +410,184 @@ pub fn ink_view(image: &InkImage, visible: &[bool]) -> Surface {
     });
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inks(w: u32, h: u32, data: &[u8]) -> InkImage {
+        let n = data.len() / (w * h) as usize;
+        InkImage { w, h, inks: Ink::process().into_iter().take(n).collect(), data: data.to_vec() }
+    }
+
+    fn all(r: &Raster) -> Vec<u8> {
+        (r.read)(PxRect::new(0, 0, r.w, r.h))
+    }
+
+    /// The part of the pixels that have ink.
+    fn tint(r: &Raster) -> f64 {
+        let bytes = r.row_bytes(r.w);
+        let black: u32 = all(r).chunks(bytes).map(|l| (0..r.w as usize).filter(|i| l[i / 8] >> (7 - i % 8) & 1 == 0).count() as u32).sum();
+        black as f64 / (r.w as f64 * r.h as f64)
+    }
+
+    #[test]
+    fn each_dot_shape_uses_each_rank_one_time() {
+        for s in DotShape::ALL {
+            let mut r = s.ranks().to_vec();
+            r.sort_unstable();
+            assert!(r.iter().enumerate().all(|(i, v)| i == *v as usize), "{}", s.key());
+        }
+    }
+
+    #[test]
+    fn a_tint_covers_the_same_part_of_the_paper() {
+        for shape in DotShape::ALL {
+            for v in [0u8, 1, 26, 64, 128, 200, 254, 255] {
+                let image = inks(1, 1, &[v]);
+                let r = halftone(&image, 0, (1.0, 1.0), 1200.0, Screen { frequency: 85.0, angle: 15.0, shape: *shape }).unwrap();
+                assert_eq!((r.w, r.h, r.bits), (1200, 1200, 1));
+                let (is, wanted) = (tint(&r), v as f64 / 255.0);
+                assert!((is - wanted).abs() < 0.004, "{} {v}: {is} {wanted}", shape.key());
+                assert!(v != 0 || is == 0.0, "paper stays free");
+                assert!(v != 255 || is == 1.0, "full ink has no holes");
+            }
+        }
+    }
+
+    #[test]
+    fn a_screen_without_an_angle_repeats_after_one_cell() {
+        let image = inks(1, 1, &[90]);
+        let r = halftone(&image, 0, (0.5, 0.5), 1000.0, Screen { frequency: 100.0, angle: 0.0, shape: DotShape::Round }).unwrap();
+        let data = all(&r);
+        let bytes = r.row_bytes(r.w);
+        let ink = |x: usize, y: usize| data[y * bytes + x / 8] >> (7 - x % 8) & 1 == 0;
+        for y in 0..480 {
+            for x in 0..480 {
+                assert_eq!(ink(x, y), ink(x + 10, y));
+                assert_eq!(ink(x, y), ink(x, y + 10));
+            }
+        }
+        // More ink only adds black pixels.
+        let more = inks(1, 1, &[140]);
+        let m = all(&halftone(&more, 0, (0.5, 0.5), 1000.0, Screen { frequency: 100.0, angle: 0.0, shape: DotShape::Round }).unwrap());
+        assert!(data.iter().zip(&m).all(|(a, b)| b & !a == 0));
+    }
+
+    #[test]
+    fn a_part_of_a_plate_has_the_same_pixels() {
+        let image = inks(3, 2, &[0, 60, 120, 180, 240, 255]);
+        let r = halftone(&image, 0, (0.2, 0.1), 600.0, Screen { frequency: 71.0, angle: 45.0, shape: DotShape::Ellipse }).unwrap();
+        let bytes = r.row_bytes(r.w);
+        let whole = all(&r);
+        let part = (r.read)(PxRect::new(0, 17, r.w, 9));
+        assert_eq!(part, whole[17 * bytes..26 * bytes]);
+    }
+
+    #[test]
+    fn impossible_screens_give_errors() {
+        let image = inks(1, 1, &[90]);
+        let ok = Screen { frequency: 100.0, angle: 0.0, shape: DotShape::Round };
+        for (size, ppi, s) in [
+            ((1.0, 1.0), 150.0, ok),
+            ((1.0, 1.0), 1200.0, Screen { frequency: 0.0, ..ok }),
+            ((1.0, 1.0), 1200.0, Screen { frequency: f64::NAN, ..ok }),
+            ((1.0, 1.0), 1200.0, Screen { angle: f64::INFINITY, ..ok }),
+            ((1000.0, 1000.0), 2400.0, ok),
+            ((f64::NAN, 1.0), f64::NAN, ok),
+        ] {
+            assert!(halftone(&image, 0, size, ppi, s).is_err());
+        }
+    }
+
+    #[test]
+    fn plates_and_films_have_known_pixels() {
+        let image = inks(3, 1, &[0, 10, 0, 0, 255, 20, 0, 0, 100, 30, 0, 0]);
+        assert_eq!(all(&plate(&image, 0)), [255, 0, 155]);
+        assert_eq!(all(&plate(&image, 1)), [245, 235, 225]);
+        assert_eq!(all(&film(plate(&image, 0), true, false)), [0, 255, 100]);
+        assert_eq!(all(&film(plate(&image, 0), false, true)), [155, 0, 255]);
+        let bits = |data: Vec<u8>| Raster { w: 10, h: 1, bits: 1, space: Space::Gray, read: Box::new(move |_| data.clone()), alpha: None };
+        assert_eq!(all(&film(bits(vec![0b1100_0000, 0b0100_0000]), false, true)), [0b1000_0000, 0b1100_0000]);
+        let negative = all(&film(bits(vec![0b1100_0000, 0b0100_0000]), true, false));
+        assert_eq!((negative[0], negative[1] & 0b1100_0000), (0b0011_1111, 0b1000_0000));
+    }
+
+    #[test]
+    fn plate_files_open_in_another_decoder() {
+        let data: Vec<u8> = (0..70 * 50).map(|i| if i % 70 < 30 { 7 } else { (i * i % 251) as u8 }).collect();
+        let image = inks(70, 50, &data);
+        let gray = plate(&image, 0);
+        let screen = Screen { frequency: 60.0, angle: 45.0, shape: DotShape::Diamond };
+        let one = halftone(&image, 0, (0.7, 0.5), 300.0, screen).unwrap();
+        for r in [&gray, &one] {
+            let raw = all(r);
+            let bytes = r.row_bytes(r.w);
+            let wanted: Vec<u8> = raw
+                .chunks(bytes)
+                .flat_map(|l| (0..r.w as usize).map(|i| if r.bits == 8 { l[i] } else { (l[i / 8] >> (7 - i % 8) & 1) * 255 }).collect::<Vec<_>>())
+                .collect();
+            let files = [(png(r, 300.0, "Cyan ä"), image::ImageFormat::Png), (tiff(r, 300.0, "Cyan ä").unwrap(), image::ImageFormat::Tiff)];
+            for (data, kind) in files {
+                let i = image::load_from_memory_with_format(&data, kind).unwrap().to_luma8();
+                assert_eq!((i.width(), i.height()), (r.w, r.h));
+                assert!(i.as_raw() == &wanted, "{kind:?} with {} bits", r.bits);
+            }
+        }
+        // 300 pixels per inch are 11811 pixels per meter.
+        let p = png(&gray, 300.0, "");
+        let at = p.windows(4).position(|w| w == b"pHYs").unwrap();
+        assert_eq!(p[at + 4..at + 13], [0, 0, 0x2E, 0x23, 0, 0, 0x2E, 0x23, 1]);
+    }
+
+    #[test]
+    fn run_lengths_follow_the_tiff_standard() {
+        // The example of the TIFF 6.0 specification, section 9.
+        let row = b"\xAA\xAA\xAA\x80\x00\x2A\xAA\xAA\xAA\xAA\x80\x00\x2A\x22\xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA\xAA";
+        let mut out = Vec::new();
+        pack_bits(row, &mut out);
+        assert_eq!(out, b"\xFE\xAA\x02\x80\x00\x2A\xFD\xAA\x03\x80\x00\x2A\x22\xF7\xAA");
+        for n in [1usize, 2, 3, 127, 128, 129, 300] {
+            for row in [vec![5u8; n], (0..n).map(|i| i as u8).collect(), (0..n).map(|i| (i / 2) as u8).collect()] {
+                let (mut packed, mut back, mut i) = (Vec::new(), Vec::new(), 0);
+                pack_bits(&row, &mut packed);
+                while i < packed.len() {
+                    let c = packed[i] as i8 as i32;
+                    if c >= 0 {
+                        back.extend_from_slice(&packed[i + 1..i + 2 + c as usize]);
+                        i += 2 + c as usize;
+                    } else {
+                        back.extend(std::iter::repeat_n(packed[i + 1], (1 - c) as usize));
+                        i += 2;
+                    }
+                }
+                assert_eq!(back, row);
+            }
+        }
+    }
+
+    #[test]
+    fn the_ink_sum_has_known_values() {
+        let image = inks(2, 2, &[0, 0, 0, 0, 255, 255, 255, 255, 51, 0, 0, 0, 255, 255, 255, 0]);
+        let c = coverage(&image, 300.0);
+        assert_eq!((c.max, c.max_at, c.over_pixels, c.over), (400.0, (1, 0), 1, 25.0));
+        assert!((c.mean - (400.0 + 20.0 + 300.0) / 4.0).abs() < 1e-9);
+        assert!((c.inks[0].1 - 55.0).abs() < 1e-9 && (c.inks[3].1 - 25.0).abs() < 1e-9);
+        assert_eq!(c.map.data[..4], [255, 255, 255, 255]);
+        assert_eq!(c.map.data[4..8], [230, 30, 30, 255]);
+        assert_eq!(c.map.data[12], 255 - (765 * 255 / 1020) as u8);
+        assert_eq!(coverage(&image, 299.0).over_pixels, 2);
+        assert_eq!(coverage(&image, 400.0).over_pixels, 0);
+    }
+
+    #[test]
+    fn the_ink_view_shows_the_chosen_inks() {
+        let image = inks(1, 1, &[255, 0, 0, 102]);
+        let px = |on: [bool; 4]| ink_view(&image, &on).data[..3].to_vec();
+        assert_eq!(px([true, false, false, false]), [0, 0, 0], "one ink shows as gray");
+        assert_eq!(px([false, false, false, true]), [153, 153, 153]);
+        assert_eq!(px([true, true, true, false]), [0, 255, 255]);
+        assert_eq!(px([false; 4]), [255, 255, 255]);
+        assert_eq!(px([true; 4]), [0, 153, 153]);
+    }
+}
