@@ -17,7 +17,7 @@ use crate::studio5::{Area, AreaState};
 /// A document with a white background and a red box that a test can move.
 fn session(w: u32, h: u32) -> (StudioSession, u32) {
     let mut s = StudioSession::new_blank("Test", w, h, Rgba8::white());
-    let mut l = Layer::new_raster(0, b"Box", 4.min(w), 4.min(h), Rgba8::new(200, 10, 20, 255));
+    let mut l = Layer::new_raster(0, b"Box", w.min(4), h.min(4), Rgba8::new(200, 10, 20, 255));
     l.has_pixels = true;
     let i = s.doc.add_layer(l);
     s.doc.active_layer = i;
