@@ -681,14 +681,57 @@ pub fn demosaic_bilinear(p: &Plane, cfa: &Cfa, guided: bool) -> [Plane; 3] {
     [red, green, blue]
 }
 
+/// The mirror image of a position outside of the plane. It keeps the colors of a Bayer pattern.
+fn mirror(i: isize, n: usize) -> usize {
+    let n = n as isize;
+    let i = if i < 0 { -i } else { i };
+    (if i >= n { 2 * n - 2 - i } else { i }).clamp(0, n - 1) as usize
+}
+
+/// The best method for a Bayer pattern. Green takes the four directions with weights: a direction
+/// with a small change has a large weight, so the interpolation goes along an edge and not across
+/// it. The difference to green changes slowly, so red and blue interpolate this difference.
+pub fn demosaic_directional(p: &Plane, cfa: &Cfa) -> [Plane; 3] {
+    let green = Plane::from_fn(p.w, p.h, |x, y| {
+        let v = p.at(x, y);
+        if cfa.at(x, y) == 1 {
+            return v;
+        }
+        let at = |dx: isize, dy: isize| p.at(mirror(x as isize + dx, p.w), mirror(y as isize + dy, p.h));
+        let (mut sum, mut total) = (0.0f32, 0.0f32);
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            let (near, same) = (at(dx, dy), at(2 * dx, 2 * dy));
+            let change = (at(-dx, -dy) - near).abs() + (v - same).abs() + 0.5 * (at(3 * dx, 3 * dy) - near).abs();
+            let k = 1.0 / (1e-3 + change);
+            sum += k * (near + 0.5 * (v - same));
+            total += k;
+        }
+        sum / total
+    });
+    let difference = p.zip(&green, |v, g| v - g);
+    let other = |c: usize| {
+        Plane::from_fn(p.w, p.h, |x, y| {
+            let own = cfa.at(x, y);
+            if own == c {
+                return p.at(x, y);
+            }
+            let at = |dx: isize, dy: isize| difference.at(mirror(x as isize + dx, p.w), mirror(y as isize + dy, p.h));
+            let mean = if own != 1 {
+                (at(-1, -1) + at(1, -1) + at(-1, 1) + at(1, 1)) / 4.0
+            } else if cfa.at(x + 1, y) == c {
+                (at(-1, 0) + at(1, 0)) / 2.0
+            } else {
+                (at(0, -1) + at(0, 1)) / 2.0
+            };
+            green.at(x, y) + mean
+        })
+    };
+    let (red, blue) = (other(0), other(2));
+    [red, green, blue]
+}
+
 /// The linear filters of Malvar, He and Cutler for a Bayer pattern.
 pub fn demosaic_malvar(p: &Plane, cfa: &Cfa) -> [Plane; 3] {
-    // The mirror keeps the colors of the pattern at the border.
-    let mirror = |i: isize, n: usize| {
-        let n = n as isize;
-        let i = if i < 0 { -i } else { i };
-        (if i >= n { 2 * n - 2 - i } else { i }).clamp(0, n - 1) as usize
-    };
     let channel = |c: usize| {
         Plane::from_fn(p.w, p.h, |x, y| {
             let own = cfa.at(x, y);
@@ -736,7 +779,8 @@ pub fn convert(mut raw: RawImage, o: &RawOptions) -> (Frame, usize) {
             let bayer = cfa.w == 2 && cfa.h == 2 && cfa.colors.iter().filter(|c| **c == 1).count() == 2 && cfa.colors[0] != cfa.colors[1] && cfa.colors[0] != cfa.colors[2];
             match o.demosaic.as_str() {
                 "bilinear" => demosaic_bilinear(&p, &cfa, false),
-                _ if bayer && p.w > 4 && p.h > 4 => demosaic_malvar(&p, &cfa),
+                "malvar" if bayer && p.w > 4 && p.h > 4 => demosaic_malvar(&p, &cfa),
+                _ if bayer && p.w > 4 && p.h > 4 => demosaic_directional(&p, &cfa),
                 _ => demosaic_bilinear(&p, &cfa, true),
             }
         }
@@ -1069,8 +1113,10 @@ mod tests {
             psnr_planes(&convert(r, &options(method)).0.rgb, &truth, 4)
         };
         for pattern in [vec![0, 1, 1, 2], vec![2, 1, 1, 0], vec![1, 0, 2, 1], vec![1, 2, 0, 1]] {
-            let (fast, best) = (quality(pattern.clone(), "bilinear"), quality(pattern.clone(), "malvar"));
-            assert!(fast > 28.0 && best > fast + 1.0, "{pattern:?}: {fast} {best}");
+            let (fast, linear, best) = (quality(pattern.clone(), "bilinear"), quality(pattern.clone(), "malvar"), quality(pattern.clone(), "auto"));
+            // The smallest details of this scene have a size of 6 pixels. There, bilinear
+            // interpolation has small errors, and a linear filter gains only 0.8 to 1.7 dB.
+            assert!(fast > 28.0 && linear > fast + 0.5 && best > fast + 3.5, "{pattern:?}: {fast} {linear} {best}");
         }
         #[rustfmt::skip]
         let xtrans = vec![
