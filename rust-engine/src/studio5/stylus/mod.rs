@@ -1,5 +1,10 @@
 //! Pen telemetry and the brush engine.
 
+pub mod curve;
+pub mod pen;
+pub mod symmetry;
+pub mod util;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
