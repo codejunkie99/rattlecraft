@@ -751,3 +751,9 @@ fn shaper_sum(product: &[[f32; 4]], c: [u8; 4]) -> [f32; 4] {
     let (r, g, b) = (&product[c[0] as usize], &product[256 + c[1] as usize], &product[512 + c[2] as usize]);
     std::array::from_fn(|i| r[i] + g[i] + b[i])
 }
+
+/// The gray value that the 8-bit functions use, for tests in other modules.
+#[cfg(test)]
+pub(super) fn tests_gray(p: &[u8]) -> u8 {
+    gray_u8(p, true)[0]
+}
