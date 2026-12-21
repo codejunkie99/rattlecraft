@@ -361,7 +361,7 @@ impl AreaState for State {
         for c in chunks.iter().filter(|c| c.name == "gradients.json") {
             let map: serde_json::Map<String, Value> = serde_json::from_slice(&c.data).map_err(|e| format!("The gradient layers in the project file are damaged: {e}"))?;
             for (id, params) in map {
-                let id = id.parse().map_err(|_| format!("The gradient layers in the project file have a wrong layer id: {id}"))?;
+                let id = id.parse::<u32>().map_err(|_| format!("The gradient layers in the project file have a wrong layer id: {id}"))?;
                 self.live_gradients.insert(id, LiveGradient::from_params(&params)?);
             }
         }

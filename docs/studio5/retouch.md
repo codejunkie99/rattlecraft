@@ -112,7 +112,7 @@ Checks in the last run that passed:
 - The Paint Bucket fills exactly the connected region.
 - A stroke in one part or in many parts gives the same pixels. Undo restores the layer. Zero-size and outside points change nothing.
 
-No independent check with an external program was done for the commands.
+The constants of the paint model in `mixer.rs` were read by a NumPy script in double precision. It gives (105.9, 157.1, 76.2) for equal parts of (30, 60, 200) and (250, 220, 40). The tests use this value. No other independent check with an external program was done.
 
 ## Performance
 
