@@ -117,8 +117,9 @@ impl StudioSession {
         });
     }
 
+    /// The color at a position, with all styles, masks and fills that the canvas shows.
     pub fn sample_color(&self, x: u32, y: u32) -> Rgba8 {
-        self.composite_rgba().get_pixel(x, y)
+        self.composite_output().get_pixel(x, y)
     }
 
     pub fn quick_select_at(&mut self, x: i32, y: i32, radius: u32, tol: u8, add: bool) {

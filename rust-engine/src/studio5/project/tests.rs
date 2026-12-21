@@ -108,6 +108,8 @@ fn undo_restores_the_document_and_all_sidecar_data() {
     s.timeline.frames[1].duration_ms = 5;
     s.web_slices.clear();
     s.data_sets.clear();
+    // Each command ends with this call. It brings the pixels into the new color mode.
+    s.update_areas();
     let after = copy_of(&s);
     assert_eq!(before.change_in(&s), Change::Document);
     assert!(s.undo());

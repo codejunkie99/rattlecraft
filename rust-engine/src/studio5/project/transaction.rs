@@ -17,7 +17,7 @@ use super::history::{HistoryEntry, NamedSnapshot};
 use super::snapshot::{Change, Snapshot, same_area_state};
 use super::wire::View;
 use crate::rt_core::color::Rgba8;
-use crate::session::{RecordedAction, StudioSession, command_catalog};
+use crate::session::{StudioSession, command_catalog};
 use crate::studio5;
 
 /// The largest number of commands that run inside each other. An action that plays itself
@@ -130,7 +130,13 @@ impl Rollback {
 /// The state before a dialog opened, and the last command that the dialog showed.
 pub struct Preview {
     start: Rollback,
-    applied: Option<(String, Value)>,
+    applied: Option<Applied>,
+}
+
+struct Applied {
+    id: String,
+    params: Value,
+    result: Value,
 }
 
 /// The name of a command in the history: the menu label without the dots.
@@ -148,11 +154,6 @@ fn is_view_command(id: &str) -> bool {
 
 fn is_history_command(id: &str) -> bool {
     id.starts_with("history.") || matches!(id, "edit.undo" | "edit.redo" | "edit.toggleLastState")
-}
-
-/// An action must not repeat history commands, and it must not contain itself.
-fn is_recordable(id: &str) -> bool {
-    !id.starts_with("actions.") && !is_history_command(id)
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
@@ -231,6 +232,9 @@ fn commit(s: &mut StudioSession, label: &str, merge: Option<String>, area: Optio
             },
             _ => false,
         };
+    if changed {
+        s.update_areas();
+    }
     match (changed, p.base) {
         (true, Some(base)) => {
             s.dirty = !p.clean;
@@ -273,9 +277,39 @@ impl StudioSession {
             let view = start.view;
             drop(start);
             commit(self, &step_label(id), merge, studio5::area_of(id).map(|a| a.name()), view);
-            self.record_action(id, params);
+            let result = Ok(result);
+            // An action must not go back in the history of another document.
+            if !is_history_command(id) {
+                studio5::automate::record(self, id, params, &result);
+            }
+            return result;
         }
         Ok(result)
+    }
+
+    /// Brings the data that areas keep next to the layers up to date after a change of the
+    /// document. Undo, redo and open also call this function. A command that changed nothing
+    /// does not, because the work costs time in a document with more than 8 bits.
+    pub(super) fn update_areas(&mut self) {
+        // The deep area can follow an old undo step with its own copy of the mode. The history
+        // of the session already restored the correct mode, so this mode stays.
+        let (color, depth, palette) = (self.color_mode, self.bit_depth, self.indexed_palette.clone());
+        // An error means that a color profile cannot convert the pixels. The 8-bit pixels of the
+        // command are correct, and the next change tries again, so the command does not fail.
+        let _ = studio5::deep::sync(self);
+        if (self.color_mode, self.bit_depth) != (color, depth) {
+            (self.color_mode, self.bit_depth, self.indexed_palette) = (color, depth, palette);
+            let _ = studio5::deep::sync(self);
+        }
+        // This draws all vector masks, so it runs only for a deleted layer or a missing mask.
+        let gone = |id: &u32| self.doc.find_layer_index(*id).is_none();
+        let vector = &self.v5.vector;
+        let stale = vector.shapes.keys().any(gone)
+            || vector.masks.keys().any(|id| gone(id) || !self.vector_masks.contains_key(id))
+            || self.vector_masks.keys().any(gone);
+        if stale {
+            studio5::vector::refresh(self);
+        }
     }
 
     /// Runs `f` as one undo step with the name `label`. When `f` returns an error, the document
@@ -335,17 +369,6 @@ impl StudioSession {
             Some(result) => result,
             None => self.dispatch_base(id, params),
         }
-    }
-
-    fn record_action(&mut self, id: &str, params: &Value) {
-        if !self.recording || !is_recordable(id) {
-            return;
-        }
-        let step = RecordedAction { id: id.into(), params: params.clone(), enabled: true };
-        if let Some(action) = self.action_sets.get_mut(self.active_action_idx) {
-            action.steps.push(step.clone());
-        }
-        self.recorded_actions.push(step);
     }
 
     /// Marks the undo step of the running command.
@@ -415,14 +438,18 @@ impl StudioSession {
             return Err("No preview is open. Call begin_preview first.".into());
         };
         p.start.restore(self);
-        let result = attempt(self, &p.start, |s| s.execute(id, params));
+        let result = attempt(self, &p.start, |s| {
+            let result = s.execute(id, params)?;
+            s.update_areas();
+            Ok(result)
+        });
         self.history.pending = None;
         // Undo and other history commands also run in a preview, but they must not change the
         // history of the document.
         p.start.restore_history(self);
         self.dirty = p.start.dirty;
         self.history.bump_revision();
-        p.applied = result.is_ok().then(|| (id.to_string(), params.clone()));
+        p.applied = result.as_ref().ok().map(|r| Applied { id: id.to_string(), params: params.clone(), result: r.clone() });
         self.history.preview = Some(p);
         result
     }
@@ -438,7 +465,7 @@ impl StudioSession {
     pub fn commit_preview(&mut self, label: &str) -> bool {
         let Some(p) = self.history.preview.take() else { return false };
         let Preview { start, applied } = *p;
-        let Some((id, params)) = applied else {
+        let Some(Applied { id, params, result }) = applied else {
             start.restore(self);
             self.history.bump_revision();
             return false;
@@ -449,7 +476,9 @@ impl StudioSession {
         self.dirty = true;
         let label = if label.trim().is_empty() { step_label(&id) } else { label.to_string() };
         self.push_entry(label, state, None);
-        self.record_action(&id, &params);
+        if !is_history_command(&id) {
+            studio5::automate::record(self, &id, &params, &Ok(result));
+        }
         true
     }
 

@@ -160,7 +160,7 @@ impl StudioSession {
 
         // Layer 8: Subtitle Type Layer
         let sub_spec = TypeLayerSpec {
-            text: "Pure Rattle core · 100 AnTT proofs · Native Rune GPU".into(),
+            text: "Pure Rattle core · 236 AnTT theorems · Native Rune GPU".into(),
             font: TypeFont::JetBrainsMono,
             size_px: 13.5,
             color: Rgba8::new(125, 211, 252, 235),
