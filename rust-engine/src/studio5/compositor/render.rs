@@ -797,8 +797,8 @@ fn blend_if(ranges: &[BlendRange; 4], this: &Buf, under: &Buf, hdr: bool) -> Vec
         .collect()
 }
 
-/// Draws the tiles of a region and gives each one to `sink`.
-fn draw(session: &StudioSession, doc: &Document, region: Rect, deep: bool, mut sink: impl FnMut(Rect, &Item)) {
+/// Draws the tiles of a region and gives each band of tiles to `sink`.
+fn draw(session: &StudioSession, doc: &Document, region: Rect, deep: bool, mut sink: impl FnMut(&[(Rect, &Item)])) {
     let scene = Scene::new(session, doc, region);
     let cache = &session.v5.compositor.cache;
     let r = Renderer { scene: &scene, cache };
@@ -844,12 +844,30 @@ fn draw(session: &StudioSession, doc: &Document, region: Rect, deep: bool, mut s
                 *item = Some(new);
             });
         }
-        for (t, item) in tiles.iter().zip(&items) {
-            if let Some(item) = item {
-                sink(tile_rect(t.0, t.1), item);
-            }
-        }
+        let done: Vec<(Rect, &Item)> = tiles.iter().zip(&items).filter_map(|(t, i)| Some((tile_rect(t.0, t.1), i.as_ref()?))).collect();
+        sink(&done);
     }
+}
+
+/// Writes a band of tiles into the image of a region, with parallel rows. `write` gets a tile,
+/// the index of the first pixel in the tile, and the part of the image row for its pixels.
+fn store_band<T: Send>(out: &mut [T], region: Rect, tiles: &[(Rect, &Item)], write: impl Fn(&Item, usize, &mut [T]) + Sync) {
+    let y0 = tiles.iter().map(|(t, _)| t.y0).min().unwrap_or(0).max(region.y0);
+    let y1 = tiles.iter().map(|(t, _)| t.y1).max().unwrap_or(0).min(region.y1);
+    if y0 >= y1 {
+        return;
+    }
+    let line = region.w() * 4;
+    let band = &mut out[(y0 - region.y0) as usize * line..(y1 - region.y0) as usize * line];
+    band.par_chunks_mut(line).with_min_len(16).enumerate().for_each(|(i, row)| {
+        let y = y0 + i as i32;
+        for (tile, item) in tiles.iter().filter(|(t, _)| t.y0 <= y && y < t.y1) {
+            let c = tile.intersect(&region);
+            let s = (y - tile.y0) as usize * W + (c.x0 - tile.x0) as usize;
+            let d = (c.x0 - region.x0) as usize * 4;
+            write(item, s, &mut row[d..d + c.w() * 4]);
+        }
+    });
 }
 
 fn document_rect(doc: &Document) -> Rect {
@@ -861,15 +879,12 @@ fn document_rect(doc: &Document) -> Rect {
 pub fn surface(session: &StudioSession, doc: &Document, region: Rect) -> Surface {
     let region = region.intersect(&document_rect(doc));
     let mut out = Surface::blank(region.w().max(1) as u32, region.h().max(1) as u32);
-    let w = region.w();
-    draw(session, doc, region, false, |tile, item| {
-        let Item::Bytes(px) = item else { return };
-        let c = tile.intersect(&region);
-        for y in c.y0..c.y1 {
-            let s = ((y - tile.y0) as usize * W + (c.x0 - tile.x0) as usize) * 4;
-            let d = ((y - region.y0) as usize * w + (c.x0 - region.x0) as usize) * 4;
-            out.data[d..d + c.w() * 4].copy_from_slice(&px[s..s + c.w() * 4]);
-        }
+    draw(session, doc, region, false, |tiles| {
+        store_band(&mut out.data, region, tiles, |item, s, row| {
+            if let Item::Bytes(px) = item {
+                row.copy_from_slice(&px[s * 4..s * 4 + row.len()]);
+            }
+        });
     });
     out
 }
@@ -878,22 +893,18 @@ pub fn surface(session: &StudioSession, doc: &Document, region: Rect) -> Surface
 /// document are linear light, and values above 1 stay.
 pub fn deep(session: &StudioSession, doc: &Document) -> DeepBuffer {
     let region = document_rect(doc);
-    let w = region.w();
     let mut out = vec![0f32; region.area() * 4];
-    draw(session, doc, region, true, |tile, item| {
-        let Item::Buf(b) = item else { return };
-        let c = tile.intersect(&region);
-        for y in c.y0..c.y1 {
-            let s = (y - tile.y0) as usize * W + (c.x0 - tile.x0) as usize;
-            let d = ((y - region.y0) as usize * w + (c.x0 - region.x0) as usize) * 4;
-            for (i, p) in out[d..d + c.w() * 4].as_chunks_mut::<4>().0.iter_mut().enumerate() {
+    draw(session, doc, region, true, |tiles| {
+        store_band(&mut out, region, tiles, |item, s, row| {
+            let Item::Buf(b) = item else { return };
+            for (i, p) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let a = b.a[s + i];
                 if a > 0.0 {
                     let k = 1.0 / a;
                     *p = [b.r[s + i] * k, b.g[s + i] * k, b.b[s + i] * k, mn(a, 1.0)];
                 }
             }
-        }
+        });
     });
     DeepBuffer { w: doc.w, h: doc.h, rgba: Arc::new(out) }
 }
