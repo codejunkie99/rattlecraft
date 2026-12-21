@@ -1,0 +1,618 @@
+# Values of the definitions in verification/src. tools/check_proofs.py --write-vectors writes this file.
+# definition <tab> arguments <tab> result
+# definition <tab> table limit/step ... <tab> number of values <tab> hash of all values in order
+Geom.TILE_SIZE		256
+Geom.min_n	0 0	0
+Geom.min_n	0 1	0
+Geom.min_n	1 2	1
+Geom.min_n	1 2147483647	1
+Geom.min_n	1 4294967294	1
+Geom.min_n	1 4294967295	1
+Geom.min_n	2 1	1
+Geom.min_n	2 4294967294	2
+Geom.min_n	74716087 2639168801	74716087
+Geom.min_n	749505377 777479748	749505377
+Geom.min_n	912978111 3726379886	912978111
+Geom.min_n	1062376428 1791513666	1062376428
+Geom.min_n	1963644699 1281041414	1281041414
+Geom.min_n	2102078233 1565746822	1565746822
+Geom.min_n	2147483647 2147483647	2147483647
+Geom.min_n	2147483647 4294967295	2147483647
+Geom.min_n	2704143812 997932980	997932980
+Geom.min_n	2764826180 2008002130	2008002130
+Geom.min_n	3599503363 1233200557	1233200557
+Geom.min_n	3620849843 645479594	645479594
+Geom.min_n	3820263508 1638338170	1638338170
+Geom.min_n	4037373783 891096826	891096826
+Geom.min_n	4205875374 585580557	585580557
+Geom.min_n	4294967295 4294967295	4294967295
+Geom.max_n	0 4294967295	4294967295
+Geom.max_n	1 4294967295	4294967295
+Geom.max_n	2 2	2
+Geom.max_n	2 2147483647	2147483647
+Geom.max_n	2 4294967295	4294967295
+Geom.max_n	293158662 2652243218	2652243218
+Geom.max_n	717043174 8421041	717043174
+Geom.max_n	1040995933 486373322	1040995933
+Geom.max_n	1325996980 3827737672	3827737672
+Geom.max_n	1656040337 1039878008	1656040337
+Geom.max_n	2021070851 3363367143	3363367143
+Geom.max_n	2037023784 1843258897	2037023784
+Geom.max_n	2147483647 4294967294	4294967294
+Geom.max_n	2147483647 4294967295	4294967295
+Geom.max_n	2593734210 2208972224	2593734210
+Geom.max_n	2904950071 3592773070	3592773070
+Geom.max_n	3171069245 3282333918	3282333918
+Geom.max_n	3209021466 303827671	3209021466
+Geom.max_n	4262950227 2598167752	4262950227
+Geom.max_n	4294967294 0	4294967294
+Geom.max_n	4294967294 2	4294967294
+Geom.max_n	4294967294 4294967295	4294967295
+Geom.max_n	4294967295 0	4294967295
+Geom.max_n	4294967295 4294967295	4294967295
+Geom.clamp_n	0 0 1	0
+Geom.clamp_n	0 4294967294 2147483647	4294967294
+Geom.clamp_n	0 4294967294 4294967295	4294967294
+Geom.clamp_n	1 0 2147483647	1
+Geom.clamp_n	1 2147483647 4294967294	2147483647
+Geom.clamp_n	2 2 4294967295	2
+Geom.clamp_n	504966920 855031727 206684854	855031727
+Geom.clamp_n	898861870 3509824765 1620644501	3509824765
+Geom.clamp_n	1127703891 2525170587 797691564	2525170587
+Geom.clamp_n	1640355426 101636610 2048804835	1640355426
+Geom.clamp_n	2147483647 2 2	2
+Geom.clamp_n	2147483647 2147483647 2147483647	2147483647
+Geom.clamp_n	2194140834 892903106 3141093817	2194140834
+Geom.clamp_n	2761284739 3302838066 2917888982	3302838066
+Geom.clamp_n	3063082314 1480311845 746956435	1480311845
+Geom.clamp_n	3101652447 2205247577 2669410444	2669410444
+Geom.clamp_n	3212771601 1342451722 3095186826	3095186826
+Geom.clamp_n	3498991839 667850471 540248158	667850471
+Geom.clamp_n	3502810651 2219506751 3016186834	3016186834
+Geom.clamp_n	3886455101 2212474127 2389255222	2389255222
+Geom.clamp_n	4294967294 1 0	1
+Geom.clamp_n	4294967294 1 4294967295	4294967294
+Geom.clamp_n	4294967295 0 4294967295	4294967295
+Geom.clamp_n	4294967295 1 4294967294	4294967294
+Color.lerp_u8	0 1 127	0
+Color.lerp_u8	0 127 1	0
+Color.lerp_u8	0 255 254	254
+Color.lerp_u8	32 69 171	57
+Color.lerp_u8	45 36 252	36
+Color.lerp_u8	66 64 199	64
+Color.lerp_u8	85 249 95	146
+Color.lerp_u8	88 69 246	70
+Color.lerp_u8	99 20 4	98
+Color.lerp_u8	107 85 99	98
+Color.lerp_u8	111 230 86	151
+Color.lerp_u8	119 200 129	160
+Color.lerp_u8	126 2 126	65
+Color.lerp_u8	126 255 0	126
+Color.lerp_u8	127 1 1	127
+Color.lerp_u8	128 128 254	128
+Color.lerp_u8	225 70 101	164
+Color.lerp_u8	227 114 112	177
+Color.lerp_u8	254 2 127	128
+Color.lerp_u8	254 41 118	155
+Color.lerp_u8	254 127 254	127
+Color.lerp_u8	254 254 128	254
+Color.lerp_u8	255 2 128	128
+Color.lerp_u8	255 127 127	191
+Color.lerp_u8	table 255/1 255/5 255/5	692224	16344212657992114677
+Color.luma_u8	0 97 84	66
+Color.luma_u8	1 0 28	3
+Color.luma_u8	1 30 149	35
+Color.luma_u8	2 28 254	46
+Color.luma_u8	9 109 142	83
+Color.luma_u8	24 171 197	130
+Color.luma_u8	27 164 49	110
+Color.luma_u8	28 29 127	40
+Color.luma_u8	74 166 178	140
+Color.luma_u8	77 151 28	115
+Color.luma_u8	100 177 43	139
+Color.luma_u8	123 195 106	163
+Color.luma_u8	129 77 129	99
+Color.luma_u8	134 183 2	148
+Color.luma_u8	150 2 151	63
+Color.luma_u8	150 128 151	137
+Color.luma_u8	151 1 29	49
+Color.luma_u8	151 1 77	55
+Color.luma_u8	151 254 255	223
+Color.luma_u8	165 230 20	187
+Color.luma_u8	166 146 40	140
+Color.luma_u8	212 235 120	215
+Color.luma_u8	231 116 56	144
+Color.luma_u8	255 128 78	161
+Color.luma_u8	table 255/5 255/5 255/5	140608	15213646772796690331
+Color.blend_multiply	1 1	0
+Color.blend_multiply	2 126	1
+Color.blend_multiply	2 127	1
+Color.blend_multiply	2 128	1
+Color.blend_multiply	31 62	8
+Color.blend_multiply	40 197	31
+Color.blend_multiply	49 128	25
+Color.blend_multiply	89 39	14
+Color.blend_multiply	90 155	55
+Color.blend_multiply	94 239	88
+Color.blend_multiply	126 1	0
+Color.blend_multiply	127 126	63
+Color.blend_multiply	128 0	0
+Color.blend_multiply	128 126	63
+Color.blend_multiply	137 56	30
+Color.blend_multiply	172 226	152
+Color.blend_multiply	189 55	41
+Color.blend_multiply	203 248	197
+Color.blend_multiply	234 83	76
+Color.blend_multiply	241 66	62
+Color.blend_multiply	241 236	223
+Color.blend_multiply	254 126	126
+Color.blend_multiply	255 128	128
+Color.blend_multiply	255 255	255
+Color.blend_multiply	table 255/1 255/1	65536	2071826732168628363
+Color.blend_screen	0 1	1
+Color.blend_screen	1 0	1
+Color.blend_screen	1 1	2
+Color.blend_screen	1 127	128
+Color.blend_screen	1 128	128
+Color.blend_screen	2 254	254
+Color.blend_screen	2 255	255
+Color.blend_screen	7 250	250
+Color.blend_screen	39 81	108
+Color.blend_screen	52 67	105
+Color.blend_screen	54 164	183
+Color.blend_screen	58 104	138
+Color.blend_screen	74 110	152
+Color.blend_screen	126 2	127
+Color.blend_screen	126 127	190
+Color.blend_screen	127 0	127
+Color.blend_screen	128 1	128
+Color.blend_screen	128 242	249
+Color.blend_screen	156 40	172
+Color.blend_screen	167 242	251
+Color.blend_screen	190 74	209
+Color.blend_screen	208 85	224
+Color.blend_screen	228 222	252
+Color.blend_screen	255 127	255
+Color.blend_screen	table 255/1 255/1	65536	2671416569332877227
+Color.blend_diff	0 0	0
+Color.blend_diff	0 254	254
+Color.blend_diff	1 0	1
+Color.blend_diff	1 1	0
+Color.blend_diff	1 2	1
+Color.blend_diff	1 255	254
+Color.blend_diff	2 127	125
+Color.blend_diff	5 35	30
+Color.blend_diff	24 96	72
+Color.blend_diff	29 180	151
+Color.blend_diff	73 119	46
+Color.blend_diff	94 4	90
+Color.blend_diff	127 0	127
+Color.blend_diff	127 2	125
+Color.blend_diff	127 254	127
+Color.blend_diff	139 138	1
+Color.blend_diff	142 22	120
+Color.blend_diff	206 231	25
+Color.blend_diff	222 193	29
+Color.blend_diff	229 47	182
+Color.blend_diff	233 79	154
+Color.blend_diff	246 140	106
+Color.blend_diff	253 165	88
+Color.blend_diff	254 254	0
+Color.blend_diff	table 255/1 255/1	65536	9249221418697277989
+Color.blend_linear_dodge	1 1	2
+Color.blend_linear_dodge	1 127	128
+Color.blend_linear_dodge	1 254	255
+Color.blend_linear_dodge	2 127	129
+Color.blend_linear_dodge	21 79	100
+Color.blend_linear_dodge	32 186	218
+Color.blend_linear_dodge	50 30	80
+Color.blend_linear_dodge	58 147	205
+Color.blend_linear_dodge	89 89	178
+Color.blend_linear_dodge	103 158	255
+Color.blend_linear_dodge	127 0	127
+Color.blend_linear_dodge	127 254	255
+Color.blend_linear_dodge	127 255	255
+Color.blend_linear_dodge	144 130	255
+Color.blend_linear_dodge	161 218	255
+Color.blend_linear_dodge	172 235	255
+Color.blend_linear_dodge	187 36	223
+Color.blend_linear_dodge	188 121	255
+Color.blend_linear_dodge	202 145	255
+Color.blend_linear_dodge	231 148	255
+Color.blend_linear_dodge	252 50	255
+Color.blend_linear_dodge	254 255	255
+Color.blend_linear_dodge	255 2	255
+Color.blend_linear_dodge	255 254	255
+Color.blend_linear_dodge	table 255/1 255/1	65536	6063861587309117349
+Color.blend_linear_burn	0 127	0
+Color.blend_linear_burn	1 2	0
+Color.blend_linear_burn	1 254	0
+Color.blend_linear_burn	2 0	0
+Color.blend_linear_burn	2 2	0
+Color.blend_linear_burn	2 65	0
+Color.blend_linear_burn	59 121	0
+Color.blend_linear_burn	68 219	32
+Color.blend_linear_burn	89 42	0
+Color.blend_linear_burn	109 194	48
+Color.blend_linear_burn	127 1	0
+Color.blend_linear_burn	129 180	54
+Color.blend_linear_burn	174 236	155
+Color.blend_linear_burn	178 137	60
+Color.blend_linear_burn	194 169	108
+Color.blend_linear_burn	195 129	69
+Color.blend_linear_burn	213 66	24
+Color.blend_linear_burn	220 102	67
+Color.blend_linear_burn	234 223	202
+Color.blend_linear_burn	254 1	0
+Color.blend_linear_burn	254 125	124
+Color.blend_linear_burn	255 0	0
+Color.blend_linear_burn	255 2	2
+Color.blend_linear_burn	255 254	254
+Color.blend_linear_burn	table 255/1 255/1	65536	14707323055171213477
+Color.blend_negation	0 1	254
+Color.blend_negation	0 255	0
+Color.blend_negation	1 0	254
+Color.blend_negation	1 254	2
+Color.blend_negation	2 1	254
+Color.blend_negation	2 2	255
+Color.blend_negation	2 127	130
+Color.blend_negation	2 254	3
+Color.blend_negation	31 73	213
+Color.blend_negation	48 121	182
+Color.blend_negation	86 181	160
+Color.blend_negation	92 142	205
+Color.blend_negation	127 0	128
+Color.blend_negation	127 1	129
+Color.blend_negation	127 2	130
+Color.blend_negation	146 10	119
+Color.blend_negation	177 245	187
+Color.blend_negation	192 209	238
+Color.blend_negation	193 85	147
+Color.blend_negation	199 162	218
+Color.blend_negation	210 226	239
+Color.blend_negation	221 198	232
+Color.blend_negation	234 2	23
+Color.blend_negation	254 255	254
+Color.blend_negation	table 255/1 255/1	65536	3164907273993976613
+Raster.MAX_DIM		16384
+Raster.rgba_index	1 16382 3	65540
+Raster.rgba_index	2 0 2	16
+Raster.rgba_index	2 8191 3	32788
+Raster.rgba_index	2 8191 5	32804
+Raster.rgba_index	3 4 3	52
+Raster.rgba_index	3 16382 0	65528
+Raster.rgba_index	4 0 3	48
+Raster.rgba_index	4 16382 0	65528
+Raster.rgba_index	4 16383 16382	327644
+Raster.rgba_index	5 16382 16383	393188
+Raster.rgba_index	2632 245 942	9918356
+Raster.rgba_index	4550 950 14054	255786600
+Raster.rgba_index	4576 6739 7688	140748108
+Raster.rgba_index	4700 7487 7198	135352348
+Raster.rgba_index	5174 6649 10382	214892468
+Raster.rgba_index	5692 7923 15083	343441436
+Raster.rgba_index	5813 3093 4967	115505056
+Raster.rgba_index	6730 14388 5519	148629032
+Raster.rgba_index	8055 12365 14725	474488960
+Raster.rgba_index	8536 16273 13920	475349572
+Raster.rgba_index	10098 276 5819	235042152
+Raster.rgba_index	15422 2521 5652	348670660
+Raster.rgba_index	16383 1 2	131068
+Raster.rgba_index	16384 4 8191	536805392
+Algo.clamp_u8	0	0
+Algo.clamp_u8	1	1
+Algo.clamp_u8	254	254
+Algo.clamp_u8	255	255
+Algo.clamp_u8	256	255
+Algo.clamp_u8	81334804	255
+Algo.clamp_u8	194219416	255
+Algo.clamp_u8	409212618	255
+Algo.clamp_u8	774460538	255
+Algo.clamp_u8	856309090	255
+Algo.clamp_u8	1011620617	255
+Algo.clamp_u8	1221608411	255
+Algo.clamp_u8	1319950196	255
+Algo.clamp_u8	1843968318	255
+Algo.clamp_u8	1942978742	255
+Algo.clamp_u8	2068498232	255
+Algo.clamp_u8	2147483647	255
+Algo.clamp_u8	2562330598	255
+Algo.clamp_u8	2650796239	255
+Algo.clamp_u8	3209141193	255
+Algo.clamp_u8	3316844199	255
+Algo.clamp_u8	3488286672	255
+Algo.clamp_u8	4294967294	255
+Algo.clamp_u8	4294967295	255
+Algo.invert_u8	0	255
+Algo.invert_u8	1	254
+Algo.invert_u8	2	253
+Algo.invert_u8	6	249
+Algo.invert_u8	34	221
+Algo.invert_u8	36	219
+Algo.invert_u8	38	217
+Algo.invert_u8	59	196
+Algo.invert_u8	76	179
+Algo.invert_u8	86	169
+Algo.invert_u8	90	165
+Algo.invert_u8	99	156
+Algo.invert_u8	120	135
+Algo.invert_u8	122	133
+Algo.invert_u8	127	128
+Algo.invert_u8	135	120
+Algo.invert_u8	145	110
+Algo.invert_u8	158	97
+Algo.invert_u8	180	75
+Algo.invert_u8	181	74
+Algo.invert_u8	185	70
+Algo.invert_u8	236	19
+Algo.invert_u8	254	1
+Algo.invert_u8	255	0
+Algo.invert_u8	table 255/1	256	189274279233742117
+Algo.threshold_u8	1 2	0
+Algo.threshold_u8	2 0	255
+Algo.threshold_u8	2 2	255
+Algo.threshold_u8	2 255	0
+Algo.threshold_u8	18 52	0
+Algo.threshold_u8	39 79	0
+Algo.threshold_u8	62 93	0
+Algo.threshold_u8	64 2	255
+Algo.threshold_u8	84 221	0
+Algo.threshold_u8	112 175	0
+Algo.threshold_u8	123 93	255
+Algo.threshold_u8	127 2	255
+Algo.threshold_u8	127 127	255
+Algo.threshold_u8	127 255	0
+Algo.threshold_u8	138 89	255
+Algo.threshold_u8	148 209	0
+Algo.threshold_u8	158 199	0
+Algo.threshold_u8	200 237	0
+Algo.threshold_u8	243 224	255
+Algo.threshold_u8	251 50	255
+Algo.threshold_u8	254 2	255
+Algo.threshold_u8	254 255	0
+Algo.threshold_u8	255 1	255
+Algo.threshold_u8	255 2	255
+Algo.threshold_u8	table 255/1 255/1	65536	17673829905054087461
+Algo.posterize_u8	1 1	0
+Algo.posterize_u8	1 127	0
+Algo.posterize_u8	1 254	0
+Algo.posterize_u8	1 255	0
+Algo.posterize_u8	2 1	0
+Algo.posterize_u8	2 3	0
+Algo.posterize_u8	2 254	1
+Algo.posterize_u8	5 153	3
+Algo.posterize_u8	7 95	5
+Algo.posterize_u8	11 75	10
+Algo.posterize_u8	21 137	20
+Algo.posterize_u8	51 153	50
+Algo.posterize_u8	67 6	51
+Algo.posterize_u8	87 77	87
+Algo.posterize_u8	90 67	88
+Algo.posterize_u8	127 3	127
+Algo.posterize_u8	166 242	165
+Algo.posterize_u8	175 138	174
+Algo.posterize_u8	192 61	191
+Algo.posterize_u8	221 230	220
+Algo.posterize_u8	231 31	229
+Algo.posterize_u8	254 1	255
+Algo.posterize_u8	255 2	255
+Algo.posterize_u8	255 3	255
+Algo.posterize_u8	table 255/1 255/1	65536	5033930754912649099
+Format.bmp_row_stride	0	0
+Format.bmp_row_stride	1	4
+Format.bmp_row_stride	2	8
+Format.bmp_row_stride	3	12
+Format.bmp_row_stride	4	12
+Format.bmp_row_stride	5	16
+Format.bmp_row_stride	12639	37920
+Format.bmp_row_stride	61197	183592
+Format.bmp_row_stride	65821	197464
+Format.bmp_row_stride	122175	366528
+Format.bmp_row_stride	220286	660860
+Format.bmp_row_stride	273034	819104
+Format.bmp_row_stride	338711	1016136
+Format.bmp_row_stride	417931	1253796
+Format.bmp_row_stride	586851	1760556
+Format.bmp_row_stride	662940	1988820
+Format.bmp_row_stride	683945	2051836
+Format.bmp_row_stride	807259	2421780
+Format.bmp_row_stride	829434	2488304
+Format.bmp_row_stride	897745	2693236
+Format.bmp_row_stride	899216	2697648
+Format.bmp_row_stride	910033	2730100
+Format.bmp_row_stride	969311	2907936
+Format.bmp_row_stride	1000000	3000000
+ProParity.solarize_u8	0 1	0
+ProParity.solarize_u8	0 255	0
+ProParity.solarize_u8	1 1	1
+ProParity.solarize_u8	2 2	2
+ProParity.solarize_u8	20 34	20
+ProParity.solarize_u8	45 113	45
+ProParity.solarize_u8	69 26	186
+ProParity.solarize_u8	91 136	91
+ProParity.solarize_u8	127 1	128
+ProParity.solarize_u8	127 254	127
+ProParity.solarize_u8	161 188	161
+ProParity.solarize_u8	180 56	75
+ProParity.solarize_u8	192 37	63
+ProParity.solarize_u8	193 160	62
+ProParity.solarize_u8	200 186	55
+ProParity.solarize_u8	218 55	37
+ProParity.solarize_u8	224 50	31
+ProParity.solarize_u8	239 154	16
+ProParity.solarize_u8	245 226	10
+ProParity.solarize_u8	254 1	1
+ProParity.solarize_u8	254 2	1
+ProParity.solarize_u8	255 1	0
+ProParity.solarize_u8	255 2	0
+ProParity.solarize_u8	255 127	0
+ProParity.solarize_u8	table 255/1 255/1	65536	6320962216650976037
+StudioV5Raster.meet_len	0 0 2 2147483646	0
+StudioV5Raster.meet_len	0 2 2147483646 2147483647	0
+StudioV5Raster.meet_len	0 1073741823 1 2147483647	1073741822
+StudioV5Raster.meet_len	2 2 2147483646 1073741823	0
+StudioV5Raster.meet_len	2 1073741823 0 1	0
+StudioV5Raster.meet_len	2 2147483647 1073741823 1	1
+StudioV5Raster.meet_len	142819812 1260152731 1761897302 184434233	0
+StudioV5Raster.meet_len	410366207 83907340 1507246563 692959602	0
+StudioV5Raster.meet_len	556905186 638435029 614658827 533575664	533575664
+StudioV5Raster.meet_len	564611137 299958183 488900180 1117449731	299958183
+StudioV5Raster.meet_len	747634045 1845093446 66833338 442241328	0
+StudioV5Raster.meet_len	925595296 855418904 227106019 1248870973	550381696
+StudioV5Raster.meet_len	1073741823 2147483647 2147483647 2147483646	1073741823
+StudioV5Raster.meet_len	1078407390 399087998 1720420474 2022379586	0
+StudioV5Raster.meet_len	1325586702 1225783080 798254221 2128894950	1225783080
+StudioV5Raster.meet_len	1573281292 612884299 1751271056 1038911763	434894535
+StudioV5Raster.meet_len	1676621818 685863560 664375943 377098435	0
+StudioV5Raster.meet_len	1978845340 1884301672 1022604012 988374671	32133343
+StudioV5Raster.meet_len	2022645944 54038491 1133812765 498091079	0
+StudioV5Raster.meet_len	2147483646 1 0 2147483647	1
+StudioV5Raster.meet_len	2147483646 2147483647 1073741823 2147483647	1073741824
+StudioV5Raster.meet_len	2147483647 1 2147483646 1073741823	1
+StudioV5Raster.meet_len	2147483647 2 1 2	0
+StudioV5Raster.meet_len	2147483647 1073741823 0 0	0
+StudioV5Color.mix_color	0 2 255 254 1	0
+StudioV5Color.mix_color	0 254 0 1 254	254
+StudioV5Color.mix_color	1 1 1 254 1	1
+StudioV5Color.mix_color	3 2 1 1 127	3
+StudioV5Color.mix_color	3 3 255 3 127	3
+StudioV5Color.mix_color	20 206 192 239 187	164
+StudioV5Color.mix_color	48 111 148 0 208	48
+StudioV5Color.mix_color	52 109 240 117 160	78
+StudioV5Color.mix_color	101 99 141 79 211	100
+StudioV5Color.mix_color	127 0 254 255 127	64
+StudioV5Color.mix_color	127 1 1 127 0	127
+StudioV5Color.mix_color	148 148 137 42 47	148
+StudioV5Color.mix_color	153 220 30 16 36	158
+StudioV5Color.mix_color	156 57 6 244 114	60
+StudioV5Color.mix_color	168 250 38 169 55	213
+StudioV5Color.mix_color	176 101 187 95 143	146
+StudioV5Color.mix_color	181 247 235 196 32	188
+StudioV5Color.mix_color	185 243 178 23 95	189
+StudioV5Color.mix_color	232 27 144 75 65	201
+StudioV5Color.mix_color	254 0 2 127 1	203
+StudioV5Color.mix_color	254 127 0 2 254	127
+StudioV5Color.mix_color	255 1 127 254 255	1
+StudioV5Color.mix_color	255 3 254 254 254	4
+StudioV5Color.mix_color	table 255/51 255/51 255/51 255/51 255/15	23328	18274312847261182757
+StudioV5Color.blend_exclusion	0 0	0
+StudioV5Color.blend_exclusion	0 3	3
+StudioV5Color.blend_exclusion	0 126	126
+StudioV5Color.blend_exclusion	0 128	128
+StudioV5Color.blend_exclusion	0 254	254
+StudioV5Color.blend_exclusion	0 255	255
+StudioV5Color.blend_exclusion	2 2	4
+StudioV5Color.blend_exclusion	3 128	128
+StudioV5Color.blend_exclusion	3 255	252
+StudioV5Color.blend_exclusion	12 164	161
+StudioV5Color.blend_exclusion	13 7	19
+StudioV5Color.blend_exclusion	40 182	165
+StudioV5Color.blend_exclusion	60 68	96
+StudioV5Color.blend_exclusion	74 141	133
+StudioV5Color.blend_exclusion	93 62	110
+StudioV5Color.blend_exclusion	103 82	119
+StudioV5Color.blend_exclusion	125 86	127
+StudioV5Color.blend_exclusion	127 0	127
+StudioV5Color.blend_exclusion	128 0	128
+StudioV5Color.blend_exclusion	150 111	130
+StudioV5Color.blend_exclusion	160 76	141
+StudioV5Color.blend_exclusion	237 2	235
+StudioV5Color.blend_exclusion	254 128	127
+StudioV5Color.blend_exclusion	255 2	253
+StudioV5Color.blend_exclusion	table 255/1 255/1	65536	9573068703310804921
+StudioV5Time.df_label	0	0
+StudioV5Time.df_label	1	1
+StudioV5Time.df_label	2	2
+StudioV5Time.df_label	17	17
+StudioV5Time.df_label	1797	1797
+StudioV5Time.df_label	1798	1798
+StudioV5Time.df_label	1799	1799
+StudioV5Time.df_label	17981	17999
+StudioV5Time.df_label	17982	18000
+StudioV5Time.df_label	523900	524424
+StudioV5Time.df_label	681212	681894
+StudioV5Time.df_label	974395	975369
+StudioV5Time.df_label	1280219	1281499
+StudioV5Time.df_label	1420812	1422234
+StudioV5Time.df_label	1463034	1464498
+StudioV5Time.df_label	1489744	1491236
+StudioV5Time.df_label	1948282	1950232
+StudioV5Time.df_label	2691755	2694449
+StudioV5Time.df_label	2728445	2731177
+StudioV5Time.df_label	3148984	3152136
+StudioV5Time.df_label	4364810	4369180
+StudioV5Time.df_label	5133894	5139034
+StudioV5Time.df_label	5178815	5183999
+StudioV5Time.df_label	5178816	5184000
+StudioV5Time.df_frame	0	0
+StudioV5Time.df_frame	1	1
+StudioV5Time.df_frame	2	2
+StudioV5Time.df_frame	3	3
+StudioV5Time.df_frame	1800	1798
+StudioV5Time.df_frame	1801	1799
+StudioV5Time.df_frame	18000	17982
+StudioV5Time.df_frame	18001	17983
+StudioV5Time.df_frame	240375	240135
+StudioV5Time.df_frame	282233	281951
+StudioV5Time.df_frame	494640	494146
+StudioV5Time.df_frame	710898	710188
+StudioV5Time.df_frame	727661	726933
+StudioV5Time.df_frame	740687	739947
+StudioV5Time.df_frame	817057	816241
+StudioV5Time.df_frame	1288495	1287207
+StudioV5Time.df_frame	1295999	1294703
+StudioV5Time.df_frame	1311255	1309943
+StudioV5Time.df_frame	1625094	1623470
+StudioV5Time.df_frame	1711972	1710260
+StudioV5Time.df_frame	1964058	1962094
+StudioV5Time.df_frame	2581234	2578652
+StudioV5Time.df_frame	2581878	2579296
+StudioV5Time.df_frame	2591998	2589406
+StudioV5Time.df60_label	1	1
+StudioV5Time.df60_label	3	3
+StudioV5Time.df60_label	35	35
+StudioV5Time.df60_label	36	36
+StudioV5Time.df60_label	3596	3596
+StudioV5Time.df60_label	3597	3597
+StudioV5Time.df60_label	35963	35999
+StudioV5Time.df60_label	90649	90741
+StudioV5Time.df60_label	227370	227598
+StudioV5Time.df60_label	288444	288732
+StudioV5Time.df60_label	776427	777203
+StudioV5Time.df60_label	913149	914061
+StudioV5Time.df60_label	1257273	1258533
+StudioV5Time.df60_label	1296603	1297899
+StudioV5Time.df60_label	1306097	1307405
+StudioV5Time.df60_label	1310110	1311422
+StudioV5Time.df60_label	2589408	2592000
+StudioV5Time.df60_label	2590026	2592618
+StudioV5Time.df60_label	2928974	2931906
+StudioV5Time.df60_label	3213854	3217070
+StudioV5Time.df60_label	3655201	3658861
+StudioV5Time.df60_label	4797474	4802274
+StudioV5Time.df60_label	5178815	5183999
+StudioV5Time.df60_label	5178816	5184000
+StudioV5Time.df60_frame	0	0
+StudioV5Time.df60_frame	1	1
+StudioV5Time.df60_frame	2	2
+StudioV5Time.df60_frame	4	4
+StudioV5Time.df60_frame	5	5
+StudioV5Time.df60_frame	3601	3597
+StudioV5Time.df60_frame	36001	35965
+StudioV5Time.df60_frame	93539	93447
+StudioV5Time.df60_frame	690646	689958
+StudioV5Time.df60_frame	792110	791318
+StudioV5Time.df60_frame	1000608	999608
+StudioV5Time.df60_frame	1013912	1012900
+StudioV5Time.df60_frame	1447136	1445692
+StudioV5Time.df60_frame	1449973	1448525
+StudioV5Time.df60_frame	1666214	1664550
+StudioV5Time.df60_frame	2549359	2546807
+StudioV5Time.df60_frame	2591999	2589407
+StudioV5Time.df60_frame	2885408	2882524
+StudioV5Time.df60_frame	3346668	3343320
+StudioV5Time.df60_frame	3764854	3761090
+StudioV5Time.df60_frame	4053456	4049404
+StudioV5Time.df60_frame	4786620	4781832
+StudioV5Time.df60_frame	5183998	5178814
+StudioV5Time.df60_frame	5183999	5178815

@@ -234,24 +234,24 @@ clock_round_trip s = omega
 
 -- 21. The first two sequence numbers of an APNG file are 0 and 1.
 --@ forall : apng_fctl(0) == 0 and apng_fctl(1) == 1
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::codec::anim::Encoder::finish
 pub apng_starts_at_zero : (apng_fctl 0 ≡ 0) × (apng_fctl 1 ≡ 1)
 apng_starts_at_zero = (omega, omega)
 
 -- 22. The data chunk of a frame has the number after the control chunk.
 --@ forall k: 0 < k => apng_fdat(k) == apng_fctl(k) + 1
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::codec::anim::Encoder::finish
 pub apng_data_follows_control : (k : ℕ) → 0 < k → apng_fdat k ≡ apng_fctl k + 1
 apng_data_follows_control k h = omega h
 
 -- 23. The control chunk of the next frame has the number after the data chunk.
 --@ forall k: apng_fctl(k + 1) == apng_fdat(k) + 1
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::codec::anim::Encoder::finish
 pub apng_control_follows_data : (k : ℕ) → apng_fctl (k + 1) ≡ apng_fdat k + 1
 apng_control_follows_data k = omega
 
 -- 24. A file with `n` frames uses `2 * n - 1` sequence numbers.
 --@ forall n: 0 < n => apng_fdat(n - 1) + 1 == 2 * n - 1
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::codec::anim::Encoder::finish
 pub apng_number_count : (n : ℕ) → 0 < n → apng_fdat (n - 1) + 1 ≡ 2 * n - 1
 apng_number_count n h = omega h
