@@ -62,7 +62,7 @@ pub fn decode(b: &[u8]) -> Option<Result<Image, String>> {
 
 /// Compresses data into a zlib stream. The parts are independent, so the function uses all
 /// processors and the result does not depend on their number.
-pub(super) fn zlib(data: &[u8]) -> Result<Vec<u8>, String> {
+pub(in crate::studio5::deep) fn zlib(data: &[u8]) -> Result<Vec<u8>, String> {
     const PART: usize = 1 << 18;
     let count = data.len().div_ceil(PART).max(1);
     let parts: Vec<Vec<u8>> = (0..count)

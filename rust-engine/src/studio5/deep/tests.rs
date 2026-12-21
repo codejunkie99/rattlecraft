@@ -1,7 +1,5 @@
 //! Tests of the commands through `StudioSession::dispatch`.
 
-use std::sync::Arc;
-
 use serde_json::{Value, json};
 
 use super::pixels::{Transfer, decode, round16};
@@ -376,5 +374,4 @@ fn each_command_has_a_unique_id_and_runs_without_parameters() {
     let s = deep(BitDepth::U16);
     let none = json!({});
     assert!(s.encode_document(&SaveRequest { ext: "exr", quality: 90, scale_pct: 100, params: &none }).is_ok());
-    let _ = Arc::strong_count(&resolve(&s, 1).unwrap().rgba);
 }

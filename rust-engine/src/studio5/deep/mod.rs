@@ -303,6 +303,7 @@ impl Area for Module {
             let seen = session.v5.deep.seen.clone();
             (session.color_mode, session.bit_depth, session.indexed_palette) = (seen.color, seen.depth, seen.palette);
             (session.doc.mode, session.doc.depth) = (session.color_mode, session.bit_depth);
+            session.v5.deep.undone = None;
         }
     }
 }

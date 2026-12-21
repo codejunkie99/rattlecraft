@@ -303,7 +303,7 @@ impl Layout {
         let turned: Vec<u8>;
         let data = if self.reversed {
             turned = data.iter().map(|b| b.reverse_bits()).collect();
-            &turned
+            &turned[..]
         } else {
             data
         };
