@@ -357,13 +357,14 @@ fn plain(v: f64, unit: Unit) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s }
 }
 
-const W: f32 = 760.0;
+/// The frame of the window adds the space at the sides.
+const W: f32 = 728.0;
 const H: f32 = 468.0;
 const CARD_W: f32 = 148.0;
 const CARD_H: f32 = 128.0;
 const GAP: f32 = 12.0;
 const SIDE: f32 = 224.0;
-const SIDE_X: f32 = W - SIDE - 20.0;
+const SIDE_X: f32 = W - SIDE;
 
 impl Dialog for NewDocument {
     fn title(&self, _st: &AppState) -> String {
@@ -401,8 +402,8 @@ impl Dialog for NewDocument {
         let cards_w = 3.0 * CARD_W + 2.0 * GAP;
         let mut out = el()
             .size(W, H)
-            .child(tabs.absolute(16.0, 0.0))
-            .child(el().key("new-presets").role("listbox").absolute(16.0, 40.0).size(cards_w + 10.0, H - 40.0).scroll(scroll()).child(self.cards(ui)))
+            .child(tabs.absolute(0.0, 0.0))
+            .child(el().key("new-presets").role("listbox").absolute(0.0, 40.0).size(cards_w + 10.0, H - 40.0).scroll(scroll()).child(self.cards(ui)))
             .child(el().absolute(SIDE_X - 20.0, 0.0).size(1.0, H).fill(t.line))
             .child(self.fields(ui).absolute(SIDE_X, 0.0));
 
@@ -464,25 +465,22 @@ impl Dialog for NewDocument {
     }
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn at(category: usize, preset: usize) -> AppState {
-        let mut st = AppState::new(true);
-        open(&mut st);
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn at(st: &mut AppState, category: usize, preset: usize) {
+        open(st);
         st.with_dialog::<NewDocument>(|d, st| {
             d.category = category;
             d.pick(st, preset);
         });
-        st
     }
     vec![
-        ("new-document", || at(1, 0)),
-        ("new-document-print", || {
-            let mut st = at(2, 0);
+        ("new-document", |st| at(st, 1, 0)),
+        ("new-document-print", |st| {
+            at(st, 2, 0);
             st.controls.open_select = Some("new-mode".into());
-            st
         }),
-        ("new-document-mobile", || at(4, 1)),
-        ("new-document-recent", || at(0, 0)),
+        ("new-document-mobile", |st| at(st, 4, 1)),
+        ("new-document-recent", |st| at(st, 0, 0)),
     ]
 }
 

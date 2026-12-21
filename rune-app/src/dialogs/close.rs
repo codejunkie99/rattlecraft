@@ -47,8 +47,8 @@ impl Dialog for Close {
         };
         el().size(W, 52.0).child(
             row()
-                .absolute(16.0, 0.0)
-                .w(W - 32.0)
+                .absolute(0.0, 4.0)
+                .w(W)
                 .gap(12.0)
                 .child(ui.icon(&icons::WARNING, 20.0, t.text2))
                 .child(
@@ -76,12 +76,10 @@ impl Dialog for Close {
     }
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    vec![("close-document", || {
-        let mut st = AppState::new(true);
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    vec![("close-document", |st| {
         st.edit_once("Opacity", |s| s.doc.layers[0].opacity = 200);
-        ask(&mut st);
-        st
+        ask(st);
     })]
 }
 

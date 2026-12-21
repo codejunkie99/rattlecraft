@@ -23,7 +23,7 @@ use crate::app::AppState;
 use crate::tools::input::debug_text;
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
-use crate::ui::{Look, Ui, icons, measure};
+use crate::ui::{Button, Look, Ui, icons, measure};
 
 type PathFn = Box<dyn FnOnce(&mut AppState, PathBuf)>;
 type After = Box<dyn FnOnce(&mut AppState)>;
@@ -321,10 +321,10 @@ pub struct Files {
     purpose: Purpose,
 }
 
-const W: f32 = 640.0;
+/// The frame of the window adds the space at the sides.
+const W: f32 = 608.0;
 const H: f32 = 420.0;
-const PAD: f32 = 16.0;
-const INNER: f32 = W - 2.0 * PAD;
+const INNER: f32 = W;
 const LABEL: f32 = 56.0;
 const SPOTS: f32 = 148.0;
 const LIST_Y: f32 = 84.0;
@@ -577,13 +577,13 @@ impl Dialog for Files {
 
         let mut out = el()
             .size(W, H)
-            .child(first.absolute(PAD, 0.0))
-            .child(second.absolute(PAD, 40.0))
-            .child(spots.absolute(PAD, LIST_Y))
-            .child(list.absolute(PAD + SPOTS + 12.0, LIST_Y))
-            .child(row().w(INNER).h(28.0).items_center().child(self.message(ui)).absolute(PAD, LIST_Y + LIST_H + 12.0));
+            .child(first.absolute(0.0, 0.0))
+            .child(second.absolute(0.0, 40.0))
+            .child(spots.absolute(0.0, LIST_Y))
+            .child(list.absolute(SPOTS + 12.0, LIST_Y))
+            .child(row().w(INNER).h(28.0).items_center().child(self.message(ui)).absolute(0.0, LIST_Y + LIST_H + 12.0));
         if self.saves()
-            && let Some(l) = select_list(ui, "save-format", &names, current, [PAD + LABEL + 348.0, 2.0], INNER - LABEL - 348.0, [W, H], |st, i| {
+            && let Some(l) = select_list(ui, "save-format", &names, current, [LABEL + 348.0, 2.0], INNER - LABEL - 348.0, [W, H], |st, i| {
                 st.with_dialog::<Files>(|d, _| d.pick_format(formats()[i]));
             })
         {
@@ -670,6 +670,43 @@ pub(super) fn text_field(ui: &Ui, key: &str, edit: &TextEdit, placeholder: &str,
     el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(ui.kit).key(key.to_string()).w(w))
 }
 
+pub(super) const HEAD: f32 = 44.0;
+pub(super) const FOOT: f32 = 52.0;
+
+/// The frame of a window that acts at once or only shows information. It has no Cancel button, because there is nothing
+/// to cancel. Use it with [`Place::Plain`] and the height `h + HEAD + FOOT`.
+pub(super) fn window(ui: &Ui, title: &str, [w, h]: [f32; 2], body: El, note: El) -> El {
+    let t = ui.t;
+    let close = |st: &mut AppState| {
+        st.confirm_dialog();
+    };
+    el().size(w, h + HEAD + FOOT)
+        .child(
+            row()
+                .absolute(0.0, 0.0)
+                .w(w)
+                .h(HEAD)
+                .px(16.0)
+                .items_center()
+                .justify_between()
+                .child(text(title.to_string()).font(TY_TITLE).color(t.text))
+                .child(ui.icon_btn_sm("dialog-close", &icons::CLOSE, "Close (Esc)", Look::Idle).on_press(close)),
+        )
+        .child(
+            row()
+                .absolute(0.0, HEAD + h)
+                .w(w)
+                .h(FOOT)
+                .px(16.0)
+                .items_center()
+                .justify_between()
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+                .child(note)
+                .child(ui.btn("dialog-ok", "Done", Button::Primary).on_press(close)),
+        )
+        .child(el().absolute(0.0, HEAD).size(w, h).child(body))
+}
+
 /// The open list of a select field inside a window. `at` is the position of the field in the content of the window, and
 /// `area` is the size of the content. Put the result after all other children, so that it is in front of them.
 #[allow(clippy::too_many_arguments)]
@@ -688,7 +725,7 @@ pub(super) fn select_list(
     }
     let list_w = options.iter().map(|o| measure::ty(o) + 52.0).fold(w, f32::max).min(320.0).ceil();
     let h = (options.len() as f32 * size::MENU_ROW_H + 10.0).min(area[1] - 16.0).min(330.0);
-    let x = at[0].min(area[0] - 8.0 - list_w).max(8.0);
+    let x = at[0].min(area[0] - list_w).max(0.0);
     let y = (at[1] + size::FIELD_H + 4.0).min(area[1] - 8.0 - h).max(8.0);
     let mut rows = col().w(list_w - 10.0);
     for (i, name) in options.iter().enumerate() {
@@ -722,7 +759,7 @@ pub(super) fn bytes_label(n: usize) -> String {
 }
 
 /// A folder with a few files for screenshots and tests.
-pub(super) fn sample_folder(name: &str) -> PathBuf {
+pub(crate) fn sample_folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rattlecraft-{name}-{}", std::process::id())).join("Pictures");
     for sub in ["Alps 2026", "Family", "Portraits", "Scans"] {
         let _ = std::fs::create_dir_all(dir.join(sub));
@@ -738,30 +775,25 @@ pub(super) fn sample_folder(name: &str) -> PathBuf {
     dir
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn open(replace: bool) -> AppState {
-        let mut st = AppState::new(true);
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn open(st: &mut AppState) {
         st.settings.folder = Some(sample_folder("scene").display().to_string());
-        save_as(&mut st);
-        if replace {
-            st.with_dialog::<Files>(|d, _| d.name.text = "Meadow.png".into());
-            st.confirm_dialog();
-        }
-        st
+        save_as(st);
     }
     vec![
-        ("save-as", || open(false)),
-        ("save-as-replace", || open(true)),
-        ("save-as-formats", || {
-            let mut st = open(false);
-            st.controls.open_select = Some("save-format".into());
-            st
+        ("save-as", open),
+        ("save-as-replace", |st| {
+            open(st);
+            st.with_dialog::<Files>(|d, _| d.name.text = "Meadow.png".into());
+            st.confirm_dialog();
         }),
-        ("open-path", || {
-            let mut st = AppState::new(true);
+        ("save-as-formats", |st| {
+            open(st);
+            st.controls.open_select = Some("save-format".into());
+        }),
+        ("open-path", |st| {
             st.settings.folder = Some(sample_folder("scene").display().to_string());
-            ask(&mut st, Box::new(|_, _| {}));
-            st
+            ask(st, Box::new(|_, _| {}));
         }),
     ]
 }

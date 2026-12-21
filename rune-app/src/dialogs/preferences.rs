@@ -9,7 +9,7 @@ use rattlecraft_engine::session::StudioSession;
 use rune::{El, SurfaceFit, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::path::{edit_of, folder_of, select_list, text_field};
+use super::path::{FOOT, HEAD, edit_of, folder_of, select_list, text_field, window};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
@@ -388,7 +388,8 @@ impl Dialog for Preferences {
     }
 
     fn place(&self, _st: &AppState) -> Place {
-        Place::Modal { w: W, h: H }
+        // Each control works at once, so the window has no Cancel button.
+        Place::Plain { w: W, h: H + HEAD + FOOT }
     }
 
     fn view(&self, ui: &Ui) -> El {
@@ -439,11 +440,7 @@ impl Dialog for Preferences {
         {
             out = out.child(l);
         }
-        out
-    }
-
-    fn confirm_label(&self) -> &str {
-        "Done"
+        window(ui, "Preferences", [W, H], out, ui.hint("Changes work at once."))
     }
 
     fn confirm(&mut self, st: &mut AppState) -> bool {
@@ -452,7 +449,7 @@ impl Dialog for Preferences {
 }
 
 /// A short text for a folder: the home folder becomes `~`.
-pub(super) fn short_folder(p: &Path) -> String {
+pub(crate) fn short_folder(p: &Path) -> String {
     match super::path::home().and_then(|h| p.strip_prefix(h).ok().map(Path::to_path_buf)) {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
         Some(rest) => format!("~/{}", rest.display()),
@@ -460,14 +457,18 @@ pub(super) fn short_folder(p: &Path) -> String {
     }
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn at(section: usize) -> AppState {
-        let mut st = AppState::new(true);
-        open(&mut st);
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn at(st: &mut AppState, section: usize) {
+        open(st);
         st.with_dialog::<Preferences>(|d, _| d.section = section);
-        st
     }
-    vec![("preferences", || at(0)), ("preferences-files", || at(1)), ("preferences-performance", || at(2)), ("preferences-units", || at(3)), ("preferences-tools", || at(4))]
+    vec![
+        ("preferences", |st| at(st, 0)),
+        ("preferences-files", |st| at(st, 1)),
+        ("preferences-performance", |st| at(st, 2)),
+        ("preferences-units", |st| at(st, 3)),
+        ("preferences-tools", |st| at(st, 4)),
+    ]
 }
 
 #[cfg(test)]
