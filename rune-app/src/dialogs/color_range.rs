@@ -7,7 +7,7 @@ use rattlecraft_engine::raster::Mask8;
 use rune::{El, SurfaceFit, col, el, row};
 use serde_json::{Value, json};
 
-use super::color_picker::{fill, hex};
+use super::color_picker::{fill, hex, to_json};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
@@ -95,7 +95,7 @@ impl ColorRange {
         let mut p = json!({"r": c.r, "g": c.g, "b": c.b, "fuzziness": self.fuzziness.round() as u32, "invert": self.invert});
         if complete() {
             p["select"] = json!(RANGES[self.range].0);
-            p["color"] = json!([c.r, c.g, c.b]);
+            p["color"] = to_json(c);
             p["localized"] = json!(self.localized && self.range == 0);
             p["clusterRange"] = json!(self.cluster);
             p["plus"] = json!(self.plus);

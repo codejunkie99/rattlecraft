@@ -278,7 +278,7 @@ pub fn parse_hex(text: &str) -> Option<[u8; 3]> {
         return None;
     }
     let long = match t.len() {
-        3 => t.chars().flat_map(|c| [c, c]).collect(),
+        3 => t.chars().flat_map(|c| [c, c]).collect::<String>(),
         6 => t.to_string(),
         _ => return None,
     };

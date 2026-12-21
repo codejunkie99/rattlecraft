@@ -24,7 +24,8 @@ pub struct State {
     model: Model,
     /// The numbers of the last color of the panel. A gray color keeps its hue here.
     mix: Cell<Mix>,
-    press: Option<Press>,
+    /// What the press can print, and the color that this belongs to. A tool can change the color without this panel.
+    press: Option<(Rgba8, Press)>,
     /// The last used colors, the newest first.
     pub recent: Vec<Rgba8>,
     /// The color at the start of the active drag, also for the color picker.
@@ -54,7 +55,7 @@ fn change(st: &mut AppState, mut mix: Mix, phase: Edit) {
     let press = color_picker::manage(st, &mut mix);
     let c = mix.rgb();
     let o = &mut st.panels.color;
-    o.press = press;
+    o.press = press.map(|p| (c, p));
     o.mix.set(mix);
     let background = o.background;
     let s = st.session_mut();
@@ -100,7 +101,7 @@ fn harmony(mix: Mix, turn: f32) -> Rgba8 {
 pub fn header(ui: &Ui) -> Option<El> {
     let names: Vec<&str> = Model::ALL.iter().map(|m| m.name()).collect();
     let at = ui.s.panels.color.model as usize;
-    Some(ui.segmented("color-model", &names, at, 168.0, |st, i| st.panels.color.model = Model::ALL[i.min(3)]))
+    Some(ui.segmented("color-model", &names, at, 184.0, |st, i| st.panels.color.model = Model::ALL[i.min(3)]))
 }
 
 /// The foreground and the background color. A press selects the color that the panel changes, the next press opens the picker.
@@ -134,7 +135,8 @@ fn pair(ui: &Ui) -> El {
 /// Calculates the ink warning again after a change that did not come from the controls.
 fn refresh(st: &mut AppState) {
     let mut m = current(st);
-    st.panels.color.press = color_picker::manage(st, &mut m);
+    let press = color_picker::manage(st, &mut m);
+    st.panels.color.press = press.map(|p| (m.rgb(), p));
 }
 
 fn swap(st: &mut AppState) {
@@ -155,8 +157,7 @@ pub fn view(ui: &Ui) -> El {
     let st = ui.s;
     let o = &st.panels.color;
     let m = current(st);
-    // The warning belongs to one color. A tool can change the color without this panel.
-    let press = o.press.filter(|p| p.out && color_picker::difference(p.near, m.rgb()) > 0.0 && o.mix.get().rgb() == m.rgb());
+    let press = o.press.filter(|(c, p)| p.out && *c == m.rgb()).map(|p| p.1);
 
     let top = row()
         .w(W)
