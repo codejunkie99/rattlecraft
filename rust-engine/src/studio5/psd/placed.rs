@@ -2,25 +2,26 @@
 //! `lnk2`, `lnkD`, `lnk3` and `lnkE` of the document. Also the artboard blocks of a group.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::bytes::{Put, Reader};
-use super::model::{Blocks, File, LayerRecord};
+use super::model::{Block, Blocks, File, LayerRecord};
 use crate::rt_core::doc::Layer;
 use crate::session::StudioSession;
 use crate::studio5::descriptor::{Descriptor, Item};
 use crate::studio5::layout::artboards::{Artboard, Background};
 use crate::studio5::layout::geom::IRect;
 use crate::studio5::smart::filters::FilterStack;
-use crate::studio5::smart::geom::{Quad, WarpMesh};
+use crate::studio5::smart::geom::{Quad, WarpMesh, rect_quad};
 use crate::studio5::smart::interchange::{PlacedData, PlacedLayer, PlacedSource};
 use crate::studio5::smart::source::{SmartSource, SourceData};
 use crate::studio5::smart::{SmartObject, State};
 
 const FILES: [&[u8; 4]; 4] = [b"lnk2", b"lnkD", b"lnk3", b"lnkE"];
 
-/// The elements of a block with linked files: the id, the complete element and its data.
-fn elements(data: &[u8]) -> Vec<(String, &[u8], &[u8])> {
+/// The elements of a block with linked files: the id, the place of the element and its data.
+fn elements(data: &[u8]) -> Vec<(String, Range<usize>, &[u8])> {
     let mut r = Reader::new(data);
     let mut out = Vec::new();
     loop {
@@ -33,7 +34,7 @@ fn elements(data: &[u8]) -> Vec<(String, &[u8], &[u8])> {
         if b.skip(8).is_ok()
             && let Ok(id) = b.pascal(1)
         {
-            out.push((String::from_utf8_lossy(id).into_owned(), &data[start..end], body));
+            out.push((String::from_utf8_lossy(id).into_owned(), start..end, body));
         }
         if r.skip(end - r.pos()).is_err() {
             return out;
@@ -193,7 +194,7 @@ pub fn write_board(rec: &mut LayerRecord, a: Option<&Artboard>, wide: bool) {
         Background::Custom(_) => 4,
     };
     d.set("artboardRect", Item::Descriptor(r));
-    d.set("artboardPresetName", Item::Text(format!("{}\0", a.preset)));
+    d.set("artboardPresetName", Item::Text(a.preset.clone()));
     d.set("Clr ", Item::Descriptor(color));
     d.set("artboardBackgroundType", Item::Int(kind));
     let mut out = Vec::new();
@@ -224,13 +225,52 @@ pub fn changed(a: &State, b: &State, id: u32) -> bool {
     }
 }
 
+/// The object of the file, when the layer has the same content now.
+pub fn same_content<'a>(base: &'a State, now: &State, id: u32) -> Option<&'a SmartObject> {
+    let (a, b) = (base.objects.get(&id)?, now.objects.get(&id)?);
+    let same = a.source == b.source && same_data(base.sources.get(&a.source), now.sources.get(&b.source));
+    same.then_some(a)
+}
+
+/// True when the original file has this content.
+fn known(before: Option<&State>, s: &SmartSource) -> bool {
+    before.and_then(|b| b.sources.get(&s.id)).is_some_and(|k| same_data(Some(k), Some(s)))
+}
+
+/// False for a linked file that is missing now and that the original file does not have.
+pub fn available(s: &StudioSession, before: Option<&State>, source: &SmartSource) -> bool {
+    known(before, source) || source.link().is_none() || source.file_bytes(&s.io, s.path.as_deref()).is_ok()
+}
+
+/// The corners of the file after a change. For a content that the engine does not have, the
+/// object has the rectangle of the pixels. `from` is this rectangle in the file, and `to` is
+/// its place now.
+fn moved(corners: &Quad, from: &Quad, to: &Quad) -> Option<Quad> {
+    let [x0, y0] = from[0];
+    let (w, h) = (from[1][0] - x0, from[3][1] - y0);
+    if w <= 0.0 || h <= 0.0 || *from != rect_quad(x0, y0, w, h) {
+        return None;
+    }
+    let place = |[x, y]: [f64; 2]| {
+        let (u, v) = ((x - x0) / w, (y - y0) / h);
+        [0, 1].map(|i| {
+            let [a, b, c, d] = to.map(|p| p[i]);
+            a + u * (b - a) + v * (d - a) + u * v * (a - b + c - d)
+        })
+    };
+    Some(corners.map(place))
+}
+
 fn rect(w: f64, h: f64) -> Descriptor {
     let side = |v: f64| Item::Unit(*b"#Pxl", v);
     Descriptor::new("Rctn").with("Top ", side(0.0)).with("Left", side(0.0)).with("Btom", side(h)).with("Rght", side(w))
 }
 
-/// Writes the block of a smart object. The filters of the file stay in the data.
-pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, wide: bool) {
+/// Writes the block of a smart object. The filters of the file stay in the data. `before` is the
+/// object of the file with the same content. Then the size stays, and also a warp that the model
+/// cannot have.
+pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, before: Option<&SmartObject>, wide: bool) {
+    let in_file = read_layer(rec, 0).map(|l| l.0);
     let old = [b"SoLd", b"SoLE"].into_iter().find_map(|k| Some((k, Descriptor::parse_versioned(rec.blocks.block(k)?.get(8..)?).ok()?.0)));
     let ratio = || {
         let d = Descriptor::new("null").with("numerator", Item::Int(0)).with("denominator", Item::Int(600));
@@ -239,7 +279,7 @@ pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, wide
     let (key, mut d) = old.unwrap_or_else(|| {
         let d = Descriptor::new("null")
             .with("Idnt", Item::Text(String::new()))
-            .with("placed", Item::Text(format!("{}\0", s.id)))
+            .with("placed", Item::Text(s.id.clone()))
             .with("PgNm", Item::Int(1))
             .with("totalPages", Item::Int(1))
             .with("frameStep", ratio())
@@ -250,8 +290,17 @@ pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, wide
         (b"SoLd", d)
     });
     let (w, h) = (s.w as f64, s.h as f64);
-    let corners: Vec<Item> = o.quad.iter().flatten().map(|v| Item::Double(*v)).collect();
-    d.set("Idnt", Item::Text(format!("{}\0", o.source)));
+    // An object with another id than the file: the file does not have the content, so the engine
+    // made a content from the pixels. The id and the place of the file stay valid.
+    let (id, place) = match (in_file, before) {
+        (Some(f), Some(b)) if f.source != b.source => (f.source, moved(&f.quad, &b.quad, &o.quad)),
+        (Some(f), Some(b)) if s.from_preview => (f.source, moved(&f.quad, &b.quad, &o.quad)),
+        _ => (o.source.clone(), None),
+    };
+    let place = place.unwrap_or(o.quad);
+    let corners: Vec<Item> = place.iter().flatten().map(|v| Item::Double(*v)).collect();
+    // The descriptor adds the zero that ends the text.
+    d.set("Idnt", Item::Text(id));
     d.set("Trnf", Item::List(corners.clone()));
     d.set("nonAffineTransform", Item::List(corners));
     let one = o.mesh.as_ref().filter(|m| m.points.len() == 16);
@@ -269,9 +318,12 @@ pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, wide
         let points = Descriptor::new("rationalPoint").with("Hrzn", axis(0)).with("Vrtc", axis(1));
         warp.set("customEnvelopeWarp", Item::Descriptor(Descriptor::new("customEnvelopeWarp").with("meshPoints", Item::ObjectArray(16, points))));
     }
-    d.set("warp", Item::Descriptor(warp));
-    let size = Descriptor::new("Pnt ").with("Wdth", Item::Double(w)).with("Hght", Item::Double(h));
-    d.set("Sz  ", Item::Descriptor(size));
+    let keep = before.is_some_and(|b| b.mesh == o.mesh) && d.get("warp").is_some() && d.get("Sz  ").is_some();
+    if !keep {
+        d.set("warp", Item::Descriptor(warp));
+        let size = Descriptor::new("Pnt ").with("Wdth", Item::Double(w)).with("Hght", Item::Double(h));
+        d.set("Sz  ", Item::Descriptor(size));
+    }
     let mut out = b"soLD".to_vec();
     Put::u32(&mut out, 4);
     d.write_versioned(&mut out);
@@ -287,8 +339,8 @@ pub fn write_files(s: &StudioSession, before: Option<&State>, file: &mut File, w
     let used: BTreeSet<&String> = s.doc.layers.iter().filter_map(|l| state.objects.get(&l.id)).map(|o| &o.source).collect();
     for id in used {
         let Some(source) = state.sources.get(id) else { continue };
-        let known = before.and_then(|b| b.sources.get(id));
-        if known.is_some_and(|k| same_data(Some(k), Some(source))) {
+        // The layer of a missing linked file is a pixel layer.
+        if known(before, source) || !available(s, before, source) {
             continue;
         }
         let bytes = source.file_bytes(&s.io, s.path.as_deref())?;
@@ -308,15 +360,38 @@ pub fn write_files(s: &StudioSession, before: Option<&State>, file: &mut File, w
         Put::u64(&mut body, bytes.len() as u64);
         Put::u8(&mut body, 0);
         body.put(&bytes);
-        // The other files keep their bytes.
-        let old = file.layers.blocks.block(b"lnk2").map(|d| d.to_vec()).unwrap_or_default();
-        let mut out: Vec<u8> = elements(&old).iter().filter(|e| e.0 != *id).flat_map(|e| e.1).copied().collect();
-        Put::u64(&mut out, body.len() as u64);
-        out.put(&body);
-        out.pad(0, 4);
-        file.layers.blocks.set_block(b"lnk2", out, wide);
+        replace_file(&mut file.layers.blocks, id, &body, wide);
     }
     Ok(())
+}
+
+/// Puts an element into the block `lnk2`. The elements with the same id go away in all blocks.
+/// All other bytes stay, also those that are not a valid element.
+fn replace_file(blocks: &mut Vec<Block>, id: &str, body: &[u8], wide: bool) {
+    for key in FILES {
+        let Some(old) = blocks.block(key).cloned() else { continue };
+        let (mut rest, mut at) = (Vec::<u8>::new(), 0);
+        for (_, place, _) in elements(&old).into_iter().filter(|e| e.0 == id) {
+            rest.put(&old[at..place.start]);
+            at = place.end;
+        }
+        if at == 0 {
+            continue;
+        }
+        rest.put(&old[at..]);
+        if rest.is_empty() {
+            blocks.remove_block(key);
+        } else {
+            blocks.set_block(key, rest, wide);
+        }
+    }
+    // The new element is the first one, because damaged data at the end can hide it.
+    let mut out = Vec::new();
+    Put::u64(&mut out, body.len() as u64);
+    out.put(body);
+    out.pad(0, 4);
+    out.put(blocks.block(b"lnk2").map_or(&[][..], |d| &d[..]));
+    blocks.set_block(b"lnk2", out, wide);
 }
 
 #[cfg(test)]
@@ -344,9 +419,64 @@ mod tests {
         let file = super::super::tests::file("layers.psd");
         let file = File::parse(&super::super::bytes::Blob::from(file)).unwrap();
         let mut rec = file.records()[0].clone();
-        write_layer(&mut rec, &o, &source, false);
+        write_layer(&mut rec, &o, &source, None, false);
         let (back, size) = read_layer(&rec, 7).unwrap();
-        assert_eq!((&back.source, back.quad, back.mesh, size), (&o.source, o.quad, o.mesh, (30.0, 24.0)));
+        assert_eq!((&back.source, back.quad, &back.mesh, size), (&o.source, o.quad, &o.mesh, (30.0, 24.0)));
+        // Photoshop finds the content only by the exact id: 36 characters and one zero.
+        let data = rec.blocks.block(b"SoLd").unwrap().to_vec();
+        let at = data.windows(8).position(|w| w == b"IdntTEXT").unwrap() + 8;
+        assert_eq!(data[at..at + 4], [0, 0, 0, 37]);
+
+        // A new place keeps a warp that the model cannot have.
+        let mut d = Descriptor::parse_versioned(&data[8..]).unwrap().0;
+        let arc = Item::Enum("warpStyle".into(), "warpArc".into());
+        d.set("warp", Item::Descriptor(Descriptor::new("warp").with("warpStyle", arc.clone()).with("bounds", Item::Descriptor(rect(30.0, 24.0)))));
+        let mut out = data[..8].to_vec();
+        d.write_versioned(&mut out);
+        rec.blocks.set_block(b"SoLd", out, false);
+        o.mesh = None;
+        let before = SmartObject::new(o.source.clone(), rect_quad(0.0, 0.0, 40.0, 40.0));
+        o.quad = rect_quad(100.0, 50.0, 80.0, 40.0);
+        // The engine cannot decode the content, so its quad is the rectangle of the pixels.
+        let preview = SmartSource { from_preview: true, w: 40, h: 40, ..source };
+        write_layer(&mut rec, &o, &preview, Some(&before), false);
+        let (back, size) = read_layer(&rec, 7).unwrap();
+        assert_eq!((back.quad, size), ([[102.0, 52.0], [163.0, 53.0], [160.0, 77.0], [100.0, 76.0]], (30.0, 24.0)));
+        let d = Descriptor::parse_versioned(&rec.blocks.block(b"SoLd").unwrap()[8..]).unwrap().0;
+        assert_eq!(d.descriptor("warp").unwrap().get("warpStyle"), Some(&arc));
+
+        // The file does not have the content, so the engine has a new id. The id of the file stays.
+        let before = SmartObject::new("new".into(), o.quad);
+        let after = SmartObject::new("new".into(), rect_quad(101.0, 52.0, 80.0, 40.0));
+        write_layer(&mut rec, &after, &SmartSource { from_preview: false, ..preview }, Some(&before), false);
+        let (back, _) = read_layer(&rec, 7).unwrap();
+        assert_eq!((back.source, back.quad), (o.source, [[103.0, 54.0], [164.0, 55.0], [161.0, 79.0], [101.0, 78.0]]));
+    }
+
+    #[test]
+    fn a_new_content_replaces_only_its_old_elements() {
+        let body = |id: &str, n: usize| {
+            let mut b = b"liFD\0\0\0\x02".to_vec();
+            b.pascal(id.as_bytes(), 1);
+            b.extend(vec![7; n]);
+            b
+        };
+        let element = |id: &str, n: usize| {
+            let mut v = Vec::new();
+            Put::u64(&mut v, body(id, n).len() as u64);
+            v.extend(body(id, n));
+            v.pad(0, 4);
+            v
+        };
+        let damaged = [0xff; 8];
+        let mut blocks: Vec<Block> = Vec::new();
+        blocks.set_block(b"lnk2", [&element("a", 3)[..], &element("b", 4), &damaged].concat(), false);
+        blocks.set_block(b"lnkD", [element("b", 5), element("c", 6)].concat(), false);
+        blocks.set_block(b"lnkE", element("b", 7), false);
+        replace_file(&mut blocks, "b", &body("b", 8), false);
+        assert_eq!(blocks.block(b"lnk2").unwrap()[..], [&element("b", 8)[..], &element("a", 3), &damaged].concat());
+        assert_eq!(blocks.block(b"lnkD").unwrap()[..], element("c", 6));
+        assert!(blocks.block(b"lnkE").is_none());
     }
 
     #[test]
