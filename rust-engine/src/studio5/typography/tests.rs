@@ -103,6 +103,18 @@ fn justified_lines_fill_the_box() {
 }
 
 #[test]
+fn hanging_punctuation_goes_outside_the_box() {
+    let mut m = boxed("\u{201C}Hanging\u{201D}", 40.0, 600.0, Align::Left);
+    let edge = |m: &TextModel| layout(m, &library()).lines[0].edges.clone();
+    let plain = edge(&m);
+    m.paragraphs[0].hanging = true;
+    let hanging = edge(&m);
+    assert_eq!(plain[0].0, 0.0);
+    // The first letter is at the edge of the box.
+    assert!(hanging[1].0.abs() < 0.01 && hanging[0].0 < -5.0, "{:?}", &hanging[..2]);
+}
+
+#[test]
 fn a_caret_goes_to_the_same_position_again() {
     for text in ["Hello, world\nSecond line", "abc \u{5D0}\u{5D1}\u{5D2} def", "e\u{301}a", ""] {
         let l = layout(&boxed(text, 20.0, 300.0, Align::Left), &library());

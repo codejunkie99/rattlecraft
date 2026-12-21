@@ -92,6 +92,7 @@ static SET_STYLE: &[ParamSpec] = &[
     ParamSpec::bool("underline", "Underline", false),
     ParamSpec::bool("strikethrough", "Strikethrough", false),
     ParamSpec::choice("align", "Alignment", ALIGNS, 0),
+    ParamSpec::bool("hanging", "Hanging punctuation", false),
     ParamSpec::choice("antiAlias", "Anti-aliasing", AA, 4),
 ];
 static FIND: &[ParamSpec] = &[
@@ -141,8 +142,8 @@ const CHAR_KEYS: [&str; 19] = [
     "family", "style", "size", "leading", "tracking", "kerning", "manualKerning", "scaleX", "scaleY", "baselineShift", "fauxBold", "fauxItalic",
     "caps", "position", "underline", "strikethrough", "language", "features", "axes",
 ];
-const PARAGRAPH_KEYS: [&str; 11] = [
-    "align", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "autoLeading", "direction", "composer", "kinsoku", "tabs",
+const PARAGRAPH_KEYS: [&str; 12] = [
+    "align", "hanging", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "autoLeading", "direction", "composer", "kinsoku", "tabs",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -152,8 +153,8 @@ const PARAGRAPH_KEYS: [&str; 11] = [
 #[derive(Clone, Debug)]
 struct Version {
     model: TextModel,
-    /// The copy for older code at the time of the version.
-    spec: TypeLayerSpec,
+    /// The copy for older code at the time of the version. `None` for a version from a file.
+    spec: Option<TypeLayerSpec>,
     /// Hash of the pixels, and position of the layer.
     hash: u64,
     offset: (i32, i32),
@@ -259,7 +260,7 @@ impl AreaState for State {
         self.layers = saved
             .layers
             .into_iter()
-            .map(|l| (l.id, vec![Arc::new(Version { spec: simple_spec(&l.model, &Library::default()), model: l.model, hash: l.hash, offset: l.offset })]))
+            .map(|l| (l.id, vec![Arc::new(Version { spec: None, model: l.model, hash: l.hash, offset: l.offset })]))
             .collect();
         Ok(())
     }
@@ -431,7 +432,7 @@ pub fn model_of(session: &StudioSession, id: u32) -> Result<TextModel, String> {
     let offset = (layer.offset_x, layer.offset_y);
     let versions = session.v5.typography.layers.get(&id).map_or(&[][..], |v| v.as_slice());
     let hash = hash_pixels(&layer.pixels);
-    let found = versions.iter().rev().find(|v| v.hash == hash && same_spec(&v.spec, spec));
+    let found = versions.iter().rev().find(|v| v.hash == hash && v.spec.as_ref().map_or(v.model.text == spec.text, |s| same_spec(s, spec)));
     let mut model = match (found, versions.last()) {
         (Some(v), _) => {
             let mut m = v.model.clone();
@@ -441,7 +442,9 @@ pub fn model_of(session: &StudioSession, id: u32) -> Result<TextModel, String> {
         }
         (None, Some(last)) => {
             let mut m = last.model.clone();
-            merge_spec(&mut m, &last.spec, spec)?;
+            // Without the old copy, only a change of the text is certain.
+            let old = last.spec.clone().unwrap_or_else(|| TypeLayerSpec { text: last.model.text.clone(), ..spec.clone() });
+            merge_spec(&mut m, &old, spec)?;
             m
         }
         (None, None) => {
@@ -472,7 +475,7 @@ fn store(session: &mut StudioSession, id: u32, model: TextModel, raster: render:
     layer.pixels = raster.surface;
     layer.has_pixels = true;
     layer.kind = LayerKind::Text;
-    let version = Version { model, spec: spec.clone(), hash: hash_pixels(&layer.pixels), offset: (raster.x, raster.y) };
+    let version = Version { model, spec: Some(spec.clone()), hash: hash_pixels(&layer.pixels), offset: (raster.x, raster.y) };
     session.type_specs.insert(id, spec);
     let versions = session.v5.typography.layers.entry(id).or_default();
     versions.push(Arc::new(version));
@@ -1258,7 +1261,7 @@ fn match_font(session: &StudioSession, p: &Params) -> Result<Value, String> {
     let list: Vec<Value> = ranked
         .iter()
         .take(count)
-        .map(|(score, e)| json!({"family": e.info.family, "style": e.info.style, "score": (score * 1000.0).round() / 1000.0, "source": e.source.label()}))
+        .map(|&(score, e)| json!({"family": e.info.family, "style": e.info.style, "score": (score * 1000.0).round() / 1000.0, "source": e.source.label()}))
         .collect();
     Ok(json!({"fonts": list, "compared": ranked.len()}))
 }

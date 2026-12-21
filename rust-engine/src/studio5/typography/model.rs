@@ -194,6 +194,8 @@ pub struct ParagraphStyle {
     pub direction: TextDirection,
     pub composer: Composer,
     pub kinsoku: KinsokuRule,
+    /// Put quotation marks, full stops, commas and hyphens at the edges outside the text box.
+    pub hanging: bool,
     /// Positions of left tab stops. After the last one, stops repeat each 36 pixels.
     pub tabs: Vec<f32>,
 }
@@ -211,6 +213,7 @@ impl Default for ParagraphStyle {
             direction: TextDirection::Auto,
             composer: Composer::EveryLine,
             kinsoku: KinsokuRule::Strict,
+            hanging: false,
             tabs: Vec::new(),
         }
     }

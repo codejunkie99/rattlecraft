@@ -571,6 +571,10 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
         }
         None => (0.0, 0.0),
     };
+    // Hanging punctuation makes the line wider by the marks at its edges.
+    let hang = |i: usize, marks: &str| if style.hanging && model.width.is_some() && content > start && marks.contains(text[i]) { widths[i - start] } else { 0.0 };
+    let (hang_start, hang_end) = (hang(start, "\"'\u{2018}\u{201C}\u{AB}"), hang(content.max(start + 1) - 1, "\"'.,-\u{2019}\u{201D}\u{BB}\u{2010}\u{2013}\u{2014}"));
+    let (left, room) = (left - if line.right_to_left { hang_end } else { hang_start }, room + hang_start + hang_end);
     let free = room - natural;
     let mut align = match style.align {
         Align::JustifyLeft => Align::Left,
