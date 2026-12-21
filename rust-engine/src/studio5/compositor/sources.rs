@@ -107,7 +107,7 @@ impl<'a> PixelSource<'a> {
 
     /// The hash and the level of one tile.
     pub fn cell(&self, tx: i32, ty: i32) -> Cell {
-        self.cells.get(tx, ty, || self.scan(tx, ty)).unwrap_or(EMPTY_CELL)
+        self.cells.get(tx, ty, || self.scan(tx, ty)).unwrap_or_else(|| self.scan(tx, ty))
     }
 
     fn scan(&self, tx: i32, ty: i32) -> Cell {
@@ -154,36 +154,38 @@ impl<'a> PixelSource<'a> {
         let key = match cell.level {
             Level::Empty => 1,
             Level::Full => 2,
-            Level::Mixed => self
-                .alpha
-                .get(tx, ty, || {
-                    let tile = tile_rect(tx, ty);
-                    let r = tile.intersect(&self.rect);
-                    let mut h = Hasher::new(0x414C);
-                    for v in [r.x0 - tile.x0, r.y0 - tile.y0, r.x1 - tile.x0, r.y1 - tile.y0] {
-                        h.word(v as u64);
-                    }
-                    let mut bytes = [0u8; 128];
-                    let mut wide = [0f32; 128];
-                    for y in r.y0..r.y1 {
-                        if let Some(px) = self.row_u8(y, r.x0, r.x1) {
-                            for (b, p) in bytes.iter_mut().zip(px) {
-                                *b = p[3];
-                            }
-                            h.bytes(&bytes[..px.len()]);
-                        } else {
-                            let px = self.row_f32(y, r.x0, r.x1).as_chunks::<4>().0;
-                            for (b, p) in wide.iter_mut().zip(px) {
-                                *b = p[3];
-                            }
-                            h.floats(&wide[..px.len()]);
-                        }
-                    }
-                    h.finish()
-                })
-                .unwrap_or(1),
+            Level::Mixed => {
+                let scan = || self.scan_alpha(tx, ty);
+                self.alpha.get(tx, ty, scan).unwrap_or_else(scan)
+            }
         };
         (key, cell.level)
+    }
+
+    fn scan_alpha(&self, tx: i32, ty: i32) -> u128 {
+        let tile = tile_rect(tx, ty);
+        let r = tile.intersect(&self.rect);
+        let mut h = Hasher::new(0x414C);
+        for v in [r.x0 - tile.x0, r.y0 - tile.y0, r.x1 - tile.x0, r.y1 - tile.y0] {
+            h.word(v as u64);
+        }
+        let mut bytes = [0u8; 128];
+        let mut wide = [0f32; 128];
+        for y in r.y0..r.y1 {
+            if let Some(px) = self.row_u8(y, r.x0, r.x1) {
+                for (b, p) in bytes.iter_mut().zip(px) {
+                    *b = p[3];
+                }
+                h.bytes(&bytes[..px.len()]);
+            } else {
+                let px = self.row_f32(y, r.x0, r.x1).as_chunks::<4>().0;
+                for (b, p) in wide.iter_mut().zip(px) {
+                    *b = p[3];
+                }
+                h.floats(&wide[..px.len()]);
+            }
+        }
+        h.finish()
     }
 
     /// Writes straight colors and alpha for a row part. Pixels outside the source are
@@ -307,7 +309,7 @@ impl<'a> MaskSource<'a> {
         Self { data, w, h, doc_w: doc.0, doc_h: doc.1, density, cells: Grid::new(need.tiles()) }
     }
 
-    /// Multiplies `a` with the mask values of a row part, without the density.
+    /// Writes the mask values of a row part, without the density.
     fn raw(&self, y: i32, x0: i32, a: &mut [f32]) {
         let y = y.clamp(0, self.doc_h - 1);
         if y >= self.h {
@@ -351,6 +353,11 @@ impl<'a> MaskSource<'a> {
         }
     }
 
+    /// Writes the mask values without the density.
+    pub fn raw_row(&self, y: i32, x0: i32, a: &mut [f32]) {
+        self.raw(y, x0, a);
+    }
+
     /// Multiplies `a` with the mask. The density moves the hidden parts toward visible.
     pub fn mul(&self, y: i32, x0: i32, a: &mut [f32]) {
         let mut row = [0f32; 128];
@@ -365,7 +372,7 @@ impl<'a> MaskSource<'a> {
     }
 
     pub fn cell(&self, tx: i32, ty: i32) -> Cell {
-        let c = self.cells.get(tx, ty, || {
+        let scan = || {
             let t = tile_rect(tx, ty);
             let mut h = Hasher::new(0x4D41);
             let (mut all, mut any) = (true, false);
@@ -400,8 +407,8 @@ impl<'a> MaskSource<'a> {
             } else {
                 Cell { key: h.finish(), level: Level::Mixed }
             }
-        });
-        let c = c.unwrap_or(Cell { key: 3, level: Level::Mixed });
+        };
+        let c = self.cells.get(tx, ty, scan).unwrap_or_else(scan);
         // With a density below 1, a black mask does not hide the layer completely.
         if c.level == Level::Empty && self.density < 1.0 { Cell { key: 1, level: Level::Mixed } } else { c }
     }
