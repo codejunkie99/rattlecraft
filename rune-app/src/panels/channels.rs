@@ -259,7 +259,7 @@ pub fn view(ui: &Ui) -> El {
 
     let all = s.solo_channel.is_none() && s.channel_vis == [true; 4];
     let eye = eye(ui, "ch-eye-all".into(), all, "all channels").on_press(show_all);
-    rows = rows.child(channel_row(ui, "ch-composite", eye, pictures.first(), mode_name(s.color_mode), s.solo_channel.is_none() && alpha.is_none()).on_press(|st: &mut AppState, tx: &mut Tx| {
+    rows = rows.child(channel_row(ui, "ch-composite", eye, pictures.first(), mode_name(s.color_mode), all && alpha.is_none()).on_press(|st: &mut AppState, tx: &mut Tx| {
         if command(tx.mods()) {
             return load_channel(st, None, way(tx.mods()));
         }
