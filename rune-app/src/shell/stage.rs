@@ -1,10 +1,10 @@
 //! The stage: the picture with the lines and handles above it, and the rulers.
 
-use rune::{Cursor, Drag, El, ImageFilter, LineCap, Pixels, PixelsWrap, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
+use rune::{Cursor, Drag, El, ElementShader, ImageFilter, LineCap, Pixels, PixelsWrap, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
 
 use super::{Areas, taskbar};
 use crate::app::AppState;
-use crate::geometry::ViewXform;
+use crate::geometry::{Rect, ViewXform};
 use crate::render::{GRID_CELL, Tiles, stage_filter};
 use crate::tools::{self, Tool, handles, paint};
 use crate::transfer;
@@ -100,6 +100,9 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         stage = stage.child(art.key("quick-mask"));
     }
 
+    if let Some(edge) = selection_edge(ui, &xf, size) {
+        stage = stage.child(edge);
+    }
     stage = stage.child(canvas(lines(ui, &xf, size)).key("stage-lines").absolute(0.0, 0.0).size(r.w, r.h).inert());
     if let Some(split) = s.view.compare {
         stage = stage.child(compare_handle(ui, r.w, r.h, split));
@@ -161,7 +164,36 @@ fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {
     true
 }
 
-/// Everything that is drawn with lines: grids, guides, the selection, and the handles of the tool or the dialog.
+/// Moves the dashes of the selection. Stripes across the window go over the line, one step of eight points each second.
+/// Where the GPU cannot run it, the still dashes below stay visible.
+const ANTS: &str = r#"
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let line = rune_sample(in.uv);
+    let p = in.pos.xy / u_rune.scale;
+    let light = step(0.5, fract((p.x + p.y) / 8.0 - u_rune.time));
+    return vec4<f32>(vec3<f32>(light * line.a), line.a);
+}
+"#;
+
+/// The edge of the selection. The element is as small as possible, because the GPU draws it again in each frame.
+fn selection_edge(ui: &Ui, xf: &ViewXform, stage: [f32; 2]) -> Option<El> {
+    let s = ui.s;
+    if !s.view.selection_edges || s.quick_mask {
+        return None;
+    }
+    let mut rings = s.selection_outline(xf, stage);
+    rings.iter_mut().flatten().for_each(|p| *p = xf.to_stage(*p));
+    let all: Vec<[f32; 2]> = rings.iter().flatten().copied().collect();
+    let r = Rect::around(&all)?.inset(-2.0).intersect(&Rect::new(0.0, 0.0, stage[0], stage[1]))?;
+    let (x, y) = (r.x.floor(), r.y.floor());
+    rings.iter_mut().flatten().for_each(|p| *p = [p[0] - x, p[1] - y]);
+    let shape = rings.iter().fold(Shape::new(), |shape, ring| handles::dashes(shape, ring, true));
+    let edge = canvas(shape).key("selection-edge").absolute(x, y).size(r.right().ceil() - x, r.bottom().ceil() - y);
+    Some(motion::still(edge.inert().instant_changes().shader(ElementShader::new(ANTS).clock(ui.moves))))
+}
+
+/// Everything that is drawn with lines: grids, guides, and the handles of the tool or the dialog.
 fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
     let s = ui.s;
     let doc = s.doc_size();
@@ -182,12 +214,6 @@ fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
             let far = 1.0e4 / xf.zoom;
             let (a, b) = if g.horizontal { ([-far, p], [doc[0] as f32 + far, p]) } else { ([p, -far], [p, doc[1] as f32 + far]) };
             shape = handles::line(shape, xf.to_stage(a), xf.to_stage(b), handles::GUIDE);
-        }
-    }
-    if s.view.selection_edges && !s.quick_mask {
-        for ring in s.selection_outline(xf, size) {
-            let points: Vec<[f32; 2]> = ring.iter().map(|p| xf.to_stage(*p)).collect();
-            shape = handles::dashes(shape, &points, true);
         }
     }
     if let Some(d) = &s.dialog {

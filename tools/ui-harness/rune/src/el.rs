@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
-use crate::motion::{Anim, Transition};
+use crate::motion::{Anim, ElementShader, Transition};
 use crate::shape::{Icon, Pixels, Shape};
 use crate::style::{Cursor, ImageFilter, ImagePlace, PixelsWrap, ScrollSpec, SurfaceFit, TextStyle};
 
@@ -474,6 +474,11 @@ impl El {
     /// The point of the element that a transform keeps in place. (0, 0) is the top left corner, (1, 1) the bottom right.
     pub fn origin(mut self, x: f32, y: f32) -> Self {
         self.0.style.origin = [x, y];
+        self
+    }
+
+    /// Changes the pixels of the subtree on the GPU. No effect here.
+    pub fn shader(self, _shader: ElementShader) -> Self {
         self
     }
 

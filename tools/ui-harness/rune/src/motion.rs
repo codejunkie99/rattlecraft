@@ -60,3 +60,29 @@ impl Transition {
         self
     }
 }
+
+/// The text of a program for the GPU.
+#[derive(Clone, Debug)]
+pub struct ShaderSpec(());
+
+impl From<&str> for ShaderSpec {
+    fn from(_: &str) -> Self {
+        Self(())
+    }
+}
+
+/// A program for the GPU that changes the pixels of an element. The harness draws the element without it. The real
+/// framework does the same where no shader can run.
+#[derive(Clone, Debug)]
+pub struct ElementShader(());
+
+impl ElementShader {
+    pub fn new(_spec: impl Into<ShaderSpec>) -> Self {
+        Self(())
+    }
+
+    /// True lets the program see the time, so the window draws in each frame.
+    pub fn clock(self, _enabled: bool) -> Self {
+        self
+    }
+}
