@@ -122,8 +122,9 @@ These checks ran:
   difference. Line breaks had 19 differences, and words had 2,179. Changes after this comparison
   add rules for Hebrew. The comparison did not run again after the changes.
 
-These checks did not run yet: the unit tests in `tests.rs` for vertical text and color glyphs, and a
-comparison of the shaping with HarfBuzz.
+This page has no result for the unit tests in `tests.rs` and `hyphen.rs`. The code for vertical text
+and color glyphs, with its tests, was not compiled when this page was written. There is no test for
+pictures from `sbix` and `CBDT`, and no comparison of the shaping with HarfBuzz.
 
 ## Performance
 
