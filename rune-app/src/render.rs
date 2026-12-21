@@ -495,7 +495,7 @@ mod tests {
         let pixel = |t: &Tile, x: u32| crop(&s, t.texture)[(x - t.texture[0]) as usize * 4..][..2].to_vec();
         for pair in tiles.windows(2) {
             let edge = pair[1].at[0];
-            // The last picture has less than a border of its own pixels after the edge.
+            // The last tile is narrower than a border.
             for x in edge - BORDER..(edge + BORDER).min(w) {
                 assert_eq!(pixel(&pair[0], x), color(x), "left texture, column {x}");
                 assert_eq!(pixel(&pair[1], x), color(x), "right texture, column {x}");
