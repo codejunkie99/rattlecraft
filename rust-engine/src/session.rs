@@ -7,15 +7,17 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::codecs_io::{ExportFormat, open_document_file, save_document_file};
+use crate::codecs_io::{ExportFormat, encode_surface_format, open_document_bytes, open_document_file, save_document_file};
+use crate::io_policy::IoPolicy;
+use crate::studio5::{SaveRequest, Studio5State};
 use crate::rt_core::algo::{
     Histogram, add_noise, apply_adjustment_surface, compute_histogram, emboss_filter,
     find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, render_clouds, select_ellipse,
     select_magic_wand, select_rect, twirl_filter, unsharp_mask, vignette_filter,
 };
 use crate::color_modes::{
-    DataSet, SmartFilterEntry, SmartObjectData, TemplateVar, apply_channel_view,
-    bit_depth_label, color_mode_label, convert_surface_mode, hdr_to_surface, surface_to_hdr,
+    DataSet, SmartFilterEntry, SmartObjectData, TemplateVar, bit_depth_label, color_mode_label,
+    convert_surface_mode, surface_to_hdr,
 };
 use crate::formats_pro::{
     BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings,
@@ -429,6 +431,22 @@ pub struct StudioSession {
     pub shader_code: String,
     pub print_queue: crate::studio_pro4::PrintQueueState,
     pub pressure_curve: crate::studio_pro4::PressureCurve,
+    /// Limits for all file commands. The MCP server sets a read root and a write root.
+    pub io: IoPolicy,
+    /// State of the Studio v5 areas.
+    pub v5: Studio5State,
+}
+
+/// The complete command catalog: the base commands and the commands of all Studio v5 areas.
+pub fn command_catalog() -> &'static [CommandSpec] {
+    static ALL: std::sync::LazyLock<Vec<CommandSpec>> = std::sync::LazyLock::new(|| {
+        let mut v = COMMAND_CATALOG.to_vec();
+        for area in crate::studio5::AREAS {
+            v.extend_from_slice(area.commands());
+        }
+        v
+    });
+    &ALL
 }
 
 impl StudioSession {
@@ -491,6 +509,8 @@ impl StudioSession {
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
             print_queue: crate::studio_pro4::PrintQueueState::new(),
             pressure_curve: crate::studio_pro4::PressureCurve::Linear,
+            io: IoPolicy::unrestricted(),
+            v5: Studio5State::default(),
         }
     }
 
@@ -735,6 +755,8 @@ impl StudioSession {
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
             print_queue: crate::studio_pro4::PrintQueueState::new(),
             pressure_curve: crate::studio_pro4::PressureCurve::Linear,
+            io: IoPolicy::unrestricted(),
+            v5: Studio5State::default(),
         }
     }
 
@@ -834,17 +856,120 @@ impl StudioSession {
         }
     }
 
+    /// Flattens the document for the canvas, with the view settings: soft proof, gamut
+    /// warning, channel view and exposure.
     pub fn composite_rgba(&self) -> Surface {
-        let mut s = crate::studio_pro3::composite_document_fast(&self.doc, &self.ext_styles, &self.vector_masks);
-        if self.bit_depth == BitDepth::F32 && (self.hdr_ev_stops.abs() > 0.01) {
-            let hdr = surface_to_hdr(&s);
-            s = hdr_to_surface(&hdr, s.w, s.h, self.hdr_ev_stops, self.hdr_aces);
+        crate::studio5::compositor::composite_view(self)
+    }
+
+    /// Flattens the document for export and for commands that read merged pixels. The view
+    /// settings do not change this result.
+    pub fn composite_output(&self) -> Surface {
+        crate::studio5::compositor::composite_output(self)
+    }
+
+    /// Replaces the document and removes all state that refers to the previous document.
+    /// Application state stays: colors, presets, actions, file limits and tool settings.
+    pub fn replace_document(&mut self, doc: Document, title: impl Into<String>, path: Option<PathBuf>) {
+        let mut next = Self::new_blank(title, 1, 1, Rgba8::transparent());
+        next.timeline = crate::studio_pro4::TimelineState::from_doc(&doc);
+        next.web_slices = crate::studio_pro3::default_web_slices(doc.w.max(1), doc.h.max(1));
+        next.art_history_snap = Surface::blank(doc.w.max(1), doc.h.max(1));
+        next.doc = doc;
+        next.path = path;
+        next.clipboard = self.clipboard.take();
+        next.foreground = self.foreground;
+        next.background = self.background;
+        next.recording = self.recording;
+        next.recorded_actions = std::mem::take(&mut self.recorded_actions);
+        next.action_sets = std::mem::take(&mut self.action_sets);
+        next.active_action_idx = self.active_action_idx;
+        next.action_step_cursor = self.action_step_cursor;
+        next.swatches = std::mem::take(&mut self.swatches);
+        next.gradients = std::mem::take(&mut self.gradients);
+        next.patterns = std::mem::take(&mut self.patterns);
+        next.brushes = std::mem::take(&mut self.brushes);
+        next.plugins = std::mem::take(&mut self.plugins);
+        next.brush_dynamics = self.brush_dynamics.clone();
+        next.mixer_reservoir = self.mixer_reservoir;
+        next.print_settings = self.print_settings.clone();
+        next.copied_style = self.copied_style.take();
+        next.lut_preset = std::mem::take(&mut self.lut_preset);
+        next.symmetry_mode = self.symmetry_mode;
+        next.autosave_path = std::mem::take(&mut self.autosave_path);
+        next.shader_code = std::mem::take(&mut self.shader_code);
+        next.print_queue = std::mem::replace(&mut self.print_queue, crate::studio_pro4::PrintQueueState::new());
+        next.pressure_curve = self.pressure_curve;
+        next.io = std::mem::take(&mut self.io);
+        next.v5 = std::mem::take(&mut self.v5);
+        next.v5.on_document_replaced(&next.doc);
+        next.art_history_snap = next.composite_output();
+        *self = next;
+    }
+
+    /// Opens a file from memory. `name` gives the title and the format hint.
+    pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<PathBuf>) -> Result<(), String> {
+        match crate::studio5::open(self, name, bytes) {
+            Some(result) => result?,
+            None => {
+                let doc = open_document_bytes(bytes, name)?;
+                self.replace_document(doc, name, None);
+            }
         }
-        if self.proof_profile != crate::studio_pro3::ColorProfile::Srgb || self.gamut_warning {
-            s = crate::studio_pro3::apply_soft_proof(&s, self.proof_profile, self.gamut_warning);
-        }
-        apply_channel_view(&mut s, self.color_mode, self.channel_vis, self.solo_channel);
-        s
+        self.title = name.to_string();
+        self.path = path;
+        self.dirty = false;
+        self.history_labels = vec![format!("Open {name}")];
+        crate::studio5::after_open(self, name, bytes);
+        Ok(())
+    }
+
+    /// Opens a file through the file policy of the session.
+    pub fn open_path(&mut self, path: impl AsRef<std::path::Path>) -> Result<(), String> {
+        let p = self.io.resolve_read(path)?;
+        let bytes = self.io.read(&p)?;
+        let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("Opened").to_string();
+        self.open_bytes(&name, &bytes, Some(p))
+    }
+
+    /// Encodes the document for a file extension. All save and export commands use this
+    /// function, so an export has the same pixels as the canvas.
+    pub fn encode_document(&self, request: &SaveRequest) -> Result<Vec<u8>, String> {
+        let bytes = match crate::studio5::save(self, request) {
+            Some(result) => result?,
+            None => match ExportFormat::from_path(std::path::Path::new(&format!("x.{}", request.ext))) {
+                ExportFormat::Rcraft => crate::rt_core::format::encode_rcraft(&self.doc),
+                ExportFormat::Psd => crate::psd::encode_psd(&self.doc),
+                flat_format => {
+                    let mut flat = self.composite_output();
+                    if request.scale_pct != 100 {
+                        let pct = request.scale_pct.clamp(1, 1600) as u64;
+                        let nw = (flat.w as u64 * pct / 100).clamp(1, 32768) as u32;
+                        let nh = (flat.h as u64 * pct / 100).clamp(1, 32768) as u32;
+                        flat = flat.resample_bilinear(nw, nh);
+                    }
+                    encode_surface_format(&flat, flat_format, request.quality)?
+                }
+            },
+        };
+        crate::studio5::after_encode(self, request, bytes)
+    }
+
+    /// Encodes the document and writes it through the file policy. Returns the path and the
+    /// number of bytes.
+    pub fn save_path(&self, path: impl AsRef<std::path::Path>, params: &Value) -> Result<(PathBuf, usize), String> {
+        let p = path.as_ref();
+        let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("png").to_ascii_lowercase();
+        let request = SaveRequest {
+            ext: &ext,
+            quality: params.get("quality").and_then(|v| v.as_u64()).map_or(92, |v| v.clamp(1, 100) as u8),
+            scale_pct: params.get("scale").and_then(|v| v.as_u64()).map_or(100, |v| v.clamp(1, 1600) as u32),
+            params,
+        };
+        self.io.resolve_write(p)?;
+        let bytes = self.encode_document(&request)?;
+        let written = self.io.write(p, &bytes)?;
+        Ok((written, bytes.len()))
     }
 
     /// Parallelized checkerboard compositing for ultra-fast GPU viewport frame updates.
@@ -1040,6 +1165,10 @@ impl StudioSession {
         let get_str = |k: &str| params.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
         let get_bool = |k: &str, def: bool| params.get(k).and_then(|v| v.as_bool()).unwrap_or(def);
 
+        if let Some(result) = crate::studio5::dispatch(self, id, params) {
+            return result;
+        }
+
         let idx = self.active_layer_idx();
 
         match id {
@@ -1054,31 +1183,19 @@ impl StudioSession {
                 } else {
                     Rgba8::transparent()
                 };
-                *self = Self::new_blank("Untitled.rcraft", w, h, bg);
+                self.replace_document(Document::new(w, h, bg), "Untitled.rcraft", None);
                 Ok(json!({"ok": true, "width": w, "height": h}))
             }
             "file.open" => {
-                let p = PathBuf::from(get_str("path").ok_or("Missing `path`")?);
-                let doc = open_document_file(&p)?;
-                let title = p.file_name().and_then(|s| s.to_str()).unwrap_or("Opened").to_string();
-                self.doc = doc;
-                self.title = title;
-                self.path = Some(p);
-                self.dirty = false;
-                self.past.clear();
-                self.future.clear();
-                self.type_specs.clear();
-                self.history_labels = vec![format!("Open {}", self.title)];
+                self.open_path(get_str("path").ok_or("Missing `path`")?)?;
                 Ok(json!({"ok": true, "width": self.doc.w, "height": self.doc.h, "layers": self.doc.layers.len()}))
             }
             "file.save" | "file.export.exportAs" | "file.export.quickExportAsPng" | "file.export.exportPsd" => {
                 let p_str = get_str("path").or_else(|| self.path.as_ref().map(|p| p.to_string_lossy().into_owned()))
                     .ok_or("Missing `path`")?;
-                let q = get_u32("quality", 92).clamp(1, 100) as u8;
-                let path = PathBuf::from(p_str);
-                let bytes = save_document_file(&self.doc, &path, q)?;
-                self.dirty = false;
+                let (path, bytes) = self.save_path(p_str, params)?;
                 if id == "file.save" {
+                    self.dirty = false;
                     self.path = Some(path.clone());
                 }
                 Ok(json!({"ok": true, "path": path.display().to_string(), "bytes": bytes, "format": ExportFormat::from_path(&path).ext()}))

@@ -7,11 +7,13 @@
 pub mod codecs_io;
 pub mod color_modes;
 pub mod formats_pro;
+pub mod io_policy;
 pub mod mcp;
 pub mod pro_tools;
 pub mod psd;
 pub mod rt_core;
 pub mod session;
+pub mod studio5;
 pub mod studio_fx;
 pub mod studio_pro2;
 pub mod studio_pro3;

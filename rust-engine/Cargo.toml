@@ -26,3 +26,13 @@ opt-level = 3
 lto = false
 codegen-units = 16
 strip = true
+
+# Test builds: optimized dependencies, and light optimization of the engine. Pixel loops
+# run about ten times faster than without optimization.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
