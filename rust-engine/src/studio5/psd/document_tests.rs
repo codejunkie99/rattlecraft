@@ -14,6 +14,12 @@ use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind};
 use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
 use crate::studio5::compositor::options::{BlendOptions, Knockout, MaskOptions};
+use crate::studio5::layout::artboards::{Artboard, Background};
+use crate::studio5::layout::geom::IRect;
+use crate::studio5::vector::add_shape_layer;
+use crate::studio5::vector::layer::{Paint, ShapeLayer, ShapeStroke};
+use crate::studio5::vector::shapes::Shape;
+use crate::studio5::vector::stroke::StrokeStyle;
 use crate::studio5::{Area, AreaState};
 
 fn open(name: &str) -> StudioSession {
@@ -253,4 +259,21 @@ fn damaged_files_give_an_error_or_a_document() {
             run(bad);
         }
     }
+}
+
+#[test]
+fn artboards_and_shapes_go_into_the_file_and_back() {
+    let mut s = open("layers.psd");
+    let group = s.doc.layers.iter().find(|l| l.kind == LayerKind::Group).unwrap();
+    let anchor = (group.offset_x, group.offset_y);
+    let board = Artboard { layer_id: group.id, rect: IRect::new(4, 5, 60, 40), anchor, background: Background::Black, preset: String::new() };
+    s.v5.layout.content.artboards.push(board.clone());
+    let stroke = ShapeStroke { style: StrokeStyle { width: 3.0, ..Default::default() }, paint: Paint::solid([0, 0, 255, 255]) };
+    let shape = Shape::Ellipse { x: 8.0, y: 8.0, w: 30.0, h: 20.0 };
+    let shape = ShapeLayer::new(shape, Paint::solid([255, 0, 0, 255]), Some(stroke));
+    let id = add_shape_layer(&mut s, "Ellipse", shape).unwrap();
+    let back = reopen(&s);
+    assert_eq!(back.v5.layout.content.artboards, [board]);
+    let (a, b) = (&s.v5.vector.shapes[&id], &back.v5.vector.shapes[&id]);
+    assert_eq!((&a.items, &a.fill, &a.stroke), (&b.items, &b.fill, &b.stroke));
 }
