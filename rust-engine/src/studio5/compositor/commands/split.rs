@@ -67,9 +67,10 @@ fn parts(st: &LayerStyle) -> Vec<Part> {
     }
     if let Some(x) = st.bevel.as_ref().filter(|x| x.enabled) {
         let place = if x.style == BevelStyle::InnerBevel { Place::Clipped } else { Place::Above };
-        // The shape of a Stroke Emboss is the stroke, so the style must have it.
+        // The shape of a Stroke Emboss is the stroke, so the style must have a stroke that the
+        // compositor draws. With this opacity, its color is not visible.
         let strokes: Vec<Stroke> = if x.style == BevelStyle::StrokeEmboss {
-            st.strokes.iter().map(|q| Stroke { opacity: 0.0, ..q.clone() }).collect()
+            st.strokes.iter().map(|q| Stroke { opacity: 1e-6, ..q.clone() }).collect()
         } else {
             Vec::new()
         };
