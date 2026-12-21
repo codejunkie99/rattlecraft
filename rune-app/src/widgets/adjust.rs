@@ -97,7 +97,7 @@ pub fn edit_layer(st: &mut AppState, phase: Edit, change: Change) {
 /// the editor does not change what is below the layer.
 pub fn layer_histogram(st: &AppState, l: &Layer) -> Option<Rc<Histogram>> {
     let s = st.session();
-    let other = s.past.iter().map(|p| p.0.as_str()).filter(|n| !n.starts_with("Edit ")).collect::<Vec<_>>();
+    let other = s.past.iter().map(|p| p.label.as_str()).filter(|n| !n.starts_with("Edit ")).collect::<Vec<_>>();
     let mut key = format!("{} {} {} {}", st.active, l.id, other.len(), s.future.len());
     key.push_str(other.last().unwrap_or(&""));
     let mut cache = st.panels.properties.histogram.borrow_mut();

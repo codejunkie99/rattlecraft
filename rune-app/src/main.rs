@@ -21,6 +21,7 @@ mod scenes;
 mod shell;
 mod tools;
 mod ui;
+mod widgets;
 
 use app::AppState;
 

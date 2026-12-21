@@ -19,19 +19,19 @@ use crate::ui::icons;
 use crate::ui::tokens::Palette;
 
 // Commands that the tools call. An area of the engine can replace a base command with a better one.
-pub const OBJECT_SELECT: &str = "select.object";
+pub const OBJECT_SELECT: &str = "ai.selectObject";
 pub const SELECT_SUBJECT: &str = "image.ai.autoSubject";
-pub const ARTBOARD_NEW: &str = "layer.new.artboard";
-pub const NOTE_NEW: &str = "image.annotation.newNote";
+pub const ARTBOARD_NEW: &str = "layer.artboard.new";
+pub const NOTE_NEW: &str = "note.add";
 
 /// Key, icon, name and command of the align buttons.
 pub const ALIGN: [(&str, &Icon, &str, &str); 6] = [
-    ("al-left", &icons::ALIGN_LEFT, "Align left edges", "layer.align.left"),
+    ("al-left", &icons::ALIGN_LEFT, "Align left edges", "layer.align.leftEdges"),
     ("al-center", &icons::ALIGN_CENTER_H, "Align horizontal centers", "layer.align.horizontalCenters"),
-    ("al-right", &icons::ALIGN_RIGHT, "Align right edges", "layer.align.right"),
-    ("al-top", &icons::ALIGN_TOP, "Align top edges", "layer.align.top"),
+    ("al-right", &icons::ALIGN_RIGHT, "Align right edges", "layer.align.rightEdges"),
+    ("al-top", &icons::ALIGN_TOP, "Align top edges", "layer.align.topEdges"),
     ("al-middle", &icons::ALIGN_MIDDLE_V, "Align vertical centers", "layer.align.verticalCenters"),
-    ("al-bottom", &icons::ALIGN_BOTTOM, "Align bottom edges", "layer.align.bottom"),
+    ("al-bottom", &icons::ALIGN_BOTTOM, "Align bottom edges", "layer.align.bottomEdges"),
 ];
 
 /// A command that changes only the interface.
@@ -191,6 +191,7 @@ pub fn run(st: &mut AppState, id: &str, params: Value) -> bool {
     }
     let steps = st.session().past.len();
     let Some(result) = st.apply(id, &params) else { return false };
+    st.settings.note_command(id);
     if let Some(action) = result.get("ui_action").and_then(Value::as_str) {
         let action = action.to_string();
         if !dialogs::open_action(st, &action) {

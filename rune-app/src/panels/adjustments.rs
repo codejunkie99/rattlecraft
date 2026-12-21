@@ -129,7 +129,7 @@ fn pictures(st: &AppState, looks: &[(String, Model)]) -> Rc<Vec<Pixels>> {
     let offset = [-((w - part[0]) * 0.5).max(0.0) as i32, -((h - part[1]) * 0.5).max(0.0) as i32];
     let (size, rgba) = thumbnail(&flat, offset, part.map(|v| v as u32), [TILE_W as u32 * 2, PICTURE_H as u32 * 2]);
     drop(flat);
-    let list = looks
+    let list: Vec<_> = looks
         .iter()
         .map(|(_, m)| {
             let mut px = rgba.clone();

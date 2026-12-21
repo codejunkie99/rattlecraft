@@ -427,6 +427,11 @@ impl StudioSession {
         result
     }
 
+    /// The flat image of the state at [`Self::begin_preview`], if a preview is open.
+    pub fn preview_start_picture(&self) -> Option<crate::rt_core::raster::Surface> {
+        self.history.preview.as_ref().map(|p| p.start.state.to_session("state").composite_output())
+    }
+
     /// Ends the preview and keeps the result as exactly one undo step. An empty label gives the
     /// name of the command. Returns false when no preview is open or when the last preview
     /// failed: then the start state comes back and the history does not change.

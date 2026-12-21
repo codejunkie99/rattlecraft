@@ -51,29 +51,27 @@ impl Default for State {
 /// Makes a selection and joins it with the selection that exists. One undo step.
 pub fn select_with(st: &mut AppState, label: &str, id: &str, params: serde_json::Value) {
     let (combine, feather) = (st.tools.marquee.combine, st.tools.marquee.feather);
-    let old = st.session().doc.has_selection.then(|| st.session().doc.selection.clone_mask());
-    let steps = st.session().past.len();
-    st.session_mut().push_history(label);
-    if st.apply(id, &params).is_none() {
-        return;
-    }
-    if feather > 0.0 {
-        st.apply("select.modify.feather", &json!({"radius": feather.round() as u32}));
-    }
-    // The commands above can add their own steps. Only the first one stays.
-    let s = st.session_mut();
-    s.past.truncate(steps + 1);
-    s.history_labels.truncate(s.past.len() + 1);
-    if let Some(old) = old
-        && combine != Combine::New
-    {
-        join(&mut s.doc.selection, &old, combine);
-        s.doc.has_selection = s.doc.selection.data.iter().any(|v| *v > 0);
-    } else if combine == Combine::Subtract || combine == Combine::Intersect {
-        // Nothing was selected, so nothing can stay.
-        s.doc.has_selection = false;
-    }
+    let result = st.session_mut().transaction(label, |s| {
+        let old = s.doc.has_selection.then(|| s.doc.selection.clone_mask());
+        s.dispatch(id, &params)?;
+        if feather > 0.0 {
+            s.dispatch("select.modify.feather", &json!({"radius": feather.round() as u32}))?;
+        }
+        if let Some(old) = old {
+            if combine != Combine::New {
+                join(&mut s.doc.selection, &old, combine);
+                s.doc.has_selection = s.doc.selection.data.iter().any(|v| *v > 0);
+            }
+        } else if combine == Combine::Subtract || combine == Combine::Intersect {
+            // Nothing was selected, so nothing can stay.
+            s.doc.has_selection = false;
+        }
+        Ok(())
+    });
     st.touch();
+    if let Err(e) = result {
+        st.error(e);
+    }
 }
 
 pub fn join(new: &mut Mask8, old: &Mask8, how: Combine) {

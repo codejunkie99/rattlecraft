@@ -19,7 +19,6 @@ use crate::commands;
 use crate::dialogs::Dialog;
 use crate::geometry::{DocView, Fit, ViewXform};
 use crate::panels::{Lower, Panel, PanelStates};
-use crate::preview::PreviewBase;
 use crate::render::Render;
 use crate::shell::{self, MenuState};
 use crate::tools::ToolState;
@@ -123,7 +122,6 @@ pub struct AppState {
     pub render: RefCell<Render>,
     /// A picture that replaces the composite on the stage, for example the mask view of a workspace.
     pub override_view: Option<Surface>,
-    pub preview_base: Option<PreviewBase>,
     open_edit: Option<OpenEdit>,
 
     pending_file: Option<PathFn>,
@@ -161,7 +159,6 @@ impl AppState {
             revision: 1,
             render: RefCell::default(),
             override_view: None,
-            preview_base: None,
             open_edit: None,
             pending_file: None,
             last_autosave: Instant::now(),
@@ -215,6 +212,8 @@ impl AppState {
     pub fn add_doc(&mut self, mut session: StudioSession) {
         self.leave_document();
         self.settings.apply_to(&mut session);
+        rattlecraft_engine::studio5::formats::library::sync(&mut session);
+        crate::panels::actions::carry_over(self.session(), &mut session);
         if self.home {
             self.docs.clear();
             self.home = false;
@@ -227,6 +226,9 @@ impl AppState {
     pub fn activate(&mut self, idx: usize) {
         if idx < self.docs.len() && idx != self.active {
             self.leave_document();
+            if let Ok([from, to]) = self.docs.get_disjoint_mut([self.active, idx]) {
+                crate::panels::actions::carry_over(&from.session, &mut to.session);
+            }
             self.active = idx;
             self.touch();
         }
@@ -234,7 +236,7 @@ impl AppState {
 
     /// Ends everything that refers to the active document and that is not finished.
     fn leave_document(&mut self) {
-        self.cancel_dialog();
+        while self.cancel_dialog() {}
         self.commit_typing();
         crate::tools::cancel(self);
         self.override_view = None;
@@ -463,7 +465,7 @@ impl AppState {
     // ---- Dialogs ----
 
     pub fn open_dialog(&mut self, d: impl Dialog) {
-        self.cancel_dialog();
+        while self.cancel_dialog() {}
         self.commit_typing();
         self.dialog = Some(Box::new(d));
         self.touch();

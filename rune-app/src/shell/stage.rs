@@ -42,6 +42,11 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         stage = stage.child(el().absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert());
     }
 
+    if let Some(img) = s.mask_image(&xf, size) {
+        let p = img.rect;
+        stage = stage.child(el().key("quick-mask").absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert());
+    }
+
     stage = stage.child(canvas(lines(ui, &xf, size)).key("stage-lines").absolute(0.0, 0.0).size(r.w, r.h).inert());
     if let Some(split) = s.view.compare {
         stage = stage.child(compare_handle(ui, r.w, r.h, split));
@@ -56,8 +61,14 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
     el().absolute(0.0, 0.0)
         .size(ui.win[0], ui.win[1])
         .child(stage)
-        .child(horizontal_ruler(ui, a, &xf))
-        .child(vertical_ruler(ui, a, &xf))
+        .child(horizontal_ruler(ui, a, &xf).key("ruler-top").on_drag(|st: &mut AppState, d: &mut Drag, tx| {
+            tools::navigate::ruler_drag(st, false, d);
+            st.flush(tx);
+        }))
+        .child(vertical_ruler(ui, a, &xf).key("ruler-left").on_drag(|st: &mut AppState, d: &mut Drag, tx| {
+            tools::navigate::ruler_drag(st, true, d);
+            st.flush(tx);
+        }))
         .child(el().absolute(r.x - ruler, r.y - ruler).size(ruler, ruler).fill(t.chrome).border_sides([0.0, 1.0, 1.0, 0.0], t.line))
 }
 

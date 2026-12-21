@@ -44,7 +44,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if tool == Tool::PatternStamp {
         // The pattern stamp paints the active pattern through the paint tools of the engine.
         if e.up() && !e.cancelled {
-            st.cmd("presets.fillPattern");
+            st.run("presets.fillPattern", serde_json::json!({"index": st.panels.library.pattern}));
         }
         return;
     }

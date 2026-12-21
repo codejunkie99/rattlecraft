@@ -67,7 +67,10 @@ impl AppState {
         if r.flat.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
             let flat = match &self.override_view {
                 Some(s) => s.clone_surface(),
-                None => self.session().composite_rgba(),
+                None => match crate::panels::timeline::stage_picture(self) {
+                    Some(s) => s.clone_surface(),
+                    None => self.session().composite_rgba(),
+                },
             };
             r.flat = Some((self.revision, flat));
         }
@@ -88,13 +91,23 @@ impl AppState {
         Some(image)
     }
 
+    /// The red picture of the quick mask mode at the place of the document on the stage.
+    pub fn mask_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
+        let px = crate::tools::paint::quick_mask_picture(self)?;
+        if xf.straight {
+            let [w, h] = self.doc_size().map(|v| v as f32);
+            let (a, b) = (xf.to_stage([0.0, 0.0]), xf.to_stage([w, h]));
+            let rect = Rect { x: a[0].min(b[0]), y: a[1].min(b[1]), w: (b[0] - a[0]).abs(), h: (b[1] - a[1]).abs() };
+            return Some(StageImage { px, rect, filter: ImageFilter::default() });
+        }
+        render_stage(&crate::tools::paint::quick_mask_surface(self), xf, stage)
+    }
+
     /// The state before the open preview or before the last step, for the compare view. `stage` is the part at the left side.
     pub fn compare_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
         let mut r = self.render.borrow_mut();
         if r.before.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
-            let session = self.session();
-            let doc = self.preview_document().or_else(|| session.past.last().map(|(_, d, _)| d))?;
-            r.before = Some((self.revision, rattlecraft_engine::studio5::compositor::composite_doc(session, doc)));
+            r.before = Some((self.revision, self.picture_before()?));
         }
         render_stage(&r.before.as_ref()?.1, xf, stage)
     }

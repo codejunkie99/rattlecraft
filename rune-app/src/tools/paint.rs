@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use rattlecraft_engine::doc::Layer;
 use rattlecraft_engine::paint::{BrushMode, BrushParams};
-use rattlecraft_engine::raster::Mask8;
+use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::studio_pro3::{SymmetryMode, symmetry_points};
 use rattlecraft_engine::studio_pro4::PressureCurve;
 use rattlecraft_engine::tools_ext::RetouchMode;
@@ -153,9 +153,25 @@ pub fn quick_mask_picture(st: &AppState) -> Option<Pixels> {
     {
         return Some(px.clone());
     }
+    let (pw, ph, rgba) = mask_rgba(st, MASK_SIDE);
+    let px = Pixels::from_rgba(pw, ph, rgba);
+    *cache.borrow_mut() = Some((key, px.clone()));
+    Some(px)
+}
+
+/// The quick mask picture with the size of the document. The stage turns it with a turned view.
+pub fn quick_mask_surface(st: &AppState) -> Surface {
+    let (w, h, data) = mask_rgba(st, u32::MAX);
+    let mut s = Surface::blank(w, h);
+    s.data = data;
+    s
+}
+
+/// The red picture of the selection. The longest side has at most `side` pixels.
+fn mask_rgba(st: &AppState, side: u32) -> (u32, u32, Vec<u8>) {
     let doc = &st.session().doc;
     let (w, h) = (doc.w.max(1), doc.h.max(1));
-    let shrink = w.max(h).div_ceil(MASK_SIDE).max(1);
+    let shrink = w.max(h).div_ceil(side).max(1);
     let (pw, ph) = (w.div_ceil(shrink), h.div_ceil(shrink));
     let selected = |x: u32, y: u32| if doc.has_selection { doc.selection.get(x.min(w - 1), y.min(h - 1)) as u32 } else { 0 };
     let mut rgba = vec![0u8; pw as usize * ph as usize * 4];
@@ -168,9 +184,7 @@ pub fn quick_mask_picture(st: &AppState) -> Option<Pixels> {
             p.copy_from_slice(&[255, 0, 0, ((255 * 4 - sum) * 128 / (255 * 4)) as u8]);
         }
     });
-    let px = Pixels::from_rgba(pw, ph, rgba);
-    *cache.borrow_mut() = Some((key, px.clone()));
-    Some(px)
+    (pw, ph, rgba)
 }
 
 /// The reason why a layer cannot be painted, for the person.
@@ -273,7 +287,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
 fn pressure(st: &AppState, e: &StageInput, from: [f32; 2], to: [f32; 2]) -> f32 {
     let curve = st.session().pressure_curve;
     let by_speed = || if curve == PressureCurve::Off { 1.0 } else { curve.factor_from_velocity(distance(from, to) * e.xf.zoom) };
-    e.pen.pressure.unwrap_or_else(by_speed).clamp(0.0, 1.0)
+    e.pen.pressure.map(|p| crate::panels::brushes::pressure(st, p)).unwrap_or_else(by_speed).clamp(0.0, 1.0)
 }
 
 /// Paints one dab on the layer or on the selection.

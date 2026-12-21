@@ -62,7 +62,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
             if e.moved {
                 let size = st.doc_size();
                 if let Some(r) = r.intersect(&Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32)) {
-                    let params = json!({"x": r.x as u32, "y": r.y as u32, "w": r.w as u32, "h": r.h as u32});
+                    let params = json!({"rect": [r.x as u32, r.y as u32, r.w as u32, r.h as u32]});
                     select_with(st, "Object Selection", crate::commands::OBJECT_SELECT, params);
                 }
             } else {

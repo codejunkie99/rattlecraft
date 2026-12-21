@@ -146,7 +146,7 @@ fn artboard(st: &mut AppState, e: &StageInput) {
     let r = Rect::from_points(e.start.map(f32::round), e.doc.map(f32::round));
     st.tools.move_.artboard = (!e.up()).then_some(r);
     if e.up() && !e.cancelled && e.moved && r.w >= 1.0 && r.h >= 1.0 {
-        st.run(commands::ARTBOARD_NEW, json!({"x": r.x as i32, "y": r.y as i32, "w": r.w as u32, "h": r.h as u32}));
+        st.run(commands::ARTBOARD_NEW, json!({"x": r.x as i32, "y": r.y as i32, "width": r.w as u32, "height": r.h as u32}));
     }
 }
 

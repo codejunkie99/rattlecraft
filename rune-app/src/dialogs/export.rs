@@ -677,7 +677,7 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
         ("export-sizes", |st| {
             // A document with transparent areas.
             if let Some(l) = st.session_mut().doc.layers.first_mut() {
-                l.visible = false;
+                l.flags.visible = false;
             }
             st.touch();
             at(st, |d| d.sizes.iter_mut().for_each(|s| s.on = true));

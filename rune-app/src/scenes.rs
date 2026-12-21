@@ -76,6 +76,7 @@ pub fn all() -> &'static [Scene] {
     for list in crate::panels::scenes().into_iter().chain(crate::dialogs::scenes()) {
         v.extend(list);
     }
+    v.extend(crate::tools::scenes());
     v.leak()
 }
 

@@ -40,7 +40,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         let (p, size) = (e.pixel(), st.doc_size());
         if e.up() && !e.cancelled && p[0] >= 0 && p[1] >= 0 && (p[0] as u32) < size[0] && (p[1] as u32) < size[1] {
             if st.tools.fill.pattern {
-                st.cmd("presets.fillPattern");
+                st.run("presets.fillPattern", serde_json::json!({"index": st.panels.library.pattern}));
                 return;
             }
             let (t, c) = (st.tools.fill.tolerance.round() as u8, st.tools.fill.contiguous);

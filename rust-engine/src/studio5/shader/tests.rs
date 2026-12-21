@@ -10,7 +10,7 @@ use super::render::*;
 use super::*;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::{Rgba8, blend_rgb};
-use crate::rt_core::doc::BlendMode;
+use crate::rt_core::color::BlendMode;
 use crate::rt_core::raster::Surface;
 use crate::studio_pro4::{run_shader_vm, shader_plugin_presets};
 use crate::studio5::blend::BLEND_MODES;

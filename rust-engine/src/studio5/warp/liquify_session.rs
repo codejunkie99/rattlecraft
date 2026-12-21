@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(s.doc.layers[0].pixels.data, before, "the document does not change before the commit");
         l.commit(&mut s).unwrap();
         assert_eq!(s.doc.layers[0].pixels.data, step.as_flattened());
-        assert_eq!(s.past.last().unwrap().0, "Liquify");
+        assert_eq!(s.past.last().unwrap().label, "Liquify");
         // A recorded action repeats the warp with an error of less than 1/16 pixel.
         s.undo();
         s.dispatch("filter.liquify", &replay).unwrap();

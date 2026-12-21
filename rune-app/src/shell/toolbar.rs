@@ -155,6 +155,8 @@ pub fn options(ui: &Ui, r: Rect) -> El {
     let place = ui.s.dialog.as_ref().map(|d| d.place(ui.s));
     let content = if let (Some(Place::Bar), Some(d)) = (place, ui.s.dialog.as_deref()) {
         frame::bar(ui, r, d)
+    } else if let (Some(Place::Workspace { .. }), Some(d)) = (place, ui.s.dialog.as_deref()) {
+        d.bar(ui, Bar::new(ui, [r.x + 12.0, r.y], [r.w - 24.0, r.h - 1.0]))
     } else {
         let bar = Bar::new(ui, [r.x + 12.0, r.y], [r.w - 24.0, r.h - 1.0]);
         // A modal dialog or an inspector uses the stage. The options of the tool have no effect then.

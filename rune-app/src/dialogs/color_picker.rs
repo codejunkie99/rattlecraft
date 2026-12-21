@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
+use rattlecraft_engine::studio5::project::history::HistoryEntry;
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::color_modes::{cmyk_to_rgb, lab_to_rgb, rgb_to_cmyk, rgb_to_lab};
 use rattlecraft_engine::doc::Document;
 use rattlecraft_engine::studio_fx::{hsv_to_rgba, rgba_to_hsv};
-use rattlecraft_engine::text_engine::TypeLayerSpec;
 use rune::{Cursor, Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
 use serde_json::{Value, json};
 
@@ -590,7 +590,6 @@ pub fn gamut_button(ui: &Ui, key: &str, mix: Mix, press: Press, set: Set) -> El 
 
 // ---- The window ----
 
-type Snapshot = (String, Document, HashMap<u32, TypeLayerSpec>);
 
 /// The undo step of the picker. All changes of one picker are one step.
 enum Step {
@@ -598,7 +597,7 @@ enum Step {
     /// `set` got `Begin`. The document did not change.
     Open,
     /// The first change made an undo step: its number and its name, and what the history had before.
-    Pushed { at: usize, label: String, future: Vec<Snapshot>, labels: Vec<String>, dirty: bool },
+    Pushed { at: usize, label: String, future: Vec<HistoryEntry>, labels: Vec<String>, dirty: bool },
 }
 
 pub struct Picker {
@@ -650,7 +649,7 @@ impl Picker {
             let alone = st.dialog.is_none();
             let s = st.session_mut();
             if alone && s.past.len() == past + 1 && s.future.is_empty() {
-                let label = s.past[past].0.clone();
+                let label = s.past[past].label.clone();
                 self.step = Step::Pushed { at: past + 1, label, future, labels, dirty };
             } else if s.past.len() == past {
                 s.future = future;
@@ -665,11 +664,11 @@ impl Picker {
     fn forget_step(&mut self, st: &mut AppState) {
         let Step::Pushed { at, label, future, labels, dirty } = std::mem::replace(&mut self.step, Step::Waiting) else { return };
         let s = st.session_mut();
-        if s.past.len() != at || s.past.last().is_none_or(|p| p.0 != label) {
+        if s.past.len() != at || s.past.last().is_none_or(|p| p.label != label) {
             return;
         }
-        if let Some((_, doc, types)) = s.past.pop() {
-            (s.doc, s.type_specs, s.future, s.history_labels, s.dirty) = (doc, types, future, labels, dirty);
+        if s.undo() {
+            (s.future, s.history_labels, s.dirty) = (future, labels, dirty);
         }
         st.touch();
     }

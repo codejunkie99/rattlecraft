@@ -102,10 +102,23 @@ panels! {
 
 /// The scenes of the panels. Each module that has scenes adds a line.
 pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
-    vec![color::scenes(), library::scenes(), brushes::scenes()]
     vec![
         properties::scenes(),
         adjustments::scenes(),
         info::scenes(),
+        layers::scenes(),
+        channels::scenes(),
+        paths::scenes(),
+        history::scenes(),
+        color::scenes(),
+        library::scenes(),
+        brushes::scenes(),
+        character::scenes(),
+        scene::scenes(),
+        ai::scenes(),
+        plugins::scenes(),
+        actions::scenes(),
+        data::scenes(),
+        timeline::scenes(),
     ]
 }

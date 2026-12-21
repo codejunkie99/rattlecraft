@@ -1,83 +1,43 @@
 //! Live preview of a command in a dialog.
 //!
-//! The first preview saves the document. Each preview starts again from the saved document, so the values do not add up.
-//! Commit makes one undo step. Cancel brings the saved document back.
+//! The first preview keeps the state of the document. Each preview starts again from this state, so the values do not add
+//! up. Commit makes one undo step. Cancel brings the kept state back. The session of the engine does this work.
 
-use std::collections::HashMap;
-
-use rattlecraft_engine::doc::Document;
-use rattlecraft_engine::text_engine::TypeLayerSpec;
+use rattlecraft_engine::raster::Surface;
+use rattlecraft_engine::studio5::project::history::StateRef;
 use serde_json::Value;
 
 use crate::app::AppState;
 
-type Step = (String, Document, HashMap<u32, TypeLayerSpec>);
-
-pub struct PreviewBase {
-    doc: Document,
-    types: HashMap<u32, TypeLayerSpec>,
-    past: usize,
-    future: Vec<Step>,
-    labels: Vec<String>,
-    dirty: bool,
-}
-
 impl AppState {
     pub fn preview_active(&self) -> bool {
-        self.preview_base.is_some()
+        self.session().history.is_previewing()
     }
 
-    /// The document without the preview.
-    pub fn preview_document(&self) -> Option<&Document> {
-        self.preview_base.as_ref().map(|b| &b.doc)
+    /// The picture before the open preview. Without a preview: the picture before the last step.
+    pub fn picture_before(&self) -> Option<Surface> {
+        let s = self.session();
+        s.preview_start_picture().or_else(|| s.state_composite(StateRef::Step(s.past.len().checked_sub(1)?)).ok())
     }
 
     /// Shows the result of a command on the canvas.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value, String> {
-        self.preview_reset();
-        let recording = std::mem::replace(&mut self.session_mut().recording, false);
-        let result = self.session_mut().dispatch(id, params);
-        self.session_mut().recording = recording;
+        if !self.preview_active() {
+            self.session_mut().begin_preview();
+        }
+        let result = self.session_mut().preview(id, params);
         self.touch();
         result
     }
 
-    /// Goes back to the saved document, and saves it first if there is no preview yet.
+    /// Goes back to the kept state, and keeps the current state first if there is no preview yet.
     pub fn preview_reset(&mut self) {
-        match self.preview_base.take() {
-            Some(base) => {
-                self.restore(&base);
-                self.preview_base = Some(base);
-            }
-            None => {
-                let s = self.session_mut();
-                let base = PreviewBase {
-                    doc: s.doc.clone_doc(),
-                    types: s.type_specs.clone(),
-                    past: s.past.len(),
-                    future: s.future.iter().map(|(l, d, t)| (l.clone(), d.clone_doc(), t.clone())).collect(),
-                    labels: s.history_labels.clone(),
-                    dirty: s.dirty,
-                };
-                self.preview_base = Some(base);
-            }
-        }
+        self.session_mut().begin_preview();
         self.touch();
     }
 
-    fn restore(&mut self, base: &PreviewBase) {
-        let s = self.session_mut();
-        s.doc = base.doc.clone_doc();
-        s.type_specs = base.types.clone();
-        s.past.truncate(base.past);
-        s.future = base.future.iter().map(|(l, d, t)| (l.clone(), d.clone_doc(), t.clone())).collect();
-        s.history_labels = base.labels.clone();
-        s.dirty = base.dirty;
-    }
-
     pub fn preview_cancel(&mut self) {
-        if let Some(base) = self.preview_base.take() {
-            self.restore(&base);
+        if self.session_mut().cancel_preview() {
             self.touch();
         }
     }

@@ -272,7 +272,7 @@ mod tests {
         let r = run_command(&mut s, &json!({"entries": two().to_json()["entries"]})).unwrap();
         assert_eq!((r["count"].as_u64(), r["width"].as_u64(), r["height"].as_u64()), (Some(2), Some(48), Some(36)));
         assert_eq!(r["applied"][1], "filter.texture.texturizer");
-        let want = two().render(&image(), &FilterContext { foreground: s.foreground, background: s.background, seed: 1, map: None }).unwrap();
+        let want = two().render(&image(), &FilterContext { foreground: s.foreground, background: s.background, seed: 1, ..Default::default() }).unwrap();
         assert!(pixels(&s) == want.data && s.dirty);
         s.dispatch("edit.undo", &json!({})).unwrap();
         assert!(pixels(&s) == before, "one undo gives the original image");

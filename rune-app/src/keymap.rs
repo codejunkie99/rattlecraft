@@ -136,6 +136,9 @@ fn handle(st: &mut AppState, ev: &KeyEvent) -> bool {
     if type_::key(st, ev) {
         return true;
     }
+    if crate::panels::timeline::key(st, ev) {
+        return true;
+    }
     let Some(c) = chord(ev) else { return false };
     if st.dialog.is_some() {
         return dialog_key(st, ev, &c);
