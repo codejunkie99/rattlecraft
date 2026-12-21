@@ -455,7 +455,9 @@ pub fn level_crop(w: u32, h: u32, degrees: f32) -> [u32; 4] {
     let (fw, fh) = (w as f32, h as f32);
     // The corner of the inner rectangle must stay inside both pairs of image sides.
     let k = (fw / (fw * c + fh * s)).min(fh / (fw * s + fh * c)).min(1.0);
-    let (nw, nh) = (((fw * k).floor() as u32).max(1), ((fh * k).floor() as u32).max(1));
+    // The interpolation mixes the outermost pixels with transparent ones.
+    let edge = if s > 1e-5 { 2.0 } else { 0.0 };
+    let (nw, nh) = (((fw * k).floor() - edge).max(1.0) as u32, ((fh * k).floor() - edge).max(1.0) as u32);
     [(w - nw) / 2, (h - nh) / 2, nw, nh]
 }
 

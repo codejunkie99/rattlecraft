@@ -11,7 +11,7 @@ use super::fill::{ColorMatch, Options};
 use super::img::{Area2, Plane, bounds, distance_to};
 use super::segment::{Hint, ImageModel, Object};
 use super::subject::Candidate;
-use super::{denoise, fill, matting, scene, seam, segment, subject, tone};
+use super::{denoise, fill, matting, restore, scene, seam, segment, subject, tone};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::Layer;
 use crate::rt_core::raster::{Mask8, Surface};
@@ -40,6 +40,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.deblur", "Reduce Blur…", "Filter", "Reverse a soft lens or a straight motion (Richardson-Lucy with total variation)"),
     cmd("ai.autoTone", "Auto Tone (Exposure Fusion)…", "Image", "Open shadows and keep highlights (exposure fusion with Laplacian pyramids)"),
     cmd("ai.autoCrop", "Suggest Crop", "Image", "Select the best crop: saliency and composition rules"),
+    cmd("ai.similarRegions", "Select Similar Regions…", "Select", "Extend the selection to all regions with the same colors (color model on superpixels)"),
+    cmd("ai.colorize", "Colorize from Scribbles", "Image", "Color a gray image from color strokes (weighted least squares on the lightness)"),
+    cmd("ai.reduceJpegArtifacts", "Reduce JPEG Artifacts…", "Filter", "Reduce blocks and ringing (shifted block transforms)"),
     cmd("ai.palette", "Dominant Colors", "Image", "List the main colors of the image with names (k-means)"),
     cmd("ai.fillTransparent", "Fill Transparent Areas", "Edit", "Fill the transparent parts of the canvas, for example after a rotation (patch synthesis)"),
 ];
@@ -59,12 +62,12 @@ const FILL_ALL: ParamSpec = ParamSpec::bool("allLayers", "Sample All Layers", fa
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
-        "ai.selectObject" => &[RADIUS, COMBINE, MASK_OUTPUT, ALL_LAYERS],
-        "ai.refineObject" => &[ParamSpec::bool("add", "Add to Object", true), RADIUS, COMBINE, MASK_OUTPUT],
-        "image.ai.autoSubject" => &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), COMBINE, MASK_OUTPUT, ALL_LAYERS],
-        "ai.refineHair" => &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 1.0, 100.0, 10.0), MASK_OUTPUT, ALL_LAYERS],
-        "ai.removeBackground" => &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0), ParamSpec::bool("decontaminate", "Remove Background Color", true)],
-        "edit.contentAwareFill" => &[
+        "ai.selectObject" => const { &[RADIUS, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, COMBINE, MASK_OUTPUT] },
+        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.refineHair" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 1.0, 100.0, 10.0), MASK_OUTPUT, ALL_LAYERS] },
+        "ai.removeBackground" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0), ParamSpec::bool("decontaminate", "Remove Background Color", true)] },
+        "edit.contentAwareFill" => const { &[
             ParamSpec::choice("sampling", "Sampling Area", &["auto", "rectangular", "custom"], 0),
             ParamSpec::int("margin", "Rectangle Margin", Unit::Pixels, 8, 4000, 200),
             COLOR,
@@ -73,11 +76,11 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             MIRROR,
             FILL_OUTPUT,
             FILL_ALL,
-        ],
-        "ai.removeStroke" => &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 12.0), COLOR, FILL_OUTPUT, FILL_ALL],
-        "ai.removeObject" => &[ParamSpec::int("grow", "Grow Selection", Unit::Pixels, 0, 100, 4), COLOR, MIRROR, FILL_OUTPUT, FILL_ALL],
-        "ai.fillTransparent" => &[COLOR, MIRROR],
-        "image.ai.generativeExpand" => &[
+        ] },
+        "ai.removeStroke" => const { &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 12.0), COLOR, FILL_OUTPUT, FILL_ALL] },
+        "ai.removeObject" => const { &[ParamSpec::int("grow", "Grow Selection", Unit::Pixels, 0, 100, 4), COLOR, MIRROR, FILL_OUTPUT, FILL_ALL] },
+        "ai.fillTransparent" => const { &[COLOR, MIRROR] },
+        "image.ai.generativeExpand" => const { &[
             ParamSpec::int("pad_pct", "Expand All Sides", Unit::Percent, 1, 100, 20),
             ParamSpec::int("left", "Left", Unit::Pixels, 0, 8000, 0),
             ParamSpec::int("top", "Top", Unit::Pixels, 0, 8000, 0),
@@ -85,41 +88,44 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             ParamSpec::int("bottom", "Bottom", Unit::Pixels, 0, 8000, 0),
             COLOR,
             MIRROR,
-        ],
-        "image.ai.denoise" => &[
+        ] },
+        "image.ai.denoise" => const { &[
             ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 36),
             ParamSpec::choice("method", "Method", &["nonLocalMeans", "wavelet"], 0),
             ParamSpec::int("color", "Color Noise", Unit::Percent, 0, 100, 50),
             ParamSpec::int("detail", "Keep Details", Unit::Percent, 0, 100, 10),
-        ],
-        "ai.contentAwareScale" => &[
+        ] },
+        "ai.contentAwareScale" => const { &[
             ParamSpec::float("widthPct", "Width", Unit::Percent, 1.0, 400.0, 80.0),
             ParamSpec::float("heightPct", "Height", Unit::Percent, 1.0, 400.0, 100.0),
             ParamSpec::int("amount", "Amount", Unit::Percent, 0, 100, 100),
             ParamSpec::bool("protectSkin", "Protect Skin Tones", false),
             ParamSpec::bool("protectSelection", "Protect Selection", true),
-        ],
-        "ai.autoStraighten" => &[ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0), ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0)],
-        "ai.dehaze" => &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 80)],
-        "ai.lowLight" => &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 70)],
-        "ai.autoWhiteBalance" => &[ParamSpec::choice("method", "Method", ESTIMATORS, 0), ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)],
-        "ai.colorTransfer" => &[
+        ] },
+        "ai.autoStraighten" => const { &[ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0), ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0)] },
+        "ai.dehaze" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 80)] },
+        "ai.lowLight" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 70)] },
+        "ai.autoWhiteBalance" => const { &[ParamSpec::choice("method", "Method", ESTIMATORS, 0), ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] },
+        "ai.colorTransfer" => const { &[
             ParamSpec::file("path", "Reference Image", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"], false),
             ParamSpec::choice("method", "Method", &["optimalTransport", "statistics"], 0),
             ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100),
-        ],
-        "ai.selectSky" => &[COMBINE, MASK_OUTPUT, ALL_LAYERS],
-        "ai.deblur" => &[
+        ] },
+        "ai.selectSky" => const { &[COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.deblur" => const { &[
             ParamSpec::choice("kind", "Kind of Blur", &["gaussian", "motion"], 0),
             ParamSpec::float("radius", "Lens Radius (Standard Deviation)", Unit::Pixels, 0.3, 10.0, 1.5),
             ParamSpec::float("length", "Motion Length", Unit::Pixels, 1.0, 100.0, 10.0),
             ParamSpec::float("angle", "Motion Angle", Unit::Degrees, -180.0, 180.0, 0.0),
             ParamSpec::int("rounds", "Rounds", Unit::None, 1, 200, 20),
             ParamSpec::int("smooth", "Noise Control", Unit::Percent, 0, 100, 20),
-        ],
-        "ai.autoTone" => &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 60)],
-        "ai.autoCrop" => &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)],
-        "ai.palette" => &[ParamSpec::int("count", "Colors", Unit::None, 1, 16, 6)],
+        ] },
+        "ai.autoTone" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 60)] },
+        "ai.autoCrop" => const { &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)] },
+        "ai.similarRegions" => const { &[ParamSpec::int("tolerance", "Tolerance", Unit::Percent, 0, 100, 25), MASK_OUTPUT, ALL_LAYERS] },
+        "ai.colorize" => const { &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 4.0)] },
+        "ai.reduceJpegArtifacts" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 50)] },
+        "ai.palette" => const { &[ParamSpec::int("count", "Colors", Unit::None, 1, 16, 6)] },
         _ => &[],
     }
 }
@@ -154,6 +160,9 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
         "ai.deblur" => deblur(s, &p),
         "ai.autoTone" => auto_tone(s, &p),
         "ai.autoCrop" => auto_crop(s, &p),
+        "ai.similarRegions" => similar_regions(s, &p),
+        "ai.colorize" => colorize(s, &p),
+        "ai.reduceJpegArtifacts" => reduce_jpeg(s, &p),
         "ai.palette" => palette(s, &p),
         _ => Err(format!("Unknown command: {id}")),
     };
@@ -728,7 +737,7 @@ fn expand(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         g.pos_px += if g.horizontal { dy } else { dx };
     }
     s.alpha_channels.iter_mut().for_each(|c| c.mask = grow(&c.mask));
-    s.vector_masks.values_mut().for_each(|m| *m = grow(m));
+    s.vector_masks.values_mut().for_each(|m| *m = grow(&*m));
     for spec in s.type_specs.values_mut() {
         spec.x += dx;
         spec.y += dy;
@@ -806,19 +815,19 @@ fn content_aware_scale(s: &mut StudioSession, p: &Params) -> Result<Value, Strin
         m
     });
     let progress = s.v5.ai.progress.clone();
-    // The selection protects pixels here. It does not limit the edit.
-    let had = std::mem::replace(&mut s.doc.has_selection, false);
-    let result = edit_active(s, "Content-Aware Scale", |old| seam::scale(old, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole()));
-    if had {
-        s.doc.has_selection = true;
-        if result.is_ok() {
-            if let Some(step) = s.past.last_mut() {
-                step.1.has_selection = true;
-            }
-        }
+    let layer = &s.doc.layers[idx];
+    if !layer.has_pixels {
+        return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
     }
-    result?;
+    if layer.flags.locked_all || layer.flags.locked_pixels {
+        return Err("The active layer is locked".into());
+    }
+    // The selection protects pixels here. It does not limit the edit, so this is not `edit_active`.
+    let new = seam::scale(&layer.pixels, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
+    s.push_history("Content-Aware Scale");
+    s.dirty = true;
     let layer = &mut s.doc.layers[idx];
+    layer.pixels = new;
     layer.offset_x = ox + (w as i32 - nw as i32) / 2;
     layer.offset_y = oy + (h as i32 - nh as i32) / 2;
     Ok(json!({"width": nw, "height": nh, "x": layer.offset_x, "y": layer.offset_y, "protected": protect.is_some()}))
@@ -904,6 +913,68 @@ fn select_sky(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     out["borderQuality"] = json!(round3(object.border_quality()));
     s.v5.ai.object = Some(Arc::new(object));
     Ok(out)
+}
+
+fn similar_regions(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    let tolerance = p.u32("tolerance", 25, 0..=100)? as f32 / 100.0;
+    if !s.doc.has_selection {
+        return Err("Select an example of the color first".into());
+    }
+    let image = source_image(s, p)?;
+    let model = model_of(s, image);
+    // A region is an example when the selection has more than half of it.
+    let sp = model.superpixels();
+    let (fw, fh) = (s.doc.w as usize, s.doc.h as usize);
+    let mut votes = vec![[0u32; 2]; sp.len()];
+    for y in 0..sp.h {
+        for x in 0..sp.w {
+            let (dx, dy) = ((x * fw / sp.w).min(fw - 1), (y * fh / sp.h).min(fh - 1));
+            votes[sp.at(x, y)][(s.doc.selection.get(dx as u32, dy as u32) >= 128) as usize] += 1;
+        }
+    }
+    let marked: Vec<bool> = votes.iter().map(|v| v[1] > v[0]).collect();
+    let object = restore::similar(&model, &marked, tolerance).ok_or("The selection is too small to give a color")?;
+    let options = json!({"output": p.str_or("output", "selection")?});
+    let out = write_mask(s, &Params(&options), "Select Similar Regions", object.mask())?;
+    s.v5.ai.object = Some(Arc::new(object));
+    Ok(out)
+}
+
+/// Reads the strokes as `[{"color": "#rrggbb", "points": [[x, y], …], "radius": 4}, …]`.
+fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
+    let list = p.array("scribbles")?.filter(|l| !l.is_empty()).ok_or("Missing `scribbles`: a list such as [{\"color\": \"#aa5533\", \"points\": [[10, 20], [30, 40]]}]")?;
+    if list.len() > 10_000 {
+        return Err("`scribbles` has too many strokes".into());
+    }
+    let layer = s.doc.layers.get(s.active_layer_idx()).ok_or("The document has no layer")?;
+    let (ox, oy) = (layer.offset_x as f32, layer.offset_y as f32);
+    let mut scribbles = Vec::new();
+    for v in list {
+        let q = Params(v);
+        if !q.has("color") {
+            return Err("A scribble has no `color`".into());
+        }
+        let c = q.color("color", Rgba8::black())?;
+        let at = points(&q, "points")?.filter(|l| !l.is_empty()).ok_or("A scribble has no `points`")?;
+        let points = at.into_iter().map(|(p, _)| [p[0] - ox, p[1] - oy]).collect();
+        scribbles.push(restore::Scribble { points, radius: q.f32("radius", radius, 0.5..=500.0)?, color: [c.r, c.g, c.b] });
+    }
+    let progress = s.v5.ai.progress.clone();
+    edit_active(s, "Colorize", |old| restore::colorize(old, &scribbles, &progress.whole()))?;
+    Ok(json!({"scribbles": scribbles.len()}))
+}
+
+fn reduce_jpeg(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    let strength = p.u32("strength", 50, 0..=100)?;
+    let progress = s.v5.ai.progress.clone();
+    let mut level = 0.0;
+    edit_active(s, "Reduce JPEG Artifacts", |old| {
+        let (new, l) = restore::clean_jpeg(old, strength as f32 / 50.0, &progress.whole())?;
+        level = l;
+        Ok(new)
+    })?;
+    Ok(json!({"strength": strength, "blockiness": round3(level)}))
 }
 
 fn deblur(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -1200,6 +1271,7 @@ mod tests {
             ("ai.autoWhiteBalance", json!({"method": "grayWorld"})),
             ("ai.deblur", json!({"rounds": 5})),
             ("ai.autoTone", json!({})),
+            ("ai.reduceJpegArtifacts", json!({"strength": 100})),
         ] {
             let (mut s, _) = scene();
             let old = s.doc.layers[0].pixels.data.clone();
@@ -1235,6 +1307,24 @@ mod tests {
     }
 
     #[test]
+    fn similar_regions_and_scribbles_work_as_commands() {
+        let (mut s, _) = scene();
+        fails(&mut s, "ai.similarRegions", json!({}), "Select an example");
+        run(&mut s, "select.rect", json!({"x": 130, "y": 125, "w": 40, "h": 25}));
+        let before = s.doc.selection.count_selected();
+        run(&mut s, "ai.similarRegions", json!({"tolerance": 30}));
+        assert!(s.doc.selection.count_selected() > before);
+        s.doc.has_selection = false;
+        fails(&mut s, "ai.colorize", json!({}), "Missing `scribbles`");
+        fails(&mut s, "ai.colorize", json!({"scribbles": [{"points": [[5, 5]]}]}), "color");
+        s.doc.layers[0].pixels.data.chunks_exact_mut(4).for_each(|p| p[..3].fill(p[1]));
+        let out = run(&mut s, "ai.colorize", json!({"scribbles": [{"color": "#c04030", "points": [[150, 100], [160, 120]]}]}));
+        assert_eq!(out["scribbles"], json!(1));
+        let c = s.doc.layers[0].pixels.get_pixel(150, 108);
+        assert!(c.r > c.b + 20, "{c:?}");
+    }
+
+    #[test]
     fn a_tilted_photo_becomes_level() {
         let mut s = StudioSession::new_blank("t", 300, 200, Rgba8::white());
         let k = 3.0f32.to_radians().tan();
@@ -1259,10 +1349,14 @@ mod tests {
         let old = s.doc.layers[0].pixels.data.clone();
         let handle = s.v5.ai.progress.clone();
         let worker = std::thread::spawn(move || {
-            while !handle.is_running() {
+            // The loop has an end, because the command can be complete before the first look.
+            for _ in 0..100_000 {
+                if handle.is_running() {
+                    handle.cancel();
+                    return;
+                }
                 std::thread::yield_now();
             }
-            handle.cancel();
         });
         let r = s.dispatch("edit.contentAwareFill", &json!({}));
         worker.join().unwrap();

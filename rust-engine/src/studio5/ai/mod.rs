@@ -17,6 +17,7 @@ pub mod img;
 pub mod matting;
 pub mod maxflow;
 pub mod progress;
+pub mod restore;
 pub mod scene;
 pub mod seam;
 pub mod segment;

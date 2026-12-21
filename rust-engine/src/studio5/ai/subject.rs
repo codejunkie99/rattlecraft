@@ -95,7 +95,7 @@ pub fn saliency(model: &ImageModel) -> Saliency {
         })
         .collect();
     // In a noisy image all neighbors differ, so an object must differ more.
-    let top = contrast.iter().fold(0.0f32, |a, b| a.max(*b)).max(CLEAR_CONTRAST).max(6.0 * model.usual_step());
+    let top = contrast.iter().fold(0.0f32, |a, b| a.max(*b)).max(CLEAR_CONTRAST).max(8.0 * model.usual_step());
     contrast.iter_mut().for_each(|c| *c /= top);
     let limit = otsu(&contrast);
     let focus = focus_cue(model, &is_border);
