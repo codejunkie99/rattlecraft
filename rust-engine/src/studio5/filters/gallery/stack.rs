@@ -164,3 +164,184 @@ fn texture_source(session: &StudioSession, p: &Params) -> Result<Option<Surface>
         (None, None) => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rt_core::color::Rgba8;
+
+    fn image() -> Surface {
+        let mut s = Surface::new(48, 36, Rgba8::new(40, 90, 160, 255));
+        for y in 8..28 {
+            for x in 10..38 {
+                s.set_pixel(x, y, Rgba8::new(220, (x * 5) as u8, (y * 6) as u8, 255));
+            }
+        }
+        s
+    }
+
+    fn session() -> StudioSession {
+        let mut s = StudioSession::new_blank("gallery", 48, 36, Rgba8::white());
+        let i = s.active_layer_idx();
+        s.doc.layers[i].pixels = image();
+        s.dirty = false;
+        s
+    }
+
+    fn pixels(s: &StudioSession) -> Vec<u8> {
+        s.doc.layers[s.active_layer_idx()].pixels.data.clone()
+    }
+
+    fn two() -> GalleryStack {
+        GalleryStack {
+            entries: vec![
+                StackEntry::new("filter.artistic.cutout").with("numberOfLevels", 5),
+                StackEntry::new("filter.texture.texturizer").with("texture", "Burlap").with("relief", 12),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_stack_survives_json() {
+        let mut stack = two();
+        stack.entries[1].visible = false;
+        assert_eq!(GalleryStack::from_json(&stack.to_json()).unwrap(), stack);
+        let short = GalleryStack::from_json(&json!({"entries": [{"id": "filter.sketch.stamp"}]})).unwrap();
+        assert_eq!(short.entries[0], StackEntry::new("filter.sketch.stamp"), "values and visible are optional");
+    }
+
+    #[test]
+    fn the_entries_run_in_their_order() {
+        let (s, cx) = (image(), FilterContext::default());
+        let stack = two();
+        let one = |e: &StackEntry, s: &Surface| GalleryStack { entries: vec![e.clone()] }.render(s, &cx).unwrap();
+        let by_hand = one(&stack.entries[1], &one(&stack.entries[0], &s));
+        assert!(stack.render(&s, &cx).unwrap().data == by_hand.data);
+        let turned = GalleryStack { entries: vec![stack.entries[1].clone(), stack.entries[0].clone()] };
+        assert!(turned.render(&s, &cx).unwrap().data != by_hand.data);
+    }
+
+    #[test]
+    fn hidden_entries_do_not_run() {
+        let (s, cx) = (image(), FilterContext::default());
+        let mut stack = two();
+        stack.entries[0].visible = false;
+        let only = GalleryStack { entries: vec![stack.entries[1].clone()] };
+        assert!(stack.render(&s, &cx).unwrap().data == only.render(&s, &cx).unwrap().data);
+        stack.entries[1].visible = false;
+        assert!(stack.render(&s, &cx).unwrap().data == s.data);
+        assert!(GalleryStack::default().render(&s, &cx).unwrap().data == s.data);
+    }
+
+    #[test]
+    fn an_entry_can_have_its_own_seed() {
+        let (s, cx) = (image(), FilterContext::default());
+        let grain = |seed: Option<u32>| {
+            let mut e = StackEntry::new("filter.texture.grain");
+            if let Some(n) = seed {
+                e = e.with("seed", n);
+            }
+            GalleryStack { entries: vec![e] }.render(&s, &cx).unwrap().data
+        };
+        assert!(grain(None) == grain(Some(1)) && grain(None) != grain(Some(2)));
+    }
+
+    #[test]
+    fn wrong_stacks_give_an_error_that_names_the_problem() {
+        for (entries, part) in [
+            (json!([{"id": "filter.nothing"}]), "filter.nothing"),
+            (json!([{"id": "filter.sketch.stamp", "values": {"size": 3}}]), "`size`"),
+            (json!([{"id": "filter.sketch.stamp", "values": {"smoothness": 5000}}]), "smoothness"),
+            (json!([{"id": "filter.sketch.stamp", "values": {"seed": -1}}]), "seed"),
+            (json!([{"id": "filter.sketch.stamp", "visble": true}]), "visble"),
+            (json!([{"values": {}}]), "id"),
+            (json!("filter.sketch.stamp"), "not valid"),
+            (json!(vec![json!({"id": "filter.sketch.stamp"}); MAX_ENTRIES + 1]), "limit"),
+            // A hidden entry must be correct too.
+            (json!([{"id": "filter.nothing", "visible": false}]), "filter.nothing"),
+        ] {
+            let e = GalleryStack::from_json(&json!({"entries": entries})).unwrap_err();
+            assert!(e.contains(part), "{e}");
+        }
+    }
+
+    #[test]
+    fn the_command_is_one_undo_step() {
+        let mut s = session();
+        let before = pixels(&s);
+        let r = run_command(&mut s, &json!({"entries": two().to_json()["entries"]})).unwrap();
+        assert_eq!((r["count"].as_u64(), r["width"].as_u64(), r["height"].as_u64()), (Some(2), Some(48), Some(36)));
+        assert_eq!(r["applied"][1], "filter.texture.texturizer");
+        let want = two().render(&image(), &FilterContext { foreground: s.foreground, background: s.background, seed: 1, map: None }).unwrap();
+        assert!(pixels(&s) == want.data && s.dirty);
+        s.dispatch("edit.undo", &json!({})).unwrap();
+        assert!(pixels(&s) == before, "one undo gives the original image");
+    }
+
+    #[test]
+    fn a_command_that_fails_changes_nothing() {
+        for bad in [
+            json!({}),
+            json!({"entries": []}),
+            json!({"entries": [{"id": "filter.sketch.stamp", "visible": false}]}),
+            json!({"entries": [{"id": "filter.sketch.stamp"}, {"id": "filter.texture.texturizer", "values": {"texture": "Loaded"}}]}),
+            json!({"entries": [{"id": "filter.sketch.stamp"}], "textureLayer": 99999}),
+            json!({"entries": [{"id": "filter.sketch.stamp"}], "texturePath": "no-such-file.png"}),
+            json!({"entries": [{"id": "filter.sketch.stamp"}], "seed": -4}),
+        ] {
+            let mut s = session();
+            let before = pixels(&s);
+            assert!(run_command(&mut s, &bad).is_err(), "{bad}");
+            assert!(pixels(&s) == before && !s.dirty, "{bad}");
+        }
+        let mut s = session();
+        let i = s.active_layer_idx();
+        s.doc.layers[i].flags.locked_pixels = true;
+        let before = pixels(&s);
+        assert!(run_command(&mut s, &json!({"entries": [{"id": "filter.sketch.stamp"}]})).unwrap_err().contains("locked"));
+        assert!(pixels(&s) == before && !s.dirty);
+    }
+
+    #[test]
+    fn the_command_respects_the_selection_and_uses_a_texture_layer() {
+        let mut s = session();
+        let id = s.doc.layers[s.active_layer_idx()].id;
+        let before = pixels(&s);
+        s.doc.has_selection = true;
+        s.doc.selection = crate::rt_core::raster::Mask8::new(48, 36, 0);
+        for y in 0..36 {
+            for x in 0..24 {
+                s.doc.selection.set(x, y, 255);
+            }
+        }
+        // The layer is its own texture here.
+        let p = json!({"entries": [{"id": "filter.texture.texturizer", "values": {"texture": "Loaded", "relief": 40}}, {"id": "filter.plugin.duotone"}], "textureLayer": id});
+        run_command(&mut s, &p).unwrap();
+        let after = pixels(&s);
+        for i in 0..48 * 36 {
+            let same = before[i * 4..i * 4 + 4] == after[i * 4..i * 4 + 4];
+            assert!(same || i % 48 < 24, "pixel {i} is not selected");
+        }
+        assert!(before != after);
+    }
+
+    #[test]
+    fn a_preview_with_half_size_looks_like_the_full_result() {
+        // The preview must have the same tones as the final image, only with less detail.
+        let big = {
+            let mut s = Surface::new(240, 180, Rgba8::new(40, 90, 160, 255));
+            for y in 40..140 {
+                for x in 50..190 {
+                    s.set_pixel(x, y, Rgba8::new(220, x as u8, y as u8, 255));
+                }
+            }
+            s
+        };
+        let cx = FilterContext::default();
+        let stack = GalleryStack { entries: vec![StackEntry::new("filter.artistic.paletteKnife"), StackEntry::new("filter.plugin.duotone")] };
+        let full = stack.render(&big, &cx).unwrap().resample_bilinear(120, 90);
+        let small = stack.render_scaled(&big.resample_bilinear(120, 90), &cx, 0.5).unwrap();
+        let mean = full.data.iter().zip(&small.data).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / full.data.len() as f64;
+        assert!(mean < 8.0, "{mean}");
+    }
+}
