@@ -8,6 +8,8 @@ use rune::{App, AppSpec, ColorScheme};
 mod app;
 mod commands;
 mod dialogs;
+#[cfg(test)]
+mod e2e;
 mod geometry;
 mod keymap;
 mod layers;
