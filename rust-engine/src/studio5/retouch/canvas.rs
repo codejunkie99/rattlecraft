@@ -189,6 +189,14 @@ impl Image {
         Self::deep(area.x0, area.y0, buf, false)
     }
 
+    /// The same image with its linear values. The result is `None` for an image that needs no curve.
+    fn without_curve(&self) -> Option<Image> {
+        match &self.store {
+            Store::Deep { buf, linear: true } => Some(Self::deep(self.x, self.y, buf.clone(), false)),
+            _ => None,
+        }
+    }
+
     pub fn bounds(&self) -> Bounds {
         let (w, h) = match &self.store {
             Store::Bytes(s) => (s.w, s.h),
@@ -695,14 +703,28 @@ impl Target {
         if self.deep {
             let deep = session.v5.deep.layers.get_mut(&self.layer_id).ok_or("The layer has no high-precision pixels any more")?;
             let values = Arc::make_mut(&mut deep.rgba).get_mut(top..bottom).ok_or("The layer has not enough pixel data")?;
-            let linear = self.linear;
+            // The curve and its inverse do not give the same bits. A value that the tool did not change thus comes from
+            // the old pixels.
+            let (before, light) = (&self.before, self.before.without_curve());
             bytes.par_chunks_mut(stride).zip(values.par_chunks_mut(stride)).enumerate().for_each(|(j, (line, deep_line))| {
                 let px = row(j);
                 set_bytes(line, &px);
-                for (o, p) in deep_line[left..right].chunks_exact_mut(4).zip(&px) {
-                    let p = p.map(|v| if v.is_finite() { v } else { 0.0 });
-                    let c = if linear { [decode(p[0]), decode(p[1]), decode(p[2]), p[3]] } else { p };
-                    o.copy_from_slice(&c);
+                let (mut old, mut exact) = (Vec::new(), Vec::new());
+                if let Some(light) = &light {
+                    (old, exact) = (vec![CLEAR; px.len()], vec![CLEAR; px.len()]);
+                    before.read_row(area.y0 + j as i32, area.x0, &mut old);
+                    light.read_row(area.y0 + j as i32, area.x0, &mut exact);
+                }
+                for (i, (o, p)) in deep_line[left..right].chunks_exact_mut(4).zip(&px).enumerate() {
+                    let c = match (old.get(i), exact.get(i)) {
+                        (Some(old), Some(exact)) => {
+                            let v = |k: usize| if p[k] == old[k] { exact[k] } else { decode(p[k]) };
+                            [v(0), v(1), v(2), p[3]]
+                        }
+                        // A 16-bit channel has no values above 1.
+                        _ => p.map(|v| v.clamp(0.0, 1.0)),
+                    };
+                    o.copy_from_slice(&c.map(|v| if v.is_finite() { v } else { 0.0 }));
                 }
             });
         } else {
@@ -1132,6 +1154,50 @@ mod tests {
             assert!((d.rgba[4] - want).abs() < 1e-6, "{} {want}", d.rgba[4]);
             assert_eq!(d.rgba[8], half);
         }
+    }
+
+    #[test]
+    fn pixels_without_paint_keep_their_exact_linear_values() {
+        let mut s = session();
+        s.bit_depth = BitDepth::F32;
+        let id = s.doc.layers[0].id;
+        let values = (0..1200).flat_map(|i| [i as f32 * 0.000_71, 0.3 + i as f32 * 0.001_3, 2.7 - i as f32 * 0.000_9, 1.0]).collect();
+        let buf = DeepBuffer { w: 40, h: 30, rgba: Arc::new(values) };
+        s.doc.layers[0].pixels = buf.to_surface(crate::studio5::deep::pixels::Transfer::Linear);
+        s.v5.deep.layers.insert(id, buf.clone());
+        let (all, steps) = (Bounds::new(0, 0, 40, 30), s.past.len());
+        // A tool writes its complete area, also the pixels without paint.
+        let mut t = Target::open(&mut s, Plane::Pixels).unwrap();
+        let before = t.before.clone();
+        t.render(&mut s, all, &|y, x0, row| before.read_row(y, x0, row)).unwrap();
+        assert_eq!(t.commit(&mut s, "Nothing").unwrap().pixels, 0);
+        assert_eq!(s.past.len(), steps);
+        let mut t = Target::open(&mut s, Plane::Pixels).unwrap();
+        t.render(&mut s, all, &|y, x0, row| {
+            before.read_row(y, x0, row);
+            if y == 4 {
+                row[(7 - x0) as usize][0] = 0.5;
+            }
+        })
+        .unwrap();
+        assert_eq!(t.commit(&mut s, "Paint").unwrap().pixels, 1);
+        let painted = (4 * 40 + 7) * 4;
+        for (i, (a, b)) in buf.rgba.iter().zip(s.v5.deep.layers[&id].rgba.iter()).enumerate() {
+            assert!(i == painted || a.to_bits() == b.to_bits(), "value {i}: {a} {b}");
+        }
+        assert!((s.v5.deep.layers[&id].rgba[painted] - decode(0.5)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_tool_gives_no_value_above_white_in_a_16_bit_document() {
+        let mut s = session();
+        s.bit_depth = BitDepth::U16;
+        let id = s.doc.layers[0].id;
+        let mut t = Target::open(&mut s, Plane::Pixels).unwrap();
+        t.render(&mut s, Bounds::new(0, 0, 2, 1), &|_, _, row| row.fill([1.4, -0.2, f32::NAN, 1.0])).unwrap();
+        t.commit(&mut s, "Heal").unwrap();
+        assert_eq!(s.v5.deep.layers[&id].rgba[..4], [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(s.doc.layers[0].pixels.get_pixel(0, 0), Rgba8::new(255, 0, 0, 255));
     }
 
     #[test]
