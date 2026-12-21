@@ -120,7 +120,7 @@ mod tests {
         write(&out, b"two").unwrap();
         assert_eq!(take_written(), [(out.clone(), b"two".to_vec())]);
         assert!(take_written().is_empty());
-        for p in [a.as_path(), Path::new("memory-test/deep/b.txt"), &out] {
+        for p in [a.as_path(), Path::new("memory-test/deep/b.txt"), out.as_path()] {
             remove(p).unwrap();
             assert!(read(p).is_err() && remove(p).is_err());
         }
