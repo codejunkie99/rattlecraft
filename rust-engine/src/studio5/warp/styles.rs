@@ -91,19 +91,21 @@ impl WarpStyle {
             return c + q;
         }
         if self.upright {
-            let r = self.bent(bend, b, a, v2(q.y, -q.x));
+            let r = self.bent(bend, b, a, v2(q.y, -q.x), v2(v, -u));
             c + v2(-r.y, r.x)
         } else {
-            c + self.bent(bend, a, b, q)
+            c + self.bent(bend, a, b, q, v2(u, v))
         }
     }
 
-    /// The bend for a box with the center (0, 0) and the half size `a`, `b`.
-    fn bent(&self, bend: f64, a: f64, b: f64, p: V2) -> V2 {
+    /// The bend for a box with the center (0, 0) and the half size `a`, `b`. `place` is the
+    /// position in the box before the distortion, from -1 to 1.
+    fn bent(&self, bend: f64, a: f64, b: f64, p: V2, place: V2) -> V2 {
         let (x, y) = (p.x, p.y);
         let (u, v) = (x / a, y / b);
         // The windows are constant outside the box, so points near the edge stay in order.
-        let (cu, cv) = (u.clamp(-1.0, 1.0), v.clamp(-1.0, 1.0));
+        // They use the place before the distortion, so no fold line is inside the box.
+        let (cu, cv) = (place.x.clamp(-1.0, 1.0), place.y.clamp(-1.0, 1.0));
         let (pu, pv) = ((FRAC_PI_2 * cu).cos(), (FRAC_PI_2 * cv).cos());
         let lower = (1.0 + cv) * 0.5;
         let upper = (1.0 - cv) * 0.5;

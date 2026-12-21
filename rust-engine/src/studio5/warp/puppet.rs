@@ -280,7 +280,9 @@ impl Puppet {
                     turn += V2::polar(r.to_radians()) * (w * self.mesh.step * self.mesh.step);
                 }
             }
-            self.positions[i] = b + (x - a).cmul(turn.normalized_or(v2(1.0, 0.0)));
+            // With one pin the sum contains only rounding errors, and they have no direction.
+            let turn = if turn.len() > 1e-12 * sum { turn.normalized_or(v2(1.0, 0.0)) } else { v2(1.0, 0.0) };
+            self.positions[i] = b + (x - a).cmul(turn);
         }
     }
 
@@ -656,14 +658,18 @@ mod tests {
         let mut p = Puppet::new(mesh, &[pin(20.0, 60.0, 20.0, 60.0), pin(120.0, 60.0, 120.0, 40.0), pin(220.0, 60.0, 200.0, 90.0)]).unwrap();
         p.relax(Mode::Normal, 50);
         let out = p.render_mesh().unwrap().render(&Rgba8Texture::new(&s, 0, 0, Edge::Transparent), IRect::new(-60, -80, 320, 240));
-        // Each pixel between the first and the last opaque pixel of a row is opaque.
-        for y in 0..100 {
-            let row = &out.px[(y + 80) * 380..][..380];
-            let (a, b) = (row.iter().position(|p| p[3] == 255), row.iter().rposition(|p| p[3] == 255));
+        // The image has the shape of an arch, so each column goes through it one time. Each
+        // pixel between the first and the last opaque pixel of a column is opaque.
+        let mut full = 0;
+        for x in 0..380 {
+            let column: Vec<[u8; 4]> = (0..320).map(|y| out.px[y * 380 + x]).collect();
+            let (a, b) = (column.iter().position(|p| p[3] == 255), column.iter().rposition(|p| p[3] == 255));
             if let (Some(a), Some(b)) = (a, b) {
-                assert!(row[a..=b].iter().all(|p| *p == [20, 90, 200, 255]), "row {y}");
+                assert!(column[a..=b].iter().all(|p| *p == [20, 90, 200, 255]), "column {x}");
+                full += b - a + 1;
             }
         }
+        assert!(full > 20_000, "{full}");
 
         // The right half of a bar folds over the left half.
         let mut s = Surface::blank(240, 120);

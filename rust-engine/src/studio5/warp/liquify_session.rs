@@ -430,9 +430,17 @@ mod tests {
         s.v5.deep.layers.insert(1, DeepBuffer::from_surface(&s.doc.layers[0].pixels));
         let out = s.dispatch("filter.liquify", &json!({"strokes": [{"size": 40, "points": [[85, 55], [110, 55]]}]})).unwrap();
         let l = &s.doc.layers[0];
-        assert_eq!((l.offset_x, l.offset_y, l.pixels.h), (50, 40, 30));
+        // The brush reaches the rows 35 to 75, but the content moves only to the right. The
+        // filter for the shear at the side of the brush gives the edge a soft row of pixels.
+        let (top, bottom) = (l.offset_y, l.offset_y + l.pixels.h as i32);
+        assert!(l.offset_x == 50 && (39..=40).contains(&top) && (70..=71).contains(&bottom), "{out}");
         assert!(l.pixels.w > 50 && l.pixels.w < 90, "{out}");
-        assert_eq!(l.pixels.get_pixel(105 - 50, 15), Rgba8::new(200, 10, 20, 255));
+        for x in 0..l.pixels.w {
+            for y in (0..l.pixels.h).filter(|y| !(40..70).contains(&(*y as i32 + top))) {
+                assert!(l.pixels.get_pixel(x, y).a < 64, "{x} {y}");
+            }
+        }
+        assert_eq!(l.pixels.get_pixel(105 - 50, (55 - top) as u32), Rgba8::new(200, 10, 20, 255));
         let d = &s.v5.deep.layers[&1];
         assert_eq!((d.w, d.h), (l.pixels.w, l.pixels.h));
         // The 8-bit pixels and the deep pixels have the same shape.

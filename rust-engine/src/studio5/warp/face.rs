@@ -122,12 +122,18 @@ pub fn targets(marks: &[V2; LANDMARKS], s: &FaceSettings) -> Result<Vec<(V2, V2)
         }
     }
     let base = marks[33];
-    for i in 30..36 {
-        new[i] = scaled(marks[i], base, 1.0 + 0.3 * k(s.nose_width), 1.0) + down * (0.08 * height * k(s.nose_height));
+    let nose = (base - marks[27]).dot(down).max(1.0);
+    for i in 27..36 {
+        // The movement increases along the nose, so the bridge does not fold.
+        let t = ((marks[i] - marks[27]).dot(down) / nose).clamp(0.0, 1.0);
+        let wide = if i < 30 { 1.0 } else { 1.0 + 0.3 * k(s.nose_width) };
+        new[i] = scaled(marks[i], base, wide, 1.0) + down * (0.08 * height * k(s.nose_height) * t);
     }
     let mouth = mean(48..60);
     let half = ((marks[54] - marks[48]).dot(right) * 0.5).max(1.0);
     let thick = (marks[57] - marks[51]).dot(down).abs().max(half * 0.2);
+    let upper = (marks[62] - marks[51]).dot(down).abs();
+    let lower = (marks[57] - marks[66]).dot(down).abs();
     for i in 48..LANDMARKS {
         let mut p = scaled(marks[i], mouth, 1.0 + 0.25 * k(s.mouth_width), 1.0 + 0.35 * k(s.mouth_height));
         let x = ((marks[i] - mouth).dot(right) / half).clamp(-1.0, 1.0);
@@ -135,9 +141,9 @@ pub fn targets(marks: &[V2; LANDMARKS], s: &FaceSettings) -> Result<Vec<(V2, V2)
         p += down * (-k(s.smile) * thick * (0.55 * x * x - 0.1)) + right * (k(s.smile) * 0.06 * half * x);
         let curve = 1.0 - x * x;
         if (49..54).contains(&i) {
-            p += down * (-0.25 * thick * k(s.upper_lip) * curve);
+            p += down * (-0.5 * upper * k(s.upper_lip) * curve);
         } else if (55..60).contains(&i) {
-            p += down * (0.25 * thick * k(s.lower_lip) * curve);
+            p += down * (0.5 * lower * k(s.lower_lip) * curve);
         }
         new[i] = p;
     }

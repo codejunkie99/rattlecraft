@@ -840,7 +840,8 @@ impl Liquify {
                     }
                 };
                 let mv = [mv[0] * kx, mv[1] * ky];
-                let v = cubic_at(&old, ow, oh, (i - o.x0) as f32 + mv[0], (j - o.y0) as f32 + mv[1]);
+                let (gx, gy) = ((i - o.x0) as f32 + mv[0], (j - o.y0) as f32 + mv[1]);
+                let v = limited(&old, ow, oh, gx, gy, cubic_at(&old, ow, oh, gx, gy));
                 *d = [bounded(v[0] + mv[0] * px), bounded(v[1] + mv[1] * px)];
             }
         });
@@ -874,6 +875,28 @@ fn unit(v: f32) -> f32 {
 #[inline]
 fn bounded(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-MAX_SHIFT, MAX_SHIFT) } else { 0.0 }
+}
+
+/// How far an interpolated displacement can be outside the values around it, in pixels. The
+/// top of a smooth curve between two nodes is much lower than this.
+const SWING: f32 = 0.02;
+
+/// Keeps an interpolated value near the values of the four nodes around its position. In
+/// front of a long stroke the displacement changes by many pixels from one node to the next.
+/// There the bicubic curve swings past the nodes, and the pixels would change their order.
+#[inline]
+fn limited(data: &[[f32; 2]], nx: usize, ny: usize, gx: f32, gy: f32, v: [f32; 2]) -> [f32; 2] {
+    let cell = |g: f32, n: usize| {
+        let i = (g.max(0.0) as usize).min(n - 1);
+        (i, (i + 1).min(n - 1))
+    };
+    let ((x0, x1), (y0, y1)) = (cell(gx, nx), cell(gy, ny));
+    let n = [data[y0 * nx + x0], data[y0 * nx + x1], data[y1 * nx + x0], data[y1 * nx + x1]];
+    [0, 1].map(|k: usize| {
+        let low = n[0][k].min(n[1][k]).min(n[2][k].min(n[3][k]));
+        let high = n[0][k].max(n[1][k]).max(n[2][k].max(n[3][k]));
+        v[k].max(low - SWING).min(high + SWING)
+    })
 }
 
 /// The part of the way `a` to `b` that is nearer to `rect` than `radius`, as two factors.

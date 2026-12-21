@@ -328,8 +328,9 @@ mod tests {
         let v = grid(200.0, 200.0, 24, |p| v2(p.x * 1.37 + 9.0 * (p.y / 17.0).sin(), p.y * 0.83 + 7.0 * (p.x / 13.0).cos() + 20.3));
         let m = Mesh::new(&v, &grid_triangles(24, 24)).unwrap();
         let out = m.render(&tex, IRect::new(-20, -20, 300, 220));
-        for y in 40..180 {
-            for x in 12..262 {
+        // The mesh covers at least the rows 27.3 to 179.3 and the columns 9 to 265.
+        for y in 28..179 {
+            for x in 9..264 {
                 assert_eq!(out.get(x, y), [90, 160, 30, 255], "{x} {y}");
             }
         }
