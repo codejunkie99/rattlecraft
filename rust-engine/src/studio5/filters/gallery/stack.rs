@@ -54,7 +54,10 @@ impl StackEntry {
     fn seed(&self, default: u32) -> Result<u32, String> {
         match self.values.get("seed").filter(|v| !v.is_null()) {
             None => Ok(default),
-            Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| format!("{}: `seed` must be a whole number from 0 to {}", self.id, u32::MAX)),
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| format!("{}: `seed` must be a whole number from 0 to {}", self.id, u32::MAX)),
         }
     }
 }
@@ -151,7 +154,12 @@ pub(in crate::studio5::filters) fn texture_source(session: &StudioSession, p: &P
         (Some(_), Some(_)) => Err("Give only one of `textureLayer` and `texturePath`".into()),
         (Some(_), None) => {
             let id = p.u32("textureLayer", 0, 0..=u32::MAX)?;
-            let layer = session.doc.layers.iter().find(|l| l.id == id).ok_or_else(|| format!("`textureLayer`: the document has no layer with the id {id}"))?;
+            let layer = session
+                .doc
+                .layers
+                .iter()
+                .find(|l| l.id == id)
+                .ok_or_else(|| format!("`textureLayer`: the document has no layer with the id {id}"))?;
             if !layer.has_pixels {
                 return Err(format!("`textureLayer`: the layer {id} has no pixels"));
             }
@@ -273,7 +281,8 @@ mod tests {
         let r = run_command(&mut s, &json!({"entries": two().to_json()["entries"]})).unwrap();
         assert_eq!((r["count"].as_u64(), r["width"].as_u64(), r["height"].as_u64()), (Some(2), Some(48), Some(36)));
         assert_eq!(r["applied"][1], "filter.texture.texturizer");
-        let want = two().render(&image(), &FilterContext { foreground: s.foreground, background: s.background, seed: 1, ..Default::default() }).unwrap();
+        let want =
+            two().render(&image(), &FilterContext { foreground: s.foreground, background: s.background, seed: 1, ..Default::default() }).unwrap();
         assert!(pixels(&s) == want.data && s.dirty);
         s.dispatch("edit.undo", &json!({})).unwrap();
         assert!(pixels(&s) == before, "one undo gives the original image");

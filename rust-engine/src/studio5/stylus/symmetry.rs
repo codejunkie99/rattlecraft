@@ -227,21 +227,20 @@ impl Symmetry {
             SymmetryMode::Spiral => {
                 let step = std::f32::consts::TAU / n.max(1) as f32;
                 let (k, start) = ((self.spiral_scale / 100.0).ln() / step, (90.0 + self.angle).to_radians());
-                vec![(0..=64 * n)
-                    .map(|i| i as f32 / 64.0 * step)
-                    .map(|a| {
-                        let r = self.distance_in(w, h) * 1.5 * (k * a).exp();
-                        (c.0 + r * (start + a).cos(), c.1 - r * (start + a).sin())
-                    })
-                    .collect()]
+                vec![
+                    (0..=64 * n)
+                        .map(|i| i as f32 / 64.0 * step)
+                        .map(|a| {
+                            let r = self.distance_in(w, h) * 1.5 * (k * a).exp();
+                            (c.0 + r * (start + a).cos(), c.1 - r * (start + a).sin())
+                        })
+                        .collect(),
+                ]
             }
             SymmetryMode::ParallelLines => {
                 let d = self.distance_in(w, h);
                 let (s, co) = self.angle.to_radians().sin_cos();
-                (0..n)
-                    .map(|i| (i as f32 - (n as f32 - 1.0) * 0.5) * d)
-                    .map(|o| ray(90.0 + self.angle, -l, l, (o * co, -o * s)))
-                    .collect()
+                (0..n).map(|i| (i as f32 - (n as f32 - 1.0) * 0.5) * d).map(|o| ray(90.0 + self.angle, -l, l, (o * co, -o * s))).collect()
             }
             SymmetryMode::Radial => (0..n).map(|i| ray(90.0 + self.angle + i as f32 * 360.0 / n as f32, 0.0, l, (0.0, 0.0))).collect(),
             SymmetryMode::Mandala => (0..n).map(|i| line(90.0 + self.angle + i as f32 * 180.0 / n as f32)).collect(),
@@ -276,7 +275,14 @@ mod tests {
     #[test]
     fn each_mode_has_the_correct_number_of_copies() {
         let s = |mode, count| Symmetry { mode, count, ..Symmetry::default() };
-        for (mode, n) in [(SymmetryMode::Off, 1), (SymmetryMode::Vertical, 2), (SymmetryMode::Horizontal, 2), (SymmetryMode::Dual, 4), (SymmetryMode::Diagonal, 2), (SymmetryMode::Circular, 2)] {
+        for (mode, n) in [
+            (SymmetryMode::Off, 1),
+            (SymmetryMode::Vertical, 2),
+            (SymmetryMode::Horizontal, 2),
+            (SymmetryMode::Dual, 4),
+            (SymmetryMode::Diagonal, 2),
+            (SymmetryMode::Circular, 2),
+        ] {
             assert_eq!(points(&s(mode, 6), 130.0, 20.0).len(), n, "{mode:?}");
         }
         for n in 2..=12 {
@@ -318,7 +324,9 @@ mod tests {
 
     #[test]
     fn reflections_are_involutions_and_the_groups_are_closed() {
-        for (mode, count) in [(SymmetryMode::Dual, 6), (SymmetryMode::Radial, 5), (SymmetryMode::Mandala, 3), (SymmetryMode::Mandala, 8), (SymmetryMode::Diagonal, 6)] {
+        for (mode, count) in
+            [(SymmetryMode::Dual, 6), (SymmetryMode::Radial, 5), (SymmetryMode::Mandala, 3), (SymmetryMode::Mandala, 8), (SymmetryMode::Diagonal, 6)]
+        {
             let s = Symmetry { mode, count, angle: 17.0, ..Symmetry::default() };
             let base = points(&s, 133.0, 21.0);
             for p in &base {

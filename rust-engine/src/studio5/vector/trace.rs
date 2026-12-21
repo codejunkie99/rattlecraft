@@ -123,10 +123,8 @@ pub fn fit_contours(list: &[Vec<Pt>], tolerance: f64, corner_angle: f64, smalles
             let points = sharpen(c, 3.0);
             let corners = find_corners(&points, true, corner_angle, 2.0f64.max(tolerance * 2.0));
             let curves = fit_with_corners(&points, true, &corners, tolerance.max(0.05));
-            let flat: Vec<_> = curves
-                .into_iter()
-                .map(|c| if c.flatness() < 0.02 && !c.is_line() { super::geom::Cubic::line(c.p0, c.p3) } else { c })
-                .collect();
+            let flat: Vec<_> =
+                curves.into_iter().map(|c| if c.flatness() < 0.02 && !c.is_line() { super::geom::Cubic::line(c.p0, c.p3) } else { c }).collect();
             (flat.len() > 1).then(|| Subpath::from_curves(&flat, true))
         })
         .collect();
@@ -275,11 +273,8 @@ pub fn palette(data: &[u8], colors: usize) -> Vec<[u8; 3]> {
         }
         c[3] += 1;
     }
-    let mut list: Vec<([f64; 3], f64)> = cells
-        .iter()
-        .filter(|c| c[3] > 0)
-        .map(|c| ([0, 1, 2].map(|i| c[i] as f64 / c[3] as f64), c[3] as f64))
-        .collect();
+    let mut list: Vec<([f64; 3], f64)> =
+        cells.iter().filter(|c| c[3] > 0).map(|c| ([0, 1, 2].map(|i| c[i] as f64 / c[3] as f64), c[3] as f64)).collect();
     if list.is_empty() {
         return Vec::new();
     }

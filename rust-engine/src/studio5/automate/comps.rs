@@ -114,8 +114,12 @@ fn same_style(a: Option<&LayerStyle>, b: Option<&LayerStyle>) -> bool {
 
 /// Puts the state of a comp into the document. The result has the warnings.
 fn restore(s: &mut StudioSession, c: &Comp) -> (usize, Vec<String>) {
-    let mut warnings: Vec<String> =
-        c.layers.iter().filter(|(id, _)| s.doc.find_layer_index(**id).is_none()).map(|(_, l)| format!("The layer \"{}\" of this comp does not exist now", l.name)).collect();
+    let mut warnings: Vec<String> = c
+        .layers
+        .iter()
+        .filter(|(id, _)| s.doc.find_layer_index(**id).is_none())
+        .map(|(_, l)| format!("The layer \"{}\" of this comp does not exist now", l.name))
+        .collect();
     let new = s.doc.layers.iter().filter(|l| !c.layers.contains_key(&l.id)).count();
     if new > 0 {
         warnings.push(format!("{new} layers are newer than this comp and did not change. Update the comp to include them."));
@@ -194,7 +198,8 @@ fn list(s: &StudioSession) -> Value {
         .enumerate()
         .map(|(i, x)| {
             let mut v = x.info(i, c.applied);
-            v["missingLayers"] = json!(x.layers.iter().filter(|(id, _)| s.doc.find_layer_index(**id).is_none()).map(|(_, l)| l.name.clone()).collect::<Vec<_>>());
+            v["missingLayers"] =
+                json!(x.layers.iter().filter(|(id, _)| s.doc.find_layer_index(**id).is_none()).map(|(_, l)| l.name.clone()).collect::<Vec<_>>());
             v
         })
         .collect();
@@ -281,7 +286,16 @@ fn apply(s: &mut StudioSession, i: usize) -> Result<Value, String> {
     let comp = s.v5.automate.comps.list.get(i).cloned().ok_or("The layer comp does not exist")?;
     if s.v5.automate.comps.last_state.is_none() || s.v5.automate.comps.applied.is_none() {
         let layers = capture(s, &BTreeMap::new());
-        let last = Comp { id: 0, name: "Last Document State".into(), comment: String::new(), visibility: true, position: true, appearance: true, smart: true, layers };
+        let last = Comp {
+            id: 0,
+            name: "Last Document State".into(),
+            comment: String::new(),
+            visibility: true,
+            position: true,
+            appearance: true,
+            smart: true,
+            layers,
+        };
         Arc::make_mut(&mut s.v5.automate.comps).last_state = Some(last);
     }
     s.push_history(format!("Layer Comp: {}", comp.name));
@@ -301,7 +315,13 @@ fn step(s: &mut StudioSession, by: i64) -> Result<Value, String> {
     let n = c.list.len() as i64;
     let i = match c.list.iter().position(|x| Some(x.id) == c.applied) {
         Some(i) => (i as i64 + by).rem_euclid(n),
-        None => if by > 0 { 0 } else { n - 1 },
+        None => {
+            if by > 0 {
+                0
+            } else {
+                n - 1
+            }
+        }
     };
     apply(s, i as usize)
 }
@@ -324,7 +344,12 @@ fn set_options(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         None => old.name.clone(),
     };
     let comment = comment(p)?.unwrap_or_else(|| old.comment.clone());
-    let (v, o, a, m) = (p.bool("visibility", old.visibility)?, p.bool("position", old.position)?, p.bool("appearance", old.appearance)?, p.bool("smartObjects", old.smart)?);
+    let (v, o, a, m) = (
+        p.bool("visibility", old.visibility)?,
+        p.bool("position", old.position)?,
+        p.bool("appearance", old.appearance)?,
+        p.bool("smartObjects", old.smart)?,
+    );
     let c = &mut edit(s).list[i];
     (c.name, c.comment, c.visibility, c.position, c.appearance, c.smart) = (name, comment, v, o, a, m);
     Ok(answer(s, i))
@@ -511,7 +536,9 @@ fn comp_from(v: &Value) -> Result<Comp, String> {
     for l in p.array("layers")?.unwrap_or_default() {
         let q = Params(l);
         let text_at = match q.array("text")? {
-            Some([x, y]) => Some((x.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0), y.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0))),
+            Some([x, y]) => {
+                Some((x.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0), y.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or(0)))
+            }
             _ => None,
         };
         let look = Appearance {
@@ -582,7 +609,10 @@ pub fn psd_resource(c: &Comps) -> Option<Vec<u8>> {
         .iter()
         .map(|x| {
             let captured = x.visibility as i32 | (x.position as i32) << 1 | (x.appearance as i32) << 2;
-            let mut d = Descriptor::new("Comp").with("Nm  ", Item::Text(x.name.clone())).with("compID", Item::Int(x.id as i32)).with("capturedInfo", Item::Int(captured));
+            let mut d = Descriptor::new("Comp")
+                .with("Nm  ", Item::Text(x.name.clone()))
+                .with("compID", Item::Int(x.id as i32))
+                .with("capturedInfo", Item::Int(captured));
             if !x.comment.is_empty() {
                 d = d.with("comment", Item::Text(x.comment.clone()));
             }

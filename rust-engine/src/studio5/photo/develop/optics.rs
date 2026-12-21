@@ -149,8 +149,7 @@ impl Geometry {
         let mut n = 0.0;
         for i in 0..25 {
             let (x, y) = ((i % 5) as f64 / 4.0 * self.w as f64, (i / 5) as f64 / 4.0 * self.h as f64);
-            let (Some(a), Some(b), Some(c)) = (self.source_position(x, y), self.source_position(x + 1.0, y), self.source_position(x, y + 1.0))
-            else {
+            let (Some(a), Some(b), Some(c)) = (self.source_position(x, y), self.source_position(x + 1.0, y), self.source_position(x, y + 1.0)) else {
                 continue;
             };
             let inside = a.0 > 0.0 && a.1 > 0.0 && a.0 < self.w as f64 && a.1 < self.h as f64;
@@ -582,7 +581,8 @@ mod tests {
         let s = shape(serde_json::json!({}));
         assert!(s.at(99.5, 49.5) == 0.0 && s.at(0.0, 0.0) > 0.8);
         // The rectangle keeps the middle of the sides equal to an ellipse, but opens the corners.
-        let (e, q) = (shape(serde_json::json!({"vignetteFeather": 20})), shape(serde_json::json!({"vignetteFeather": 20, "vignetteRoundness": -100})));
+        let (e, q) =
+            (shape(serde_json::json!({"vignetteFeather": 20})), shape(serde_json::json!({"vignetteFeather": 20, "vignetteRoundness": -100})));
         assert!(q.at(25.0, 12.0) < e.at(25.0, 12.0));
         // The circle treats the two directions equally.
         let c = shape(serde_json::json!({"vignetteRoundness": 100}));

@@ -50,7 +50,13 @@ impl Mat3 {
         }
         // Half a turn: the axis is the largest column of (R + I) / 2.
         let d = [(m[0] + 1.0) / 2.0, (m[4] + 1.0) / 2.0, (m[8] + 1.0) / 2.0];
-        let k = if d[0] >= d[1] && d[0] >= d[2] { 0 } else if d[1] >= d[2] { 1 } else { 2 };
+        let k = if d[0] >= d[1] && d[0] >= d[2] {
+            0
+        } else if d[1] >= d[2] {
+            1
+        } else {
+            2
+        };
         let l = d[k].max(1e-12).sqrt();
         let mut axis = [0.0; 3];
         for (i, x) in axis.iter_mut().enumerate() {
@@ -81,11 +87,7 @@ impl Mat3 {
 
     pub fn vec(&self, v: [f64; 3]) -> [f64; 3] {
         let m = &self.0;
-        [
-            m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
-            m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
-            m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
-        ]
+        [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]
     }
 
     pub fn det(&self) -> f64 {
@@ -257,11 +259,7 @@ impl Normal {
 ///
 /// `eval` returns the normal equations at a parameter vector. `None` marks a vector outside the
 /// valid domain. The function returns the best parameters and the final cost.
-pub fn levenberg_marquardt(
-    start: Vec<f64>,
-    max_iterations: usize,
-    eval: impl Fn(&[f64]) -> Option<Normal>,
-) -> Option<(Vec<f64>, f64)> {
+pub fn levenberg_marquardt(start: Vec<f64>, max_iterations: usize, eval: impl Fn(&[f64]) -> Option<Normal>) -> Option<(Vec<f64>, f64)> {
     let mut x = start;
     let mut cur = eval(&x)?;
     let mut lambda = 1e-3;

@@ -68,11 +68,7 @@ impl Finding {
 impl fmt::Display for Finding {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let r = &self.rect;
-        write!(
-            f,
-            "{:<14} {:<14} {} at {:.0},{:.0} size {:.1}x{:.1}: {}",
-            self.scene, self.check.name(), self.id, r.x, r.y, r.w, r.h, self.detail
-        )
+        write!(f, "{:<14} {:<14} {} at {:.0},{:.0} size {:.1}x{:.1}: {}", self.scene, self.check.name(), self.id, r.x, r.y, r.w, r.h, self.detail)
     }
 }
 
@@ -233,18 +229,17 @@ mod tests {
 
     #[test]
     fn finds_text_that_is_too_wide_for_its_box() {
-        let view = || {
-            row().w_full().h_full()
-                .child(text("a long text in a small box").key("bad").w(30.0))
-                .child(text("short").key("good"))
-        };
+        let view = || row().w_full().h_full().child(text("a long text in a small box").key("bad").w(30.0)).child(text("short").key("good"));
         assert_eq!(find(Check::TextFit, view), ["bad"]);
     }
 
     #[test]
     fn finds_children_outside_their_parent_and_overlaps() {
         let view = || {
-            row().w_full().h_full().gap(4.0)
+            row()
+                .w_full()
+                .h_full()
+                .gap(4.0)
                 .child(el().key("a").size(50.0, 20.0).child(el().key("wide").size(80.0, 20.0)))
                 .child(el().key("b").size(50.0, 20.0))
                 .child(el().key("c").size(50.0, 20.0).child(el().absolute(40.0, 0.0).size(80.0, 20.0)))
@@ -257,7 +252,9 @@ mod tests {
     fn finds_small_targets_and_targets_without_a_label() {
         let view = || {
             let button = |key: &str, side: f32| row().key(key).size(side, side).hit().on_press(|_: &mut ()| {});
-            col().w_full().h_full()
+            col()
+                .w_full()
+                .h_full()
                 .child(button("small", 23.0).child(text("x")))
                 .child(button("silent", 24.0))
                 .child(button("helped", 24.0).help("Save"))
@@ -269,7 +266,11 @@ mod tests {
     #[test]
     fn compares_the_text_with_the_picture_below_it() {
         let view = || {
-            col().w_full().h_full().fill(grey(0.0)).font(TextStyle::new(14.0, 400.0))
+            col()
+                .w_full()
+                .h_full()
+                .fill(grey(0.0))
+                .font(TextStyle::new(14.0, 400.0))
                 .child(text("white").key("white").color(Color::WHITE))
                 .child(text("dark").key("dark").color(grey(0.05)))
                 .child(row().fill(Color::WHITE).child(text("on white").key("on-white").color(Color::WHITE)))

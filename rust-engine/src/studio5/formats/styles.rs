@@ -49,7 +49,9 @@ const INDEX: ParamSpec = ParamSpec::int("index", "Index (-1 = Use the Name)", Un
 pub fn params(id: &str) -> Option<&'static [ParamSpec]> {
     match id {
         "presets.listStyles" => Some(&[]),
-        "presets.applyStyle" => Some(const { &[ParamSpec::text("name", "Style", ""), INDEX, ParamSpec::int("layer", "Layer Id (0 = Active Layer)", Unit::None, 0, i32::MAX, 0)] }),
+        "presets.applyStyle" => Some(
+            const { &[ParamSpec::text("name", "Style", ""), INDEX, ParamSpec::int("layer", "Layer Id (0 = Active Layer)", Unit::None, 0, i32::MAX, 0)] },
+        ),
         "presets.deleteStyle" => Some(const { &[ParamSpec::text("name", "Style", ""), INDEX] }),
         _ => None,
     }
@@ -226,7 +228,12 @@ fn to_path(data: &PathData, w: f64, h: f64) -> Path {
             anchors: s
                 .knots
                 .iter()
-                .map(|k| Anchor { p: at(k.anchor), h_in: at(k.before), h_out: at(k.after), kind: if k.linked { AnchorKind::Smooth } else { AnchorKind::Corner } })
+                .map(|k| Anchor {
+                    p: at(k.anchor),
+                    h_in: at(k.before),
+                    h_out: at(k.after),
+                    kind: if k.linked { AnchorKind::Smooth } else { AnchorKind::Corner },
+                })
                 .collect(),
             closed: s.closed,
             op: match s.operation {
@@ -254,7 +261,9 @@ mod tests {
         let shadow = Descriptor::new("DrSh").with("enab", Item::Bool(true)).with("Dstn", Item::Double(12.0));
         let mut body = Vec::new();
         Descriptor::new("null").with("Nm  ", Item::Text("Deep".into())).write_versioned(&mut body);
-        Descriptor::new("Styl").with("Lefx", Item::Descriptor(Descriptor::new("Lefx").with("DrSh", Item::Descriptor(shadow)))).write_versioned(&mut body);
+        Descriptor::new("Styl")
+            .with("Lefx", Item::Descriptor(Descriptor::new("Lefx").with("DrSh", Item::Descriptor(shadow))))
+            .write_versioned(&mut body);
         let mut f = vec![0, 2];
         f.extend(b"8BSL");
         f.extend([0, 3]);
@@ -270,7 +279,10 @@ mod tests {
 
     fn csh() -> Vec<u8> {
         let k = |x: f64, y: f64| Knot { before: (x, y), anchor: (x, y), after: (x, y), linked: false };
-        let shape = PathData { subpaths: vec![FilePath { closed: true, knots: vec![k(0.0, 0.0), k(1.0, 0.0), k(0.5, 1.0)], ..Default::default() }], initial_fill: false };
+        let shape = PathData {
+            subpaths: vec![FilePath { closed: true, knots: vec![k(0.0, 0.0), k(1.0, 0.0), k(0.5, 1.0)], ..Default::default() }],
+            initial_fill: false,
+        };
         let mut body = vec![2, b'i', b'd'];
         [0, 0, 50, 200].into_iter().for_each(|v| body.u32be(v));
         body.extend(shape.write());

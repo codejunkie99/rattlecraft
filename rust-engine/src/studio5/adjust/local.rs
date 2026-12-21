@@ -44,7 +44,12 @@ impl FloatImage {
 
     fn luminosity(&self) -> Vec<f32> {
         // The mean luminosity in transparent areas prevents halos at the edge of a layer.
-        let (sum, n) = self.rgba.par_chunks_exact(4).filter(|p| p[3] > 0.0).map(|p| (luma([p[0], p[1], p[2]]) as f64, 1u64)).reduce(|| (0.0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        let (sum, n) = self
+            .rgba
+            .par_chunks_exact(4)
+            .filter(|p| p[3] > 0.0)
+            .map(|p| (luma([p[0], p[1], p[2]]) as f64, 1u64))
+            .reduce(|| (0.0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
         self.plane((sum / n.max(1) as f64) as f32, luma)
     }
 }
@@ -358,9 +363,12 @@ pub fn dehaze(img: &mut FloatImage, amount: f32) {
     let dark = min_filter(&img.plane(1.0, min3), w, h, radius);
     let seen: Vec<f32> = img.rgba.chunks_exact(4).zip(&dark).filter(|(p, _)| p[3] > 0.0).map(|(_, d)| *d).collect();
     let level = percentile(&seen, 99.9);
-    let (sum, n) = img.rgba.chunks_exact(4).zip(&dark).filter(|(p, d)| p[3] > 0.0 && **d >= level - 1e-3).fold(([0.0f64; 3], 0u32), |a, (p, _)| {
-        (std::array::from_fn(|k| a.0[k] + p[k] as f64), a.1 + 1)
-    });
+    let (sum, n) = img
+        .rgba
+        .chunks_exact(4)
+        .zip(&dark)
+        .filter(|(p, d)| p[3] > 0.0 && **d >= level - 1e-3)
+        .fold(([0.0f64; 3], 0u32), |a, (p, _)| (std::array::from_fn(|k| a.0[k] + p[k] as f64), a.1 + 1));
     let air = if n > 0 { sum.map(|v| (v / n as f64).clamp(0.3, 1.0) as f32) } else { [1.0; 3] };
     if amount < 0.0 {
         let k = -amount * 0.7;

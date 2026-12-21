@@ -101,19 +101,21 @@ impl Recovery {
                     .child(text(measure::fit_middle(&f.title, W - 226.0, 12.0, 500.0)).font(TY_MED).color(t.text))
                     .child(ui.hint(measure::fit_middle(&detail, W - 226.0, 11.0, 450.0))),
             )
-            .child(ui.btn(format!("recovery-discard-{i}"), if asks { "Delete it?" } else { "Discard" }, Button::Quiet).on_press(move |st: &mut AppState| {
-                with_line(st, i, |d, st, file| {
-                    if d.asked.as_ref() != Some(&file.file) {
-                        d.asked = Some(file.file);
-                        return;
-                    }
-                    d.asked = None;
-                    match st.session_mut().discard_recovery(&file.file) {
-                        Ok(()) => drop(d.files.remove(i)),
-                        Err(e) => st.error(format!("The copy cannot be deleted. {e}")),
-                    }
-                });
-            }))
+            .child(ui.btn(format!("recovery-discard-{i}"), if asks { "Delete it?" } else { "Discard" }, Button::Quiet).on_press(
+                move |st: &mut AppState| {
+                    with_line(st, i, |d, st, file| {
+                        if d.asked.as_ref() != Some(&file.file) {
+                            d.asked = Some(file.file);
+                            return;
+                        }
+                        d.asked = None;
+                        match st.session_mut().discard_recovery(&file.file) {
+                            Ok(()) => drop(d.files.remove(i)),
+                            Err(e) => st.error(format!("The copy cannot be deleted. {e}")),
+                        }
+                    });
+                },
+            ))
             .child(ui.btn(format!("recovery-restore-{i}"), "Restore", Button::Secondary).on_press(move |st: &mut AppState| {
                 with_line(st, i, |d, st, file| {
                     if restore(st, &file) {
@@ -140,7 +142,10 @@ impl Dialog for Recovery {
         }
         let h = (self.files.len() as f32 * ROW).min(LIST);
         el().size(W, 40.0 + h)
-            .child(ui.paragraph("The application closed before these documents were saved. These are the last automatic copies.".to_string(), W).absolute(0.0, 0.0))
+            .child(
+                ui.paragraph("The application closed before these documents were saved. These are the last automatic copies.".to_string(), W)
+                    .absolute(0.0, 0.0),
+            )
             .child(el().key("recovery-list").absolute(0.0, 40.0).size(W, h).scroll(scroll()).child(list))
     }
 

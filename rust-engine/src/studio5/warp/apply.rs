@@ -183,19 +183,10 @@ fn for_rows<P: Send>(px: &mut [P], rect: IRect, f: impl Fn(i32, &mut [P]) + Sync
 
 /// Calculates the new pixels inside `region`. `render` warps the pixels in the argument, or
 /// the layer itself for `None`.
-fn new_pixels<P: Pixel>(
-    old: &[P],
-    t: &Target,
-    selection: Option<(&Mask8, SelectionMode)>,
-    render: impl Fn(Option<Vec<P>>) -> Image<P>,
-) -> Image<P> {
+fn new_pixels<P: Pixel>(old: &[P], t: &Target, selection: Option<(&Mask8, SelectionMode)>, render: impl Fn(Option<Vec<P>>) -> Image<P>) -> Image<P> {
     let rect = t.rect;
     let old_at = |x: i32, y: i32| -> P {
-        if rect.contains(x, y) {
-            old[(y - rect.y0) as usize * rect.w() as usize + (x - rect.x0) as usize]
-        } else {
-            P::default()
-        }
+        if rect.contains(x, y) { old[(y - rect.y0) as usize * rect.w() as usize + (x - rect.x0) as usize] } else { P::default() }
     };
     let mut out = match selection {
         Some((sel, SelectionMode::Float)) => {

@@ -43,8 +43,7 @@ pub fn prepare(session: &mut StudioSession) -> Result<(), String> {
 
 /// True if another area draws the layer after the transform `m`.
 pub fn is_drawn_elsewhere(session: &StudioSession, l: &Layer, m: &Mat3) -> bool {
-    session.v5.smart.object(l.id).is_ok()
-        || m.is_affine() && (vector::is_shape_layer(session, l.id) || typography::model_of(session, l.id).is_ok())
+    session.v5.smart.object(l.id).is_ok() || m.is_affine() && (vector::is_shape_layer(session, l.id) || typography::model_of(session, l.id).is_ok())
 }
 
 /// The old high-precision pixels of a layer are not valid after its area drew it again.

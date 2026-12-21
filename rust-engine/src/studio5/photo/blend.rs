@@ -145,7 +145,8 @@ pub fn seams(images: &[Placed], w: usize, h: usize) -> Vec<Plane> {
     order.sort_by_key(|&i| std::cmp::Reverse(area(i)));
     while !order.is_empty() {
         let overlap = |i: usize| (0..sw * sh).filter(|&k| label[k] != NONE && small[i].1.data[k] > 0.98).count();
-        let at = if label.iter().all(|l| *l == NONE) { 0 } else { (0..order.len()).max_by_key(|&k| (overlap(order[k]), order.len() - k)).unwrap_or(0) };
+        let at =
+            if label.iter().all(|l| *l == NONE) { 0 } else { (0..order.len()).max_by_key(|&k| (overlap(order[k]), order.len() - k)).unwrap_or(0) };
         let i = order.remove(at);
         let (rgb, cover) = &small[i];
         let covered = |k: usize| cover.data[k] > 0.98;
@@ -166,10 +167,18 @@ pub fn seams(images: &[Placed], w: usize, h: usize) -> Vec<Plane> {
                 let (x, y) = (k % sw, k / sw);
                 let (mut old, mut new) = (0.0, 0.0);
                 let mut around = Vec::with_capacity(4);
-                if x > 0 { around.push(k - 1) }
-                if x + 1 < sw { around.push(k + 1) }
-                if y > 0 { around.push(k - sw) }
-                if y + 1 < sh { around.push(k + sw) }
+                if x > 0 {
+                    around.push(k - 1)
+                }
+                if x + 1 < sw {
+                    around.push(k + 1)
+                }
+                if y > 0 {
+                    around.push(k - sw)
+                }
+                if y + 1 < sh {
+                    around.push(k + sw)
+                }
                 for q in around {
                     if node[q] != NONE {
                         if q > k {
@@ -224,7 +233,9 @@ pub fn seams(images: &[Placed], w: usize, h: usize) -> Vec<Plane> {
             }
         }
     });
-    (0..images.len()).map(|i| Plane { w, h, data: best.par_iter().with_min_len(8192).map(|b| if *b == i as u32 { 1.0 } else { 0.0 }).collect() }).collect()
+    (0..images.len())
+        .map(|i| Plane { w, h, data: best.par_iter().with_min_len(8192).map(|b| if *b == i as u32 { 1.0 } else { 0.0 }).collect() })
+        .collect()
 }
 
 /// Gives pixels without coverage the color of their neighborhood, so that a blur near the edge

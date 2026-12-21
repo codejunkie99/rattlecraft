@@ -135,10 +135,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Trace Contour…",
             category: "Stylize",
             description: "Draw thin lines where the channels cross a level",
-            params: &[
-                ParamSpec::int("level", "Level", Unit::None, 0, 255, 128),
-                ParamSpec::choice("edge", "Edge", &["lower", "upper"], 1),
-            ],
+            params: &[ParamSpec::int("level", "Level", Unit::None, 0, 255, 128), ParamSpec::choice("edge", "Edge", &["lower", "upper"], 1)],
             run: trace_contour,
         },
         traits: Traits { reach: |_| Reach::Pixels(1), ..Traits::DEFAULT },

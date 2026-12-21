@@ -127,8 +127,7 @@ fn log2_wide(x: f32) -> f64 {
     let m = f32::from_bits(bits.wrapping_sub(e << 23) as u32) as f64;
     let f = (m - 1.0) / (m + 1.0);
     let s = f * f;
-    let p = 2.885390081790121
-        + s * (0.961796673291301 + s * (0.5770835935593738 + s * (0.41167226051140654 + s * 0.3407376933610552)));
+    let p = 2.885390081790121 + s * (0.961796673291301 + s * (0.5770835935593738 + s * (0.41167226051140654 + s * 0.3407376933610552)));
     (e - if small { 24 } else { 0 }) as f64 + f * p
 }
 
@@ -140,11 +139,10 @@ fn sin_wide(x: f64) -> f64 {
     let r = if r < FRAC_PI_2 { r } else { FRAC_PI_2 };
     let r = if r > -FRAC_PI_2 { r } else { -FRAC_PI_2 };
     let s = r * r;
-    let p = r
-        + r * s
-            * (-0.16666666626150506
-                + s * (0.008333331108632557
-                    + s * (-0.00019840868213072502 + s * (2.7525384562351144e-06 + s * -2.3888911370754458e-08))));
+    let p = r + r
+        * s
+        * (-0.16666666626150506
+            + s * (0.008333331108632557 + s * (-0.00019840868213072502 + s * (2.7525384562351144e-06 + s * -2.3888911370754458e-08))));
     f64::from_bits(p.to_bits() ^ (k.to_bits() << 63))
 }
 
@@ -158,8 +156,7 @@ fn atan_unit(x: f64) -> f64 {
                 + s * (-0.14261939944987803
                     + s * (0.10942060196382761
                         + s * (-0.08377390324864617
-                            + s * (0.057553249450675734
-                                + s * (-0.030805642268136754 + s * (0.010727464783994665 + s * -0.0017540394173430314)))))))))
+                            + s * (0.057553249450675734 + s * (-0.030805642268136754 + s * (0.010727464783994665 + s * -0.0017540394173430314)))))))))
 }
 
 /// The arc sine for `x` from 0 to 0.5.
@@ -179,8 +176,7 @@ fn sinh_cosh(x: f64) -> (f64, f64) {
     let (p, n) = (exp2_wide(x * LOG2_E), exp2_wide(-x * LOG2_E));
     let s = x * x;
     // The difference of two similar numbers loses digits, so use the series near zero.
-    let series = x
-        * (1.0 + s * (1.0 / 6.0 + s * (1.0 / 120.0 + s * (1.0 / 5040.0 + s * (1.0 / 362_880.0 + s * (1.0 / 39_916_800.0))))));
+    let series = x * (1.0 + s * (1.0 / 6.0 + s * (1.0 / 120.0 + s * (1.0 / 5040.0 + s * (1.0 / 362_880.0 + s * (1.0 / 39_916_800.0))))));
     (if x.abs() < 1.0 { series } else { (p - n) * 0.5 }, (p + n) * 0.5)
 }
 
@@ -194,9 +190,7 @@ fn mix_bits(h: u32, v: u32) -> u32 {
 
 #[inline(always)]
 fn cell_hash(x: i32, y: i32, z: i32) -> u32 {
-    let h = (x as u32).wrapping_mul(0x8da6_b343)
-        ^ (y as u32).wrapping_mul(0xd816_3841)
-        ^ (z as u32).wrapping_mul(0xcb1a_b31f);
+    let h = (x as u32).wrapping_mul(0x8da6_b343) ^ (y as u32).wrapping_mul(0xd816_3841) ^ (z as u32).wrapping_mul(0xcb1a_b31f);
     let h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
     h ^ (h >> 14)
 }
@@ -573,7 +567,13 @@ mod tests {
         for op in Op::ALL {
             let bits = |k: usize, v: f32| match op.args().get(k) {
                 Some(Kind::I) => v as i32 as u32,
-                Some(Kind::B) => if v > 0.0 { u32::MAX } else { 0 },
+                Some(Kind::B) => {
+                    if v > 0.0 {
+                        u32::MAX
+                    } else {
+                        0
+                    }
+                }
                 _ => v.to_bits(),
             };
             for a in values {

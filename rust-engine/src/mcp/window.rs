@@ -16,13 +16,7 @@ use super::tools::Output;
 /// An open window that runs the tools instead of the document of the server.
 pub trait Remote {
     /// Runs a tool of the server or of [`TOOLS`].
-    fn call(
-        &mut self,
-        name: &str,
-        params: &Value,
-        cancelled: &AtomicBool,
-        progress: &mut dyn FnMut(usize, usize, &str),
-    ) -> Result<Output, Failure>;
+    fn call(&mut self, name: &str, params: &Value, cancelled: &AtomicBool, progress: &mut dyn FnMut(usize, usize, &str)) -> Result<Output, Failure>;
 
     /// A number that changes when the active document changes.
     fn changes(&self) -> u64;
@@ -100,12 +94,7 @@ pub const TOOLS: &[WindowTool] = &[
         title: "Select a tab",
         description: "Show another open document",
         read_only: false,
-        input: || {
-            one(
-                "index",
-                json!({"type": "integer", "minimum": 0, "description": "From window_list_tabs"}),
-            )
-        },
+        input: || one("index", json!({"type": "integer", "minimum": 0, "description": "From window_list_tabs"})),
     },
     WindowTool {
         name: "window_open_file",
@@ -148,11 +137,7 @@ mod tests {
     #[test]
     fn each_window_tool_has_an_own_name_and_checks_its_parameters() {
         for tool in TOOLS {
-            assert!(
-                super::super::tools::find(tool.name).is_none(),
-                "{}",
-                tool.name
-            );
+            assert!(super::super::tools::find(tool.name).is_none(), "{}", tool.name);
             assert!(tool.name.starts_with("window_"));
             assert!(tool.check(&json!({"unknown": 1})).is_err(), "{}", tool.name);
             assert_eq!(tool.describe(Version::LATEST)["title"], tool.title);
@@ -161,9 +146,6 @@ mod tests {
         assert_eq!(select.check(&json!({"index": 1})), Ok(()));
         assert!(select.check(&Value::Null).is_err());
         assert!(select.check(&json!({"index": -1})).is_err());
-        assert_eq!(
-            find("window_list_tabs").unwrap().check(&Value::Null),
-            Ok(())
-        );
+        assert_eq!(find("window_list_tabs").unwrap().check(&Value::Null), Ok(()));
     }
 }

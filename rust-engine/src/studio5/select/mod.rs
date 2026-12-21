@@ -60,13 +60,7 @@ pub struct State {
 /// An undo snapshot does not need the regions or an active stroke, and they are large.
 impl Clone for State {
     fn clone(&self) -> Self {
-        Self {
-            last: self.last.clone(),
-            quick: None,
-            stroke: None,
-            spots: self.spots.clone(),
-            layers: self.layers.clone(),
-        }
+        Self { last: self.last.clone(), quick: None, stroke: None, spots: self.spots.clone(), layers: self.layers.clone() }
     }
 }
 
@@ -86,8 +80,7 @@ impl AreaState for State {
 
     fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
         for c in chunks.iter().filter(|c| c.name == SPOTS) {
-            let spots: BTreeMap<String, u8> =
-                serde_json::from_slice(&c.data).map_err(|e| format!("The list of spot channels is damaged: {e}"))?;
+            let spots: BTreeMap<String, u8> = serde_json::from_slice(&c.data).map_err(|e| format!("The list of spot channels is damaged: {e}"))?;
             self.spots = spots.into_iter().map(|(name, v)| (name, v.min(100))).collect();
         }
         Ok(())
@@ -264,9 +257,7 @@ impl Area for Module {
                 let n = std::mem::take(&mut s.v5.select.layers).len();
                 Ok(json!({"ok": true, "layerIds": [], "removed": n}))
             }
-            "select.layerTransparency" | "select.layerMask" | "select.fromChannel" | "select.luminosity" => {
-                channels::select_from(s, id, p)
-            }
+            "select.layerTransparency" | "select.layerMask" | "select.fromChannel" | "select.luminosity" => channels::select_from(s, id, p),
             "select.fromPath" => {
                 let rule = [FillRule::NonZero, FillRule::EvenOdd][mask::choice(p, "fillRule", catalog::FILL_RULES, 0)?];
                 let m = sources::path(s, p, rule)?;

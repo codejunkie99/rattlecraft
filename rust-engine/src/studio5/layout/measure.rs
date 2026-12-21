@@ -135,9 +135,8 @@ const INSIDE: u8 = 128;
 pub fn perimeter(m: &Mask8) -> f64 {
     let Some(b) = mask_box(m) else { return 0.0 };
     let (x0, y0, w, h) = b;
-    let inside = |x: i64, y: i64| {
-        x >= 0 && y >= 0 && x < w as i64 && y < h as i64 && m.data[(y0 + y as usize) * m.w as usize + x0 + x as usize] >= INSIDE
-    };
+    let inside =
+        |x: i64, y: i64| x >= 0 && y >= 0 && x < w as i64 && y < h as i64 && m.data[(y0 + y as usize) * m.w as usize + x0 + x as usize] >= INSIDE;
     let mut seen = vec![false; w * h];
     let mut total = 0.0;
     for y in 0..h as i64 {
@@ -341,8 +340,26 @@ pub fn csv_field(s: &str) -> String {
 }
 
 const COLUMNS: [&str; 20] = [
-    "Record", "Label", "Time", "Source", "Unit", "Scale", "Count", "Length", "Length 2", "Angle", "Area", "Perimeter",
-    "Circularity", "Width", "Height", "Gray Min", "Gray Max", "Gray Mean", "Gray Median", "Integrated Density",
+    "Record",
+    "Label",
+    "Time",
+    "Source",
+    "Unit",
+    "Scale",
+    "Count",
+    "Length",
+    "Length 2",
+    "Angle",
+    "Area",
+    "Perimeter",
+    "Circularity",
+    "Width",
+    "Height",
+    "Gray Min",
+    "Gray Max",
+    "Gray Mean",
+    "Gray Median",
+    "Integrated Density",
 ];
 
 /// The measurement log as a CSV file with a header, commas and CRLF line ends.
@@ -380,20 +397,92 @@ pub fn log_csv(log: &[Record]) -> String {
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "image.analysis.countAdd", label: "Add Count Marks…", menu: "Image", shortcut: None, description: "Add numbered marks to a count group" },
-    CommandSpec { id: "image.analysis.countMove", label: "Move Count Mark…", menu: "Image", shortcut: None, description: "Move one mark of a count group" },
-    CommandSpec { id: "image.analysis.countRemove", label: "Remove Count Mark", menu: "Image", shortcut: None, description: "Remove one mark. The marks after it get new numbers." },
-    CommandSpec { id: "image.analysis.countClear", label: "Clear Count", menu: "Image", shortcut: None, description: "Remove all marks of one group, or all groups" },
-    CommandSpec { id: "image.analysis.countGroup", label: "Count Group…", menu: "Image", shortcut: None, description: "Add a count group, or change its name, color and visibility" },
-    CommandSpec { id: "image.analysis.countList", label: "List Counts", menu: "Image", shortcut: None, description: "Show all count groups with their marks" },
-    CommandSpec { id: "image.analysis.ruler", label: "Ruler Line…", menu: "Image", shortcut: None, description: "Measure a line, or the angle between two lines with a third point. No parameters show the present line." },
+    CommandSpec {
+        id: "image.analysis.countAdd",
+        label: "Add Count Marks…",
+        menu: "Image",
+        shortcut: None,
+        description: "Add numbered marks to a count group",
+    },
+    CommandSpec {
+        id: "image.analysis.countMove",
+        label: "Move Count Mark…",
+        menu: "Image",
+        shortcut: None,
+        description: "Move one mark of a count group",
+    },
+    CommandSpec {
+        id: "image.analysis.countRemove",
+        label: "Remove Count Mark",
+        menu: "Image",
+        shortcut: None,
+        description: "Remove one mark. The marks after it get new numbers.",
+    },
+    CommandSpec {
+        id: "image.analysis.countClear",
+        label: "Clear Count",
+        menu: "Image",
+        shortcut: None,
+        description: "Remove all marks of one group, or all groups",
+    },
+    CommandSpec {
+        id: "image.analysis.countGroup",
+        label: "Count Group…",
+        menu: "Image",
+        shortcut: None,
+        description: "Add a count group, or change its name, color and visibility",
+    },
+    CommandSpec {
+        id: "image.analysis.countList",
+        label: "List Counts",
+        menu: "Image",
+        shortcut: None,
+        description: "Show all count groups with their marks",
+    },
+    CommandSpec {
+        id: "image.analysis.ruler",
+        label: "Ruler Line…",
+        menu: "Image",
+        shortcut: None,
+        description: "Measure a line, or the angle between two lines with a third point. No parameters show the present line.",
+    },
     CommandSpec { id: "image.analysis.clearRuler", label: "Clear Ruler Line", menu: "Image", shortcut: None, description: "Remove the ruler line" },
-    CommandSpec { id: "image.analysis.scale", label: "Set Measurement Scale…", menu: "Image", shortcut: None, description: "Set how many pixels a real length has" },
-    CommandSpec { id: "image.analysis.measure", label: "Measure", menu: "Image", shortcut: None, description: "Measure the selection, the ruler line or the count, without the log" },
-    CommandSpec { id: "image.analysis.record", label: "Record Measurements", menu: "Image", shortcut: None, description: "Measure and add the result to the measurement log" },
+    CommandSpec {
+        id: "image.analysis.scale",
+        label: "Set Measurement Scale…",
+        menu: "Image",
+        shortcut: None,
+        description: "Set how many pixels a real length has",
+    },
+    CommandSpec {
+        id: "image.analysis.measure",
+        label: "Measure",
+        menu: "Image",
+        shortcut: None,
+        description: "Measure the selection, the ruler line or the count, without the log",
+    },
+    CommandSpec {
+        id: "image.analysis.record",
+        label: "Record Measurements",
+        menu: "Image",
+        shortcut: None,
+        description: "Measure and add the result to the measurement log",
+    },
     CommandSpec { id: "image.analysis.log", label: "Measurement Log", menu: "Image", shortcut: None, description: "Show the measurement log" },
-    CommandSpec { id: "image.analysis.clearLog", label: "Clear Measurement Log", menu: "Image", shortcut: None, description: "Delete one record, or all records" },
-    CommandSpec { id: "image.analysis.exportCsv", label: "Export Measurements…", menu: "Image", shortcut: None, description: "Write the measurement log to a CSV file" },
+    CommandSpec {
+        id: "image.analysis.clearLog",
+        label: "Clear Measurement Log",
+        menu: "Image",
+        shortcut: None,
+        description: "Delete one record, or all records",
+    },
+    CommandSpec {
+        id: "image.analysis.exportCsv",
+        label: "Export Measurements…",
+        menu: "Image",
+        shortcut: None,
+        description: "Write the measurement log to a CSV file",
+    },
 ];
 
 const GROUP: ParamSpec = ParamSpec::int("group", "Count group (0 = active group)", Unit::None, 0, MAX_GROUPS as i32, 0);
@@ -420,8 +509,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             &P
         }
         "image.analysis.countRemove" => {
-            static P: [ParamSpec; 2] =
-                [GROUP, ParamSpec::int("mark", "Number of the mark (0 = last)", Unit::None, 0, MAX_MARKS as i32, 0)];
+            static P: [ParamSpec; 2] = [GROUP, ParamSpec::int("mark", "Number of the mark (0 = last)", Unit::None, 0, MAX_MARKS as i32, 0)];
             &P
         }
         "image.analysis.countClear" => {
@@ -715,11 +803,7 @@ fn scale(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         Some(u) => u.to_string(),
         None => old.unit,
     };
-    let new = MeasureScale {
-        pixels: number(p, "pixels", old.pixels, 0.001..=1e6)?,
-        length: number(p, "length", old.length, 1e-6..=1e9)?,
-        unit,
-    };
+    let new = MeasureScale { pixels: number(p, "pixels", old.pixels, 0.001..=1e6)?, length: number(p, "length", old.length, 1e-6..=1e9)?, unit };
     if new != session.v5.layout.content.measure_scale {
         session.push_history("Measurement Scale");
         session.v5.layout.content.measure_scale = new.clone();
@@ -842,8 +926,15 @@ mod tests {
         s.doc.selection = rect_mask(20, 10, IRect::new(6, 2, 8, 5));
         let r = run_ok(&mut s, "image.analysis.measure", json!({}))["measurement"].clone();
         for (key, v) in [
-            ("area", 40.0), ("perimeter", 26.0), ("width", 8.0), ("height", 5.0), ("grayMin", 100.0), ("grayMax", 201.0),
-            ("grayMean", 150.5), ("grayMedian", 150.5), ("integratedDensity", 6020.0),
+            ("area", 40.0),
+            ("perimeter", 26.0),
+            ("width", 8.0),
+            ("height", 5.0),
+            ("grayMin", 100.0),
+            ("grayMax", 201.0),
+            ("grayMean", 150.5),
+            ("grayMedian", 150.5),
+            ("integratedDensity", 6020.0),
         ] {
             assert_eq!(r[key].as_f64(), Some(v), "{key}");
         }
@@ -914,7 +1005,8 @@ mod tests {
         assert_eq!(utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc(951_827_696), "2000-02-29T12:34:56Z");
         assert_eq!(utc(4_107_542_400), "2100-03-01T00:00:00Z");
-        for (text, field) in [("a", "a"), ("a,b", "\"a,b\""), ("a\"b", "\"a\"\"b\""), ("a\nb", "\"a\nb\""), (" x", "\" x\""), ("ü", "ü"), ("", "")] {
+        for (text, field) in [("a", "a"), ("a,b", "\"a,b\""), ("a\"b", "\"a\"\"b\""), ("a\nb", "\"a\nb\""), (" x", "\" x\""), ("ü", "ü"), ("", "")]
+        {
             assert_eq!(csv_field(text), field);
         }
         let mut s = session(100, 100);

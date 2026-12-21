@@ -65,8 +65,15 @@ pub static SPACES: LazyLock<Spaces> = LazyLock::new(|| {
     let work_to_srgb = s.inverse().unwrap_or(Mat3::IDENTITY).mul(&w);
     // Oklab defines its cone response for linear sRGB.
     let srgb_to_lms = Mat3([
-        0.412_221_470_8, 0.536_332_536_3, 0.051_445_992_9, 0.211_903_498_2, 0.680_699_545_1, 0.107_396_956_6, 0.088_302_461_9,
-        0.281_718_837_6, 0.629_978_700_5,
+        0.412_221_470_8,
+        0.536_332_536_3,
+        0.051_445_992_9,
+        0.211_903_498_2,
+        0.680_699_545_1,
+        0.107_396_956_6,
+        0.088_302_461_9,
+        0.281_718_837_6,
+        0.629_978_700_5,
     ]);
     let work_to_lms = srgb_to_lms.mul(&work_to_srgb);
     Spaces {
@@ -83,11 +90,7 @@ pub static SPACES: LazyLock<Spaces> = LazyLock::new(|| {
 
 #[inline(always)]
 pub fn mul3(m: &[f32; 9], v: [f32; 3]) -> [f32; 3] {
-    [
-        m[0] * v[0] + m[1] * v[1] + m[2] * v[2],
-        m[3] * v[0] + m[4] * v[1] + m[5] * v[2],
-        m[6] * v[0] + m[7] * v[1] + m[8] * v[2],
-    ]
+    [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]]
 }
 
 /// Cone response to Oklab: lightness, green-red, blue-yellow.

@@ -15,9 +15,21 @@ use crate::studio5::clock::{IN_BROWSER, Instant};
 const PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
 /// The attributes that the printer list needs.
 const WANTED: &[&str] = &[
-    "printer-name", "printer-uri-supported", "printer-info", "printer-location", "printer-make-and-model", "printer-state",
-    "printer-state-reasons", "printer-state-message", "printer-is-accepting-jobs", "color-supported", "sides-supported",
-    "media-default", "media-supported", "printer-resolution-default", "document-format-supported",
+    "printer-name",
+    "printer-uri-supported",
+    "printer-info",
+    "printer-location",
+    "printer-make-and-model",
+    "printer-state",
+    "printer-state-reasons",
+    "printer-state-message",
+    "printer-is-accepting-jobs",
+    "color-supported",
+    "sides-supported",
+    "media-default",
+    "media-supported",
+    "printer-resolution-default",
+    "document-format-supported",
 ];
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -203,9 +215,9 @@ impl Cups {
             .with("which-jobs", Value::keyword("not-completed"))
             .with_all("requested-attributes", ["job-id", "job-name", "job-state"].map(Value::keyword).to_vec());
         let reply = self.server.send(&Self::path(printer), &m, &[])?;
-        let jobs = reply.find(ipp::JOB_GROUP).filter_map(|g| {
-            Some((g.number("job-id")?, g.text("job-name").unwrap_or("").to_string(), remote_state(g.number("job-state")?)))
-        });
+        let jobs = reply
+            .find(ipp::JOB_GROUP)
+            .filter_map(|g| Some((g.number("job-id")?, g.text("job-name").unwrap_or("").to_string(), remote_state(g.number("job-state")?))));
         Ok(jobs.collect())
     }
 }
@@ -442,7 +454,10 @@ pub mod tests {
                 .with("printer-resolution-default", Value::Resolution(600, 600, 3))
         };
         let job = |m: Message, id: i32, state: i32| {
-            m.group(ipp::JOB_GROUP).with("job-id", Value::Integer(id)).with("job-state", Value::Enum(state)).with("job-state-reasons", Value::keyword("job-printing"))
+            m.group(ipp::JOB_GROUP)
+                .with("job-id", Value::Integer(id))
+                .with("job-state", Value::Enum(state))
+                .with("job-state-reasons", Value::keyword("job-printing"))
         };
         let number = m.groups[0].number("job-id").unwrap_or(0);
         match m.code {
@@ -514,7 +529,10 @@ pub mod tests {
     fn check(server: Endpoint, seen: &Mutex<Seen>) {
         let b = connect(&IoPolicy::unrestricted(), Some(&server)).unwrap();
         let list = b.printers().unwrap();
-        assert_eq!(list.iter().map(|p| (p.name.as_str(), p.is_default, p.color, p.state.as_str())).collect::<Vec<_>>(), [("Color", false, true, "idle"), ("Laser", true, false, "stopped")]);
+        assert_eq!(
+            list.iter().map(|p| (p.name.as_str(), p.is_default, p.color, p.state.as_str())).collect::<Vec<_>>(),
+            [("Color", false, true, "idle"), ("Laser", true, false, "stopped")]
+        );
         assert_eq!((list[0].info.as_str(), list[0].duplex, list[0].resolution), ("Zimmer 2 – Büro", true, Some((600, 600))));
         assert_eq!(b.submit(&submission()).unwrap(), "41");
         {

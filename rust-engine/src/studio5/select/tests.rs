@@ -239,11 +239,8 @@ fn all_commands_accept_their_default_values() {
             if with_selection {
                 run(&mut s, "select.rect", json!({"x": size.0 / 8, "y": size.1 / 8, "w": 20, "h": 10}));
             }
-            let defaults: serde_json::Map<String, Value> = catalog::params(id)
-                .iter()
-                .map(|p| (p.key.to_string(), p.default_json()))
-                .filter(|(_, v)| !v.is_null())
-                .collect();
+            let defaults: serde_json::Map<String, Value> =
+                catalog::params(id).iter().map(|p| (p.key.to_string(), p.default_json())).filter(|(_, v)| !v.is_null()).collect();
             let points = json!({"points": [[0, 0], [30, 1], [9, 20]], "x": 0, "y": 0, "radius": 5});
             for p in [json!({}), Value::Object(defaults), points] {
                 let steps = s.past.len();
@@ -424,11 +421,19 @@ fn apply_image_and_calculations_have_known_values() {
     let v = run(&mut s, "image.calculations", json!({"channel1": "red", "channel2": "selection", "blendMode": "multiply", "name": "Product"}));
     assert_eq!((v["name"].as_str(), v["selected"].as_u64()), (Some("Product"), Some(4)));
     assert_eq!(s.alpha_channels[0].mask.data[..4], [120, 120, 0, 0]);
-    let v = run(&mut s, "image.calculations", json!({"channel1": "Product", "channel2": "Product", "invert1": true, "result": "selection", "blendMode": "normal"}));
+    let v = run(
+        &mut s,
+        "image.calculations",
+        json!({"channel1": "Product", "channel2": "Product", "invert1": true, "result": "selection", "blendMode": "normal"}),
+    );
     assert_eq!(v["selected"], json!(8));
     assert_eq!(s.doc.selection.data[..4], [135, 135, 255, 255]);
     // The mask limits the effect to the two left columns.
-    run(&mut s, "image.calculations", json!({"channel1": "red", "channel2": "red", "invert1": true, "blendMode": "normal", "maskChannel": "Product", "maskInvert": true, "name": "M"}));
+    run(
+        &mut s,
+        "image.calculations",
+        json!({"channel1": "red", "channel2": "red", "invert1": true, "blendMode": "normal", "maskChannel": "Product", "maskInvert": true, "name": "M"}),
+    );
     assert_eq!(s.alpha_channels[1].mask.data[3], 135);
     assert!(fails(&mut s, "image.calculations", json!({"channel2": "nothing"})).contains("channel2"));
 }
@@ -604,7 +609,9 @@ fn select_and_mask_adjusts_the_edge() {
 fn the_object_hook_uses_the_function_of_the_other_area() {
     let mut s = session(20, 20);
     // The other area can set its function first, so the test accepts both cases.
-    if set_object_selector(|img, (x, y, w, h)| Ok(shapes::rectangle(img.w, img.h, shapes::Frame { x0: x as f64, y0: y as f64, x1: (x + w) as f64, y1: (y + h) as f64 }))) {
+    if set_object_selector(|img, (x, y, w, h)| {
+        Ok(shapes::rectangle(img.w, img.h, shapes::Frame { x0: x as f64, y0: y as f64, x1: (x + w) as f64, y1: (y + h) as f64 }))
+    }) {
         let v = select_object(&mut s, (5, 6, 90, 4), Combine::New, true).expect("a selection");
         assert_eq!(v["bounds"], json!({"x": 5, "y": 6, "w": 15, "h": 4}));
     }

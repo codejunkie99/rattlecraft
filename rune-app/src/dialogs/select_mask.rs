@@ -135,16 +135,21 @@ fn mask_to(m: &Mask8, w: u32, h: u32) -> Mask8 {
 /// Puts `top` with the mask over `below`.
 fn over(below: &Surface, top: &Surface, m: &Mask8) -> Surface {
     let mut out = below.clone_surface();
-    out.data.par_chunks_exact_mut(4).with_min_len(4096).zip(top.data.par_chunks_exact(4).with_min_len(4096)).zip(m.data.par_iter().with_min_len(4096)).for_each(|((o, t), m)| {
-        let a = mask::mul(t[3], *m) as f32 / 255.0;
-        let b = o[3] as f32 / 255.0 * (1.0 - a);
-        if a + b > 0.0 {
-            for k in 0..3 {
-                o[k] = ((t[k] as f32 * a + o[k] as f32 * b) / (a + b)).round() as u8;
+    out.data
+        .par_chunks_exact_mut(4)
+        .with_min_len(4096)
+        .zip(top.data.par_chunks_exact(4).with_min_len(4096))
+        .zip(m.data.par_iter().with_min_len(4096))
+        .for_each(|((o, t), m)| {
+            let a = mask::mul(t[3], *m) as f32 / 255.0;
+            let b = o[3] as f32 / 255.0 * (1.0 - a);
+            if a + b > 0.0 {
+                for k in 0..3 {
+                    o[k] = ((t[k] as f32 * a + o[k] as f32 * b) / (a + b)).round() as u8;
+                }
+                o[3] = ((a + b) * 255.0).round() as u8;
             }
-            o[3] = ((a + b) * 255.0).round() as u8;
-        }
-    });
+        });
     out
 }
 
@@ -418,17 +423,26 @@ impl SelectMask {
     }
 
     fn tools(&self, ui: &Ui) -> El {
-        let names = [(&icons::QUICK_SELECT, "Quick selection"), (&icons::SMUDGE, "Refine edge"), (&icons::OBJECT_SELECT, "Object selection"), (&icons::BRUSH, "Brush")];
+        let names = [
+            (&icons::QUICK_SELECT, "Quick selection"),
+            (&icons::SMUDGE, "Refine edge"),
+            (&icons::OBJECT_SELECT, "Object selection"),
+            (&icons::BRUSH, "Brush"),
+        ];
         let cells = BRUSHES.iter().zip(names).map(|(b, (ic, name))| {
             let b = *b;
             ws::tool_cell(ui, format!("sm-tool-{b:?}"), ic, name, self.brush == b, ws::HALF, move |st| with(st, |d, _| d.brush = b))
         });
         let modes = if self.brush == Brush::Edge { ["Refine", "Restore"] } else { ["Add", "Remove"] };
-        let mut out = ws::group_body()
-            .child(ws::two_columns(cells.collect()))
-            .child(ui.segmented("sm-mode", &modes, !self.add as usize, INNER, |st, i| with(st, |d, _| d.add = i == 0)));
+        let mut out =
+            ws::group_body()
+                .child(ws::two_columns(cells.collect()))
+                .child(ui.segmented("sm-mode", &modes, !self.add as usize, INNER, |st, i| with(st, |d, _| d.add = i == 0)));
         if self.brush != Brush::Object {
-            out = out.child(ui.slider("sm-size", "Size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), 40.0, INNER, |st, v, _| with(st, |d, _| d.size = v)));
+            out =
+                out.child(ui.slider("sm-size", "Size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), 40.0, INNER, |st, v, _| {
+                    with(st, |d, _| d.size = v)
+                }));
         }
         out.child(ui.btn("sm-subject", "Select subject", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.select_subject(st))))
     }
@@ -455,7 +469,11 @@ impl SelectMask {
             s.doc.has_selection = false;
             s.doc.selection = Mask8::new(1, 1, 0);
             if output == 2 {
-                px.data.par_chunks_exact_mut(4).with_min_len(4096).zip(m.data.par_iter().with_min_len(4096)).for_each(|(c, a)| c[3] = mask::mul(c[3], *a));
+                px.data
+                    .par_chunks_exact_mut(4)
+                    .with_min_len(4096)
+                    .zip(m.data.par_iter().with_min_len(4096))
+                    .for_each(|(c, a)| c[3] = mask::mul(c[3], *a));
             }
             if output > 1 {
                 if let Some(l) = s.doc.layers.get_mut(i) {
@@ -546,7 +564,8 @@ impl Dialog for SelectMask {
             });
         }));
         if self.output > 1 {
-            output = output.child(ui.switch_row("sm-clean", "Decontaminate colors", v.clean, |st, on| with(st, |d, st| d.set(st, Edit::End, |v| v.clean = on))));
+            output = output
+                .child(ui.switch_row("sm-clean", "Decontaminate colors", v.clean, |st, on| with(st, |d, st| d.set(st, Edit::End, |v| v.clean = on))));
             if v.clean {
                 output = output.child(self.slider(ui, "sm-clean-amount", "Amount", Num::percent(v.clean_amount), 100.0, |v, x| v.clean_amount = x));
             }
@@ -717,7 +736,8 @@ mod tests {
             xf,
         };
         let mid = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
-        for e in [input(from, from, rune::Phase::Down, false), input(mid, from, rune::Phase::Move, true), input(to, mid, rune::Phase::Up, from != to)] {
+        for e in [input(from, from, rune::Phase::Down, false), input(mid, from, rune::Phase::Move, true), input(to, mid, rune::Phase::Up, from != to)]
+        {
             with(st, |d, st| assert!(d.stage_input(st, &e)));
         }
     }

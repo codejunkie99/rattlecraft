@@ -188,9 +188,7 @@ impl Matrix {
     fn is_identity(&self) -> bool {
         self.rows == 3
             && self.cols == 3
-            && (0..3).all(|r| {
-                self.o[r].abs() < 1e-12 && (0..3).all(|c| (self.m[r][c] - if r == c { 1.0 } else { 0.0 }).abs() < 1e-12)
-            })
+            && (0..3).all(|r| self.o[r].abs() < 1e-12 && (0..3).all(|c| (self.m[r][c] - if r == c { 1.0 } else { 0.0 }).abs() < 1e-12))
     }
 
     /// The matrix that applies `self` first and then `next`.

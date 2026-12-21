@@ -289,11 +289,7 @@ impl Puppet {
     /// Multiplies the matrix of the global step with a vector.
     fn multiply(&self, x: &[V2], out: &mut [V2]) {
         for (i, o) in out.iter_mut().enumerate() {
-            *o = if self.fixed[i] {
-                v2(0.0, 0.0)
-            } else {
-                self.links[i].iter().fold(v2(0.0, 0.0), |s, (n, w)| s + (x[i] - x[*n as usize]) * *w)
-            };
+            *o = if self.fixed[i] { v2(0.0, 0.0) } else { self.links[i].iter().fold(v2(0.0, 0.0), |s, (n, w)| s + (x[i] - x[*n as usize]) * *w) };
         }
         for c in &self.constraints {
             let v = c.nodes.iter().fold(v2(0.0, 0.0), |s, (n, w)| s + x[*n as usize] * *w) * PIN;
@@ -455,8 +451,7 @@ impl Puppet {
         // The nodes of the fine mesh have a distance of about 5 pixels.
         let most = (super::raster::MAX_TRIANGLES / 2 / self.mesh.cells.len().max(1)) as f64;
         let k = (self.mesh.step / 5.0).ceil().clamp(1.0, most.sqrt().floor().clamp(1.0, 64.0)) as usize;
-        let weights: Vec<[f64; 4]> =
-            (0..=k).map(|i| super::sampler::cubic_weights(i as f32 / k as f32).map(|w| w as f64)).collect();
+        let weights: Vec<[f64; 4]> = (0..=k).map(|i| super::sampler::cubic_weights(i as f32 / k as f32).map(|w| w as f64)).collect();
         let width = (self.mesh.nx - 1) * k + 1;
         let mut number = std::collections::HashMap::new();
         let mut vertices: Vec<Vertex> = Vec::new();
@@ -517,8 +512,7 @@ pub fn mesh_for_layer(session: &StudioSession, t: &Target, target: usize, expans
     let w = t.rect.w() as usize;
     let visible = |x: i32, y: i32| {
         let i = (y - t.rect.y0) as usize * w + (x - t.rect.x0) as usize;
-        l.pixels.data[i * 4 + 3] > 0
-            && sel.is_none_or(|m| x >= 0 && y >= 0 && (x as u32) < m.w && (y as u32) < m.h && m.get(x as u32, y as u32) > 0)
+        l.pixels.data[i * 4 + 3] > 0 && sel.is_none_or(|m| x >= 0 && y >= 0 && (x as u32) < m.w && (y as u32) < m.h && m.get(x as u32, y as u32) > 0)
     };
     PuppetMesh::new(&t.rect, visible, target, expansion)
 }
@@ -621,7 +615,8 @@ mod tests {
                 assert!((p.apply(q.from).unwrap() - q.to).len() < 0.1, "{mode:?}");
             }
             // The mean change of the edge length.
-            let sum: f64 = p.mesh.edges.iter().map(|e| ((p.positions[e.0 as usize] - p.positions[e.1 as usize]).len() / p.mesh.step - 1.0).abs()).sum();
+            let sum: f64 =
+                p.mesh.edges.iter().map(|e| ((p.positions[e.0 as usize] - p.positions[e.1 as usize]).len() / p.mesh.step - 1.0).abs()).sum();
             sum / p.mesh.edges.len() as f64
         };
         let (rigid, normal, distort) = (stretch(Mode::Rigid), stretch(Mode::Normal), stretch(Mode::Distort));
@@ -704,7 +699,8 @@ mod tests {
     #[test]
     fn the_command_warps_the_layer_and_reports_the_error_of_the_pins() {
         let mut s = session();
-        let pins = json!([{"x": 30, "y": 60}, {"x": 120, "y": 60, "toX": 120, "toY": 30, "rotate": "auto"}, {"x": 210, "y": 60, "rotate": 0, "depth": 1}]);
+        let pins =
+            json!([{"x": 30, "y": 60}, {"x": 120, "y": 60, "toX": 120, "toY": 30, "rotate": "auto"}, {"x": 210, "y": 60, "rotate": 0, "depth": 1}]);
         for mode in MODES {
             for d in DENSITIES {
                 let out = s.dispatch("edit.puppetWarp", &json!({"pins": pins, "mode": mode, "density": d})).unwrap();

@@ -82,10 +82,22 @@ pub fn view(ui: &Ui, r: Rect) -> El {
         let on = commands::enabled(s, id);
         let help = keymap::shortcut(id).map_or(name.to_string(), |k| format!("{name} ({k})"));
         let b = ui.icon_btn(key, ic, &help, Look::enabled(on));
-        if on { b.on_press(move |st: &mut AppState| { st.cmd(id); }) } else { b }
+        if on {
+            b.on_press(move |st: &mut AppState| {
+                st.cmd(id);
+            })
+        } else {
+            b
+        }
     };
     let export = ui.btn_look("export", "Export", Button::Primary, Look::enabled(!s.home));
-    let export = if s.home { export } else { export.on_press(|st: &mut AppState| { st.cmd("file.export.exportAs"); }) };
+    let export = if s.home {
+        export
+    } else {
+        export.on_press(|st: &mut AppState| {
+            st.cmd("file.export.exportAs");
+        })
+    };
     let mut right = row().h_full().gap(8.0).items_center();
     if !s.home {
         right = right.child(step("undo", &icons::UNDO, "Undo", "edit.undo")).child(step("redo", &icons::REDO, "Redo", "edit.redo"));

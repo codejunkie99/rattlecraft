@@ -26,7 +26,13 @@ impl Quant {
         let class = |i: usize| (i % 4 % 2) + (i / 4 % 2);
         let m = (qp % 6) as usize;
         let shift = 15 + qp / 6;
-        Quant { forward: std::array::from_fn(|i| MF[m][class(i)]), back: std::array::from_fn(|i| V[m][class(i)]), shift, qp, round: (1 << shift) / if intra { 3 } else { 6 } }
+        Quant {
+            forward: std::array::from_fn(|i| MF[m][class(i)]),
+            back: std::array::from_fn(|i| V[m][class(i)]),
+            shift,
+            qp,
+            round: (1 << shift) / if intra { 3 } else { 6 },
+        }
     }
 
     fn level(&self, v: i32, factor: i32, extra: u32) -> i32 {

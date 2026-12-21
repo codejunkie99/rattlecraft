@@ -313,13 +313,7 @@ fn natural_slopes(p: &[[f64; 2]]) -> Vec<f64> {
         m[i] -= c[i] * m[i + 1];
     }
     (0..n)
-        .map(|i| {
-            if i + 1 < n {
-                d(i) - h(i) * (2.0 * m[i] + m[i + 1]) / 6.0
-            } else {
-                d(i - 1) + h(i - 1) * (m[i - 1] + 2.0 * m[i]) / 6.0
-            }
-        })
+        .map(|i| if i + 1 < n { d(i) - h(i) * (2.0 * m[i] + m[i + 1]) / 6.0 } else { d(i - 1) + h(i - 1) * (m[i - 1] + 2.0 * m[i]) / 6.0 })
         .collect()
 }
 

@@ -51,12 +51,7 @@ impl Dialog for Close {
                 .w(W)
                 .gap(12.0)
                 .child(ui.icon(&icons::WARNING, 20.0, t.text2))
-                .child(
-                    col()
-                        .gap(4.0)
-                        .child(text(detail).font(TY).color(t.text))
-                        .child(ui.hint("If you do not save, these changes are lost.")),
-                ),
+                .child(col().gap(4.0).child(text(detail).font(TY).color(t.text)).child(ui.hint("If you do not save, these changes are lost."))),
         )
     }
 

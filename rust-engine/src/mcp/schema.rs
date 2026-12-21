@@ -41,11 +41,7 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
         && !options.contains(value)
     {
         let list: Vec<String> = options.iter().map(Value::to_string).collect();
-        return Err(format!(
-            "{} must be one of {}",
-            subject(path),
-            list.join(", ")
-        ));
+        return Err(format!("{} must be one of {}", subject(path), list.join(", ")));
     }
     match value {
         Value::Object(object) => check_object(schema, object, path),
@@ -58,12 +54,7 @@ fn check(schema: &Value, value: &Value, path: &str) -> Result<(), String> {
 
 fn check_object(schema: &Value, object: &Map<String, Value>, path: &str) -> Result<(), String> {
     let properties = schema.get("properties").and_then(Value::as_object);
-    for key in schema
-        .get("required")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for key in schema.get("required").and_then(Value::as_array).into_iter().flatten() {
         let key = key.as_str().unwrap_or_default();
         if !object.contains_key(key) {
             return Err(format!("Missing `{}`", join(path, key)));
@@ -71,22 +62,11 @@ fn check_object(schema: &Value, object: &Map<String, Value>, path: &str) -> Resu
     }
     for (key, item) in object {
         let inner = join(path, key);
-        match (
-            properties.and_then(|p| p.get(key)),
-            schema.get("additionalProperties"),
-        ) {
+        match (properties.and_then(|p| p.get(key)), schema.get("additionalProperties")) {
             (Some(s), _) => check(s, item, &inner)?,
             (None, Some(Value::Bool(false))) => {
-                let known: Vec<&str> = properties
-                    .into_iter()
-                    .flatten()
-                    .map(|(k, _)| k.as_str())
-                    .collect();
-                let known = if known.is_empty() {
-                    "none".into()
-                } else {
-                    known.join(", ")
-                };
+                let known: Vec<&str> = properties.into_iter().flatten().map(|(k, _)| k.as_str()).collect();
+                let known = if known.is_empty() { "none".into() } else { known.join(", ") };
                 return Err(format!("Unknown key `{inner}`. Valid keys: {known}"));
             }
             (None, Some(s @ Value::Object(_))) => check(s, item, &inner)?,
@@ -134,10 +114,7 @@ fn check_text(schema: &Value, text: &str, path: &str) -> Result<(), String> {
         return Err(format!("{} must not be empty", subject(path)));
     }
     if let Some(n) = limit("maxLength").filter(|n| length > *n) {
-        return Err(format!(
-            "{} must have at most {n} characters",
-            subject(path)
-        ));
+        return Err(format!("{} must have at most {n} characters", subject(path)));
     }
     Ok(())
 }
@@ -151,9 +128,7 @@ fn has_type(value: &Value, name: &str) -> bool {
         "boolean" => value.is_boolean(),
         "null" => value.is_null(),
         "number" => value.is_number(),
-        "integer" => {
-            value.is_i64() || value.is_u64() || value.as_f64().is_some_and(|f| f.fract() == 0.0)
-        }
+        "integer" => value.is_i64() || value.is_u64() || value.as_f64().is_some_and(|f| f.fract() == 0.0),
         _ => false,
     }
 }
@@ -172,19 +147,11 @@ fn type_name(name: &str) -> &str {
 }
 
 fn subject(path: &str) -> String {
-    if path.is_empty() {
-        "The value".into()
-    } else {
-        format!("`{path}`")
-    }
+    if path.is_empty() { "The value".into() } else { format!("`{path}`") }
 }
 
 fn join(path: &str, key: &str) -> String {
-    if path.is_empty() {
-        key.into()
-    } else {
-        format!("{path}.{key}")
-    }
+    if path.is_empty() { key.into() } else { format!("{path}.{key}") }
 }
 
 /// Adds each keyword of `schema` that [`validate`] does not know to `out`. Descriptive keywords
@@ -197,11 +164,7 @@ pub fn unknown_keywords(schema: &Value, out: &mut Vec<String>) {
     for (key, value) in object {
         match key.as_str() {
             "properties" => {
-                value
-                    .as_object()
-                    .unwrap()
-                    .values()
-                    .for_each(|s| unknown_keywords(s, out));
+                value.as_object().unwrap().values().for_each(|s| unknown_keywords(s, out));
             }
             "items" | "additionalProperties" => unknown_keywords(value, out),
             "title" | "description" | "default" => {}
@@ -248,35 +211,14 @@ mod tests {
             (json!({"n": 1.5}), "`n` must be a whole number"),
             (json!({"n": 0}), "`n` must be between 1 and 9"),
             (json!({"n": 1, "f": 0}), "`f` must be at least 0.5"),
-            (
-                json!({"n": 1, "mode": "c"}),
-                "`mode` must be one of \"a\", \"b\"",
-            ),
+            (json!({"n": 1, "mode": "c"}), "`mode` must be one of \"a\", \"b\""),
             (json!({"n": 1, "name": ""}), "`name` must not be empty"),
-            (
-                json!({"n": 1, "name": "abcd"}),
-                "`name` must have at most 3 characters",
-            ),
-            (
-                json!({"n": 1, "color": 5}),
-                "`color` must be a string or an array",
-            ),
-            (
-                json!({"n": 1, "points": []}),
-                "`points` must have at least 1 items",
-            ),
-            (
-                json!({"n": 1, "points": [[1, 2], [1, "x"]]}),
-                "`points[1][1]` must be a number",
-            ),
-            (
-                json!({"n": 1, "points": [[1, 2], [1]]}),
-                "`points[1]` must have at least 2 items",
-            ),
-            (
-                json!({"n": 1, "x": 5}),
-                "Unknown key `x`. Valid keys: color, f, mode, n, name, points",
-            ),
+            (json!({"n": 1, "name": "abcd"}), "`name` must have at most 3 characters"),
+            (json!({"n": 1, "color": 5}), "`color` must be a string or an array"),
+            (json!({"n": 1, "points": []}), "`points` must have at least 1 items"),
+            (json!({"n": 1, "points": [[1, 2], [1, "x"]]}), "`points[1][1]` must be a number"),
+            (json!({"n": 1, "points": [[1, 2], [1]]}), "`points[1]` must have at least 2 items"),
+            (json!({"n": 1, "x": 5}), "Unknown key `x`. Valid keys: color, f, mode, n, name, points"),
         ] {
             assert_eq!(validate(&schema, &bad), Err(text.to_string()), "{bad}");
         }
@@ -284,20 +226,11 @@ mod tests {
 
     #[test]
     fn other_properties_are_free_or_have_a_schema() {
-        assert_eq!(
-            validate(&json!({"type": "object"}), &json!({"x": 1})),
-            Ok(())
-        );
+        assert_eq!(validate(&json!({"type": "object"}), &json!({"x": 1})), Ok(()));
         let typed = json!({"type": "object", "additionalProperties": {"type": "integer"}});
         assert_eq!(validate(&typed, &json!({"x": 1})), Ok(()));
-        assert_eq!(
-            validate(&typed, &json!({"x": "1"})),
-            Err("`x` must be a whole number".into())
-        );
+        assert_eq!(validate(&typed, &json!({"x": "1"})), Err("`x` must be a whole number".into()));
         let empty = json!({"type": "object", "properties": {}, "additionalProperties": false});
-        assert_eq!(
-            validate(&empty, &json!({"x": 1})),
-            Err("Unknown key `x`. Valid keys: none".into())
-        );
+        assert_eq!(validate(&empty, &json!({"x": 1})), Err("Unknown key `x`. Valid keys: none".into()));
     }
 }

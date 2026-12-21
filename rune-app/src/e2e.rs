@@ -649,7 +649,15 @@ fn each_command_works_or_gives_a_reason() {
 fn undo_brings_back_the_picture_after_each_command() {
     let dir = folder("undo");
     let mut problems = Vec::new();
-    for c in commands::all().filter(|c| !needs_a_person(c.id) && !c.id.starts_with("edit.undo") && !c.id.starts_with("edit.redo") && !c.id.starts_with("history.") && !c.id.starts_with("view.") && !c.id.starts_with("ui.") && !c.id.starts_with("file.")) {
+    for c in commands::all().filter(|c| {
+        !needs_a_person(c.id)
+            && !c.id.starts_with("edit.undo")
+            && !c.id.starts_with("edit.redo")
+            && !c.id.starts_with("history.")
+            && !c.id.starts_with("view.")
+            && !c.id.starts_with("ui.")
+            && !c.id.starts_with("file.")
+    }) {
         check(&mut problems, c.id, || {
             let mut a = App::small(&dir);
             let (before, layers) = (a.picture(), a.s().doc.layers.len());

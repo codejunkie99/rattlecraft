@@ -166,7 +166,8 @@ impl ContentFill {
     fn show(&self, st: &mut AppState) {
         let mut out = self.merged.clone_surface();
         let m = self.margin as i32;
-        let bounds = mask::stats(&self.hole).bounds.map_or([0; 4], |(x, y, w, h)| [x as i32 - m, y as i32 - m, (x + w) as i32 + m, (y + h) as i32 + m]);
+        let bounds =
+            mask::stats(&self.hole).bounds.map_or([0; 4], |(x, y, w, h)| [x as i32 - m, y as i32 - m, (x + w) as i32 + m, (y + h) as i32 + m]);
         let k = self.opacity / 100.0;
         let result = self.result.as_ref().filter(|r| self.show_result && (r.w, r.h) == (out.w, out.h));
         let w = out.w.max(1) as usize;
@@ -270,13 +271,17 @@ impl Dialog for ContentFill {
         area = match self.sampling {
             CUSTOM => area
                 .child(ui.segmented("fill-brush", &["Add area", "Remove area"], !self.add as usize, INNER, |st, i| with(st, |d, _| d.add = i == 0)))
-                .child(ui.slider("fill-size", "Brush size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), 60.0, INNER, |st, v, _| with(st, |d, _| d.size = v))),
-            NEAR => area.child(ui.slider("fill-margin", "Distance", Num::new(self.margin, 8.0, 2000.0, "px").curve(3.0), 200.0, INNER, |st, v, phase| {
-                with(st, |d, st| {
-                    d.margin = v;
-                    if phase == Edit::End { d.calculate(st) } else { d.show(st) }
-                });
-            })),
+                .child(ui.slider("fill-size", "Brush size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), 60.0, INNER, |st, v, _| {
+                    with(st, |d, _| d.size = v)
+                })),
+            NEAR => {
+                area.child(ui.slider("fill-margin", "Distance", Num::new(self.margin, 8.0, 2000.0, "px").curve(3.0), 200.0, INNER, |st, v, phase| {
+                    with(st, |d, st| {
+                        d.margin = v;
+                        if phase == Edit::End { d.calculate(st) } else { d.show(st) }
+                    });
+                }))
+            }
             _ => area.child(ui.hint("The engine uses all of the picture.")),
         };
         let look = |key: &str, name: &str, on: bool, set: fn(&mut ContentFill, bool)| {
@@ -287,9 +292,12 @@ impl Dialog for ContentFill {
                 });
             })
         };
-        let mut view = ws::group_body()
-            .child(look("fill-result", "Show the result", self.show_result, |d, on| d.show_result = on))
-            .child(look("fill-overlay", "Show the sampling area", self.overlay, |d, on| d.overlay = on));
+        let mut view = ws::group_body().child(look("fill-result", "Show the result", self.show_result, |d, on| d.show_result = on)).child(look(
+            "fill-overlay",
+            "Show the sampling area",
+            self.overlay,
+            |d, on| d.overlay = on,
+        ));
         if self.overlay {
             view = view.child(ui.slider("fill-opacity", "Opacity", Num::percent(self.opacity), 40.0, INNER, |st, v, phase| {
                 with(st, |d, st| {
@@ -336,7 +344,11 @@ impl Dialog for ContentFill {
     }
 
     fn bar(&self, _ui: &Ui, bar: Bar) -> El {
-        let note = if self.sampling == CUSTOM { "Paint on the picture to add or remove areas for the fill." } else { "The green area gives the parts for the fill." };
+        let note = if self.sampling == CUSTOM {
+            "Paint on the picture to add or remove areas for the fill."
+        } else {
+            "The green area gives the parts for the fill."
+        };
         bar.title(&icons::CUTOUT, "Content-Aware Fill").sep().note(note).finish()
     }
 
@@ -378,7 +390,11 @@ impl Dialog for ContentFill {
             }
         }
         self.paint(if e.down() { e.doc } else { e.last }, e.doc);
-        if e.up() { self.calculate(st) } else { self.show(st) }
+        if e.up() {
+            self.calculate(st)
+        } else {
+            self.show(st)
+        }
         true
     }
 

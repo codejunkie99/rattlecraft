@@ -463,7 +463,9 @@ pub fn cut_band(img: &Surface, rough: &[bool], reach: f32) -> Vec<bool> {
         let v = (pull[k] * 100.0) as i32;
         g.terminal(k, v.max(0), (-v).max(0));
         let (x, y) = (i % w, i / w);
-        for (dx, dy, weight) in [(1i32, 0i32, 1.0f32), (0, 1, 1.0), (1, 1, 0.7), (-1, 1, 0.7), (-1, 0, 1.0), (0, -1, 1.0), (-1, -1, 0.7), (1, -1, 0.7)] {
+        for (dx, dy, weight) in
+            [(1i32, 0i32, 1.0f32), (0, 1, 1.0), (1, 1, 0.7), (-1, 1, 0.7), (-1, 0, 1.0), (0, -1, 1.0), (-1, -1, 0.7), (1, -1, 0.7)]
+        {
             let (nx, ny) = (x as i32 + dx, y as i32 + dy);
             if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
                 continue;

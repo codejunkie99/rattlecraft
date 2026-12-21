@@ -369,10 +369,8 @@ mod tests {
             let top = [2, 10, 1000][case % 3];
             let cap = |rng: &mut Rng| if rng.unit() < 0.3 { 0 } else { rng.below(top) as i32 };
             let terminals = (0..n).map(|_| (cap(&mut rng), cap(&mut rng))).collect();
-            let edges = (0..rng.below(n * 3 + 1))
-                .map(|_| (rng.below(n), rng.below(n), cap(&mut rng), cap(&mut rng)))
-                .filter(|e| e.0 != e.1)
-                .collect();
+            let edges =
+                (0..rng.below(n * 3 + 1)).map(|_| (rng.below(n), rng.below(n), cap(&mut rng), cap(&mut rng))).filter(|e| e.0 != e.1).collect();
             let c = Case { terminals, edges };
             let (flow, side) = solve(&c);
             let best = (0..1u32 << n).map(|bits| cut_value(&c, |i| bits >> i & 1 == 1)).min().unwrap();

@@ -113,7 +113,10 @@ fn listen(input: impl Read, to: &Sender<Event>) {
                     }
                     _ => Event::Fail(format!("uses another version of the protocol. This program has version {API_VERSION}")),
                 },
-                Some("error") => Event::Fail(format!("reports: {}", v["message"].as_str().unwrap_or("an error without a text").chars().take(500).collect::<String>())),
+                Some("error") => Event::Fail(format!(
+                    "reports: {}",
+                    v["message"].as_str().unwrap_or("an error without a text").chars().take(500).collect::<String>()
+                )),
                 Some("progress") if ready => Event::Progress(v["value"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) as f32),
                 Some("result") if ready => result(&mut input, &v).map_or_else(Event::Fail, Event::Result),
                 _ => Event::Fail("sent a message that is not correct at this point".into()),

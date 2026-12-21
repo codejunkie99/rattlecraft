@@ -12,11 +12,13 @@ use super::model::{
     MAX_STEPS, Step, StepPath, check_name, color_index, count_steps, library_from_json, library_to_array, list_at, list_at_mut, nesting, rows,
     step_at, steps_json,
 };
-use super::player::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, find_action, report, run_steps};
+use super::player::{
+    DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, find_action, report, run_steps,
+};
 use super::scope::{NAMES, SessionScope};
 use super::text_param;
-use crate::studio5::params::Params;
 use crate::session::{RecordedAction, StudioSession};
+use crate::studio5::params::Params;
 
 /// How fast the program plays an action. The engine has no clock. With another value than
 /// `Accelerated`, `actions.play` runs one step and pauses, and the UI resumes it.
@@ -179,11 +181,7 @@ fn target(s: &StudioSession, p: &Params) -> Result<ActionRef, String> {
         let i = p.u32("index", 0, 0..=MAX_ACTIONS as u32)? as usize;
         return state.library.from_flat(i).ok_or_else(|| format!("There is no action {i}. The list has {} actions.", state.library.len()));
     }
-    if state.library.get(state.active).is_some() {
-        Ok(state.active)
-    } else {
-        Err("No action is active. Make an action or select one.".into())
-    }
+    if state.library.get(state.active).is_some() { Ok(state.active) } else { Err("No action is active. Make an action or select one.".into()) }
 }
 
 /// True when the caller names an action.
@@ -804,7 +802,10 @@ fn insert_condition(s: &mut StudioSession, p: &Params) -> Result<Value, String> 
         }
     };
     Expr::parse(&condition)?;
-    let step = Step::from_parts(ID_IF, &json!({"condition": condition, "then": branch(p, "then", "thenAction")?, "else": branch(p, "else", "elseAction")?}))?;
+    let step = Step::from_parts(
+        ID_IF,
+        &json!({"condition": condition, "then": branch(p, "then", "thenAction")?, "else": branch(p, "else", "elseAction")?}),
+    )?;
     let mut out = insert(s, p, step, p.u32("wrap", 0, 0..=MAX_STEPS as u32)? as usize)?;
     out["condition"] = json!(condition);
     Ok(out)
@@ -967,7 +968,12 @@ fn load_built_in(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         source.sets.iter().collect()
     } else {
         let names: Vec<&str> = source.sets.iter().map(|s| s.name.as_str()).collect();
-        vec![source.find_set(wanted).map(|i| &source.sets[i]).ok_or_else(|| format!("There is no built-in set \"{wanted}\". The sets are {}", names.join(", ")))?]
+        vec![
+            source
+                .find_set(wanted)
+                .map(|i| &source.sets[i])
+                .ok_or_else(|| format!("There is no built-in set \"{wanted}\". The sets are {}", names.join(", ")))?,
+        ]
     };
     let mut added = Vec::new();
     edit(s, |lib| {

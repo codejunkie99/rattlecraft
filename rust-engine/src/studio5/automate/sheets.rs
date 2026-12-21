@@ -31,7 +31,8 @@ pub const PAPERS: &[(&str, f32, f32)] = &[
     ("10 x 15 cm", 100.0, 150.0),
 ];
 pub const PAPER_NAMES: &[&str] = &["A4", "A3", "A5", "Letter", "Legal", "Tabloid", "8 x 10 in", "10 x 15 cm", "custom"];
-pub const STATISTICS: &[&str] = &["mean", "median", "maximum", "minimum", "range", "sum", "variance", "standardDeviation", "skewness", "kurtosis", "entropy"];
+pub const STATISTICS: &[&str] =
+    &["mean", "median", "maximum", "minimum", "range", "sum", "variance", "standardDeviation", "skewness", "kurtosis", "entropy"];
 
 /// Layouts of a picture package: name, and the cells in inches as x, y, width and height on an
 /// area of 8 x 10 inches.
@@ -42,10 +43,25 @@ const PACKAGES: &[(&str, &[Cell])] = &[
     ("4 of 4 x 5", &[(0.0, 0.0, 4.0, 5.0), (4.0, 0.0, 4.0, 5.0), (0.0, 5.0, 4.0, 5.0), (4.0, 5.0, 4.0, 5.0)]),
     (
         "8 of 2.5 x 3.5",
-        &[(0.5, 0.0, 3.5, 2.5), (4.0, 0.0, 3.5, 2.5), (0.5, 2.5, 3.5, 2.5), (4.0, 2.5, 3.5, 2.5), (0.5, 5.0, 3.5, 2.5), (4.0, 5.0, 3.5, 2.5), (0.5, 7.5, 3.5, 2.5), (4.0, 7.5, 3.5, 2.5)],
+        &[
+            (0.5, 0.0, 3.5, 2.5),
+            (4.0, 0.0, 3.5, 2.5),
+            (0.5, 2.5, 3.5, 2.5),
+            (4.0, 2.5, 3.5, 2.5),
+            (0.5, 5.0, 3.5, 2.5),
+            (4.0, 5.0, 3.5, 2.5),
+            (0.5, 7.5, 3.5, 2.5),
+            (4.0, 7.5, 3.5, 2.5),
+        ],
     ),
-    ("1 of 5 x 7 and 4 of 2.5 x 3.5", &[(0.5, 0.0, 7.0, 5.0), (0.5, 5.0, 3.5, 2.5), (4.0, 5.0, 3.5, 2.5), (0.5, 7.5, 3.5, 2.5), (4.0, 7.5, 3.5, 2.5)]),
-    ("2 of 4 x 5 and 4 of 2.5 x 3.5", &[(0.0, 0.0, 4.0, 5.0), (4.0, 0.0, 4.0, 5.0), (0.5, 5.0, 3.5, 2.5), (4.0, 5.0, 3.5, 2.5), (0.5, 7.5, 3.5, 2.5), (4.0, 7.5, 3.5, 2.5)]),
+    (
+        "1 of 5 x 7 and 4 of 2.5 x 3.5",
+        &[(0.5, 0.0, 7.0, 5.0), (0.5, 5.0, 3.5, 2.5), (4.0, 5.0, 3.5, 2.5), (0.5, 7.5, 3.5, 2.5), (4.0, 7.5, 3.5, 2.5)],
+    ),
+    (
+        "2 of 4 x 5 and 4 of 2.5 x 3.5",
+        &[(0.0, 0.0, 4.0, 5.0), (4.0, 0.0, 4.0, 5.0), (0.5, 5.0, 3.5, 2.5), (4.0, 5.0, 3.5, 2.5), (0.5, 7.5, 3.5, 2.5), (4.0, 7.5, 3.5, 2.5)],
+    ),
 ];
 pub const PACKAGE_NAMES: &[&str] =
     &["1 of 8 x 10", "2 of 5 x 7", "4 of 4 x 5", "8 of 2.5 x 3.5", "1 of 5 x 7 and 4 of 2.5 x 3.5", "2 of 4 x 5 and 4 of 2.5 x 3.5"];
@@ -167,7 +183,9 @@ fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let sheet = draw_page(s, page, &mut warnings);
     s.replace_document(flat_document(sheet, ppi, "Contact Sheet"), format!("Contact Sheet {page:03}"), None);
     s.dirty = true;
-    Ok(json!({"ok": true, "pages": pages, "page": page, "images": files.len(), "width": w, "height": h, "cellWidth": cw, "cellHeight": ch - title, "warnings": warnings}))
+    Ok(
+        json!({"ok": true, "pages": pages, "page": page, "images": files.len(), "width": w, "height": h, "cellWidth": cw, "cellHeight": ch - title, "warnings": warnings}),
+    )
 }
 
 /// Puts one picture several times on a page for a print shop.

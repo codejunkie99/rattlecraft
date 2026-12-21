@@ -509,13 +509,7 @@ pub fn pdf(session: &StudioSession, r: &Request, created: Option<DateTime>) -> R
         // The shapes use only the process inks.
         space = Space::Cmyk;
     }
-    let options = PdfOptions {
-        meta: meta(o, &session.title, created),
-        compression: o.compression,
-        quality: o.quality,
-        space,
-        output_intent,
-    };
+    let options = PdfOptions { meta: meta(o, &session.title, created), compression: o.compression, quality: o.quality, space, output_intent };
     let bytes = pdf::write(&layout.pages, &rasters, &options)?;
     Ok(Output { bytes, layout, color, bits: if deep { 16 } else { 8 }, output_intent: options.output_intent.is_some(), warnings })
 }

@@ -17,7 +17,9 @@ use rattlecraft_engine::studio5::params::ParamKind;
 use rune::{Drag, El, ImageFilter, Phase, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
 use serde_json::{Map, Value, json};
 
-use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, is_flat, stem, text_field};
+use super::path::{
+    Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, is_flat, stem, text_field,
+};
 use super::preferences::short_folder;
 use super::{Dialog, Place};
 use crate::app::AppState;
@@ -359,12 +361,11 @@ impl Export {
         } else {
             (at, dim)
         };
-        area.child(
-            el().absolute(place[0], place[1])
-                .size(shown[0], shown[1])
-                .pixels_fit(px, SurfaceFit::Fill)
-                .image_filter(if z > 1.0 { ImageFilter::Nearest } else { ImageFilter::Linear }),
-        )
+        area.child(el().absolute(place[0], place[1]).size(shown[0], shown[1]).pixels_fit(px, SurfaceFit::Fill).image_filter(if z > 1.0 {
+            ImageFilter::Nearest
+        } else {
+            ImageFilter::Linear
+        }))
         .hit()
         .on_drag(|st: &mut AppState, d: &mut Drag, _: &mut Tx| {
             let (moved, doc) = ([d.dx, d.dy], st.doc_size());
@@ -451,15 +452,27 @@ impl Export {
         let t = ui.t;
         let [w, h] = scaled(ui.s.doc_size(), s.percent);
         let color = if s.on { t.text2 } else { t.text3 };
-        let switch = row().key(format!("export-size-on-{i}")).role("switch").size(32.0, 24.0).items_center().hit().help("Write a file with this size").child(ui.switch(s.on)).on_press(
-            move |st: &mut AppState| change(st, Edit::End, |d| d.sizes[i].on ^= true),
+        let switch = row()
+            .key(format!("export-size-on-{i}"))
+            .role("switch")
+            .size(32.0, 24.0)
+            .items_center()
+            .hit()
+            .help("Write a file with this size")
+            .child(ui.switch(s.on))
+            .on_press(move |st: &mut AppState| change(st, Edit::End, |d| d.sizes[i].on ^= true));
+        let field = ui.num_field(
+            &format!("export-size-{i}"),
+            "",
+            Num::new(s.percent as f32, 1.0, 1000.0, "%").step(5.0, 0),
+            64.0,
+            move |st: &mut AppState, v, phase| {
+                change(st, phase, |d| {
+                    d.sizes[i].percent = v.round().clamp(1.0, 1000.0) as u32;
+                    d.shown = i;
+                });
+            },
         );
-        let field = ui.num_field(&format!("export-size-{i}"), "", Num::new(s.percent as f32, 1.0, 1000.0, "%").step(5.0, 0), 64.0, move |st: &mut AppState, v, phase| {
-            change(st, phase, |d| {
-                d.sizes[i].percent = v.round().clamp(1.0, 1000.0) as u32;
-                d.shown = i;
-            });
-        });
         let mut line = row()
             .w(SIDE)
             .h(32.0)
@@ -475,14 +488,16 @@ impl Export {
                     .on_press(move |st: &mut AppState| change(st, Edit::End, |d| d.shown = i)),
             );
         if self.sizes.len() > 1 {
-            line = line.child(ui.icon_btn_sm(format!("export-remove-{i}"), &icons::CLOSE, "Remove this size", Look::Idle).on_press(move |st: &mut AppState| {
-                change(st, Edit::End, |d| {
-                    if d.sizes.len() > 1 && i < d.sizes.len() {
-                        d.sizes.remove(i);
-                        d.shown = if d.shown > i { d.shown - 1 } else { d.shown.min(d.sizes.len() - 1) };
-                    }
-                });
-            }));
+            line = line.child(ui.icon_btn_sm(format!("export-remove-{i}"), &icons::CLOSE, "Remove this size", Look::Idle).on_press(
+                move |st: &mut AppState| {
+                    change(st, Edit::End, |d| {
+                        if d.sizes.len() > 1 && i < d.sizes.len() {
+                            d.sizes.remove(i);
+                            d.shown = if d.shown > i { d.shown - 1 } else { d.shown.min(d.sizes.len() - 1) };
+                        }
+                    });
+                },
+            ));
         }
         line
     }
@@ -494,22 +509,36 @@ impl Export {
         let names: Vec<String> = list.iter().map(|f| f.name.to_string()).collect();
         let current = list.iter().position(|g| g.ext == self.ext);
         let label = |s: &str| row().h(22.0).items_center().child(text(s.to_string()).font(TY).color(t.text2));
-        let mut c = col().w(SIDE).gap(4.0).child(label("Format")).child(ui.select_inline("export-format", &names, current, SIDE, move |st: &mut AppState, i| {
-            let ext = list[i].ext;
-            change(st, Edit::End, |d| d.ext = ext);
-        }));
+        let mut c = col().w(SIDE).gap(4.0).child(label("Format")).child(ui.select_inline(
+            "export-format",
+            &names,
+            current,
+            SIDE,
+            move |st: &mut AppState, i| {
+                let ext = list[i].ext;
+                change(st, Edit::End, |d| d.ext = ext);
+            },
+        ));
         if f.quality {
             let n = Num::new(self.quality as f32, 1.0, 100.0, "");
-            c = c.child(ui.slider("export-quality", "Quality", n, 90.0, SIDE, |st: &mut AppState, v, phase| change(st, phase, |d| d.quality = v.round().clamp(1.0, 100.0) as u32)));
+            c = c.child(ui.slider("export-quality", "Quality", n, 90.0, SIDE, |st: &mut AppState, v, phase| {
+                change(st, phase, |d| d.quality = v.round().clamp(1.0, 100.0) as u32)
+            }));
         }
         if self.has_transparent && !f.layers {
             if f.alpha {
-                c = c.child(ui.switch_row("export-transparent", "Keep transparent areas", self.transparent, |st: &mut AppState, on| change(st, Edit::End, |d| d.transparent = on)));
+                c = c.child(ui.switch_row("export-transparent", "Keep transparent areas", self.transparent, |st: &mut AppState, on| {
+                    change(st, Edit::End, |d| d.transparent = on)
+                }));
             }
             if self.fills() {
-                c = c
-                    .child(label("Fill transparent areas with"))
-                    .child(ui.segmented("export-fill", &FILLS, self.fill, SIDE, |st: &mut AppState, i| change(st, Edit::End, |d| d.fill = i)));
+                c = c.child(label("Fill transparent areas with")).child(ui.segmented(
+                    "export-fill",
+                    &FILLS,
+                    self.fill,
+                    SIDE,
+                    |st: &mut AppState, i| change(st, Edit::End, |d| d.fill = i),
+                ));
             }
         }
         if f.layers {
@@ -527,7 +556,9 @@ impl Export {
             } else {
                 add
             };
-            c = c.child(ui.gap(4.0)).child(row().w(SIDE).h(28.0).items_center().justify_between().child(text("Sizes").font(TY_MED).color(t.text)).child(add));
+            c = c
+                .child(ui.gap(4.0))
+                .child(row().w(SIDE).h(28.0).items_center().justify_between().child(text("Sizes").font(TY_MED).color(t.text)).child(add));
             for (i, s) in self.sizes.iter().enumerate() {
                 c = c.child(self.size_row(ui, i, *s));
             }
@@ -563,11 +594,17 @@ impl Export {
                     let names: Vec<String> = options.iter().map(|o| spoken(o)).collect();
                     let value = self.options.get(key).and_then(Value::as_str);
                     let current = options.iter().position(|o| Some(*o) == value).unwrap_or(default);
-                    c = c.child(row().h(22.0).items_center().child(ui.label2(p.label))).child(ui.select_inline(&format!("export-{key}"), &names, Some(current), SIDE, move |st: &mut AppState, i| {
-                        change(st, Edit::End, |d| {
-                            d.options.insert(key.into(), json!(options[i]));
-                        });
-                    }));
+                    c = c.child(row().h(22.0).items_center().child(ui.label2(p.label))).child(ui.select_inline(
+                        &format!("export-{key}"),
+                        &names,
+                        Some(current),
+                        SIDE,
+                        move |st: &mut AppState, i| {
+                            change(st, Edit::End, |d| {
+                                d.options.insert(key.into(), json!(options[i]));
+                            });
+                        },
+                    ));
                 }
                 _ => {}
             }
@@ -624,7 +661,14 @@ impl Dialog for Export {
             }
             (_, Err(e)) => return Some(text(measure::fit(&e, W - 220.0, 12.0, 450.0)).font(TY).color(t.danger)),
         };
-        Some(row().key("export-replace").gap(8.0).items_center().child(ui.icon(&icons::WARNING, 14.0, t.danger)).child(text(note).font(TY_MED).color(t.text)))
+        Some(
+            row()
+                .key("export-replace")
+                .gap(8.0)
+                .items_center()
+                .child(ui.icon(&icons::WARNING, 14.0, t.danger))
+                .child(text(note).font(TY_MED).color(t.text)),
+        )
     }
 
     fn confirm_label(&self) -> &str {

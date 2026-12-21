@@ -216,7 +216,12 @@ impl Reference {
             let a = &a[j * self.stride..][..16];
             sum += match b {
                 None => s.iter().zip(a).map(|(s, a)| s.abs_diff(*a) as u32).sum::<u32>(),
-                Some(b) => s.iter().zip(a).zip(&b[j * self.stride..][..16]).map(|((s, a), b)| s.abs_diff(((*a as u16 + *b as u16 + 1) >> 1) as u8) as u32).sum(),
+                Some(b) => s
+                    .iter()
+                    .zip(a)
+                    .zip(&b[j * self.stride..][..16])
+                    .map(|((s, a), b)| s.abs_diff(((*a as u16 + *b as u16 + 1) >> 1) as u8) as u32)
+                    .sum(),
             };
         }
         sum
@@ -237,7 +242,8 @@ impl Reference {
             std::array::from_fn(|i| {
                 let k = i / 8 * stride + i % 8;
                 let v = |k: usize| p[k] as u32;
-                (((8 - fx) * (8 - fy) * v(k) + fx * (8 - fy) * v(k + 1) + (8 - fx) * fy * v(k + stride) + fx * fy * v(k + stride + 1) + 32) >> 6) as u8
+                (((8 - fx) * (8 - fy) * v(k) + fx * (8 - fy) * v(k + 1) + (8 - fx) * fy * v(k + stride) + fx * fy * v(k + stride + 1) + 32) >> 6)
+                    as u8
             })
         });
         (luma, chroma)

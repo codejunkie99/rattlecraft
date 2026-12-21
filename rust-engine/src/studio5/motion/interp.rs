@@ -17,7 +17,11 @@ pub enum Interp {
     /// are between 0 and 1. The y values are free, so the value can go past its target.
     Bezier([f64; 4]),
     /// The response of a mass on a spring. The time is in seconds, so a long segment comes to rest.
-    Spring { stiffness: f64, damping: f64, mass: f64 },
+    Spring {
+        stiffness: f64,
+        damping: f64,
+        mass: f64,
+    },
 }
 
 pub const INTERP_NAMES: &[&str] = &["hold", "linear", "easeIn", "easeOut", "easeInOut", "bezier", "spring"];
@@ -85,10 +89,7 @@ impl Interp {
         let number = |key: &str, default: f64, min: f64, max: f64| -> Result<f64, String> {
             match p.get(key) {
                 None => Ok(default),
-                Some(v) => v
-                    .as_f64()
-                    .filter(|n| (min..=max).contains(n))
-                    .ok_or_else(|| format!("`{key}` must be a number between {min} and {max}")),
+                Some(v) => v.as_f64().filter(|n| (min..=max).contains(n)).ok_or_else(|| format!("`{key}` must be a number between {min} and {max}")),
             }
         };
         let found = INTERP_NAMES.iter().find(|n| n.eq_ignore_ascii_case(name));
@@ -145,7 +146,11 @@ fn bezier([x1, y1, x2, y2]: [f64; 4], u: f64) -> f64 {
         if e.abs() < 1e-15 {
             break;
         }
-        if e > 0.0 { hi = s } else { lo = s }
+        if e > 0.0 {
+            hi = s
+        } else {
+            lo = s
+        }
         let r = 1.0 - s;
         let slope = 3.0 * r * r * x1 + 6.0 * r * s * (x2 - x1) + 3.0 * s * s * (1.0 - x2);
         let next = s - e / slope;

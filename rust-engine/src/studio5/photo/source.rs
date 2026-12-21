@@ -70,7 +70,13 @@ pub fn inputs(session: &StudioSession, params: &Value, least: usize) -> Result<V
             if frame.alpha.as_ref().is_some_and(|a| a.data.iter().all(|v| *v == 0.0)) {
                 continue;
             }
-            out.push(Input { name: String::from_utf8_lossy(&l.name).into_owned(), frame, exif: Exif::default(), layer: Some(l.id), offset: (l.offset_x, l.offset_y) });
+            out.push(Input {
+                name: String::from_utf8_lossy(&l.name).into_owned(),
+                frame,
+                exif: Exif::default(),
+                layer: Some(l.id),
+                offset: (l.offset_x, l.offset_y),
+            });
         }
         if out.len() > MAX_IMAGES {
             return Err(format!("The command can use {MAX_IMAGES} layers"));

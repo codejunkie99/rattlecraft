@@ -42,7 +42,13 @@ fn put(px: &mut [f32], c: [f32; 4], cover: f32) {
 impl Placed<'_> {
     /// The same as [`Placed::draw`] in full quality, but with float samples. `fine` has the
     /// pixels of `img` with more precision. The result has its rectangle in the document.
-    pub fn draw_float(&self, img: &SourceImage, fine: &DeepBuffer, sampling: Sampling, clip: Option<PixelRect>) -> Result<(DeepBuffer, PixelRect), String> {
+    pub fn draw_float(
+        &self,
+        img: &SourceImage,
+        fine: &DeepBuffer,
+        sampling: Sampling,
+        clip: Option<PixelRect>,
+    ) -> Result<(DeepBuffer, PixelRect), String> {
         let src = Image { w: fine.w as usize, h: fine.h as usize, data: &fine.rgba };
         if (img.w() as f64, img.h() as f64) != (self.w, self.h) || (fine.w, fine.h) != (img.w(), img.h()) || src.data.len() != src.w * src.h * 4 {
             return Err("The source image has another size than the smart object".into());

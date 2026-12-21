@@ -17,20 +17,13 @@ pub fn number(p: Params, key: &str, default: f64, range: RangeInclusive<f64>) ->
 pub fn opt_number(p: Params, key: &str, range: RangeInclusive<f64>) -> Result<Option<f64>, String> {
     let Some(v) = p.get(key) else { return Ok(None) };
     let n = v.as_f64().ok_or_else(|| format!("`{key}` must be a number"))?;
-    if n.is_finite() && range.contains(&n) {
-        Ok(Some(n))
-    } else {
-        Err(format!("`{key}` must be between {} and {}", range.start(), range.end()))
-    }
+    if n.is_finite() && range.contains(&n) { Ok(Some(n)) } else { Err(format!("`{key}` must be between {} and {}", range.start(), range.end())) }
 }
 
 /// Reads one of `options` and gives its index. The comparison ignores the case.
 pub fn choice(p: Params, key: &str, options: &[&str], default: usize) -> Result<usize, String> {
     let Some(s) = p.str(key)? else { return Ok(default) };
-    options
-        .iter()
-        .position(|o| o.eq_ignore_ascii_case(s.trim()))
-        .ok_or_else(|| format!("`{key}` must be one of: {}", options.join(", ")))
+    options.iter().position(|o| o.eq_ignore_ascii_case(s.trim())).ok_or_else(|| format!("`{key}` must be one of: {}", options.join(", ")))
 }
 
 /// Reads an id. 0 means that the caller gives no id, because a dialog sends 0 by default.
@@ -57,11 +50,7 @@ pub fn opt_ids(p: Params, key: &str) -> Result<Option<Vec<u32>>, String> {
     let ids: Vec<Option<u32>> = match p.get(key) {
         None => return Ok(None),
         Some(Value::String(s)) if s.trim().is_empty() => return Ok(None),
-        Some(Value::String(s)) => s
-            .split([',', ' ', ';'])
-            .filter(|t| !t.is_empty())
-            .map(|t| t.parse::<u32>().ok().filter(|&n| n > 0))
-            .collect(),
+        Some(Value::String(s)) => s.split([',', ' ', ';']).filter(|t| !t.is_empty()).map(|t| t.parse::<u32>().ok().filter(|&n| n > 0)).collect(),
         Some(Value::Array(list)) => list.iter().map(id_value).collect(),
         Some(_) => return Err(wrong()),
     };

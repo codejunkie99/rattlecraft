@@ -43,10 +43,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Dust & Scratches…",
             category: "Noise",
             description: "Replace pixels that are very different from their neighbors",
-            params: &[
-                ParamSpec::int("radius", "Radius", Unit::Pixels, 1, 100, 1),
-                ParamSpec::int("threshold", "Threshold", Unit::None, 0, 255, 0),
-            ],
+            params: &[ParamSpec::int("radius", "Radius", Unit::Pixels, 1, 100, 1), ParamSpec::int("threshold", "Threshold", Unit::None, 0, 255, 0)],
             run: dust,
         },
         traits: Traits { reach: |v| Reach::Pixels(v.int("radius") as u32), ..Traits::DEFAULT },
@@ -418,7 +415,8 @@ mod tests {
         let clean = s.clone_surface();
         let noisy = run("filter.noise.addNoise", &s, json!({"amount": 6, "mono": false}));
         let error = |a: &Surface| a.data.iter().zip(&clean.data).map(|(a, b)| (*a as f64 - *b as f64).powi(2)).sum::<f64>().sqrt();
-        let out = run("filter.noise.reduceNoise", &noisy, json!({"strength": 10, "preserveDetails": 10, "reduceColorNoise": 100, "sharpenDetails": 0}));
+        let out =
+            run("filter.noise.reduceNoise", &noisy, json!({"strength": 10, "preserveDetails": 10, "reduceColorNoise": 100, "sharpenDetails": 0}));
         assert!(error(&out) < 0.45 * error(&noisy), "{} {}", error(&out), error(&noisy));
         assert!(out.get_pixel(42, 30).r > out.get_pixel(37, 30).r + 85);
         let none = json!({"strength": 0, "reduceColorNoise": 0, "sharpenDetails": 0});

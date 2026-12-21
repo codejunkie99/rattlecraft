@@ -97,7 +97,12 @@ fn depth_changes_keep_the_image() {
 #[test]
 fn undo_restores_deep_pixels_and_the_mode() {
     // The test restores the area state itself, so it does not depend on the history format.
-    for (id, p) in [("image.deep.exposure", json!({"exposure": 1.0})), ("image.mode.lab", json!({})), ("image.mode.indexed", json!({})), ("image.mode.32BitsPerChannel", json!({}))] {
+    for (id, p) in [
+        ("image.deep.exposure", json!({"exposure": 1.0})),
+        ("image.mode.lab", json!({})),
+        ("image.mode.indexed", json!({})),
+        ("image.mode.32BitsPerChannel", json!({})),
+    ] {
         let mut s = deep(BitDepth::U16);
         let before = pixels(&s);
         let snapshot = s.v5.deep.clone();
@@ -233,7 +238,19 @@ fn toning_brings_bright_values_into_range() {
 
 #[test]
 fn edits_respect_locks_selections_and_wrong_parameters() {
-    let ids = ["image.deep.brightnessContrast", "image.deep.levels", "image.deep.curves", "image.deep.exposure", "filter.deep.gaussianBlur", "filter.deep.boxBlur", "filter.deep.unsharpMask", "filter.deep.addNoise", "edit.deep.gradientFill", "layer.deep.resize", "layer.deep.rotate"];
+    let ids = [
+        "image.deep.brightnessContrast",
+        "image.deep.levels",
+        "image.deep.curves",
+        "image.deep.exposure",
+        "filter.deep.gaussianBlur",
+        "filter.deep.boxBlur",
+        "filter.deep.unsharpMask",
+        "filter.deep.addNoise",
+        "edit.deep.gradientFill",
+        "layer.deep.resize",
+        "layer.deep.rotate",
+    ];
     for id in ids {
         for depth in [BitDepth::U8, BitDepth::U16, BitDepth::F32] {
             run(&mut deep(depth), id, json!({}));
@@ -275,7 +292,14 @@ fn neutral_edits_change_nothing() {
     for depth in [BitDepth::U16, BitDepth::F32] {
         let mut s = deep(depth);
         let before = pixels(&s);
-        for (id, p) in [("image.deep.brightnessContrast", json!({})), ("image.deep.curves", json!({})), ("image.deep.exposure", json!({})), ("filter.deep.addNoise", json!({"amount": 0})), ("layer.deep.rotate", json!({"angle": 360})), ("layer.deep.resize", json!({}))] {
+        for (id, p) in [
+            ("image.deep.brightnessContrast", json!({})),
+            ("image.deep.curves", json!({})),
+            ("image.deep.exposure", json!({})),
+            ("filter.deep.addNoise", json!({"amount": 0})),
+            ("layer.deep.rotate", json!({"angle": 360})),
+            ("layer.deep.resize", json!({})),
+        ] {
             run(&mut s, id, p);
             let error = pixels(&s).iter().zip(&before).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
             assert!(error < 1e-6, "{id} {depth:?}: {error}");

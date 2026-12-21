@@ -47,12 +47,7 @@ fn no_command_reads_or_writes_outside_the_roots() {
     for folder in ["read", "home", "work"] {
         base.folder(folder);
     }
-    ok(cli(&[
-        "demo",
-        &base.at("outside/secret.png"),
-        &base.at("outside/secret.psd"),
-        &base.at("read/in.png"),
-    ]));
+    ok(cli(&["demo", &base.at("outside/secret.png"), &base.at("outside/secret.psd"), &base.at("read/in.png")]));
     let secret = json!([{"name": MARKER, "steps": []}]).to_string();
     for name in ["secret.json", "secret.aco", "secret.csv", "secret.txt"] {
         fs::write(base.at(&format!("outside/{name}")), &secret).unwrap();
@@ -67,31 +62,20 @@ fn no_command_reads_or_writes_outside_the_roots() {
     let unchanged = || {
         let after = state();
         assert!(before.keys().eq(after.keys()), "{:?}", after.keys());
-        assert!(
-            before == after,
-            "a command changed a file outside the write root"
-        );
+        assert!(before == after, "a command changed a file outside the write root");
     };
 
     let mut server = Server::ready(&base, "2025-06-18");
     let list = server.call("list_commands", json!({"parameters": true}));
-    let list: Vec<Value> =
-        serde_json::from_str(list["content"][0]["text"].as_str().unwrap()).unwrap();
+    let list: Vec<Value> = serde_json::from_str(list["content"][0]["text"].as_str().unwrap()).unwrap();
     assert!(list.len() >= 240, "{}", list.len());
 
-    let traversal = Path::new("..")
-        .join("outside")
-        .to_str()
-        .unwrap()
-        .to_string();
+    let traversal = Path::new("..").join("outside").to_str().unwrap().to_string();
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut folders = vec![
         ("an absolute path", outside.clone()),
         ("a relative path", traversal.clone()),
-        (
-            "a path with ..",
-            format!("{write}{}{traversal}", std::path::MAIN_SEPARATOR),
-        ),
+        ("a path with ..", format!("{write}{}{traversal}", std::path::MAIN_SEPARATOR)),
     ];
     // A link inside the write root must not open a way to the outside.
     #[cfg(unix)]
@@ -121,14 +105,9 @@ fn no_command_reads_or_writes_outside_the_roots() {
             let answer = server.call("dispatch_command", json!({"id": id, "params": params}));
             let mut found = Vec::new();
             strings(&answer, &mut found);
-            assert!(
-                !found.iter().any(|t| t.contains(MARKER)),
-                "{id} read a file: {kind}"
-            );
+            assert!(!found.iter().any(|t| t.contains(MARKER)), "{id} read a file: {kind}");
             let info = server.call("get_document_info", json!({"histogram": false}));
-            let opened = info["structuredContent"]["path"]
-                .as_str()
-                .unwrap_or_default();
+            let opened = info["structuredContent"]["path"].as_str().unwrap_or_default();
             assert!(!opened.contains("secret"), "{id} opened a file: {kind}");
         }
         unchanged();
@@ -143,11 +122,7 @@ fn no_command_reads_or_writes_outside_the_roots() {
     }
     unchanged();
     let mut written = BTreeMap::new();
-    tree(
-        Path::new(&write),
-        Path::new(&base.at("write/link")),
-        &mut written,
-    );
+    tree(Path::new(&write), Path::new(&base.at("write/link")), &mut written);
     let files = written.values().flatten().count();
     assert!(files >= 8, "only {files} files: {:?}", written.keys());
 
@@ -164,17 +139,10 @@ fn a_replayed_action_uses_the_same_limits() {
     let mut server = Server::ready(&base, "2025-06-18");
     for (file, permitted) in [("write/a.png", true), ("outside/b.png", false)] {
         let step = json!({"command": "file.export.exportAs", "params": {"path": base.at(file)}});
-        let added = server.call(
-            "dispatch_command",
-            json!({"id": "actions.addStep", "params": step}),
-        );
+        let added = server.call("dispatch_command", json!({"id": "actions.addStep", "params": step}));
         assert_ne!(added["isError"], true, "{added}");
         let played = server.call("dispatch_command", json!({"id": "actions.play"}));
-        assert_eq!(
-            Path::new(&base.at(file)).exists(),
-            permitted,
-            "{file}: {played}"
-        );
+        assert_eq!(Path::new(&base.at(file)).exists(), permitted, "{file}: {played}");
     }
 }
 
@@ -185,48 +153,20 @@ fn the_server_does_not_start_without_valid_roots() {
     let run = |args: &[&str]| cli(&[&["mcp", "--headless"][..], args].concat());
     assert!(fails(run(&[]), 2).contains("--automation-read-root"));
     assert!(fails(run(&["--automation-read-root", &read]), 2).contains("--automation-write-root"));
-    fails(
-        run(&[
-            "--automation-read-root",
-            &read,
-            "--automation-write-root",
-            &missing,
-        ]),
-        1,
-    );
-    fails(
-        run(&[
-            "--automation-read-root",
-            &read,
-            "--automation-write-root",
-            "relative",
-        ]),
-        1,
-    );
+    fails(run(&["--automation-read-root", &read, "--automation-write-root", &missing]), 1);
+    fails(run(&["--automation-read-root", &read, "--automation-write-root", "relative"]), 1);
 }
 
 #[test]
 fn each_protocol_version_has_its_rules() {
     let base = Folder::new("versions");
     let ping = json!({"jsonrpc": "2.0", "id": 77, "method": "ping"});
-    for (version, batches, structured) in [
-        ("2024-11-05", false, false),
-        ("2025-03-26", true, false),
-        ("2025-06-18", false, true),
-    ] {
+    for (version, batches, structured) in [("2024-11-05", false, false), ("2025-03-26", true, false), ("2025-06-18", false, true)] {
         let mut server = Server::ready(&base, version);
         let info = server.call("get_document_info", json!({}));
-        assert_eq!(
-            info.get("structuredContent").is_some(),
-            structured,
-            "{version}"
-        );
-        let info: Value =
-            serde_json::from_str(info["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            (&info["width"], &info["height"]),
-            (&json!(960), &json!(600))
-        );
+        assert_eq!(info.get("structuredContent").is_some(), structured, "{version}");
+        let info: Value = serde_json::from_str(info["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!((&info["width"], &info["height"]), (&json!(960), &json!(600)));
         server.send(&json!([ping]).to_string());
         let answer = server.receive();
         if batches {
@@ -247,42 +187,19 @@ fn errors_have_standard_codes_and_notifications_have_no_answer() {
     let mut server = Server::ready(&base, "2025-06-18");
     for (line, code, id) in [
         ("{\"jsonrpc\"", -32700, Value::Null),
-        (
-            "{\"jsonrpc\": \"1.0\", \"id\": 1, \"method\": \"ping\"}",
-            -32600,
-            json!(1),
-        ),
-        (
-            "{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"nothing\"}",
-            -32601,
-            json!(2),
-        ),
-        (
-            "{\"jsonrpc\": \"2.0\", \"id\": \"x\", \"method\": \"tools/call\", \"params\": {}}",
-            -32602,
-            json!("x"),
-        ),
-        (
-            "{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"tools/call\", \"params\": {\"name\": \"nothing\"}}",
-            -32602,
-            json!(3),
-        ),
+        ("{\"jsonrpc\": \"1.0\", \"id\": 1, \"method\": \"ping\"}", -32600, json!(1)),
+        ("{\"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"nothing\"}", -32601, json!(2)),
+        ("{\"jsonrpc\": \"2.0\", \"id\": \"x\", \"method\": \"tools/call\", \"params\": {}}", -32602, json!("x")),
+        ("{\"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"tools/call\", \"params\": {\"name\": \"nothing\"}}", -32602, json!(3)),
     ] {
         // The server must not answer these two.
         server.send("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/cancelled\", \"params\": {\"requestId\": 99}}");
         server.send("{\"jsonrpc\": \"2.0\", \"method\": \"notifications/unknown\"}");
         server.send(line);
         let answer = server.receive();
-        assert_eq!(
-            (&answer["error"]["code"], &answer["id"]),
-            (&json!(code), &id),
-            "{line}: {answer}"
-        );
+        assert_eq!((&answer["error"]["code"], &answer["id"]), (&json!(code), &id), "{line}: {answer}");
     }
-    let wrong = server.call(
-        "dispatch_command",
-        json!({"id": "filter.blur.gaussianBlur", "params": {"radius": "wide"}}),
-    );
+    let wrong = server.call("dispatch_command", json!({"id": "filter.blur.gaussianBlur", "params": {"radius": "wide"}}));
     assert_eq!(wrong["isError"], true, "{wrong}");
     assert_eq!(server.request("ping", json!({}))["result"], json!({}));
 }
@@ -291,20 +208,12 @@ fn errors_have_standard_codes_and_notifications_have_no_answer() {
 fn a_client_can_paint_look_undo_and_save() {
     let base = Folder::new("session");
     let mut server = Server::ready(&base, "2025-06-18");
-    server.call(
-        "new_document",
-        json!({"width": 200, "height": 100, "background": "white"}),
-    );
+    server.call("new_document", json!({"width": 200, "height": 100, "background": "white"}));
     let stroke = json!({"x0": 20, "y0": 50, "x1": 180, "y1": 50, "radius": 10, "color": "#ff0000", "hardness": 100});
     assert_ne!(server.call("paint_stroke", stroke)["isError"], true);
     let look = |server: &mut Server| {
         let answer = server.call("get_preview", json!({"maxSize": 100}));
-        let picture = answer["content"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["type"] == "image")
-            .unwrap();
+        let picture = answer["content"].as_array().unwrap().iter().find(|c| c["type"] == "image").unwrap();
         assert_eq!(picture["mimeType"], "image/png");
         let bytes = decode_base64(picture["data"].as_str().unwrap());
         let picture = image::load_from_memory(&bytes).unwrap().to_rgba8();
@@ -318,20 +227,11 @@ fn a_client_can_paint_look_undo_and_save() {
     let saved = server.call("save_document", json!({"path": base.at("write/out.png")}));
     assert_ne!(saved["isError"], true, "{saved}");
     let file = image::open(base.at("write/out.png")).unwrap().to_rgba8();
-    assert_eq!(
-        (file.dimensions(), file.get_pixel(100, 50).0),
-        ((200, 100), [255, 0, 0, 255])
-    );
+    assert_eq!((file.dimensions(), file.get_pixel(100, 50).0), ((200, 100), [255, 0, 0, 255]));
     let resources = server.request("resources/list", json!({}));
     assert!(resources["result"]["resources"].as_array().unwrap().len() >= 5);
-    let layers = server.request(
-        "resources/read",
-        json!({"uri": "rattlecraft://document/layers"}),
-    );
-    assert!(
-        layers["result"]["contents"][0]["text"].is_string(),
-        "{layers}"
-    );
+    let layers = server.request("resources/read", json!({"uri": "rattlecraft://document/layers"}));
+    assert!(layers["result"]["contents"][0]["text"].is_string(), "{layers}");
     assert!(server.finish().success());
 }
 

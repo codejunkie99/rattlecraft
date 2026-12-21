@@ -560,13 +560,14 @@ pub mod tests {
     }
 
     fn nested() -> Message {
-        let size = Value::Collection(vec![
-            Attribute::new("x-dimension", Value::Integer(21590)),
-            Attribute::new("y-dimension", Value::Integer(27940)),
-        ]);
+        let size =
+            Value::Collection(vec![Attribute::new("x-dimension", Value::Integer(21590)), Attribute::new("y-dimension", Value::Integer(27940))]);
         Message::request(GET_PRINTER_ATTRIBUTES, 7)
             .group(PRINTER_GROUP)
-            .with("media-col-default", Value::Collection(vec![Attribute::new("media-size", size), Attribute::new("media-type", Value::keyword("stationery"))]))
+            .with(
+                "media-col-default",
+                Value::Collection(vec![Attribute::new("media-size", size), Attribute::new("media-type", Value::keyword("stationery"))]),
+            )
             .with_all("media-supported", vec![Value::keyword("iso_a4_210x297mm"), Value::keyword("na_letter_8.5x11in")])
             .with("printer-resolution-default", Value::Resolution(600, 1200, 3))
             .with("copies-supported", Value::Range(1, 99))
@@ -666,7 +667,8 @@ pub mod tests {
     fn http_replies_have_three_forms() {
         assert_eq!(reply("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello more"), Ok(b"hello".to_vec()));
         assert_eq!(reply("HTTP/1.0 200 OK\r\n\r\nuntil the end"), Ok(b"until the end".to_vec()));
-        let chunked = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3;x=1\r\nabc\r\nA\r\n0123456789\r\n0\r\n\r\n";
+        let chunked =
+            "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3;x=1\r\nabc\r\nA\r\n0123456789\r\n0\r\n\r\n";
         assert_eq!(reply(chunked), Ok(b"abc0123456789".to_vec()));
         for n in 0..chunked.len() - 1 {
             assert!(reply(&chunked[..n]).is_err(), "{n}");

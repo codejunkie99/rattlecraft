@@ -53,7 +53,13 @@ fn fit(word: &str, text: &str) -> Option<i32> {
             let start = !before.is_alphanumeric();
             before = c;
             if c == w {
-                score += if start { 8 } else if together { 4 } else { 0 };
+                score += if start {
+                    8
+                } else if together {
+                    4
+                } else {
+                    0
+                };
                 together = true;
                 break;
             }
@@ -333,7 +339,9 @@ impl Dialog for Palette {
             .items_center()
             .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
             .child(ui.icon(&icons::SEARCH, 16.0, t.text2))
-            .child(text_field(ui, "palette-query", &self.query, "Search commands, tools, panels and layers", W - 58.0, |st| edit_of(st, |d: &mut Palette| &mut d.query)));
+            .child(text_field(ui, "palette-query", &self.query, "Search commands, tools, panels and layers", W - 58.0, |st| {
+                edit_of(st, |d: &mut Palette| &mut d.query)
+            }));
         let mut list = col().key("palette-list").role("listbox").w(W).px(8.0).py(8.0).on_wheel(|st: &mut AppState, w: WheelEvent, _: &mut Tx| {
             st.with_dialog::<Palette>(|d, _| d.scroll(w.dy > 0.0));
             true
@@ -431,7 +439,12 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
         open(st);
         st.with_dialog::<Palette>(|d, _| d.query.text = query.into());
     }
-    vec![("palette", |st| at(st, "")), ("palette-search", |st| at(st, "mask")), ("palette-fuzzy", |st| at(st, "gbl")), ("palette-none", |st| at(st, "zzzz"))]
+    vec![
+        ("palette", |st| at(st, "")),
+        ("palette-search", |st| at(st, "mask")),
+        ("palette-fuzzy", |st| at(st, "gbl")),
+        ("palette-none", |st| at(st, "zzzz")),
+    ]
 }
 
 #[cfg(test)]
@@ -439,9 +452,16 @@ mod tests {
     use super::*;
 
     fn list() -> Vec<Texts> {
-        [("Gaussian Blur…", "Filter › Blur"), ("Motion Blur…", "Filter › Blur"), ("Brightness/Contrast…", "Image › Adjustments"), ("Blur tool", "Tool"), ("New Layer", "Layer"), ("Layer Mask", "Layer")]
-            .map(|(a, b)| Texts::new(a, b))
-            .into()
+        [
+            ("Gaussian Blur…", "Filter › Blur"),
+            ("Motion Blur…", "Filter › Blur"),
+            ("Brightness/Contrast…", "Image › Adjustments"),
+            ("Blur tool", "Tool"),
+            ("New Layer", "Layer"),
+            ("Layer Mask", "Layer"),
+        ]
+        .map(|(a, b)| Texts::new(a, b))
+        .into()
     }
 
     #[test]

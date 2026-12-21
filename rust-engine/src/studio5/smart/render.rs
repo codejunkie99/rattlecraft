@@ -70,12 +70,8 @@ fn frame(o: &SmartObject, bounds: PixelRect, doc: PixelRect) -> Frame {
     // An edge on or outside the canvas gets no transparent border. The filter then continues
     // the edge pixels, and a blur does not make the border of the image transparent.
     let side = |inside: bool| if inside { border } else { 0 };
-    let outer = bounds.grow([
-        side(bounds.x > doc.x),
-        side(bounds.y > doc.y),
-        side(bounds.right() < doc.right()),
-        side(bounds.bottom() < doc.bottom()),
-    ]);
+    let outer =
+        bounds.grow([side(bounds.x > doc.x), side(bounds.y > doc.y), side(bounds.right() < doc.right()), side(bounds.bottom() < doc.bottom())]);
     let large = outer.w > MAX_DIM || outer.h > MAX_DIM || outer.area() > LARGE.max(2 * doc.area());
     if !large {
         return Frame { outer, clip: None };
@@ -101,9 +97,7 @@ fn keys(o: &SmartObject, image: u64, f: &Frame, bounds: PixelRect) -> (u64, u64)
         k = m.x_stops.iter().chain(&m.y_stops).fold(k.word(m.points.len() as u64), |k, v| k.number(*v));
         k = m.points.iter().flatten().fold(k, |k, v| k.number(*v));
     }
-    let place = |k: Key, r: PixelRect| {
-        k.number(r.x as f64 - origin[0]).number(r.y as f64 - origin[1]).word(r.w as u64).word(r.h as u64)
-    };
+    let place = |k: Key, r: PixelRect| k.number(r.x as f64 - origin[0]).number(r.y as f64 - origin[1]).word(r.w as u64).word(r.h as u64);
     k = place(k, f.outer);
     let base = k.finish();
     for (_, s) in o.filters.active() {
@@ -281,8 +275,7 @@ impl Plan {
         for (id, out) in outputs {
             let r = out.raster;
             if let Some(o) = state.objects.get_mut(&id) {
-                o.rendered =
-                    Some(Rendered { key: out.key, x: r.x, y: r.y, w: r.pixels.w, h: r.pixels.h, pixels: surface_key(&r.pixels) });
+                o.rendered = Some(Rendered { key: out.key, x: r.x, y: r.y, w: r.pixels.w, h: r.pixels.h, pixels: surface_key(&r.pixels) });
                 o.warnings.clone_from(&out.warnings);
             }
             warnings.extend(out.warnings);

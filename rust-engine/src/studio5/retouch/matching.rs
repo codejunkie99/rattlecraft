@@ -22,8 +22,7 @@ const FILL: [ParamSpec; 4] = [
     ParamSpec::bool("allLayers", "All Layers", false),
 ];
 
-pub const BUCKET_SPECS: &[ParamSpec] =
-    specs![[ParamSpec::choice("fill", "Fill", &["foreground", "pattern"], 0)], FILL, PAINT, PATTERN, PLANE];
+pub const BUCKET_SPECS: &[ParamSpec] = specs![[ParamSpec::choice("fill", "Fill", &["foreground", "pattern"], 0)], FILL, PAINT, PATTERN, PLANE];
 pub const MAGIC_SPECS: &[ParamSpec] = specs![FILL, [ParamSpec::float("opacity", "Opacity", Unit::Percent, 1.0, 100.0, 100.0)]];
 
 /// Finds the pixels with a color near the color at `(x, y)`.
@@ -103,7 +102,15 @@ fn read_fill(session: &mut StudioSession, target: &Target, points: &[Sample], v:
     let image = if v.bool("allLayers") { sampled(session, target, SampleFrom::All, false) } else { target.before.clone() };
     let mut cover = vec![0.0f32; target.canvas.area()];
     for p in points {
-        let one = color_region(&image, target.canvas, p.x.floor() as i32, p.y.floor() as i32, v.int("tolerance"), v.bool("contiguous"), v.bool("antiAlias"));
+        let one = color_region(
+            &image,
+            target.canvas,
+            p.x.floor() as i32,
+            p.y.floor() as i32,
+            v.int("tolerance"),
+            v.bool("contiguous"),
+            v.bool("antiAlias"),
+        );
         cover.iter_mut().zip(one).for_each(|(c, o)| *c = c.max(o));
     }
     cover
@@ -120,7 +127,8 @@ pub fn bucket(session: &mut StudioSession, params: &Value) -> Result<Value, Stri
     let c = Params(params).color("color", session.foreground)?;
     let color = rgb_of(c);
     let color = [color[0], color[1], color[2], c.a as f32 / 255.0];
-    let tile = if v.choice("fill") == 1 { Some(Paint::Tile(read_pattern(session, params, v.int("pattern"), v.float("patternScale"))?.1)) } else { None };
+    let tile =
+        if v.choice("fill") == 1 { Some(Paint::Tile(read_pattern(session, params, v.int("pattern"), v.float("patternScale"))?.1)) } else { None };
     let (mode, opacity) = (mode_from_index(v.choice("mode")), v.float("opacity") / 100.0);
     let (mut target, cover) = with_target(session, plane(&v), |session, target| Ok(read_fill(session, target, &points, &v)))?;
     let (before, lock, selection, area) = (target.before.clone(), target.alpha_lock, target.selection().cloned(), target.canvas);

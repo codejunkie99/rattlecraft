@@ -75,9 +75,7 @@ fn check_dimensions(name: &str, bytes: &[u8]) -> Result<(), String> {
         _ => return Ok(()),
     };
     match image::ImageReader::with_format(std::io::Cursor::new(bytes), format).into_dimensions() {
-        Ok((w, h)) if w > MAX_DIM || h > MAX_DIM => {
-            Err(format!("{name} has {w} x {h} pixels. The limit is {MAX_DIM} x {MAX_DIM}."))
-        }
+        Ok((w, h)) if w > MAX_DIM || h > MAX_DIM => Err(format!("{name} has {w} x {h} pixels. The limit is {MAX_DIM} x {MAX_DIM}.")),
         // The decoder reports a damaged file with a better message.
         _ => Ok(()),
     }
@@ -117,7 +115,11 @@ pub fn file_type(name: &str, bytes: &[u8]) -> String {
         "jpeg" | "jpe" => "jpg".into(),
         "tiff" => "tif".into(),
         _ if ext.is_empty() || ext.len() > 8 || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) => {
-            if bytes.trim_ascii_start().starts_with(b"<svg") { "svg".into() } else { "bin".into() }
+            if bytes.trim_ascii_start().starts_with(b"<svg") {
+                "svg".into()
+            } else {
+                "bin".into()
+            }
         }
         _ => ext,
     }
@@ -125,11 +127,7 @@ pub fn file_type(name: &str, bytes: &[u8]) -> String {
 
 /// A file name from a layer name: no path separators, no control characters, limited length.
 pub fn file_name(layer_name: &str, ext: &str) -> String {
-    let clean: String = layer_name
-        .chars()
-        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
-        .take(80)
-        .collect();
+    let clean: String = layer_name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).take(80).collect();
     let clean = clean.trim().trim_matches('.').trim();
     format!("{}.{ext}", if clean.is_empty() { "Smart Object" } else { clean })
 }
@@ -355,8 +353,7 @@ pub fn with_children(doc: &Document, roots: &HashSet<u32>) -> HashSet<u32> {
     let mut all = roots.clone();
     // A pass for each level of groups. The number of layers limits the passes.
     for _ in 0..doc.layers.len() {
-        let more: Vec<u32> =
-            doc.layers.iter().filter(|l| all.contains(&l.parent_id) && !all.contains(&l.id)).map(|l| l.id).collect();
+        let more: Vec<u32> = doc.layers.iter().filter(|l| all.contains(&l.parent_id) && !all.contains(&l.id)).map(|l| l.id).collect();
         if more.is_empty() {
             break;
         }

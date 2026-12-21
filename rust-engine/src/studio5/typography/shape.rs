@@ -365,11 +365,17 @@ fn normalize(input: &Input, start: usize, end: usize, face: &Face, plan: &Plan) 
             continue;
         }
         let space = space_kind(c);
-        if space != 0 && let Some(g) = glyph(' ') {
+        if space != 0
+            && let Some(g) = glyph(' ')
+        {
             out.push(Item { space, ..item(c, g) });
-        } else if c == '\u{2011}' && let Some(g) = glyph('\u{2010}').or_else(|| glyph('-')) {
+        } else if c == '\u{2011}'
+            && let Some(g) = glyph('\u{2010}').or_else(|| glyph('-'))
+        {
             out.push(item(c, g));
-        } else if c == '\u{2010}' && let Some(g) = glyph('-') {
+        } else if c == '\u{2010}'
+            && let Some(g) = glyph('-')
+        {
             out.push(item(c, g));
         } else {
             out.push(item(c, 0));
@@ -405,12 +411,10 @@ fn normalize(input: &Input, start: usize, end: usize, face: &Face, plan: &Plan) 
     let mut result: Vec<Item> = Vec::with_capacity(out.len());
     let mut starter = 0;
     for item in out {
-        if !result.is_empty()
-            && unicode::is_mark(item.c)
-            && (starter + 1 == result.len() || result[result.len() - 1].class < item.class)
-        {
+        if !result.is_empty() && unicode::is_mark(item.c) && (starter + 1 == result.len() || result[result.len() - 1].class < item.class) {
             let base = result[starter];
-            let whole = unicode::compose(base.c, item.c).or_else(|| if input.script == Script::HEBREW && !plan.has_mark { compose_hebrew(base.c, item.c) } else { None });
+            let whole = unicode::compose(base.c, item.c)
+                .or_else(|| if input.script == Script::HEBREW && !plan.has_mark { compose_hebrew(base.c, item.c) } else { None });
             if let Some(w) = whole
                 && let Some(g) = glyph(w)
             {
@@ -490,9 +494,7 @@ fn order_hebrew_meteg(marks: &mut [Item]) {
 
 /// Hamza and some small signs go before the other Arabic marks (UTR 53).
 fn order_arabic_marks(marks: &mut [Item]) {
-    let first = |c: char| {
-        matches!(c as u32, 0x654 | 0x655 | 0x658 | 0x6DC | 0x6E3 | 0x6E7 | 0x6E8 | 0x8CA | 0x8CB | 0x8CD..=0x8CF | 0x8D3 | 0x8F3)
-    };
+    let first = |c: char| matches!(c as u32, 0x654 | 0x655 | 0x658 | 0x6DC | 0x6E3 | 0x6E7 | 0x6E8 | 0x8CA | 0x8CB | 0x8CD..=0x8CF | 0x8D3 | 0x8F3);
     let mut start = 0;
     for class in [220, 230] {
         let Some(i) = marks.iter().position(|m| m.class == class) else { continue };

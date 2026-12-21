@@ -40,11 +40,7 @@ impl<K: PartialEq, V: Clone> Recent<K, V> {
 
 /// Reads the cache, or makes the value without a lock and stores it. Two threads can make the
 /// same value at the same time. This is correct, because the value depends only on the key.
-pub fn cached<K: PartialEq, V: Clone>(
-    cache: &Mutex<Recent<K, V>>,
-    key: K,
-    make: impl FnOnce() -> Result<V, String>,
-) -> Result<V, String> {
+pub fn cached<K: PartialEq, V: Clone>(cache: &Mutex<Recent<K, V>>, key: K, make: impl FnOnce() -> Result<V, String>) -> Result<V, String> {
     // A panic in another thread cannot leave a half-written entry, so the data stays valid.
     let lock = || cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = lock().get(&key) {
@@ -58,9 +54,7 @@ pub fn cached<K: PartialEq, V: Clone>(
 /// The parsed form of profile bytes. The cache holds the bytes, so their address stays unique.
 pub fn load(bytes: &Arc<Vec<u8>>) -> Result<Loaded, String> {
     static CACHE: Mutex<Recent<usize, Loaded>> = Mutex::new(Recent::new(24));
-    cached(&CACHE, Arc::as_ptr(bytes) as usize, || {
-        Ok(Loaded { bytes: bytes.clone(), profile: Arc::new(Profile::parse(bytes)?) })
-    })
+    cached(&CACHE, Arc::as_ptr(bytes) as usize, || Ok(Loaded { bytes: bytes.clone(), profile: Arc::new(Profile::parse(bytes)?) }))
 }
 
 /// A transform from the cache. The key is the content of the profiles, not their name.
@@ -185,9 +179,8 @@ pub fn details(p: &Profile) -> Value {
     if let Some(g) = &p.gray {
         v["gamma"] = json!(g.fitted_gamma().map(|g| (g * 1e3).round() / 1e3));
     }
-    let intents = |t: &[Option<Arc<super::icc::Lut>>; 3]| -> Vec<&str> {
-        (0..3).filter(|&i| t[i].is_some()).map(|i| Intent::from_index(i).name()).collect()
-    };
+    let intents =
+        |t: &[Option<Arc<super::icc::Lut>>; 3]| -> Vec<&str> { (0..3).filter(|&i| t[i].is_some()).map(|i| Intent::from_index(i).name()).collect() };
     if p.matrix.is_none() && p.gray.is_none() {
         v["readTables"] = json!(intents(&p.to_pcs));
         v["writeTables"] = json!(intents(&p.from_pcs));

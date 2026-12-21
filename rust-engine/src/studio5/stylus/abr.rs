@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::brush::{
-    Brush, ColorDynamics, Control, DualBrush, Dynamic, MAX_SIZE, PaintMode, Pose, SampledTip, Scatter, ShapeDynamics, Smoothing, Texture, TextureMode, Tip, Transfer,
+    Brush, ColorDynamics, Control, DualBrush, Dynamic, MAX_SIZE, PaintMode, Pose, SampledTip, Scatter, ShapeDynamics, Smoothing, Texture,
+    TextureMode, Tip, Transfer,
 };
 use super::commands::Imported;
 use super::dabs::{DabOptions, Dabs};
@@ -438,7 +439,14 @@ fn pattern(item: &[u8]) -> Result<(String, Pattern), String> {
     let p = match (mode, palette) {
         (1, _) => Pattern::new(&name, w, h, first.to_8())?,
         (2, Some(pal)) => {
-            let rgba: Vec<u8> = first.to_8().iter().flat_map(|i| { let i = *i as usize * 3; [pal[i], pal[i + 1], pal[i + 2], 255] }).collect();
+            let rgba: Vec<u8> = first
+                .to_8()
+                .iter()
+                .flat_map(|i| {
+                    let i = *i as usize * 3;
+                    [pal[i], pal[i + 1], pal[i + 2], 255]
+                })
+                .collect();
             Pattern::from_rgba(&name, w, h, &rgba)?
         }
         (3, _) if planes.len() >= 3 => {
@@ -696,7 +704,13 @@ fn preset(d: &Descriptor, files: &Files) -> Result<(Brush, Vec<String>), String>
             brightness: num(d, "Brgh", 0.0, 0.0, 100.0),
             purity: num(d, "purity", 0.0, -100.0, 100.0),
         },
-        transfer: Transfer { enabled: on("usePaintDynamics"), opacity: dynamic(d, "opVr"), flow: dynamic(d, "prVr"), wetness: dynamic(d, "wtVr"), mix: dynamic(d, "mxVr") },
+        transfer: Transfer {
+            enabled: on("usePaintDynamics"),
+            opacity: dynamic(d, "opVr"),
+            flow: dynamic(d, "prVr"),
+            wetness: dynamic(d, "wtVr"),
+            mix: dynamic(d, "mxVr"),
+        },
         pose: Pose {
             enabled: on("useBrushPose"),
             tilt_x: num(d, "brushPoseTiltX", 0.0, -100.0, 100.0),
@@ -862,7 +876,17 @@ impl Writer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn shape(&mut self, name: &str, tip: &Tip, size: f32, angle: f32, roundness: f32, spacing: f32, flip: (bool, bool), notes: &mut Vec<String>) -> Item {
+    fn shape(
+        &mut self,
+        name: &str,
+        tip: &Tip,
+        size: f32,
+        angle: f32,
+        roundness: f32,
+        spacing: f32,
+        flip: (bool, bool),
+        notes: &mut Vec<String>,
+    ) -> Item {
         let head = |class: &str| Descriptor::new(class).with("Dmtr", Item::Unit(*b"#Pxl", size as f64));
         let image = match tip {
             Tip::Round { .. } => None,
@@ -917,7 +941,10 @@ impl Writer {
             .with("Cnt ", Item::Double(b.scatter.count as f64))
             .with("bothAxes", on(b.scatter.both_axes))
             .with("countDynamics", plain(&b.scatter.count_dynamics))
-            .with("scatterDynamics", write_dynamic(&Dynamic { control: b.scatter.control, fade_steps: b.scatter.fade_steps, ..Dynamic::default() }, b.scatter.amount));
+            .with(
+                "scatterDynamics",
+                write_dynamic(&Dynamic { control: b.scatter.control, fade_steps: b.scatter.fade_steps, ..Dynamic::default() }, b.scatter.amount),
+            );
         let mut dual = Descriptor::new("dualBrush").with("useDualBrush", on(u.enabled));
         if u.enabled {
             let mode = TEXTURE_MODES.iter().find(|m| m.0 == u.mode).map_or("Mltp", |m| m.1);
@@ -971,7 +998,12 @@ impl Writer {
                 .with("purity", percent(c.purity))
                 .with("colorDynamicsPerTip", on(c.per_tip));
         }
-        d = d.with("Wtdg", on(b.wet_edges)).with("Nose", on(b.noise)).with("Rpt ", on(b.build_up)).with("useBrushSize", on(true)).with("useBrushPose", on(b.pose.enabled));
+        d = d
+            .with("Wtdg", on(b.wet_edges))
+            .with("Nose", on(b.noise))
+            .with("Rpt ", on(b.build_up))
+            .with("useBrushSize", on(true))
+            .with("useBrushPose", on(b.pose.enabled));
         if b.pose.enabled {
             let p = &b.pose;
             d = d

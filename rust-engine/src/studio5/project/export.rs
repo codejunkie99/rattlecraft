@@ -113,9 +113,7 @@ fn encode_pdf(s: &Surface, ppi: f64) -> Result<Vec<u8>, String> {
         s.h,
         image.len()
     );
-    let page = format!(
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.3} {h:.3}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>"
-    );
+    let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w:.3} {h:.3}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>");
     let objects: [(String, Option<&[u8]>); 5] = [
         ("<< /Type /Catalog /Pages 2 0 R >>".into(), None),
         ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(), None),

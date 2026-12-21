@@ -58,10 +58,19 @@ struct Plane {
 /// The part of the state that the undo button changes.
 #[derive(Clone, PartialEq)]
 enum Work {
-    Puppet { pins: Vec<Pin> },
+    Puppet {
+        pins: Vec<Pin>,
+    },
     /// `layout` is true while the person draws the planes. After that, the corners move the picture.
-    Perspective { planes: Vec<Plane>, layout: bool },
-    Grid { style: usize, size: usize, points: Vec<[f32; 2]> },
+    Perspective {
+        planes: Vec<Plane>,
+        layout: bool,
+    },
+    Grid {
+        style: usize,
+        size: usize,
+        points: Vec<[f32; 2]>,
+    },
 }
 
 #[derive(Clone, PartialEq)]
@@ -225,7 +234,9 @@ impl WarpSpace {
                     return None;
                 }
                 let orientation = if v.upright { "vertical" } else { "horizontal" };
-                Some(json!({"style": STYLES[*style].0, "bend": v.bend, "horizontal": v.horizontal, "vertical": v.vertical, "orientation": orientation}))
+                Some(
+                    json!({"style": STYLES[*style].0, "bend": v.bend, "horizontal": v.horizontal, "vertical": v.vertical, "orientation": orientation}),
+                )
             }
         }
     }
@@ -356,50 +367,61 @@ impl WarpSpace {
             .child(
                 ws::group_body()
                     .child(ui.label2("Mode"))
-                    .child(ui.segmented("puppet-mode", &MODES.map(|m| m.1), v.mode, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.mode = i))))
+                    .child(
+                        ui.segmented("puppet-mode", &MODES.map(|m| m.1), v.mode, INNER, |st, i| {
+                            with(st, |d, st| d.set(st, Edit::End, |v| v.mode = i))
+                        }),
+                    )
                     .child(ui.label2("Density"))
-                    .child(ui.segmented("puppet-density", &DENSITIES.map(|m| m.1), v.density, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.density = i))))
+                    .child(ui.segmented("puppet-density", &DENSITIES.map(|m| m.1), v.density, INNER, |st, i| {
+                        with(st, |d, st| d.set(st, Edit::End, |v| v.density = i))
+                    }))
                     .child(self.slider(ui, "puppet-expansion", "Expansion", Num::new(v.expansion, 0.0, 100.0, "px"), 2.0, |v, x| v.expansion = x)),
             )
             .child(ws::divider(ui))
             .child(ui.section("Pins"));
-        out = match self.selected.and_then(|i| pins.get(i)) {
-            None if pins.is_empty() => out.child(ui.paragraph("Press on the picture to set a pin. Set pins on the parts that must stay, then drag another pin.", INNER)),
-            None => out.child(ui.paragraph(format!("{} pins. Press on a pin to select it.", pins.len()), INNER)),
-            Some(p) => {
-                let auto = p.rotate.is_none();
-                let mut body = ws::group_body().child(ui.switch_row("puppet-auto", "Automatic rotation", auto, |st, on| {
-                    with(st, |d, st| {
-                        let i = d.selected;
-                        d.edit(st, |w| {
-                            if let (Work::Puppet { pins }, Some(i)) = (w, i) {
-                                if let Some(p) = pins.get_mut(i) {
-                                    p.rotate = if on { None } else { Some(0.0) };
-                                }
-                            }
-                        });
-                    });
-                }));
-                if let Some(r) = p.rotate {
-                    body = body.child(ui.slider("puppet-rotate", "Rotation", Num::new(r, -180.0, 180.0, "°"), 0.0, INNER, |st, v, phase| {
+        out =
+            match self.selected.and_then(|i| pins.get(i)) {
+                None if pins.is_empty() => {
+                    out.child(ui.paragraph("Press on the picture to set a pin. Set pins on the parts that must stay, then drag another pin.", INNER))
+                }
+                None => out.child(ui.paragraph(format!("{} pins. Press on a pin to select it.", pins.len()), INNER)),
+                Some(p) => {
+                    let auto = p.rotate.is_none();
+                    let mut body = ws::group_body().child(ui.switch_row("puppet-auto", "Automatic rotation", auto, |st, on| {
                         with(st, |d, st| {
-                            if phase == Edit::Begin {
-                                d.remember();
-                                return;
-                            }
                             let i = d.selected;
-                            if let (Work::Puppet { pins }, Some(i)) = (&mut d.work, i) {
-                                if let Some(p) = pins.get_mut(i) {
-                                    p.rotate = Some(v);
+                            d.edit(st, |w| {
+                                if let (Work::Puppet { pins }, Some(i)) = (w, i) {
+                                    if let Some(p) = pins.get_mut(i) {
+                                        p.rotate = if on { None } else { Some(0.0) };
+                                    }
                                 }
-                            }
-                            d.refresh(st, phase);
+                            });
                         });
                     }));
+                    if let Some(r) = p.rotate {
+                        body = body.child(ui.slider("puppet-rotate", "Rotation", Num::new(r, -180.0, 180.0, "°"), 0.0, INNER, |st, v, phase| {
+                            with(st, |d, st| {
+                                if phase == Edit::Begin {
+                                    d.remember();
+                                    return;
+                                }
+                                let i = d.selected;
+                                if let (Work::Puppet { pins }, Some(i)) = (&mut d.work, i) {
+                                    if let Some(p) = pins.get_mut(i) {
+                                        p.rotate = Some(v);
+                                    }
+                                }
+                                d.refresh(st, phase);
+                            });
+                        }));
+                    }
+                    out.child(body.child(
+                        ui.btn("puppet-delete", "Remove the pin", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.remove(st))),
+                    ))
                 }
-                out.child(body.child(ui.btn("puppet-delete", "Remove the pin", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.remove(st)))))
-            }
-        };
+            };
         out
     }
 
@@ -442,33 +464,40 @@ impl WarpSpace {
     }
 
     fn perspective(&self, ui: &Ui, planes: &[Plane], layout: bool) -> El {
-        let mut buttons = row().gap(8.0).child(ui.btn("plane-add", "Add a plane", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.add_plane(st))));
+        let mut buttons = row()
+            .gap(8.0)
+            .child(ui.btn("plane-add", "Add a plane", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.add_plane(st))));
         if planes.len() > 1 && self.selected.is_some() {
-            buttons = buttons.child(ui.btn("plane-delete", "Remove the plane", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.remove(st))));
+            buttons = buttons
+                .child(ui.btn("plane-delete", "Remove the plane", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.remove(st))));
         }
-        let help = if layout { "Move the corners to the edges of a building or another flat object." } else { "Move the corners. The picture follows." };
-        let mut out = col()
-            .w(INNER)
-            .child(ui.section("Planes"))
-            .child(
-                ws::group_body()
-                    .child(ui.segmented("plane-step", &["Layout", "Warp"], !layout as usize, INNER, |st, i| {
-                        with(st, |d, st| {
-                            d.edit(st, |w| {
-                                if let Work::Perspective { planes, layout } = w {
-                                    *layout = i == 0;
-                                    planes.iter_mut().for_each(|p| p.dst = p.src);
-                                }
-                            });
+        let help =
+            if layout { "Move the corners to the edges of a building or another flat object." } else { "Move the corners. The picture follows." };
+        let mut out = col().w(INNER).child(ui.section("Planes")).child(
+            ws::group_body()
+                .child(ui.segmented("plane-step", &["Layout", "Warp"], !layout as usize, INNER, |st, i| {
+                    with(st, |d, st| {
+                        d.edit(st, |w| {
+                            if let Work::Perspective { planes, layout } = w {
+                                *layout = i == 0;
+                                planes.iter_mut().for_each(|p| p.dst = p.src);
+                            }
                         });
-                    }))
-                    .child(ui.paragraph(help, INNER))
-                    .child(buttons),
-            );
+                    });
+                }))
+                .child(ui.paragraph(help, INNER))
+                .child(buttons),
+        );
         if !layout {
-            out = out.child(ws::divider(ui)).child(ui.section("Straighten")).child(ui.segmented("plane-straighten", &STRAIGHTEN.map(|s| s.1), self.v.straighten, INNER, |st, i| {
-                with(st, |d, st| d.set(st, Edit::End, |v| v.straighten = i));
-            }));
+            out = out.child(ws::divider(ui)).child(ui.section("Straighten")).child(ui.segmented(
+                "plane-straighten",
+                &STRAIGHTEN.map(|s| s.1),
+                self.v.straighten,
+                INNER,
+                |st, i| {
+                    with(st, |d, st| d.set(st, Edit::End, |v| v.straighten = i));
+                },
+            ));
         }
         out.child(ui.gap(8.0)).child(self.mesh_switch(ui))
     }
@@ -502,9 +531,15 @@ impl WarpSpace {
         } else {
             body = body
                 .child(self.slider(ui, "warp-bend", "Bend", Num::new(v.bend, -100.0, 100.0, "%"), 50.0, |v, x| v.bend = x))
-                .child(self.slider(ui, "warp-horizontal", "Horizontal distortion", Num::new(v.horizontal, -100.0, 100.0, "%"), 0.0, |v, x| v.horizontal = x))
+                .child(
+                    self.slider(ui, "warp-horizontal", "Horizontal distortion", Num::new(v.horizontal, -100.0, 100.0, "%"), 0.0, |v, x| {
+                        v.horizontal = x
+                    }),
+                )
                 .child(self.slider(ui, "warp-vertical", "Vertical distortion", Num::new(v.vertical, -100.0, 100.0, "%"), 0.0, |v, x| v.vertical = x))
-                .child(ui.segmented("warp-orientation", &["Horizontal", "Vertical"], v.upright as usize, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.upright = i == 1))));
+                .child(ui.segmented("warp-orientation", &["Horizontal", "Vertical"], v.upright as usize, INNER, |st, i| {
+                    with(st, |d, st| d.set(st, Edit::End, |v| v.upright = i == 1))
+                }));
         }
         col().w(INNER).child(ui.section("Shape")).child(body)
     }
@@ -550,11 +585,14 @@ impl Dialog for WarpSpace {
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
-        let undo = ws::small_btn(ui, "warp-undo", &icons::UNDO, "Undo the last change", !self.undo.is_empty(), |st| with(st, |d, st| d.step_back(st)));
+        let undo =
+            ws::small_btn(ui, "warp-undo", &icons::UNDO, "Undo the last change", !self.undo.is_empty(), |st| with(st, |d, st| d.step_back(st)));
         let reset = ws::small_btn(ui, "warp-reset", &icons::RESET, "Reset the shape", self.params().is_some(), |st| with(st, |d, st| d.reset(st)));
-        let compare = ui.icon_btn("warp-compare", &icons::COMPARE, "Show before and after side by side", Look::on(ui.s.view.compare.is_some())).on_press(|st: &mut AppState| {
-            st.view.compare = if st.view.compare.is_some() { None } else { Some(0.5) };
-        });
+        let compare = ui
+            .icon_btn("warp-compare", &icons::COMPARE, "Show before and after side by side", Look::on(ui.s.view.compare.is_some()))
+            .on_press(|st: &mut AppState| {
+                st.view.compare = if st.view.compare.is_some() { None } else { Some(0.5) };
+            });
         Some(row().gap(2.0).items_center().child(undo).child(reset).child(compare))
     }
 
@@ -662,7 +700,13 @@ impl Dialog for WarpSpace {
                         let mix = |a: [f32; 2], b: [f32; 2], k: f32| [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
                         for k in [1.0 / 3.0, 2.0 / 3.0] {
                             for (a, b, c, d) in [(0, 1, 3, 2), (0, 3, 1, 2)] {
-                                shape = shape.line(at(mix(q[a], q[b], k)), at(mix(q[c], q[d], k)), 1.0, LineCap::Butt, alpha(rgb(255, 255, 255), if on { 0.6 } else { 0.35 }));
+                                shape = shape.line(
+                                    at(mix(q[a], q[b], k)),
+                                    at(mix(q[c], q[d], k)),
+                                    1.0,
+                                    LineCap::Butt,
+                                    alpha(rgb(255, 255, 255), if on { 0.6 } else { 0.35 }),
+                                );
                             }
                         }
                     }
@@ -684,7 +728,10 @@ impl Dialog for WarpSpace {
                     }
                     for turned in [false, true] {
                         let p = |i: usize| points[if turned { i * side + line } else { line * side + i }];
-                        let curve: Vec<[f32; 2]> = (0..side / 3).flat_map(|c| (0..=8).map(move |k| (c, k as f32 / 8.0))).map(|(c, t)| at(cubic([p(c * 3), p(c * 3 + 1), p(c * 3 + 2), p(c * 3 + 3)], t))).collect();
+                        let curve: Vec<[f32; 2]> = (0..side / 3)
+                            .flat_map(|c| (0..=8).map(move |k| (c, k as f32 / 8.0)))
+                            .map(|(c, t)| at(cubic([p(c * 3), p(c * 3 + 1), p(c * 3 + 2), p(c * 3 + 3)], t)))
+                            .collect();
                         shape = handles::clear_line(shape, &curve, false);
                     }
                 }
@@ -802,7 +849,19 @@ mod tests {
     fn drag(st: &mut AppState, from: [f32; 2], to: [f32; 2]) {
         let xf = st.xform();
         for (doc, phase, moved) in [(from, Phase::Down, false), (to, Phase::Move, from != to), (to, Phase::Up, from != to)] {
-            let e = StageInput { doc, at: xf.to_stage(doc), last: from, start: from, start_at: xf.to_stage(from), phase, moved, cancelled: false, pen: Default::default(), time: rune::time::Instant::now(), xf };
+            let e = StageInput {
+                doc,
+                at: xf.to_stage(doc),
+                last: from,
+                start: from,
+                start_at: xf.to_stage(from),
+                phase,
+                moved,
+                cancelled: false,
+                pen: Default::default(),
+                time: rune::time::Instant::now(),
+                xf,
+            };
             with(st, |d, st| assert!(d.stage_input(st, &e)));
         }
     }

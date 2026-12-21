@@ -21,7 +21,13 @@ pub fn picture(w: u32, h: u32, transparent: bool) -> Surface {
             let grain = (n >> 28) as i32;
             let c = |v: i32| (v + grain).clamp(0, 255) as u8;
             let box_ = if (x / 9 + y / 7) % 3 == 0 { 90 } else { 0 };
-            let a = if !transparent { 255 } else if (x + y) % 11 == 0 { 0 } else { 255 - ((x * 5 + y * 3) % 200) as u8 };
+            let a = if !transparent {
+                255
+            } else if (x + y) % 11 == 0 {
+                0
+            } else {
+                255 - ((x * 5 + y * 3) % 200) as u8
+            };
             s.set_pixel(x, y, Rgba8::new(c((x * 3 % 200) as i32), c(box_ + (y * 2 % 120) as i32), c(180 - box_), a));
         }
     }
@@ -321,7 +327,11 @@ fn fade_also_works_for_a_layer_that_the_filter_extended() {
 
 #[test]
 fn a_preview_of_a_region_is_equal_to_the_final_result() {
-    for (id, params) in [(GAUSS, json!({"radius": 5})), ("filter.blur.motionBlur", json!({"distance": 9, "angle": 30})), ("filter.blur.radialBlur", json!({"amount": 12}))] {
+    for (id, params) in [
+        (GAUSS, json!({"radius": 5})),
+        ("filter.blur.motionBlur", json!({"distance": 9, "angle": 30})),
+        ("filter.blur.radialBlur", json!({"amount": 12})),
+    ] {
         let mut s = session(120, 90, 70, 50, 20, 15);
         select(&mut s, 10, 10, 60, 40, 200);
         let region = Rect { x: 13, y: 9, w: 50, h: 37 };
@@ -569,7 +579,11 @@ fn hdr_values_above_one_survive_in_32_bit_documents() {
 #[test]
 fn bands_give_the_same_result_as_the_complete_image() {
     let s = session(90, 400, 90, 400, 0, 0);
-    for (id, params) in [("filter.blur.boxBlur", json!({"radius": 3})), (GAUSS, json!({"radius": 7})), ("filter.blur.motionBlur", json!({"angle": 60, "distance": 20}))] {
+    for (id, params) in [
+        ("filter.blur.boxBlur", json!({"radius": 3})),
+        (GAUSS, json!({"radius": 7})),
+        ("filter.blur.motionBlur", json!({"angle": 60, "distance": 20})),
+    ] {
         let job = Job::prepare(&s, find(id).unwrap(), &params).unwrap();
         let progress = AtomicU32::new(0);
         let control = Control { cancel: None, progress: Some(&progress) };

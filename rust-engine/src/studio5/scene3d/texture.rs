@@ -10,9 +10,9 @@ use std::sync::{Arc, OnceLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::studio5::once::once;
 use super::math::{Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use crate::rt_core::raster::Surface;
+use crate::studio5::once::once;
 
 pub const MAX_TEXTURE_SIDE: u32 = 16_384;
 /// Limit for the memory of all textures in one scene.
@@ -835,7 +835,9 @@ mod tests {
         let v = s.sample(vec2(0.31, 0.77), vec2(0.1, 0.0), vec2(0.0, 0.1), 1);
         assert!((v.x - 0.5).abs() < 0.02, "{v:?}");
         // A long footprint along U keeps the detail along V.
-        let stripes = Texture::new("s", 256, 256, (0..65536u32).flat_map(|i| [if i / 256 % 32 < 16 { 255 } else { 0 }; 3].into_iter().chain([255])).collect()).unwrap();
+        let stripes =
+            Texture::new("s", 256, 256, (0..65536u32).flat_map(|i| [if i / 256 % 32 < 16 { 255 } else { 0 }; 3].into_iter().chain([255])).collect())
+                .unwrap();
         let s = Sampler::new(&stripes, true, [Wrap::Repeat; 2], false);
         let along = |v: f32, probes| s.sample(vec2(0.5, v), vec2(16.0 / 256.0, 0.0), vec2(0.0, 1.0 / 256.0), probes).x;
         assert!(along(8.0 / 256.0, 16) > 0.97 && along(24.0 / 256.0, 16) < 0.03);

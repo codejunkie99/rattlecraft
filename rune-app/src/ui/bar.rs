@@ -64,7 +64,8 @@ impl<'u, 'a> Bar<'u, 'a> {
     pub fn title(self, ic: &'static Icon, name: &str) -> Self {
         let t = self.ui.t;
         let w = 16.0 + 8.0 + measure::med(name);
-        let e = row().w(w.ceil()).gap(8.0).items_center().child(self.ui.icon(ic, 16.0, t.text2)).child(text(name.to_string()).font(TY_MED).color(t.text));
+        let e =
+            row().w(w.ceil()).gap(8.0).items_center().child(self.ui.icon(ic, 16.0, t.text2)).child(text(name.to_string()).font(TY_MED).color(t.text));
         self.item(w.ceil(), e)
     }
 
@@ -112,7 +113,11 @@ impl<'u, 'a> Bar<'u, 'a> {
         let t = self.ui.t;
         let w = (14.0 + 7.0 + measure::ty(name)).ceil();
         let mark = row().size(14.0, 14.0).radius(4.0).center();
-        let mark = if on { mark.fill(t.accent).hover(t.accent_hover).child(self.ui.icon(&icons::CHECK, 11.0, t.on_accent)) } else { mark.border(1.0, t.line_strong).fill(t.control) };
+        let mark = if on {
+            mark.fill(t.accent).hover(t.accent_hover).child(self.ui.icon(&icons::CHECK, 11.0, t.on_accent))
+        } else {
+            mark.border(1.0, t.line_strong).fill(t.control)
+        };
         let e = row()
             .key(key.to_string())
             .role("checkbox")
@@ -160,7 +165,8 @@ impl<'u, 'a> Bar<'u, 'a> {
         if open {
             let h = rest.len() as f32 * 34.0 + 8.0;
             let list = rest.into_iter().fold(col().w(250.0).gap(6.0), |c, e| c.child(row().h(28.0).items_center().child(e)));
-            self.ui.popover("bar-rest", [self.end - 262.0, self.top + self.height - 2.0], [262.0, h + 10.0], list, |st| st.controls.open_select = None);
+            self.ui
+                .popover("bar-rest", [self.end - 262.0, self.top + self.height - 2.0], [262.0, h + 10.0], list, |st| st.controls.open_select = None);
         }
         let more = self.ui.icon_btn(MORE, &icons::MORE, "More options", Look::on(open)).on_press(move |st: &mut AppState| {
             st.controls.open_select = (!open).then(|| MORE.to_string());

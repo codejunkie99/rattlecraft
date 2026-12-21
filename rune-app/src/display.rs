@@ -177,8 +177,7 @@ fn property_bytes(text: &str) -> Option<Vec<u8>> {
 
 /// The text that a program writes. `None` if the program does not exist or needs more time.
 fn output(program: &str, args: &[&str], end: Instant) -> Option<String> {
-    let mut child =
-        Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child = Command::new(program).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let pipe = child.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
     // Another thread reads, so that a program without an end cannot stop the application.
@@ -232,9 +231,9 @@ mod tests {
     #[test]
     fn the_texts_of_the_system_programs() {
         let text = "Object Path:   /org/freedesktop/ColorManager/devices/xrandr_1\nModel:         U3415W\n\
-                    Profile 1:     icc-1f2e\n               /home/a b/.local/share/icc/edid-1.icc\n\
+                    Profile 1:     icc-1f2e\n               /home/person/a b/icc/edid-1.icc\n\
                     Profile 2:     icc-77\n               /usr/share/color/icc/other.icm\n";
-        assert_eq!(profile_path(text), Some(PathBuf::from("/home/a b/.local/share/icc/edid-1.icc")));
+        assert_eq!(profile_path(text), Some(PathBuf::from("/home/person/a b/icc/edid-1.icc")));
         assert_eq!(profile_path("Object Path: /org/freedesktop/x\n"), None);
         assert_eq!(property_bytes("_ICC_PROFILE(CARDINAL) = 0, 0, 12, 255\n"), Some(vec![0, 0, 12, 255]));
         assert_eq!(property_bytes("_ICC_PROFILE(CARDINAL) = 0, 300\n"), None);

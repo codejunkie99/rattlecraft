@@ -192,8 +192,7 @@ impl LiveDocument {
             let s = self.copy();
             let bytes = encode(&s, "rcraft", 100)?;
             let ctx = Context { io: s.io.clone(), depth: s.v5.smart.depth.saturating_sub(1) };
-            let exact = nested::open_bytes(&s.title, &bytes, &ctx)
-                .is_ok_and(|n| Some(SourceImage::new(nested::flatten(&n)).key) == image);
+            let exact = nested::open_bytes(&s.title, &bytes, &ctx).is_ok_and(|n| Some(SourceImage::new(nested::flatten(&n)).key) == image);
             Ok(Encoded { bytes: Arc::new(bytes), exact })
         };
         crate::studio5::once::once(&self.0.encoded, make).clone()

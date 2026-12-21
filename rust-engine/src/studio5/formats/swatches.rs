@@ -83,7 +83,11 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Palette, String> {
         return Err("The file is not a known palette (ACO, ACT, ASE, GPL or PAL)".into());
     };
     if p.entries.is_empty() {
-        return Err(if p.skipped > 0 { "The palette has only color book colors, which have no public formula".into() } else { "The palette has no colors".to_string() });
+        return Err(if p.skipped > 0 {
+            "The palette has only color book colors, which have no public formula".into()
+        } else {
+            "The palette has no colors".to_string()
+        });
     }
     Ok(p)
 }
@@ -436,7 +440,9 @@ pub fn read_riff(bytes: &[u8]) -> Result<Palette, String> {
                 return Err(b.damaged());
             }
             let colors = b.take(b.fits(count, 4)? * 4)?;
-            return Ok(Palette::flat(colors.chunks_exact(4).map(|c| Swatch::named(String::new(), SwatchColor::from_rgb8([c[0], c[1], c[2]]))).collect()));
+            return Ok(Palette::flat(
+                colors.chunks_exact(4).map(|c| Swatch::named(String::new(), SwatchColor::from_rgb8([c[0], c[1], c[2]]))).collect(),
+            ));
         }
         // Chunks start at even positions.
         r.skip(size.checked_add(size % 2).ok_or_else(|| r.damaged())?)?;
@@ -512,7 +518,15 @@ mod tests {
         }
         let p = read_aco(&f).unwrap();
         let c: Vec<_> = p.swatches().map(|s| s.color).collect();
-        assert_eq!(c, [SwatchColor::Cmyk([1.0, 0.0, 0.0, 0.0]), SwatchColor::Lab([100.0, 0.0, 0.0]), SwatchColor::Gray(0.75), SwatchColor::Cmyk([0.0, 1.0, 0.5, 0.0])]);
+        assert_eq!(
+            c,
+            [
+                SwatchColor::Cmyk([1.0, 0.0, 0.0, 0.0]),
+                SwatchColor::Lab([100.0, 0.0, 0.0]),
+                SwatchColor::Gray(0.75),
+                SwatchColor::Cmyk([0.0, 1.0, 0.5, 0.0])
+            ]
+        );
         assert_eq!(p.skipped, 1);
         assert_eq!(p.entries[1].1.color.to_rgb8(), [255, 255, 255]);
         // Only book colors: there is nothing to import, so this is an error.

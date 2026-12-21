@@ -216,7 +216,15 @@ pub fn round(v: f64) -> f64 {
 
 /// One layer per image. Inside its mask, a layer shows the pixels of the blended image, so the
 /// visible result is the same as with one layer.
-fn blended_layers(l: &Layout, whole: &Frame, masks: &[Plane], ids: &[usize], names: &[String], depth: BitDepth, area: (usize, usize, usize, usize)) -> Vec<NewLayer> {
+fn blended_layers(
+    l: &Layout,
+    whole: &Frame,
+    masks: &[Plane],
+    ids: &[usize],
+    names: &[String],
+    depth: BitDepth,
+    area: (usize, usize, usize, usize),
+) -> Vec<NewLayer> {
     l.placed
         .iter()
         .zip(masks)

@@ -195,7 +195,16 @@ fn damaged_fonts_do_not_stop_the_program() {
 
 #[test]
 fn unusual_text_does_not_fail() {
-    for text in ["", "\n\n", "\u{1F600}\u{1F468}\u{200D}\u{1F469}", "\u{10FFFF}\u{E000}", "\t\ta\t", "\u{202E}abc\u{202C}", "\u{301}", "\u{0915}\u{094D}\u{0937}"] {
+    for text in [
+        "",
+        "\n\n",
+        "\u{1F600}\u{1F468}\u{200D}\u{1F469}",
+        "\u{10FFFF}\u{E000}",
+        "\t\ta\t",
+        "\u{202E}abc\u{202C}",
+        "\u{301}",
+        "\u{0915}\u{094D}\u{0937}",
+    ] {
         for width in [None, Some(1.0), Some(200.0)] {
             let mut m = TextModel::new(text, style(24.0), ParagraphStyle::default());
             m.width = width;

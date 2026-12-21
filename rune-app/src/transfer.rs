@@ -67,8 +67,7 @@ fn receive(st: &mut AppState, content: &ClipboardContent) {
 /// Compares the visible pixels. A system can write new color values for transparent pixels.
 fn same_picture(a: &Clipboard, b: &Clipboard) -> bool {
     let (a, b) = (&a.pixels, &b.pixels);
-    (a.w, a.h) == (b.w, b.h)
-        && a.data.chunks_exact(4).zip(b.data.chunks_exact(4)).all(|(p, q)| p[3] == q[3] && (p[3] < 255 || p == q))
+    (a.w, a.h) == (b.w, b.h) && a.data.chunks_exact(4).zip(b.data.chunks_exact(4)).all(|(p, q)| p[3] == q[3] && (p[3] < 255 || p == q))
 }
 
 // ---- File drop ----

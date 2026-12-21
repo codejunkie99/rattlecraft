@@ -31,10 +31,7 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(message: impl Into<String>) -> Self {
-        Self {
-            message: message.into(),
-            ..Self::default()
-        }
+        Self { message: message.into(), ..Self::default() }
     }
 }
 
@@ -48,20 +45,14 @@ impl From<String> for Failure {
 pub fn check(id: &str, params: &Value) -> Result<Value, Failure> {
     if catalog::find(id).is_none() {
         let similar = catalog::similar(id);
-        let hint = if similar.is_empty() {
-            String::new()
-        } else {
-            format!(". Similar commands: {}", similar.join(", "))
-        };
+        let hint = if similar.is_empty() { String::new() } else { format!(". Similar commands: {}", similar.join(", ")) };
         return Err(Failure::new(format!("Unknown command `{id}`{hint}")));
     }
     let params = match params {
         Value::Null => json!({}),
         Value::Object(_) => params.clone(),
         _ => {
-            return Err(Failure::new(
-                "The parameters of a command must be a JSON object",
-            ));
+            return Err(Failure::new("The parameters of a command must be a JSON object"));
         }
     };
     // An area checks its parameters. Its description can be less exact than its code.
@@ -71,20 +62,12 @@ pub fn check(id: &str, params: &Value) -> Result<Value, Failure> {
     let schema = catalog::input_schema(id);
     match schema::validate(&schema, &params) {
         Ok(()) => Ok(whole_numbers(params, &schema)),
-        Err(message) => Err(Failure {
-            message,
-            schema: Some(schema),
-            internal: false,
-        }),
+        Err(message) => Err(Failure { message, schema: Some(schema), internal: false }),
     }
 }
 
 /// Runs a command.
-pub fn run_command(
-    session: &mut StudioSession,
-    id: &str,
-    params: &Value,
-) -> Result<Outcome, Failure> {
+pub fn run_command(session: &mut StudioSession, id: &str, params: &Value) -> Result<Outcome, Failure> {
     let params = check(id, params)?;
     let result = guarded(session, |s| s.dispatch(id, &params))?.map_err(|message| Failure {
         message,
@@ -93,9 +76,7 @@ pub fn run_command(
     })?;
     let mut notes = Vec::new();
     if let Some(action) = result.get("ui_action").and_then(Value::as_str) {
-        notes.push(format!(
-            "`{id}` only opens `{action}` in the desktop application. The document did not change."
-        ));
+        notes.push(format!("`{id}` only opens `{action}` in the desktop application. The document did not change."));
     }
     if catalog::has_complete_schema(id) {
         let schema = catalog::input_schema(id);
@@ -110,34 +91,16 @@ pub fn run_command(
 
 /// Runs engine code and changes a panic into an error. The program then continues with the
 /// other requests of the client.
-pub fn guarded<T>(
-    session: &mut StudioSession,
-    f: impl FnOnce(&mut StudioSession) -> T,
-) -> Result<T, Failure> {
-    let before = (
-        session.history_labels.len(),
-        session.history_labels.last().cloned(),
-    );
+pub fn guarded<T>(session: &mut StudioSession, f: impl FnOnce(&mut StudioSession) -> T) -> Result<T, Failure> {
+    let before = (session.history_labels.len(), session.history_labels.last().cloned());
     if let Ok(value) = catch_unwind(AssertUnwindSafe(|| f(session))) {
         return Ok(value);
     }
     // The command can stop after it added an undo step and changed a part of the document.
-    let after = (
-        session.history_labels.len(),
-        session.history_labels.last().cloned(),
-    );
-    let restored =
-        before != after && catch_unwind(AssertUnwindSafe(|| session.undo())).unwrap_or(false);
-    let state = if restored {
-        "The last undo step was restored."
-    } else {
-        "Check the document before you continue."
-    };
-    Err(Failure {
-        message: format!("The engine stopped unexpectedly in this operation. {state}"),
-        schema: None,
-        internal: true,
-    })
+    let after = (session.history_labels.len(), session.history_labels.last().cloned());
+    let restored = before != after && catch_unwind(AssertUnwindSafe(|| session.undo())).unwrap_or(false);
+    let state = if restored { "The last undo step was restored." } else { "Check the document before you continue." };
+    Err(Failure { message: format!("The engine stopped unexpectedly in this operation. {state}"), schema: None, internal: true })
 }
 
 /// Changes numbers such as 4.0 to 4 where the schema has an integer. The engine reads an
@@ -166,17 +129,9 @@ mod tests {
     #[test]
     fn a_command_gives_its_result_and_notes() {
         let mut s = session();
-        let done = run_command(
-            &mut s,
-            "image.imageSize",
-            &json!({"width": 16.0, "height": 12}),
-        );
+        let done = run_command(&mut s, "image.imageSize", &json!({"width": 16.0, "height": 12}));
         let result = done.unwrap().result;
-        for (key, wanted) in [
-            ("ok", json!(true)),
-            ("width", json!(16)),
-            ("height", json!(12)),
-        ] {
+        for (key, wanted) in [("ok", json!(true)), ("width", json!(16)), ("height", json!(12))] {
             assert_eq!(result[key], wanted, "{key}");
         }
         assert_eq!((s.doc.w, s.doc.h), (16, 12));
@@ -192,33 +147,14 @@ mod tests {
         let labels = s.history_labels.clone();
         let fail = |s: &mut StudioSession, id: &str, p: Value| run_command(s, id, &p).unwrap_err();
         let unknown = fail(&mut s, "image.levels", json!({}));
-        assert!(
-            unknown.message.contains("image.adjustments.levels"),
-            "{}",
-            unknown.message
-        );
+        assert!(unknown.message.contains("image.adjustments.levels"), "{}", unknown.message);
         let kind = fail(&mut s, "filter.blur.gaussianBlur", json!({"radius": "5"}));
         assert_eq!(kind.message, "`radius` must be a number");
-        assert_eq!(
-            kind.schema.unwrap()["properties"]["radius"]["maximum"],
-            1000.0
-        );
-        let range = fail(
-            &mut s,
-            "filter.blur.gaussianBlur",
-            json!({"radius": 4_000_000_000u32}),
-        );
+        assert_eq!(kind.schema.unwrap()["properties"]["radius"]["maximum"], 1000.0);
+        let range = fail(&mut s, "filter.blur.gaussianBlur", json!({"radius": 4_000_000_000u32}));
         assert_eq!(range.message, "`radius` must be between 0 and 1000");
-        assert!(
-            fail(&mut s, "file.open", json!({}))
-                .message
-                .contains("`path`")
-        );
-        assert!(
-            fail(&mut s, "file.new", json!([1]))
-                .message
-                .contains("JSON object")
-        );
+        assert!(fail(&mut s, "file.open", json!({})).message.contains("`path`"));
+        assert!(fail(&mut s, "file.new", json!([1])).message.contains("JSON object"));
         assert_eq!(s.history_labels, labels);
         assert_eq!((s.doc.w, s.doc.h, s.dirty), (32, 24, false));
     }
@@ -232,10 +168,7 @@ mod tests {
             panic!("a test of the panic handling");
         });
         let failure = failed.unwrap_err();
-        assert!(
-            failure.internal && failure.message.contains("restored"),
-            "{failure:?}"
-        );
+        assert!(failure.internal && failure.message.contains("restored"), "{failure:?}");
         assert_eq!(s.doc.layers.len(), 1);
         assert_eq!(guarded(&mut s, |s| s.doc.w), Ok(32));
     }

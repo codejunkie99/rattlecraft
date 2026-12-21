@@ -108,7 +108,9 @@ fn mark(tip: Tip, u: f32, v: f32, row: usize, seed: u32) -> [f32; 2] {
             let end = 0.90 + slant * v + 0.09 * (value(v * 5.0, 1.0, seed) - 0.5);
             let start = -0.92 - slant * v + 0.05 * (value(v * 6.0, 2.0, seed) - 0.5);
             let side = 0.90 + 0.05 * (value(u * 3.0, 4.0, seed) - 0.5);
-            let a = (1.0 - smoothstep(end - 0.05, end + 0.02, u)) * smoothstep(start - 0.02, start + 0.05, u) * (1.0 - smoothstep(side - 0.06, side + 0.02, v.abs()));
+            let a = (1.0 - smoothstep(end - 0.05, end + 0.02, u))
+                * smoothstep(start - 0.02, start + 0.05, u)
+                * (1.0 - smoothstep(side - 0.06, side + 0.02, v.abs()));
             let ridge = smoothstep(0.55, 0.88, v) * 0.55 + smoothstep(0.6, 0.9, u) * 0.35;
             let scratch = 0.16 * value(u * 1.2, v * 14.0, seed ^ 9);
             [a, a * (0.30 + ridge + scratch)]
@@ -218,7 +220,15 @@ fn draw_stroke(colors: &mut [[f32; 4]], heights: &mut [f32], w: usize, y0: usize
     let (cx, cy) = s.dir;
     // Use the table with about one cell for each pixel.
     let cells = COLS as f32 / (2.0 * s.half_len);
-    let level = if cells > 5.0 { 3 } else if cells > 2.6 { 2 } else if cells > 1.4 { 1 } else { 0 };
+    let level = if cells > 5.0 {
+        3
+    } else if cells > 2.6 {
+        2
+    } else if cells > 1.4 {
+        1
+    } else {
+        0
+    };
     let (cols, rows, table) = &marks.levels[level];
     let table = &table[s.variant as usize * cols * rows..(s.variant as usize + 1) * cols * rows];
     let count = colors.len() / w;
@@ -318,9 +328,7 @@ mod tests {
             for i in 0..3 {
                 c.paint(&img, &flow, &layer(tip), 5 + i);
             }
-            let near = |x: usize, c0: [f32; 4]| {
-                (5..85).filter(|y| (0..3).all(|i| (c.img.get(x, *y)[i] - c0[i]).abs() < 0.12)).count()
-            };
+            let near = |x: usize, c0: [f32; 4]| (5..85).filter(|y| (0..3).all(|i| (c.img.get(x, *y)[i] - c0[i]).abs() < 0.12)).count();
             assert!(near(20, [0.9, 0.2, 0.1, 1.0]) > 74 && near(100, [0.1, 0.3, 0.8, 1.0]) > 74, "{tip:?}");
             assert!(c.height.v.iter().all(|z| (0.0..=1.6).contains(z)));
         }

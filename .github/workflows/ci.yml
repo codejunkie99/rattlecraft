@@ -51,11 +51,11 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
           rustup default "$RUST_VERSION"
-      - name: Format of the MCP server, the CLI and their tests
+      # rustfmt.toml has the settings. The generated files in rt_core keep the format of their tool.
+      - name: Format of the Rust files
         run: |
-          rustfmt --edition 2024 --check rust-engine/src/mcp.rs \
-            rust-engine/src/bin/rattlecraft_cli.rs \
-            rust-engine/tests/cli.rs rust-engine/tests/mcp_server.rs
+          cargo fmt --check --manifest-path rust-engine/Cargo.toml
+          cargo fmt --all --check --manifest-path tools/ui-harness/Cargo.toml
 
   engine:
     name: Engine, CLI and MCP (${{ matrix.os }})
@@ -154,8 +154,11 @@ jobs:
       - name: Install Rust
         working-directory: .
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal
-          rustup default "$RUST_VERSION"
+          # Rune names the version that it needs in its own file.
+          version=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rune-upstream/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
       - name: Install the Linux libraries
         if: runner.os == 'Linux'
         run: |
@@ -193,8 +196,11 @@ jobs:
       - name: Install Rust
         working-directory: .
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32-unknown-unknown
-          rustup default "$RUST_VERSION"
+          # Rune names the version that it needs in its own file.
+          version=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rune-upstream/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
           path: |

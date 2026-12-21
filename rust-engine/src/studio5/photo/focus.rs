@@ -65,7 +65,8 @@ pub fn decide(images: &[Placed], w: usize, h: usize, smooth: f32) -> Vec<Plane> 
     // The value of a pixel that no image covers is below -2.
     (0..images.len())
         .map(|k| {
-            let data = best.par_iter().zip(&energy[k].data).with_min_len(8192).map(|(b, e)| if *b == k as u32 && *e > -2.5 { 1.0 } else { 0.0 }).collect();
+            let data =
+                best.par_iter().zip(&energy[k].data).with_min_len(8192).map(|(b, e)| if *b == k as u32 && *e > -2.5 { 1.0 } else { 0.0 }).collect();
             Plane { w, h, data }
         })
         .collect()

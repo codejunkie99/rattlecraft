@@ -14,7 +14,12 @@ fn sample(w: u32, h: u32, space: Space, depth: BitDepth, alpha: bool) -> NativeB
     let n = space.colors() + 1;
     let code = |i: usize| -> u32 {
         let (x, y, c) = ((i / n) as u32 % w, (i / n) as u32 / w, i % n);
-        if c + 1 == n && !alpha { u32::MAX } else { x.wrapping_mul(90_000_000).wrapping_add(y.wrapping_mul(41_000_000)).wrapping_add((c as u32).wrapping_mul(700_000_000)) ^ hash2(x, y, c as u32) >> 9 }
+        if c + 1 == n && !alpha {
+            u32::MAX
+        } else {
+            x.wrapping_mul(90_000_000).wrapping_add(y.wrapping_mul(41_000_000)).wrapping_add((c as u32).wrapping_mul(700_000_000))
+                ^ hash2(x, y, c as u32) >> 9
+        }
     };
     let len = (w * h) as usize * n;
     let samples = match depth {
@@ -91,7 +96,8 @@ fn lzw_and_packbits_restore_all_data() {
     // The example of the TIFF specification.
     assert_eq!(tiff::lzw_encode(&[7, 7, 7, 8, 8, 7, 7, 6, 6]), [0x80, 0x01, 0xe0, 0x40, 0x80, 0x44, 0x08, 0x0c, 0x06, 0x80, 0x80]);
     let packed = [0xfe, 0xaa, 0x02, 0x80, 0x00, 0x2a, 0xfd, 0xaa, 0x03, 0x80, 0x00, 0x2a, 0x22, 0xf7, 0xaa];
-    let plain = [0xaa, 0xaa, 0xaa, 0x80, 0, 0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x80, 0, 0x2a, 0x22, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa];
+    let plain =
+        [0xaa, 0xaa, 0xaa, 0x80, 0, 0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x80, 0, 0x2a, 0x22, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa];
     assert_eq!(tiff::packbits_decode(&packed, 24).unwrap(), plain);
 }
 
@@ -102,7 +108,9 @@ fn tiff_keeps_each_bit_in_all_layouts() {
             for alpha in [false, true] {
                 let n = sample(37, 29, space, depth, alpha);
                 for method in [Method::None, Method::Lzw, Method::Deflate, Method::PackBits] {
-                    for (big_endian, tile, planar, predictor) in [(false, 0, false, true), (true, 0, true, true), (true, 16, false, true), (false, 32, true, false)] {
+                    for (big_endian, tile, planar, predictor) in
+                        [(false, 0, false, true), (true, 0, true, true), (true, 16, false, true), (false, 32, true, false)]
+                    {
                         let o = TiffOptions { method, predictor, big_endian, tile, planar };
                         let file = tiff::encode(&n, &[], 300.0, &o).unwrap();
                         let got = read(&file);
@@ -125,7 +133,19 @@ fn tiff_reads_small_depths_orientation_and_extra_channels() {
     // A file by hand: 3x2 pixels, 2 channels with 8 bits, the second channel has no meaning.
     let make = |orientation: u32, extra: u32, photometric: u32| {
         let mut b = vec![b'I', b'I', 42, 0, 8, 0, 0, 0];
-        let tags: [(u16, u16, u32, u32); 11] = [(256, 3, 1, 3), (257, 3, 1, 2), (258, 3, 2, 0x0008_0008), (259, 3, 1, 1), (262, 3, 1, photometric), (273, 4, 1, 146), (274, 3, 1, orientation), (277, 3, 1, 2), (278, 3, 1, 2), (279, 4, 1, 12), (338, 3, 1, extra)];
+        let tags: [(u16, u16, u32, u32); 11] = [
+            (256, 3, 1, 3),
+            (257, 3, 1, 2),
+            (258, 3, 2, 0x0008_0008),
+            (259, 3, 1, 1),
+            (262, 3, 1, photometric),
+            (273, 4, 1, 146),
+            (274, 3, 1, orientation),
+            (277, 3, 1, 2),
+            (278, 3, 1, 2),
+            (279, 4, 1, 12),
+            (338, 3, 1, extra),
+        ];
         b.extend((tags.len() as u16).to_le_bytes());
         for (tag, kind, count, value) in tags {
             b.extend(tag.to_le_bytes());
@@ -145,7 +165,15 @@ fn tiff_reads_small_depths_orientation_and_extra_channels() {
     let i = read(&make(1, 0, 1));
     assert_eq!((gray(&i), i.extra[0].clone()), (vec![10, 20, 30, 40, 50, 60], vec![100, 200, 50, 60, 70, 80]));
     assert_eq!(gray(&read(&make(1, 0, 0))), [245, 235, 225, 215, 205, 195]);
-    for (o, want) in [(2, [30, 20, 10, 60, 50, 40]), (3, [60, 50, 40, 30, 20, 10]), (4, [40, 50, 60, 10, 20, 30]), (5, [10, 40, 20, 50, 30, 60]), (6, [40, 10, 50, 20, 60, 30]), (7, [60, 30, 50, 20, 40, 10]), (8, [30, 60, 20, 50, 10, 40])] {
+    for (o, want) in [
+        (2, [30, 20, 10, 60, 50, 40]),
+        (3, [60, 50, 40, 30, 20, 10]),
+        (4, [40, 50, 60, 10, 20, 30]),
+        (5, [10, 40, 20, 50, 30, 60]),
+        (6, [40, 10, 50, 20, 60, 30]),
+        (7, [60, 30, 50, 20, 40, 10]),
+        (8, [30, 60, 20, 50, 10, 40]),
+    ] {
         let i = read(&make(o, 0, 1));
         assert_eq!(gray(&i), want, "orientation {o}");
         assert_eq!((i.native.w, i.native.h), if o >= 5 { (2, 3) } else { (3, 2) });
@@ -177,7 +205,14 @@ fn damaged_files_give_errors_and_no_panic() {
             attack(&simple::encode_hdr(&float).unwrap());
         }
     }
-    for b in [&b"P5 60000 60000 65535 "[..], b"PF 16000 16000 -1.0 ", b"#?RADIANCE\n\n-Y 16000 +X 16000\n", b"P7\nWIDTH 0\nHEIGHT 1\nDEPTH 1\nMAXVAL 65535\nENDHDR\n", b"II*\0", b"MM\0*\xff\xff\xff\xff"] {
+    for b in [
+        &b"P5 60000 60000 65535 "[..],
+        b"PF 16000 16000 -1.0 ",
+        b"#?RADIANCE\n\n-Y 16000 +X 16000\n",
+        b"P7\nWIDTH 0\nHEIGHT 1\nDEPTH 1\nMAXVAL 65535\nENDHDR\n",
+        b"II*\0",
+        b"MM\0*\xff\xff\xff\xff",
+    ] {
         assert!(decode(b).unwrap().is_err());
     }
 }
@@ -199,7 +234,10 @@ fn png_and_pnm_keep_16_bits() {
     let i = read(b"P2 # comment\n3 1\n1023\n0 512 # x\n1023\n");
     assert_eq!(i.native.samples, Samples::U16(Arc::new(vec![0, 65535, 32800, 65535, 65535, 65535])));
     let i = read(b"P1\n3 2\n101\n0 1 0\n");
-    assert_eq!((i.native.space, i.native.samples), (Space::Bitmap, Samples::U8(Arc::new(vec![0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255]))));
+    assert_eq!(
+        (i.native.space, i.native.samples),
+        (Space::Bitmap, Samples::U8(Arc::new(vec![0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255])))
+    );
     assert!(decode(b"P5 1 1 255 \0").is_none(), "the base decoder opens 8-bit files");
 }
 
@@ -291,7 +329,14 @@ fn documents_save_in_all_formats() {
     }
     let half = SaveRequest { scale_pct: 50, ..request("tif", &none) };
     assert_eq!(read(&s.encode_document(&half).unwrap()).native.w, 20);
-    for (ext, bad) in [("pgm", json!({})), ("pbm", json!({})), ("tif", json!({"compression": "jpeg"})), ("tif", json!({"bits": 12})), ("exr", json!({"pixelType": 3})), ("tif", json!({"tileSize": 17}))] {
+    for (ext, bad) in [
+        ("pgm", json!({})),
+        ("pbm", json!({})),
+        ("tif", json!({"compression": "jpeg"})),
+        ("tif", json!({"bits": 12})),
+        ("exr", json!({"pixelType": 3})),
+        ("tif", json!({"tileSize": 17})),
+    ] {
         assert!(s.encode_document(&request(ext, &bad)).is_err(), "{ext} {bad}");
     }
     s.dispatch("image.mode.bitmap", &json!({})).unwrap();
@@ -325,7 +370,9 @@ fn exchange_files_with_other_programs() {
             for alpha in [false, true] {
                 let n = sample(61, 47, space, depth, alpha);
                 for (i, method) in [Method::None, Method::Lzw, Method::Deflate, Method::PackBits].into_iter().enumerate() {
-                    for (k, (big_endian, tile, planar)) in [(false, 0, false), (true, 0, false), (false, 32, false), (false, 0, true)].into_iter().enumerate() {
+                    for (k, (big_endian, tile, planar)) in
+                        [(false, 0, false), (true, 0, false), (false, 32, false), (false, 0, true)].into_iter().enumerate()
+                    {
                         let o = TiffOptions { method, predictor: true, big_endian, tile, planar };
                         put(format!("{space:?}_{depth:?}_{alpha}_{i}_{k}.tif"), tiff::encode(&n, &[], 300.0, &o).unwrap(), &n);
                     }

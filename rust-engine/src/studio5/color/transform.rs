@@ -100,9 +100,7 @@ pub fn round_trip(p: &Profile, intent: Intent) -> Result<Transform, String> {
 fn encoding(space: Space, legacy_lab: bool) -> Option<Matrix> {
     match (space, legacy_lab) {
         (Space::Xyz, _) => Some(Matrix::diagonal([1.0 / XYZ_RANGE; 3], [0.0; 3])),
-        (Space::Lab, false) => {
-            Some(Matrix::diagonal([1.0 / 100.0, 1.0 / 255.0, 1.0 / 255.0], [0.0, 128.0 / 255.0, 128.0 / 255.0]))
-        }
+        (Space::Lab, false) => Some(Matrix::diagonal([1.0 / 100.0, 1.0 / 255.0, 1.0 / 255.0], [0.0, 128.0 / 255.0, 128.0 / 255.0])),
         (Space::Lab, true) => {
             let k = 256.0 / 65535.0;
             Some(Matrix::diagonal([652.8 / 65535.0, k, k], [0.0, 128.0 * k, 128.0 * k]))
@@ -288,8 +286,7 @@ pub fn destination_black(p: &Profile, intent: Intent) -> Vec3 {
         }
     }
     let (low, high) = if perceptual { (0.03, 0.25) } else { (0.1, 0.5) };
-    let points: Vec<(f64, f64)> =
-        (0..256).map(|i| (ramp(i), (out[i] - min) / range)).filter(|p| p.1 >= low && p.1 < high).collect();
+    let points: Vec<(f64, f64)> = (0..256).map(|i| (ramp(i), (out[i] - min) / range)).filter(|p| p.1 >= low && p.1 < high).collect();
     if points.len() < 3 {
         return [0.0; 3];
     }
@@ -364,8 +361,7 @@ impl Transform {
             (0..self.from.channels()).all(|i| (c[i] - v[i]).abs() < 0.4 / 255.0)
         };
         (0..=32).all(|i| near([i as f64 / 32.0; 3]))
-            && (self.from == Space::Gray
-                || (0..729).all(|i| near([(i / 81) as f64 / 8.0, (i / 9 % 9) as f64 / 8.0, (i % 9) as f64 / 8.0])))
+            && (self.from == Space::Gray || (0..729).all(|i| near([(i / 81) as f64 / 8.0, (i / 9 % 9) as f64 / 8.0, (i % 9) as f64 / 8.0])))
     }
 
     fn check(&self, from: &[Space], to: &[Space]) -> Result<(), String> {
@@ -585,9 +581,8 @@ impl Quantizer {
         if limit.windows(2).any(|w| !(w[0] <= w[1])) {
             return None;
         }
-        let start = (0..=QUANTIZER_PARTS)
-            .map(|i| limit.iter().take(255).filter(|l| **l <= i as f32 / QUANTIZER_PARTS as f32).count() as u8)
-            .collect();
+        let start =
+            (0..=QUANTIZER_PARTS).map(|i| limit.iter().take(255).filter(|l| **l <= i as f32 / QUANTIZER_PARTS as f32).count() as u8).collect();
         Some(Quantizer { start, limit })
     }
 
@@ -669,7 +664,11 @@ enum Fast {
     /// One input channel: the result for each value.
     Table(Vec<[f32; 4]>),
     /// The products of the matrix for each value of each channel, and the output curves.
-    Shaper { product: Vec<[f32; 4]>, codes: Vec<Quantizer>, curves: Option<Arc<[Curve]>> },
+    Shaper {
+        product: Vec<[f32; 4]>,
+        codes: Vec<Quantizer>,
+        curves: Option<Arc<[Curve]>>,
+    },
     Grid(Grid),
     /// One grid of magenta, yellow and black for each node of cyan.
     Cmyk(Vec<Grid>),
@@ -694,8 +693,7 @@ impl Fast {
             return Fast::Cmyk((0..CMYK_NODES).map(|c| Grid::new(CMYK_NODES, |v| node(&[c as f64 / last, v[0], v[1], v[2]]))).collect());
         }
         if let Some((a, m, b)) = t.shaper_parts() {
-            let codes: Option<Vec<Quantizer>> =
-                (0..m.rows).map(|r| Quantizer::new(b.map_or(&Curve::Linear, |b| &b[r]))).collect();
+            let codes: Option<Vec<Quantizer>> = (0..m.rows).map(|r| Quantizer::new(b.map_or(&Curve::Linear, |b| &b[r]))).collect();
             if let Some(codes) = codes {
                 let mut product = vec![[0f32; 4]; 768];
                 for c in 0..3 {

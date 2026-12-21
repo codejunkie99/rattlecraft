@@ -13,8 +13,7 @@ pub enum Kind {
 
 const NAMES: [&str; 7] = ["r", "g", "b", "a", "x", "y", "luma"];
 /// The functions and the number of their arguments.
-const FUNCTIONS: [(&str, usize); 8] =
-    [("sin", 1), ("cos", 1), ("abs", 1), ("sqrt", 1), ("min", 2), ("max", 2), ("clamp", 3), ("pow", 2)];
+const FUNCTIONS: [(&str, usize); 8] = [("sin", 1), ("cos", 1), ("abs", 1), ("sqrt", 1), ("min", 2), ("max", 2), ("clamp", 3), ("pow", 2)];
 const MAX_DEPTH: usize = 40;
 
 const START: &str = "float divide(float a, float b) { return abs(b) < 1.0e-6 ? 0.0 : a / b; }

@@ -184,22 +184,14 @@ impl Parser<'_> {
                 self.build.line_to(self.pen);
             }
             b'C' | b'S' => {
-                let a = if command == b'C' {
-                    self.point(relative)?
-                } else {
-                    self.control.filter(|c| c.0).map_or(pen, |c| pen * 2.0 - c.1)
-                };
+                let a = if command == b'C' { self.point(relative)? } else { self.control.filter(|c| c.0).map_or(pen, |c| pen * 2.0 - c.1) };
                 let (b, p) = (self.point(relative)?, self.point(relative)?);
                 self.build.cubic_to(a, b, p);
                 control = Some((true, b));
                 self.pen = p;
             }
             b'Q' | b'T' => {
-                let c = if command == b'Q' {
-                    self.point(relative)?
-                } else {
-                    self.control.filter(|c| !c.0).map_or(pen, |c| pen * 2.0 - c.1)
-                };
+                let c = if command == b'Q' { self.point(relative)? } else { self.control.filter(|c| !c.0).map_or(pen, |c| pen * 2.0 - c.1) };
                 let p = self.point(relative)?;
                 self.build.quad_to(c, p);
                 control = Some((false, c));
@@ -477,7 +469,9 @@ mod tests {
 
     #[test]
     fn errors_keep_the_part_before_the_error() {
-        for (text, anchors) in [("M0 0 L10 10 L", 2), ("M0 0 L10 10 X", 2), ("M0 0 L10 10 20", 2), ("L5 5", 0), ("M0 0 A1 1 0 2 0 5 5", 0), ("5 5", 0)] {
+        for (text, anchors) in
+            [("M0 0 L10 10 L", 2), ("M0 0 L10 10 X", 2), ("M0 0 L10 10 20", 2), ("L5 5", 0), ("M0 0 A1 1 0 2 0 5 5", 0), ("5 5", 0)]
+        {
             let (p, e) = parse(text);
             assert!(e.is_some(), "{text}");
             assert_eq!(p.anchor_count(), anchors, "{text}");

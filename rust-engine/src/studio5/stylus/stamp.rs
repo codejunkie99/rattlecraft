@@ -45,9 +45,23 @@ pub enum DabTip {
 #[derive(Clone, Debug)]
 enum Kind {
     /// `outer` is the radius without paint, `k` is 1 / width of the edge.
-    Circle { outer: f32, k: f32, soft: f32 },
-    Ellipse { fall: f32, fine: bool },
-    Image { image: Arc<TipImage>, level: usize, blend: f32, taps: u32, step: (f32, f32), reach: f32 },
+    Circle {
+        outer: f32,
+        k: f32,
+        soft: f32,
+    },
+    Ellipse {
+        fall: f32,
+        fine: bool,
+    },
+    Image {
+        image: Arc<TipImage>,
+        level: usize,
+        blend: f32,
+        taps: u32,
+        step: (f32, f32),
+        reach: f32,
+    },
     Bristles(Arc<Vec<Strand>>),
 }
 
@@ -447,7 +461,13 @@ pub fn combine(mode: TextureMode, t: f32, p: f32, d: f32) -> f32 {
         }
         TextureMode::ColorDodge => {
             let q = 1.0 - d * p;
-            if t <= 0.0 { 0.0 } else if t >= q { 1.0 } else { t / q }
+            if t <= 0.0 {
+                0.0
+            } else if t >= q {
+                1.0
+            } else {
+                t / q
+            }
         }
         TextureMode::ColorBurn => {
             let q = 1.0 - d * (1.0 - p);
@@ -621,7 +641,12 @@ mod tests {
     #[test]
     fn all_coverage_is_inside_the_rectangle() {
         let image = Arc::new(TipImage::from_fn(31, 17, |_, _| 1.0));
-        for tip in [DabTip::Round { hardness: 0.0 }, DabTip::Round { hardness: 1.0 }, DabTip::Image(image), DabTip::Bristles(Arc::new(vec![Strand { x0: 98.0, y0: 101.0, x1: 104.0, y1: 97.0, radius: 1.2, alpha: 0.7 }]))] {
+        for tip in [
+            DabTip::Round { hardness: 0.0 },
+            DabTip::Round { hardness: 1.0 },
+            DabTip::Image(image),
+            DabTip::Bristles(Arc::new(vec![Strand { x0: 98.0, y0: 101.0, x1: 104.0, y1: 97.0, radius: 1.2, alpha: 0.7 }])),
+        ] {
             for m in [circle(3.0), [9.0, -4.0, 3.0, 2.0], [0.0, 7.0, -7.0, 0.0], [20.0, 0.0, 0.0, 0.0], [-6.0, 0.5, 0.0, 9.0]] {
                 let s = Stamp::new(&tip, (100.3, 100.8), m, false).unwrap();
                 for y in 60..140 {

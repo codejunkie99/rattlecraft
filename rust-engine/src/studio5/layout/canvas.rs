@@ -16,13 +16,32 @@ use crate::session::StudioSession;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CanvasMap {
     /// Each point moves by the same distance. A crop at (10, 20) has the values (-10, -20).
-    Offset { dx: f64, dy: f64 },
-    Scale { sx: f64, sy: f64 },
-    RotateCw { w: u32, h: u32 },
-    RotateCcw { w: u32, h: u32 },
-    Rotate180 { w: u32, h: u32 },
-    FlipHorizontal { w: u32 },
-    FlipVertical { h: u32 },
+    Offset {
+        dx: f64,
+        dy: f64,
+    },
+    Scale {
+        sx: f64,
+        sy: f64,
+    },
+    RotateCw {
+        w: u32,
+        h: u32,
+    },
+    RotateCcw {
+        w: u32,
+        h: u32,
+    },
+    Rotate180 {
+        w: u32,
+        h: u32,
+    },
+    FlipHorizontal {
+        w: u32,
+    },
+    FlipVertical {
+        h: u32,
+    },
 }
 
 impl CanvasMap {
@@ -358,11 +377,7 @@ mod tests {
         s.vector_masks.insert(id, rect_mask(40, 30, IRect::new(0, 8, 40, 30)));
         s.doc.has_selection = true;
         s.doc.selection = Mask8::new(40, 30, 255);
-        s.paths = vec![crate::pro_tools::VectorPath {
-            name: "p".into(),
-            nodes: vec![crate::pro_tools::BezierNode::corner(1.0, 2.0)],
-            closed: false,
-        }];
+        s.paths = vec![crate::pro_tools::VectorPath { name: "p".into(), nodes: vec![crate::pro_tools::BezierNode::corner(1.0, 2.0)], closed: false }];
         s.web_slices[0].name = "own".into();
         run_ok(&mut s, "view.addGuideV", json!({"pos": 5}));
         let before = s.composite_output();

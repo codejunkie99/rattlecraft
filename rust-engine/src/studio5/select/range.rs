@@ -10,10 +10,8 @@ use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio5::params::{Params, parse_color};
 
 /// The names of the presets in JSON, in the order of [`Preset`].
-pub const PRESETS: &[&str] = &[
-    "sampledColors", "reds", "yellows", "greens", "cyans", "blues", "magentas", "highlights", "midtones", "shadows",
-    "skinTones", "outOfGamut",
-];
+pub const PRESETS: &[&str] =
+    &["sampledColors", "reds", "yellows", "greens", "cyans", "blues", "magentas", "highlights", "midtones", "shadows", "skinTones", "outOfGamut"];
 
 /// Largest number of samples of one kind.
 const MAX_SAMPLES: usize = 256;
@@ -108,12 +106,15 @@ impl ColorRange {
                     Preset::OutOfGamut => marked.map_or(0.0, |m| m.data.get(y * w + x).map_or(0.0, |&v| v as f32 / 255.0)),
                     _ => {
                         if rgb != last.0 || last.1.is_nan() {
-                            last = (rgb, match self.preset {
-                                Preset::Sampled => self.sampled(rgb, 0.0, 0.0),
-                                Preset::Hue(center) => hue(rgb, center),
-                                Preset::Tones(lo, hi) => tone(rgb, lo, hi, self.tone_falloff),
-                                _ => skin(rgb, self.fuzziness),
-                            });
+                            last = (
+                                rgb,
+                                match self.preset {
+                                    Preset::Sampled => self.sampled(rgb, 0.0, 0.0),
+                                    Preset::Hue(center) => hue(rgb, center),
+                                    Preset::Tones(lo, hi) => tone(rgb, lo, hi, self.tone_falloff),
+                                    _ => skin(rgb, self.fuzziness),
+                                },
+                            );
                         }
                         last.1
                     }

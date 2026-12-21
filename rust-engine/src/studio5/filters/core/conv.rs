@@ -259,10 +259,15 @@ fn recursive_x<const N: usize>(ctx: &FilterContext, src: &Buf<N>, sigma: f32) ->
             }
         }
         let mut result = vec![0.0f32; w * n * N];
-        g.run(w, n * N, |i| &lanes[i * n * N..(i + 1) * n * N], |i, v, add| {
-            let o = &mut result[i * n * N..(i + 1) * n * N];
-            if add { o.iter_mut().zip(v).for_each(|(o, v)| *o += v) } else { o.copy_from_slice(v) }
-        });
+        g.run(
+            w,
+            n * N,
+            |i| &lanes[i * n * N..(i + 1) * n * N],
+            |i, v, add| {
+                let o = &mut result[i * n * N..(i + 1) * n * N];
+                if add { o.iter_mut().zip(v).for_each(|(o, v)| *o += v) } else { o.copy_from_slice(v) }
+            },
+        );
         for (j, row) in rows.chunks_exact_mut(w).enumerate() {
             for (o, l) in row.iter_mut().zip(result.chunks_exact(n * N)) {
                 o.copy_from_slice(&l[j * N..(j + 1) * N]);
@@ -282,10 +287,15 @@ fn recursive_y<const N: usize>(ctx: &FilterContext, src: &Buf<N>, sigma: f32) ->
         }
         let x0 = s * step;
         let n = rows[0].len();
-        g.run(src.h, n * N, |i| src.row(i)[x0..x0 + n].as_flattened(), |i, v, add| {
-            let o = rows[i].as_flattened_mut();
-            if add { o.iter_mut().zip(v).for_each(|(o, v)| *o += v) } else { o.copy_from_slice(v) }
-        });
+        g.run(
+            src.h,
+            n * N,
+            |i| src.row(i)[x0..x0 + n].as_flattened(),
+            |i, v, add| {
+                let o = rows[i].as_flattened_mut();
+                if add { o.iter_mut().zip(v).for_each(|(o, v)| *o += v) } else { o.copy_from_slice(v) }
+            },
+        );
     });
     ctx.check()?;
     Ok(out)
@@ -448,9 +458,8 @@ pub mod tests {
         let (kx, ky) = ([0.1, 0.2, 0.4, 0.05, 0.25], [0.5, 0.2, 0.3]);
         let fast = fir_y(&ctx, &fir_x(&ctx, &img, &kx).unwrap(), &ky).unwrap();
         assert!(difference(&fast, &slow(&img, &kx, &ky)) < 1e-6);
-        let list: Vec<Tap> = (0..3i32)
-            .flat_map(|j| (0..5i32).map(move |i| Tap { dx: i - 2, dy: j - 1, w: kx[i as usize] * ky[j as usize] }))
-            .collect();
+        let list: Vec<Tap> =
+            (0..3i32).flat_map(|j| (0..5i32).map(move |i| Tap { dx: i - 2, dy: j - 1, w: kx[i as usize] * ky[j as usize] })).collect();
         assert!(difference(&taps(&ctx, &img, &list).unwrap(), &fast) < 1e-6);
     }
 
@@ -499,9 +508,7 @@ pub mod tests {
         let img = noise::<4>(45, 33);
         for r in [0.25f32, 1.0, 2.5, 20.0, 70.75] {
             let whole = r.ceil() as i32;
-            let k: Vec<f32> = (-whole..=whole)
-                .map(|i| if i.abs() as f32 <= r { 1.0 } else { r.fract() } / (2.0 * r + 1.0))
-                .collect();
+            let k: Vec<f32> = (-whole..=whole).map(|i| if i.abs() as f32 <= r { 1.0 } else { r.fract() } / (2.0 * r + 1.0)).collect();
             let d = difference(&box_blur(&ctx, &img, r, r).unwrap(), &slow(&img, &k, &k));
             assert!(d < 1e-5, "{r}: {d}");
         }

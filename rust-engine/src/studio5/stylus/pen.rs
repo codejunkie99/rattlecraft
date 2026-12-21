@@ -153,9 +153,7 @@ impl PenSample {
         match (self.azimuth, self.altitude) {
             (Some(az), Some(alt)) => Some((az, alt)),
             (None, Some(alt)) if self.tilt_x.is_none() && self.tilt_y.is_none() => Some((0.0, alt)),
-            _ if self.tilt_x.is_some() || self.tilt_y.is_some() => {
-                Some(tilt_to_angles(self.tilt_x.unwrap_or(0.0), self.tilt_y.unwrap_or(0.0)))
-            }
+            _ if self.tilt_x.is_some() || self.tilt_y.is_some() => Some(tilt_to_angles(self.tilt_x.unwrap_or(0.0), self.tilt_y.unwrap_or(0.0))),
             _ => None,
         }
     }
@@ -470,7 +468,8 @@ mod tests {
         assert_eq!(PenSample::from_json(&json!([1, 2, 0.5, 8])).unwrap(), PenSample::pen(1.0, 2.0, 0.5, 8.0));
         let s = PenSample::from_json(&json!({"x": 3, "y": 4, "tiltX": 10, "twist": 400, "pointer": "mouse"})).unwrap();
         assert_eq!((s.tilt_x, s.twist, s.pointer), (Some(10.0), Some(40.0), PointerType::Mouse));
-        for bad in [json!([1]), json!(["a", 2]), json!({"x": 1}), json!([1, 2, 3]), json!(5), json!({"x": 1, "y": 2, "presure": 1}), json!([1e30, 0])] {
+        for bad in [json!([1]), json!(["a", 2]), json!({"x": 1}), json!([1, 2, 3]), json!(5), json!({"x": 1, "y": 2, "presure": 1}), json!([1e30, 0])]
+        {
             assert!(PenSample::from_json(&bad).is_err(), "{bad}");
         }
         let nan = PenSample { pressure: Some(f32::NAN), time: f64::INFINITY, ..PenSample::at(1.0, 1.0) };
@@ -491,7 +490,12 @@ mod tests {
                 PenSample {
                     received: Some(t + 7.0 + (i % 2) as f64 * 2.0),
                     tangential_pressure: None,
-                    ..PenSample::pen(300.0 + 200.0 * a.cos() + sigma * gauss(0), 300.0 + 200.0 * a.sin() + sigma * gauss(20), 0.2 + 0.6 * (i % 64) as f32 / 63.0, t)
+                    ..PenSample::pen(
+                        300.0 + 200.0 * a.cos() + sigma * gauss(0),
+                        300.0 + 200.0 * a.sin() + sigma * gauss(20),
+                        0.2 + 0.6 * (i % 64) as f32 / 63.0,
+                        t,
+                    )
                 }
             })
             .collect();
@@ -513,7 +517,13 @@ mod tests {
             width: 640,
             height: 480,
             strokes: vec![
-                RecordedStroke { settings: json!({"brush": "Tusche ☂", "seed": 4}), samples: vec![PenSample::pen(1.5, 2.25, 0.123, 0.0), PenSample { tilt_x: Some(12.5), eraser: true, buttons: 3, ..PenSample::pen(4.0, 5.0, 1.0, 8.125) }] },
+                RecordedStroke {
+                    settings: json!({"brush": "Tusche ☂", "seed": 4}),
+                    samples: vec![
+                        PenSample::pen(1.5, 2.25, 0.123, 0.0),
+                        PenSample { tilt_x: Some(12.5), eraser: true, buttons: 3, ..PenSample::pen(4.0, 5.0, 1.0, 8.125) },
+                    ],
+                },
                 RecordedStroke { settings: json!({}), samples: vec![PenSample::mouse(7.0, 8.0, 20.0)] },
             ],
         };
@@ -548,7 +558,12 @@ mod tests {
         };
         let (mut err, mut lag) = (0.0f32, 0.0f32);
         for k in 12..80 {
-            let h: Vec<PenSample> = (k - 12..k).map(|i| { let q = at(i as f64 * 5.0); PenSample::pen(q.0, q.1, 0.5, i as f64 * 5.0) }).collect();
+            let h: Vec<PenSample> = (k - 12..k)
+                .map(|i| {
+                    let q = at(i as f64 * 5.0);
+                    PenSample::pen(q.0, q.1, 0.5, i as f64 * 5.0)
+                })
+                .collect();
             let last = h.last().unwrap();
             let truth = at(last.time + 16.0);
             let q = *predict(&h, 16.0).last().unwrap();

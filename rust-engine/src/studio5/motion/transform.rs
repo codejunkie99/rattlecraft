@@ -64,11 +64,7 @@ impl Affine {
     pub fn whole_translation(self) -> Option<(i32, i32)> {
         let near = |v: f64, w: f64| (v - w).abs() < 1e-9;
         let whole = |v: f64| (v.abs() < 2.0e9 && (v - v.round()).abs() < 1e-6).then(|| v.round() as i32);
-        if near(self.a, 1.0) && near(self.d, 1.0) && near(self.b, 0.0) && near(self.c, 0.0) {
-            Some((whole(self.e)?, whole(self.f)?))
-        } else {
-            None
-        }
+        if near(self.a, 1.0) && near(self.d, 1.0) && near(self.b, 0.0) && near(self.c, 0.0) { Some((whole(self.e)?, whole(self.f)?)) } else { None }
     }
 
     /// The smallest box around the image of a rectangle: left, top, right, bottom.
@@ -108,10 +104,7 @@ fn row_span(inv: &Affine, y: f64, range: (i64, i64), size: (f64, f64)) -> (i64, 
     let (mut lo, mut hi) = (range.0 as f64, range.1 as f64);
     // A target pixel can touch the source when its center is not farther away than this.
     let reach = |p: f64, q: f64| (p.abs() + q.abs()) / 2.0 + 1.0;
-    for (k, base, r, limit) in [
-        (inv.a, inv.c * y + inv.e, reach(inv.a, inv.c), size.0),
-        (inv.b, inv.d * y + inv.f, reach(inv.b, inv.d), size.1),
-    ] {
+    for (k, base, r, limit) in [(inv.a, inv.c * y + inv.e, reach(inv.a, inv.c), size.0), (inv.b, inv.d * y + inv.f, reach(inv.b, inv.d), size.1)] {
         // -r <= k (x + 0.5) + base <= limit + r
         if k.abs() < 1e-12 {
             if base < -r || base > limit + r {

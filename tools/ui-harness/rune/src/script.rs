@@ -2,9 +2,9 @@
 
 use serde_json::Value;
 
+use crate::el::Kind;
 use crate::event::{Key, KeyEvent, Mods};
 use crate::layout::Tree;
-use crate::el::Kind;
 use crate::runtime::{KeyFn, Runtime};
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -60,11 +60,7 @@ fn key_event(step: &Value) -> Result<KeyEvent, String> {
 }
 
 /// Performs one step. The result is the name of a picture to write, if the step asks for one.
-pub(crate) fn step<S: 'static>(
-    rt: &mut Runtime<S>,
-    on_key: Option<KeyFn<S>>,
-    step: &Value,
-) -> Result<Option<String>, String> {
+pub(crate) fn step<S: 'static>(rt: &mut Runtime<S>, on_key: Option<KeyFn<S>>, step: &Value) -> Result<Option<String>, String> {
     let has = |name: &str| !step[name].is_null();
     if has("press") {
         let (x, y) = position(rt, step, "press")?;
@@ -127,7 +123,9 @@ mod tests {
 
     fn run(lines: &[&str]) -> (Runtime<State>, Vec<String>) {
         let view = |_: &State, _: &mut crate::Cx<State>| {
-            col().w_full().h_full()
+            col()
+                .w_full()
+                .h_full()
                 .child(row().key("save").size(60.0, 20.0).hit().on_press(|s: &mut State| s.log.push("save".into())).child(text("Save file")))
                 .child(el().key("pad").size(60.0, 60.0).hit().on_drag(|s: &mut State, d: &mut Drag, _| {
                     if d.phase == Phase::Up {
@@ -142,10 +140,7 @@ mod tests {
         };
         let mut rt = Runtime::new(State::default(), view, (200.0, 200.0), Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
-        let shots = lines
-            .iter()
-            .filter_map(|l| step(&mut rt, Some(on_key), &serde_json::from_str(l).unwrap()).unwrap())
-            .collect();
+        let shots = lines.iter().filter_map(|l| step(&mut rt, Some(on_key), &serde_json::from_str(l).unwrap()).unwrap()).collect();
         (rt, shots)
     }
 

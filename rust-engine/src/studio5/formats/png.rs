@@ -87,8 +87,7 @@ impl<'a> Image<'a> {
                 } else {
                     &[Filter::None, Filter::Sub, Filter::Up, Filter::Average, Filter::Paeth, Filter::Adaptive]
                 };
-                let tries: Vec<Vec<u8>> =
-                    filters.par_iter().map(|&f| zlib_stream(&filter_rows(self.rows, stride, step, f), 9)).collect();
+                let tries: Vec<Vec<u8>> = filters.par_iter().map(|&f| zlib_stream(&filter_rows(self.rows, stride, step, f), 9)).collect();
                 tries.into_iter().min_by_key(Vec::len).unwrap_or_default()
             }
             _ => {
@@ -275,10 +274,8 @@ fn wrap_zlib(data: &[u8], level: u32, parts: &[Vec<u8>]) -> Vec<u8> {
 pub fn zlib(data: &[u8], level: u32) -> Vec<u8> {
     const BLOCK: usize = 1 << 19;
     let count = data.len().div_ceil(BLOCK).max(1);
-    let parts: Vec<Vec<u8>> = (0..count)
-        .into_par_iter()
-        .map(|i| deflate(&data[i * BLOCK..data.len().min((i + 1) * BLOCK)], level, i + 1 == count))
-        .collect();
+    let parts: Vec<Vec<u8>> =
+        (0..count).into_par_iter().map(|i| deflate(&data[i * BLOCK..data.len().min((i + 1) * BLOCK)], level, i + 1 == count)).collect();
     wrap_zlib(data, level, &parts)
 }
 
@@ -383,7 +380,8 @@ mod tests {
                         assert_eq!(be, rows);
                     }
                     (Color::Gray, 1) => {
-                        let bits: Vec<u8> = rows.chunks_exact(stride).flat_map(|r| (0..w as usize).map(|x| (r[x / 8] >> (7 - x % 8) & 1) * 255)).collect();
+                        let bits: Vec<u8> =
+                            rows.chunks_exact(stride).flat_map(|r| (0..w as usize).map(|x| (r[x / 8] >> (7 - x % 8) & 1) * 255)).collect();
                         assert_eq!(img.to_luma8().as_raw(), &bits);
                     }
                     _ => assert_eq!(img.width(), w),

@@ -9,11 +9,11 @@ use super::*;
 use crate::color_modes::SmartObjectData;
 use crate::pro_tools::{BezierNode, VectorPath};
 use crate::rt_core::color::Rgba8;
+use crate::rt_core::color::{BitDepth, BlendMode};
 use crate::rt_core::doc::{FillSpec, Guide, ShapeKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio_pro3::{AlphaChannel, WebSlice};
 use crate::studio5::Studio5State;
-use crate::rt_core::color::{BitDepth, BlendMode};
 use crate::studio5::compositor::style::{EffectFill, LayerStyle, Stroke, StrokePosition};
 use crate::studio5::deep::DeepBuffer;
 use crate::text_engine::TypeLayerSpec;
@@ -356,7 +356,10 @@ fn numeric_entry_sets_the_position_the_size_and_the_angle() {
 fn check_box(v: &Value, b: (f64, f64, f64, f64)) {
     let g = |k: &str| v[k].as_f64().unwrap();
     let got = (g("x"), g("y"), g("width"), g("height"));
-    assert!((got.0 - b.0).abs() < 1e-3 && (got.1 - b.1).abs() < 1e-3 && (got.2 - b.2).abs() < 1e-3 && (got.3 - b.3).abs() < 1e-3, "{got:?} and not {b:?}");
+    assert!(
+        (got.0 - b.0).abs() < 1e-3 && (got.1 - b.1).abs() < 1e-3 && (got.2 - b.2).abs() < 1e-3 && (got.3 - b.3).abs() < 1e-3,
+        "{got:?} and not {b:?}"
+    );
 }
 
 fn check_corners(v: &Value, want: Quad) {

@@ -108,10 +108,7 @@ fn spanning_tree(group: &[usize], edges: &[Edge], first: Option<usize>) -> (usiz
     let mut seen = vec![start];
     let mut tree = Vec::new();
     while seen.len() < group.len() {
-        let best = edges
-            .iter()
-            .filter(|e| seen.contains(&e.i) != seen.contains(&e.j))
-            .max_by_key(|e| (e.pairs.len(), usize::MAX - e.i * 1000 - e.j));
+        let best = edges.iter().filter(|e| seen.contains(&e.i) != seen.contains(&e.j)).max_by_key(|e| (e.pairs.len(), usize::MAX - e.i * 1000 - e.j));
         let Some(e) = best else { break };
         let (p, c) = if seen.contains(&e.i) { (e.i, e.j) } else { (e.j, e.i) };
         tree.push((p, c));
@@ -300,7 +297,11 @@ pub fn find_cameras(group: &[usize], edges: &[Edge], size: &[Size], known_focal:
     };
     let (x, cost) = levenberg_marquardt(x, 60, evaluate)?;
     let f = x[0].exp();
-    let rotation = rot.iter().enumerate().map(|(c, r)| (r.0, if c == 0 { Mat3::IDENTITY } else { Mat3::rotation([x[index(c, 0)], x[index(c, 1)], x[index(c, 2)]]) })).collect();
+    let rotation = rot
+        .iter()
+        .enumerate()
+        .map(|(c, r)| (r.0, if c == 0 { Mat3::IDENTITY } else { Mat3::rotation([x[index(c, 0)], x[index(c, 1)], x[index(c, 2)]]) }))
+        .collect();
     Some(Cameras { focal: f, rotation, error: (cost / obs.len().max(1) as f64).sqrt() })
 }
 
@@ -446,10 +447,14 @@ fn bounds(m: &Mapping, s: &Size, w: usize, h: usize) -> Option<[f64; 4]> {
 /// Resamples the images to the canvas.
 pub fn layout(frames: &[&Frame], maps: Vec<(usize, Mapping)>) -> Result<Layout, String> {
     let sizes: Vec<Size> = frames.iter().map(|f| Size::new(f.w(), f.h())).collect();
-    let find = |maps: &[(usize, Mapping)]| -> Option<Vec<[f64; 4]>> { maps.iter().map(|(i, m)| bounds(m, &sizes[*i], frames[*i].w(), frames[*i].h())).collect() };
+    let find = |maps: &[(usize, Mapping)]| -> Option<Vec<[f64; 4]>> {
+        maps.iter().map(|(i, m)| bounds(m, &sizes[*i], frames[*i].w(), frames[*i].h())).collect()
+    };
     let mut maps = maps;
     let mut b = find(&maps).ok_or("The images cover a too large angle for this projection. Use `cylindrical` or `spherical`.")?;
-    let total = |b: &[[f64; 4]]| b.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    let total = |b: &[[f64; 4]]| {
+        b.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+    };
     let t = total(&b);
     let (w, h) = (t[2] - t[0], t[3] - t[1]);
     let k = (MAX_PIXELS / (w * h)).sqrt().min(MAX_SIDE / w.max(h)).min(1.0);
@@ -582,16 +587,20 @@ pub fn assemble_with(
     let Some(mut cam) = cameras.filter(|c| c.error < limit.max(4.0)) else {
         // Photos of a flat object from different places do not fit to a camera that only turns.
         let (maps, error, reference) = planar(Model::Homography);
-        return Ok((layout(frames, maps)?, Report { projection: Projection::Perspective, reference, used: group.clone(), focal: None, error, view_angle: 0.0 }));
+        return Ok((
+            layout(frames, maps)?,
+            Report { projection: Projection::Perspective, reference, used: group.clone(), focal: None, error, view_angle: 0.0 },
+        ));
     };
     straighten(&mut cam);
     let radius = cam.focal * sizes[group[0]].r;
     let maps = |p: Projection| -> Vec<(usize, Mapping)> {
         cam.rotation.iter().map(|(i, r)| (*i, Mapping::Camera { projection: p, rotation: *r, focal: cam.focal * sizes[*i].r, radius })).collect()
     };
-    let angles = maps(Projection::Spherical).iter().filter_map(|(i, m)| bounds(m, &sizes[*i], frames[*i].w(), frames[*i].h())).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| {
-        [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
-    });
+    let angles = maps(Projection::Spherical)
+        .iter()
+        .filter_map(|(i, m)| bounds(m, &sizes[*i], frames[*i].w(), frames[*i].h()))
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
     let (wide, tall) = (((angles[2] - angles[0]) / radius).to_degrees(), ((angles[3] - angles[1]) / radius).to_degrees());
     let chosen = match projection {
         // A flat projection stretches the sides of a wide view.
@@ -691,7 +700,8 @@ mod tests {
         let angle = [(0.0, 0.02), (0.42, -0.03), (-0.40, 0.01), (0.80, 0.03)];
         // The order is mixed, one image is darker, and one image does not belong to the group.
         let cams: Vec<Mat3> = angle.iter().map(|(y, x)| Mat3::rotation([*x, 0.0, 0.0]).mul(&Mat3::rotation([0.0, *y, 0.0]))).collect();
-        let mut frames: Vec<Frame> = [2usize, 3, 0, 1].iter().map(|&k| photo(&cams[k], f, w, h, if k == 1 { 0.65 } else { 1.0 }, 0.002, k as u64)).collect();
+        let mut frames: Vec<Frame> =
+            [2usize, 3, 0, 1].iter().map(|&k| photo(&cams[k], f, w, h, if k == 1 { 0.65 } else { 1.0 }, 0.002, k as u64)).collect();
         let other = Scene(77).planes(w, h, |x, y| (x + 4000.0, y));
         frames.push(Frame { rgb: other, alpha: None });
         let refs: Vec<&Frame> = frames.iter().collect();

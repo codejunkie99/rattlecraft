@@ -31,10 +31,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Surface Blur…",
             category: "Blur",
             description: "Blur the grain of surfaces and keep edges",
-            params: &[
-                ParamSpec::int("radius", "Radius", Unit::Pixels, 1, 100, 5),
-                ParamSpec::int("threshold", "Threshold", Unit::None, 2, 255, 15),
-            ],
+            params: &[ParamSpec::int("radius", "Radius", Unit::Pixels, 1, 100, 5), ParamSpec::int("threshold", "Threshold", Unit::None, 2, 255, 15)],
             run: |s, v, ctx| {
                 // The weight goes down in a straight line and is zero at 2.5 times the threshold.
                 let end = 2.5 * v.float("threshold");

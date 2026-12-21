@@ -39,10 +39,7 @@ impl Version {
     pub fn negotiate(requested: Option<&str>) -> Version {
         match requested {
             None => Self::V2024_11_05,
-            Some(r) => Self::ALL
-                .into_iter()
-                .find(|v| v.as_str() == r)
-                .unwrap_or(Self::LATEST),
+            Some(r) => Self::ALL.into_iter().find(|v| v.as_str() == r).unwrap_or(Self::LATEST),
         }
     }
 
@@ -71,11 +68,7 @@ pub struct RpcError {
 
 impl RpcError {
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            data: None,
-        }
+        Self { code, message: message.into(), data: None }
     }
 
     pub fn with_data(mut self, data: Value) -> Self {
@@ -112,10 +105,7 @@ pub enum Message {
 /// no usable id.
 pub fn parse_message(value: Value) -> Result<Message, (Value, RpcError)> {
     let Value::Object(mut object) = value else {
-        return Err((
-            Value::Null,
-            RpcError::invalid_request("A message must be a JSON object"),
-        ));
+        return Err((Value::Null, RpcError::invalid_request("A message must be a JSON object")));
     };
     let id = object.remove("id");
     let answer_id = id.clone().filter(is_valid_id).unwrap_or(Value::Null);
@@ -179,39 +169,17 @@ mod tests {
         assert_eq!(Version::negotiate(None), Version::V2024_11_05);
         let batches = Version::ALL.map(Version::has_batches);
         assert_eq!(batches, [false, true, false]);
-        assert_eq!(
-            Version::ALL.map(Version::has_annotations),
-            [false, true, true]
-        );
-        assert_eq!(
-            Version::ALL.map(Version::has_structured_content),
-            [false, false, true]
-        );
+        assert_eq!(Version::ALL.map(Version::has_annotations), [false, true, true]);
+        assert_eq!(Version::ALL.map(Version::has_structured_content), [false, false, true]);
     }
 
     #[test]
     fn messages_have_a_type() {
         let request = json!({"jsonrpc": "2.0", "id": "a", "method": "ping"});
-        assert_eq!(
-            parse_message(request),
-            Ok(Message::Request {
-                id: json!("a"),
-                method: "ping".into(),
-                params: json!({})
-            })
-        );
+        assert_eq!(parse_message(request), Ok(Message::Request { id: json!("a"), method: "ping".into(), params: json!({}) }));
         let note = json!({"jsonrpc": "2.0", "method": "notifications/x", "params": null});
-        assert_eq!(
-            parse_message(note),
-            Ok(Message::Notification {
-                method: "notifications/x".into(),
-                params: json!({})
-            })
-        );
-        for answer in [
-            json!({"jsonrpc": "2.0", "id": 1, "result": {}}),
-            json!({"jsonrpc": "2.0", "id": null, "error": {}}),
-        ] {
+        assert_eq!(parse_message(note), Ok(Message::Notification { method: "notifications/x".into(), params: json!({}) }));
+        for answer in [json!({"jsonrpc": "2.0", "id": 1, "result": {}}), json!({"jsonrpc": "2.0", "id": null, "error": {}})] {
             assert_eq!(parse_message(answer), Ok(Message::Response));
         }
     }
@@ -223,28 +191,13 @@ mod tests {
             (json!("ping"), Value::Null),
             (json!({}), Value::Null),
             (json!({"id": 3, "method": "ping"}), json!(3)),
-            (
-                json!({"jsonrpc": "1.0", "id": 3, "method": "ping"}),
-                json!(3),
-            ),
+            (json!({"jsonrpc": "1.0", "id": 3, "method": "ping"}), json!(3)),
             (json!({"jsonrpc": "2.0", "id": 3}), json!(3)),
             (json!({"jsonrpc": "2.0", "id": 3, "method": 7}), json!(3)),
-            (
-                json!({"jsonrpc": "2.0", "id": 3, "method": "ping", "params": 7}),
-                json!(3),
-            ),
-            (
-                json!({"jsonrpc": "2.0", "id": null, "method": "ping"}),
-                Value::Null,
-            ),
-            (
-                json!({"jsonrpc": "2.0", "id": 1.5, "method": "ping"}),
-                Value::Null,
-            ),
-            (
-                json!({"jsonrpc": "2.0", "id": {"a": 1}, "method": "ping"}),
-                Value::Null,
-            ),
+            (json!({"jsonrpc": "2.0", "id": 3, "method": "ping", "params": 7}), json!(3)),
+            (json!({"jsonrpc": "2.0", "id": null, "method": "ping"}), Value::Null),
+            (json!({"jsonrpc": "2.0", "id": 1.5, "method": "ping"}), Value::Null),
+            (json!({"jsonrpc": "2.0", "id": {"a": 1}, "method": "ping"}), Value::Null),
         ];
         for (message, id) in cases {
             let (answer_id, error) = parse_message(message.clone()).unwrap_err();
@@ -254,10 +207,7 @@ mod tests {
 
     #[test]
     fn answers_have_a_result_or_an_error() {
-        assert_eq!(
-            success(&json!(1), json!({})),
-            json!({"jsonrpc": "2.0", "id": 1, "result": {}})
-        );
+        assert_eq!(success(&json!(1), json!({})), json!({"jsonrpc": "2.0", "id": 1, "result": {}}));
         let error = RpcError::invalid_params("bad").with_data(json!({"key": "x"}));
         assert_eq!(
             failure(&Value::Null, &error),

@@ -44,10 +44,8 @@ pub enum Method {
 
 impl Method {
     /// The names for parameters. The order agrees with [`Method::ALL`].
-    pub const NAMES: &'static [&'static str] = &[
-        "automatic", "nearest", "bilinear", "bicubic", "bicubicSharper", "bicubicSmoother", "mitchell", "lanczos3", "area",
-        "preserveDetails",
-    ];
+    pub const NAMES: &'static [&'static str] =
+        &["automatic", "nearest", "bilinear", "bicubic", "bicubicSharper", "bicubicSmoother", "mitchell", "lanczos3", "area", "preserveDetails"];
     pub const ALL: [Method; 10] = [
         Method::Automatic,
         Method::Nearest,
@@ -117,7 +115,10 @@ impl Default for Options {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Kernel {
     Triangle,
-    Cubic { b: f64, c: f64 },
+    Cubic {
+        b: f64,
+        c: f64,
+    },
     /// Catmull-Rom, and then a sharpening with the neighbours at a distance of one pixel.
     Sharp,
     Lanczos3,
@@ -454,8 +455,7 @@ impl Axis {
         if n == 0 || !(b > a) {
             return None;
         }
-        let (first, last) =
-            if method == Method::Nearest { (a.round(), b.round().max(a.round() + 1.0)) } else { (a.floor(), b.ceil()) };
+        let (first, last) = if method == Method::Nearest { (a.round(), b.round().max(a.round() + 1.0)) } else { (a.floor(), b.ceil()) };
         let (first, last) = ((first as i64).max(window.0), (last as i64).min(window.1));
         if first >= last {
             return None;
@@ -465,7 +465,8 @@ impl Axis {
         let cover = (first..last)
             .map(|o| if method == Method::Nearest { 1.0 } else { (b.min(o as f64 + 1.0) - a.max(o as f64)).clamp(0.0, 1.0) as f32 })
             .collect();
-        let mut axis = Axis { origin: first, start: Vec::with_capacity(count), len: Vec::with_capacity(count), weights: Vec::new(), stride: 1, cover };
+        let mut axis =
+            Axis { origin: first, start: Vec::with_capacity(count), len: Vec::with_capacity(count), weights: Vec::new(), stride: 1, cover };
         let one = |c: f64, n: usize| (c.max(0.0) as usize).min(n - 1) as u32;
         if method == Method::Nearest || (per == 1.0 && a == a.round() && doublings == 0) {
             for o in first..last {
@@ -624,9 +625,7 @@ fn resize<S: Source>(src: &S, w: u32, h: u32, o: &Options) -> Result<Vec<S::Elem
     let (fx, fy) = (w as f64 / sw as f64, h as f64 / sh as f64);
     let method = o.method.resolve((fx * fy).sqrt());
     let k = if method == Method::PreserveDetails { upscale::doublings(fx.min(fy)) } else { 0 };
-    let axis = |n: usize, out: u32| {
-        Axis::new(n, 0.0, out as f64, (0, out as i64), method, k).ok_or_else(|| "The image has no pixels".to_string())
-    };
+    let axis = |n: usize, out: u32| Axis::new(n, 0.0, out as f64, (0, out as i64), method, k).ok_or_else(|| "The image has no pixels".to_string());
     let (x, y) = (axis(sw, w)?, axis(sh, h)?);
     Ok(if k > 0 { run_details(src, &x, &y, k, o.noise) } else { run(src, &x, &y) })
 }
@@ -707,7 +706,13 @@ mod tests {
                     let got = out.rgba[(4 * w * 4 + x * 4) as usize];
                     // A cubic is exact for an enlargement. Lanczos 3 has an error of 2 % of one pixel
                     // step, and a reduction samples the kernel, which gives an error too.
-                    let limit = if w < 64 { 0.06 / 64.0 } else if method == Method::Lanczos3 { 0.025 / 64.0 } else { 1e-5 };
+                    let limit = if w < 64 {
+                        0.06 / 64.0
+                    } else if method == Method::Lanczos3 {
+                        0.025 / 64.0
+                    } else {
+                        1e-5
+                    };
                     assert!((got - want).abs() < limit, "{method:?} {w}: {got} and not {want} at {x}");
                 }
             }

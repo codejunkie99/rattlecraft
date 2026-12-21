@@ -244,7 +244,13 @@ impl View<'_> {
         line: &mut Vec<[f32; 4]>,
         px: &mut [[f32; 4]; LANES],
     ) {
-        let (kw, kh) = if axis == Axis::Y { (1, k.weights.len()) } else if axis == Axis::X { (k.weights.len(), 1) } else { (k.w, k.h) };
+        let (kw, kh) = if axis == Axis::Y {
+            (1, k.weights.len())
+        } else if axis == Axis::X {
+            (k.weights.len(), 1)
+        } else {
+            (k.w, k.h)
+        };
         let (rx, ry) = ((kw / 2) as i64, (kh / 2) as i64);
         let total: f32 = k.weights.iter().sum();
         let plain = self.plain();

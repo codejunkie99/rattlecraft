@@ -19,8 +19,8 @@ use crate::rt_core::color::{BitDepth, ColorMode, PixelFormat, Rgba8};
 use crate::rt_core::doc::{Document, Guide, Layer};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::{AreaState, Chunk, Studio5State};
 use crate::studio_pro3::AlphaChannel;
+use crate::studio5::{AreaState, Chunk, Studio5State};
 
 /// What is different between a snapshot and the session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -282,13 +282,7 @@ impl Snapshot {
         // The threads need only the layers. The state of an area can be a type that threads
         // cannot share.
         let copies: &[Arc<LayerCopy>] = previous.map_or(&[], |p| p.layers.as_slice());
-        let layers = s
-            .doc
-            .layers
-            .par_iter()
-            .enumerate()
-            .map(|(i, layer)| LayerCopy::capture(layer, find_copy(copies, layer.id, i), meter))
-            .collect();
+        let layers = s.doc.layers.par_iter().enumerate().map(|(i, layer)| LayerCopy::capture(layer, find_copy(copies, layer.id, i), meter)).collect();
         let sidecars = Sidecars::capture(s);
         Self {
             meta: DocumentMeta::capture(&s.doc),
@@ -409,11 +403,7 @@ impl Snapshot {
     /// Compares the snapshot with the current state. The state of the Studio v5 areas has no
     /// equality, so this function does not compare it. See [`same_area_state`].
     pub fn change_in(&self, s: &StudioSession) -> Change {
-        if self.document_equals(s) {
-            if self.cursor == Cursor::capture(s) { Change::None } else { Change::Cursor }
-        } else {
-            Change::Document
-        }
+        if self.document_equals(s) { if self.cursor == Cursor::capture(s) { Change::None } else { Change::Cursor } } else { Change::Document }
     }
 
     fn document_equals(&self, s: &StudioSession) -> bool {
@@ -473,8 +463,8 @@ pub fn same_area_state(area: &str, a: &Studio5State, b: &Studio5State) -> bool {
         };
     }
     compare!(
-        project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus,
-        retouch, typography, vector, motion, scene3d, shader, ai, neural, photo, automate,
+        project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus, retouch, typography,
+        vector, motion, scene3d, shader, ai, neural, photo, automate,
     )
 }
 
@@ -501,8 +491,8 @@ pub fn undo_changes_area(area: &str, before: &Studio5State, now: &Studio5State) 
         };
     }
     compare!(
-        project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus,
-        retouch, typography, vector, motion, scene3d, shader, ai, neural, photo, automate,
+        project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus, retouch, typography,
+        vector, motion, scene3d, shader, ai, neural, photo, automate,
     )
 }
 
@@ -516,7 +506,7 @@ pub fn same_chunks(mut a: Vec<Chunk>, mut b: Vec<Chunk>) -> bool {
     b.sort_by(|x, y| x.name.cmp(&y.name));
     let json = |data: &[u8]| serde_json::from_slice::<serde_json::Value>(data).ok();
     a.len() == b.len()
-        && a.iter().zip(&b).all(|(x, y)| {
-            x.name == y.name && (x.data == y.data || matches!((json(&x.data), json(&y.data)), (Some(p), Some(q)) if p == q))
-        })
+        && a.iter()
+            .zip(&b)
+            .all(|(x, y)| x.name == y.name && (x.data == y.data || matches!((json(&x.data), json(&y.data)), (Some(p), Some(q)) if p == q)))
 }

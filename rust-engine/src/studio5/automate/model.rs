@@ -48,14 +48,29 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq)]
 pub enum StepKind {
     /// One command of the catalog. `actions.play` runs another action.
-    Command { id: String, params: Value },
+    Command {
+        id: String,
+        params: Value,
+    },
     /// A message to the user. Playback pauses here.
-    Stop { message: String, allow_continue: bool },
+    Stop {
+        message: String,
+        allow_continue: bool,
+    },
     /// Adds a path to the document.
     Path(PathStep),
-    If { condition: String, then: Steps, otherwise: Steps },
+    If {
+        condition: String,
+        then: Steps,
+        otherwise: Steps,
+    },
     /// Runs `body` a number of times, or while a condition is true. `max` always limits it.
-    Loop { count: Option<String>, condition: Option<String>, max: u32, body: Steps },
+    Loop {
+        count: Option<String>,
+        condition: Option<String>,
+        max: u32,
+        body: Steps,
+    },
     /// An event of a Photoshop action that has no equal command here. The player skips it.
     Event(Arc<EventStep>),
 }
@@ -89,7 +104,8 @@ pub struct FunctionKey {
 
 impl FunctionKey {
     pub fn parse(s: &str) -> Result<Self, String> {
-        let bad = || format!("`{}` is not a function key. Use F1 to F15, for example `F2` or `Shift+Ctrl+F2`.", s.chars().take(40).collect::<String>());
+        let bad =
+            || format!("`{}` is not a function key. Use F1 to F15, for example `F2` or `Shift+Ctrl+F2`.", s.chars().take(40).collect::<String>());
         let mut key = Self { number: 0, shift: false, command: false };
         for part in s.split('+').map(|p| p.trim().to_ascii_lowercase()) {
             match part.as_str() {
@@ -180,10 +196,7 @@ impl Library {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (ActionRef, &ActionSet, &Action)> {
-        self.sets
-            .iter()
-            .enumerate()
-            .flat_map(|(set, s)| s.actions.iter().enumerate().map(move |(action, a)| (ActionRef { set, action }, s, a)))
+        self.sets.iter().enumerate().flat_map(|(set, s)| s.actions.iter().enumerate().map(move |(action, a)| (ActionRef { set, action }, s, a)))
     }
 
     pub fn find_set(&self, name: &str) -> Option<usize> {
@@ -522,7 +535,11 @@ impl Reader {
             ID_IF => {
                 let condition = text("condition")?.ok_or("Missing `condition`")?;
                 Expr::parse(&condition)?;
-                StepKind::If { condition, then: self.list(p.get("then"), "then", depth + 1)?, otherwise: self.list(p.get("else"), "else", depth + 1)? }
+                StepKind::If {
+                    condition,
+                    then: self.list(p.get("then"), "then", depth + 1)?,
+                    otherwise: self.list(p.get("else"), "else", depth + 1)?,
+                }
             }
             ID_LOOP => {
                 let (count, condition) = (text("count")?, text("while")?);
@@ -534,7 +551,10 @@ impl Reader {
                 }
                 let max = match p.get("max") {
                     None | Some(Value::Null) => DEFAULT_LOOP,
-                    Some(v) => v.as_u64().filter(|n| (1..=MAX_LOOP as u64).contains(n)).ok_or_else(|| format!("`max` must be between 1 and {MAX_LOOP}"))? as u32,
+                    Some(v) => {
+                        v.as_u64().filter(|n| (1..=MAX_LOOP as u64).contains(n)).ok_or_else(|| format!("`max` must be between 1 and {MAX_LOOP}"))?
+                            as u32
+                    }
                 };
                 StepKind::Loop { count, condition, max, body: self.list(p.get("steps"), "steps", depth + 1)? }
             }
@@ -635,11 +655,8 @@ pub fn library_to_array(lib: &Library) -> Value {
 
 /// The complete library with empty sets, for the application settings.
 pub fn library_to_sets(lib: &Library) -> Value {
-    let sets: Vec<Value> = lib
-        .sets
-        .iter()
-        .map(|s| json!({"name": s.name, "actions": s.actions.iter().map(|a| action_json(None, a)).collect::<Vec<_>>()}))
-        .collect();
+    let sets: Vec<Value> =
+        lib.sets.iter().map(|s| json!({"name": s.name, "actions": s.actions.iter().map(|a| action_json(None, a)).collect::<Vec<_>>()})).collect();
     json!({"sets": sets})
 }
 
@@ -727,7 +744,8 @@ mod tests {
         a.key = Some(FunctionKey::parse("shift+F5").unwrap());
         a.color = 4;
         lib.sets.push(ActionSet { name: "Mine".into(), actions: vec![a, Action::new("Empty", vec![])] });
-        lib.sets.push(ActionSet { name: "Other".into(), actions: vec![Action::new("X", vec![Step::command("image.trim", json!({"a": [1, null]}))])] });
+        lib.sets
+            .push(ActionSet { name: "Other".into(), actions: vec![Action::new("X", vec![Step::command("image.trim", json!({"a": [1, null]}))])] });
         let array = library_to_array(&lib);
         assert_eq!(library_from_json(&array, "f").unwrap(), lib);
         lib.sets.push(ActionSet { name: "No actions".into(), actions: vec![] });
@@ -741,7 +759,8 @@ mod tests {
 
     #[test]
     fn old_files_and_step_lists_are_readable() {
-        let old = json!([{"name": "A", "steps": [{"id": "image.trim", "params": {}}, {"id": "image.autoTone", "params": {"x": 1}, "enabled": false}]}]);
+        let old =
+            json!([{"name": "A", "steps": [{"id": "image.trim", "params": {}}, {"id": "image.autoTone", "params": {"x": 1}, "enabled": false}]}]);
         let lib = library_from_json(&old, "Imported").unwrap();
         assert_eq!((lib.sets[0].name.as_str(), lib.sets[0].actions[0].name.as_str()), ("Imported", "A"));
         assert!(!lib.sets[0].actions[0].steps[1].enabled);

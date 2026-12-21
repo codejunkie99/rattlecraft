@@ -80,10 +80,7 @@ impl PathBuilder {
             let t = i as f32 / n as f32;
             let s = 1.0 - t;
             let (k0, k1, k2, k3) = (s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t);
-            self.line_to([
-                k0 * a[0] + k1 * c1[0] + k2 * c2[0] + k3 * p[0],
-                k0 * a[1] + k1 * c1[1] + k2 * c2[1] + k3 * p[1],
-            ]);
+            self.line_to([k0 * a[0] + k1 * c1[0] + k2 * c2[0] + k3 * p[0], k0 * a[1] + k1 * c1[1] + k2 * c2[1] + k3 * p[1]]);
         }
         self.at = p;
     }
@@ -237,10 +234,7 @@ pub(crate) fn stroke(line: &Polyline, style: StrokeStyle, out: &mut Vec<Vec<Poin
             }
         }
         let v = [-d[1] * half, d[0] * half];
-        push_piece(
-            out,
-            vec![[a[0] + v[0], a[1] + v[1]], [b[0] + v[0], b[1] + v[1]], [b[0] - v[0], b[1] - v[1]], [a[0] - v[0], a[1] - v[1]]],
-        );
+        push_piece(out, vec![[a[0] + v[0], a[1] + v[1]], [b[0] + v[0], b[1] + v[1]], [b[0] - v[0], b[1] - v[1]], [a[0] - v[0], a[1] - v[1]]]);
     }
     let joins = if closed { 0..n } else { 1..n - 1 };
     for i in joins {

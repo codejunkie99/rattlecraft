@@ -320,10 +320,7 @@ impl PageSetup {
             self.length("printHeight", "Print height (0 = automatic)", self.print_h, false),
         ]);
         v.extend(self.mark_specs());
-        v.extend([
-            ParamSpec::bool("emulsionDown", "Emulsion down", self.emulsion_down),
-            ParamSpec::bool("negative", "Negative", self.negative),
-        ]);
+        v.extend([ParamSpec::bool("emulsionDown", "Emulsion down", self.emulsion_down), ParamSpec::bool("negative", "Negative", self.negative)]);
         v
     }
 
@@ -438,12 +435,9 @@ impl OutputOptions {
         if let Some(names) = name_list(p, "spotChannels")? {
             self.spot_channels = names;
         }
-        for (key, field) in [
-            ("title", &mut self.title),
-            ("author", &mut self.author),
-            ("subject", &mut self.subject),
-            ("keywords", &mut self.keywords),
-        ] {
+        for (key, field) in
+            [("title", &mut self.title), ("author", &mut self.author), ("subject", &mut self.subject), ("keywords", &mut self.keywords)]
+        {
             if let Some(t) = p.str(key)? {
                 *field = t.to_string();
             }

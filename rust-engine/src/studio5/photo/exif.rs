@@ -60,7 +60,8 @@ fn read_tiff(b: &[u8], out: &mut Exif) -> Option<()> {
         b"MM" => false,
         _ => return None,
     };
-    let u16_at = |p: usize| b.get(p..p.checked_add(2)?).map(|v| if little { u16::from_le_bytes([v[0], v[1]]) } else { u16::from_be_bytes([v[0], v[1]]) });
+    let u16_at =
+        |p: usize| b.get(p..p.checked_add(2)?).map(|v| if little { u16::from_le_bytes([v[0], v[1]]) } else { u16::from_be_bytes([v[0], v[1]]) });
     let u32_at = |p: usize| {
         b.get(p..p.checked_add(4)?).map(|v| {
             let v = [v[0], v[1], v[2], v[3]];

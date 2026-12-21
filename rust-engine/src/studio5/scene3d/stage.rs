@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
 
-use crate::studio5::once::once;
 use super::brdf::{Lobes, MIN_ROUGHNESS, Reflection, Table, d_ggx, schlick_weight, v_smith};
 use super::bvh::{BoxTree, Bvh};
 use super::env::{EnvKind, EnvMap, EnvRotation, horizon_fade, maps};
@@ -14,6 +13,7 @@ use super::math::{Aabb, Mat3, Mat4, Ray, Vec2, Vec3, Vec4, mix, vec2, vec3};
 use super::mesh::Mesh;
 use super::scene::{Light, LightKind, NodeKind, Scene, tight_bounds};
 use super::texture::{Channel, HdrImage, MapSource, Sampler, Texture, UvTransform, hash_bytes};
+use crate::studio5::once::once;
 
 /// Textures from layers of the document, by layer id.
 pub type LayerTextures = BTreeMap<u32, Arc<Texture>>;
@@ -410,8 +410,12 @@ impl<'a> Stage<'a> {
             }
         }
         let g = &scene.ground;
-        let ground = (g.visible && (g.shadow > 0.0 || g.reflection > 0.0))
-            .then(|| GroundPlane { y: scene.ground_height(&bounds), shadow: g.shadow, reflection: g.reflection, roughness: g.roughness });
+        let ground = (g.visible && (g.shadow > 0.0 || g.reflection > 0.0)).then(|| GroundPlane {
+            y: scene.ground_height(&bounds),
+            shadow: g.shadow,
+            reflection: g.reflection,
+            roughness: g.roughness,
+        });
         Stage {
             insts,
             mats,
@@ -679,7 +683,9 @@ impl<'a> Stage<'a> {
         // Light that bounces between bright surfaces makes the occlusion weaker
         // (Jimenez et al. 2016).
         let base = s.r.base;
-        let bounce = |c: f32| if ao < 1.0 { (((ao * (2.0404 * c - 0.3324) + (0.6417 - 4.7951 * c)) * ao + (0.6903 + 2.7552 * c)) * ao).max(ao).min(1.0) } else { 1.0 };
+        let bounce = |c: f32| {
+            if ao < 1.0 { (((ao * (2.0404 * c - 0.3324) + (0.6417 - 4.7951 * c)) * ao + (0.6903 + 2.7552 * c)) * ao).max(ao).min(1.0) } else { 1.0 }
+        };
         let diffuse_ao = vec3(bounce(base.x), bounce(base.y), bounce(base.z));
         out += lobes.diffuse * e * diffuse_ao * (1.0 - s.transmission);
         out += lobes.spec_albedo * spec * (open * horizon_fade(r, s.ng));

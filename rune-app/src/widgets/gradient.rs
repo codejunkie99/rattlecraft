@@ -109,7 +109,11 @@ pub fn view(ui: &Ui, key: &str, g: &Gradient, method: GradientMethod, w: f32, se
         let on = selected == Some(i);
         let c = Rgba8::new(s.color[0], s.color[1], s.color[2], 255);
         bar = bar.child(
-            el().absolute(x.round(), BAR_H + 2.0).size(STOP[0], STOP[1]).radius(3.0).fill(color_of(c)).border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.text2 }),
+            el().absolute(x.round(), BAR_H + 2.0)
+                .size(STOP[0], STOP[1])
+                .radius(3.0)
+                .fill(color_of(c))
+                .border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.text2 }),
         );
     }
     let mut line = row().w(w).h(size::FIELD_H).gap(8.0).items_center();
@@ -120,31 +124,35 @@ pub fn view(ui: &Ui, key: &str, g: &Gradient, method: GradientMethod, w: f32, se
             let (a, b, d) = (g.clone(), g.clone(), g.clone());
             let (set_color, set_pos, set_delete) = (set.clone(), set.clone(), set);
             line = line
-                .child(ui.swatch(format!("{key}-color"), color_of(c), 24.0).role("button").help("Change the color of the stop").hit().on_press(move |st: &mut AppState| {
-                    let (g, set) = (a.clone(), set_color.clone());
-                    color_picker::pick(st, "Color of the stop", c, move |st, c, e| {
-                        let mut g = g.clone();
-                        if let Some(s) = g.colors.get_mut(i) {
-                            s.color = [c.r, c.g, c.b];
-                        }
-                        set(st, g, e);
-                    });
-                }))
+                .child(ui.swatch(format!("{key}-color"), color_of(c), 24.0).role("button").help("Change the color of the stop").hit().on_press(
+                    move |st: &mut AppState| {
+                        let (g, set) = (a.clone(), set_color.clone());
+                        color_picker::pick(st, "Color of the stop", c, move |st, c, e| {
+                            let mut g = g.clone();
+                            if let Some(s) = g.colors.get_mut(i) {
+                                s.color = [c.r, c.g, c.b];
+                            }
+                            set(st, g, e);
+                        });
+                    },
+                ))
                 .child(ui.num_field(&format!("{key}-pos"), "Position", Num::percent((s.pos * 100.0).round()), 120.0, move |st, v, e| {
                     let mut g = b.clone();
                     st.panels.properties.point = g.move_color(i, v / 100.0).or(Some(i));
                     set_pos(st, g, e);
                 }))
                 .child(ui.spacer())
-                .child(ui.icon_btn_sm(format!("{key}-delete"), &icons::TRASH, "Delete the stop", Look::enabled(g.colors.len() > 2)).on_press(move |st: &mut AppState| {
-                    let mut g = d.clone();
-                    if g.remove_color(i) {
-                        st.panels.properties.point = None;
-                        for e in [Edit::Begin, Edit::Change, Edit::End] {
-                            set_delete(st, g.clone(), e);
+                .child(ui.icon_btn_sm(format!("{key}-delete"), &icons::TRASH, "Delete the stop", Look::enabled(g.colors.len() > 2)).on_press(
+                    move |st: &mut AppState| {
+                        let mut g = d.clone();
+                        if g.remove_color(i) {
+                            st.panels.properties.point = None;
+                            for e in [Edit::Begin, Edit::Change, Edit::End] {
+                                set_delete(st, g.clone(), e);
+                            }
                         }
-                    }
-                }));
+                    },
+                ));
         }
         None => line = line.child(ui.hint("Press a stop to change its color, or the bar to add one.")),
     }

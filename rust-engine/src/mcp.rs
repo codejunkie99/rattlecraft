@@ -45,11 +45,7 @@ pub fn run_mcp_stdio(read_root: PathBuf, write_root: PathBuf) -> Result<(), Stri
 }
 
 /// As [`run_mcp_stdio`], with options.
-pub fn run_mcp_stdio_with(
-    read_root: PathBuf,
-    write_root: PathBuf,
-    options: ServerOptions,
-) -> Result<(), String> {
+pub fn run_mcp_stdio_with(read_root: PathBuf, write_root: PathBuf, options: ServerOptions) -> Result<(), String> {
     let policy = IoPolicy::confined(&read_root, &write_root)?;
     let mut session = StudioSession::new_showcase_doc();
     session.io = policy;

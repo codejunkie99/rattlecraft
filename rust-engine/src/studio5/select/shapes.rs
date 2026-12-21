@@ -248,10 +248,7 @@ mod tests {
     fn the_frame_follows_the_style_and_the_center() {
         let frame = |v: Value| Frame::from_params(&Params(&v), 200, 100);
         assert_eq!(frame(json!({})), Ok(Frame { x0: 0.0, y0: 0.0, x1: 100.0, y1: 50.0 }));
-        assert_eq!(
-            frame(json!({"x": 50, "y": 40, "w": 20, "h": 10, "fromCenter": true})),
-            Ok(Frame { x0: 40.0, y0: 35.0, x1: 60.0, y1: 45.0 })
-        );
+        assert_eq!(frame(json!({"x": 50, "y": 40, "w": 20, "h": 10, "fromCenter": true})), Ok(Frame { x0: 40.0, y0: 35.0, x1: 60.0, y1: 45.0 }));
         assert_eq!(
             frame(json!({"x": 10, "y": 10, "w": 90, "h": 40, "style": "fixedRatio", "ratioW": 3, "ratioH": 2})),
             Ok(Frame { x0: 10.0, y0: 10.0, x1: 70.0, y1: 50.0 })

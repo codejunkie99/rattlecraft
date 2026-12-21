@@ -52,15 +52,7 @@ pub fn view(ui: &Ui, r: Rect) -> El {
         .size(r.w - 1.0, COLORS_H)
         .child(chip(ui, "bg-color", "Background color", c(s2.background), [17.0, 19.0], Target::Background))
         .child(chip(ui, "fg-color", "Foreground color", c(s2.foreground), [6.0, 8.0], Target::Foreground));
-    col()
-        .w(r.w)
-        .h(r.h)
-        .justify_between()
-        .fill(t.chrome)
-        .border_sides([0.0, 1.0, 0.0, 0.0], t.line)
-        .hit()
-        .child(list)
-        .child(colors)
+    col().w(r.w).h(r.h).justify_between().fill(t.chrome).border_sides([0.0, 1.0, 0.0, 0.0], t.line).hit().child(list).child(colors)
 }
 
 fn chip(ui: &Ui, key: &str, name: &str, c: Color, at: [f32; 2], target: Target) -> El {
@@ -89,7 +81,13 @@ fn button(ui: &Ui, tool: Tool, on: bool, many: bool, open: bool, key: String, st
         .size(32.0, (step - 2.0).min(30.0))
         .radius(7.0)
         .center()
-        .fill(if on { t.selection } else if open { t.press } else { Color::TRANSPARENT })
+        .fill(if on {
+            t.selection
+        } else if open {
+            t.press
+        } else {
+            Color::TRANSPARENT
+        })
         .hover(if on { t.selection } else { t.hover })
         .hit()
         .on_press(move |st: &mut AppState| {
@@ -165,4 +163,3 @@ pub fn options(ui: &Ui, r: Rect) -> El {
     };
     row().w(r.w).h(r.h).px(12.0).items_center().fill(t.chrome).border_sides([0.0, 0.0, 1.0, 0.0], t.line).hit().child(content)
 }
-

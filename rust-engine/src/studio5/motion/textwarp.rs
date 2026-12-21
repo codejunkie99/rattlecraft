@@ -105,12 +105,9 @@ mod tests {
     #[test]
     fn the_curves_agree_with_the_text_tool() {
         let s = bars();
-        for (kind, base) in [
-            (WarpKind::Arc, TextWarp::Arc),
-            (WarpKind::Wave, TextWarp::Wave),
-            (WarpKind::Flag, TextWarp::Flag),
-            (WarpKind::Bulge, TextWarp::Bulge),
-        ] {
+        for (kind, base) in
+            [(WarpKind::Arc, TextWarp::Arc), (WarpKind::Wave, TextWarp::Wave), (WarpKind::Flag, TextWarp::Flag), (WarpKind::Bulge, TextWarp::Bulge)]
+        {
             let reference = apply_text_warp(&s, base, 60);
             let (own, dx, dy) = bend(&s, &Warp { kind, bend: 60.0, ..Default::default() });
             let mut compared = 0;

@@ -108,7 +108,12 @@ fn hdr_merge_finds_the_radiance_of_a_series() {
 #[test]
 fn the_ghost_removal_keeps_the_object_of_the_reference() {
     let shot = |k: f32, object: f64| {
-        Scene(9).surface(160, 120, |x, y| (x, y), move |x, y, v| if (x - object).abs() < 12.0 && (y - 60.0).abs() < 12.0 { (0.9 * k).min(1.0) } else { (v * 0.3 * k).min(1.0) })
+        Scene(9).surface(
+            160,
+            120,
+            |x, y| (x, y),
+            move |x, y, v| if (x - object).abs() < 12.0 && (y - 60.0).abs() < 12.0 { (0.9 * k).min(1.0) } else { (v * 0.3 * k).min(1.0) },
+        )
     };
     let images = || vec![shot(0.5, 40.0), shot(1.0, 70.0), shot(2.0, 110.0)];
     let at = |v: serde_json::Value, x: usize| {

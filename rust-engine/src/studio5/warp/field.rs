@@ -165,11 +165,8 @@ impl Field {
         for (k, d) in out.iter_mut().enumerate() {
             let x = first + k as i64;
             let cell = x.div_euclid(s) - 1;
-            let (i, w) = if cell >= 0 && cell + 4 <= nx {
-                (cell as usize, phases[x.rem_euclid(s) as usize])
-            } else {
-                stencil(x as f32 / s as f32, self.nx)
-            };
+            let (i, w) =
+                if cell >= 0 && cell + 4 <= nx { (cell as usize, phases[x.rem_euclid(s) as usize]) } else { stencil(x as f32 / s as f32, self.nx) };
             if let Some(c) = column.get(i.saturating_sub(lo)..).and_then(|c| c.first_chunk::<4>()) {
                 *d = std::array::from_fn(|a| w[0] * c[0][a] + w[1] * c[1][a] + w[2] * c[2][a] + w[3] * c[3][a]);
             }
@@ -249,11 +246,7 @@ impl Field {
             let k = 0.5 / h;
             let j = [(a[0] - b[0]) * k, (c[0] - d[0]) * k, (a[1] - b[1]) * k, (c[1] - d[1]) * k];
             let det = j[0] * j[3] - j[1] * j[2];
-            let mut t = if det.abs() > 1e-4 {
-                [(j[3] * e[0] - j[1] * e[1]) / det, (j[0] * e[1] - j[2] * e[0]) / det]
-            } else {
-                e
-            };
+            let mut t = if det.abs() > 1e-4 { [(j[3] * e[0] - j[1] * e[1]) / det, (j[0] * e[1] - j[2] * e[0]) / det] } else { e };
             let mut better = false;
             for _ in 0..6 {
                 let trial = [p[0] - t[0], p[1] - t[1]];

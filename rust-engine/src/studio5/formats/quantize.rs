@@ -303,7 +303,13 @@ mod tests {
         // Colors that force a palette without the flat color.
         s.set_pixel(0, 0, Rgba8::black());
         s.set_pixel(1, 0, Rgba8::white());
-        let q = map(&s.data.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect::<Vec<_>>(), 64, &[[0, 0, 0, 255], [255, 255, 255, 255]], Dither::Diffusion, 1.0);
+        let q = map(
+            &s.data.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect::<Vec<_>>(),
+            64,
+            &[[0, 0, 0, 255], [255, 255, 255, 255]],
+            Dither::Diffusion,
+            1.0,
+        );
         let mean = q.iter().map(|i| *i as f64 * 255.0).sum::<f64>() / q.len() as f64;
         assert!((mean - 100.0).abs() < 3.0, "{mean}");
     }

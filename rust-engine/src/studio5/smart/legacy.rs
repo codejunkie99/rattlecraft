@@ -107,10 +107,7 @@ fn corners(t: &TransformParams, w: u32, h: u32, x: f64, y: f64) -> Quad {
     let quad = rect_quad(0.0, 0.0, w, h).map(|[u, v]: Point| {
         let (ux, uy) = ((u - 0.5 - w / 2.0) * sx, (v - 0.5 - h / 2.0) * sy);
         let rx = ux + skew * uy;
-        [
-            rx * cos - uy * sin + w / 2.0 + 0.5 + finite(t.tx) + x,
-            rx * sin + uy * cos + h / 2.0 + 0.5 + finite(t.ty) + y,
-        ]
+        [rx * cos - uy * sin + w / 2.0 + 0.5 + finite(t.tx) + x, rx * sin + uy * cos + h / 2.0 + 0.5 + finite(t.ty) + y]
     });
     if check_quad(&quad).is_ok() { quad } else { plain }
 }

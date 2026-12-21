@@ -32,10 +32,8 @@ pub(crate) fn render(name: &str, body: &str, view: f32, size: f32, offset: Point
                     _ => Join::Miter,
                 },
             };
-            let pattern: Vec<f32> = attribute("stroke-dasharray")
-                .filter(|v| *v != "none")
-                .map(|v| Numbers::new(v).map(|n| n * scale).collect())
-                .unwrap_or_default();
+            let pattern: Vec<f32> =
+                attribute("stroke-dasharray").filter(|v| *v != "none").map(|v| Numbers::new(v).map(|n| n * scale).collect()).unwrap_or_default();
             let mut pieces = Vec::new();
             for line in &lines {
                 for part in dash(line, &pattern) {
@@ -104,7 +102,8 @@ fn elements(body: &str) -> Vec<Element<'_>> {
         while let Some(eq) = inside.find('=') {
             let key = inside[..eq].trim();
             let value = inside[eq + 1..].trim_start();
-            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\'')).unwrap_or_else(|| panic!("icon: the value of `{key}` has no quotes"));
+            let quote =
+                value.chars().next().filter(|c| matches!(c, '"' | '\'')).unwrap_or_else(|| panic!("icon: the value of `{key}` has no quotes"));
             let close = value[1..].find(quote).unwrap_or_else(|| panic!("icon: the value of `{key}` does not end"));
             attributes.push((key, &value[1..1 + close]));
             inside = value[close + 2..].trim_start();

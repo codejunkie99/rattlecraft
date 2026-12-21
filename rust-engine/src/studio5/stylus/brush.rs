@@ -282,11 +282,8 @@ impl Tip {
             }
             return Ok(Tip::Sampled(SampledTip { images: s.images.clone(), ranks }));
         }
-        let mut v = if same && !matches!(self, Tip::Sampled(_)) {
-            serde_json::to_value(self).map_err(|e| e.to_string())?
-        } else {
-            json!({"type": kind})
-        };
+        let mut v =
+            if same && !matches!(self, Tip::Sampled(_)) { serde_json::to_value(self).map_err(|e| e.to_string())? } else { json!({"type": kind}) };
         merge(&mut v, patch);
         serde_json::from_value(v).map_err(|e| format!("`tip`: {e}"))
     }
@@ -870,8 +867,17 @@ mod tests {
         b.name = "Pinsel ☂ 1".into();
         b.mode = PaintMode::Behind;
         b.shape = ShapeDynamics { enabled: true, size: Dynamic::pen(12.0), projection: true, ..ShapeDynamics::default() };
-        b.dual = DualBrush { enabled: true, tip: Tip::Sampled(SampledTip { images: vec![image()], ranks: vec![TipRank { count: 1, select: TipSelect::Angular }] }), ..DualBrush::default() };
-        b.texture = Texture { enabled: true, pattern: Some(Arc::new(Pattern::new("P", 2, 2, vec![0, 255, 80, 90]).unwrap())), mode: TextureMode::LinearHeight, ..Texture::default() };
+        b.dual = DualBrush {
+            enabled: true,
+            tip: Tip::Sampled(SampledTip { images: vec![image()], ranks: vec![TipRank { count: 1, select: TipSelect::Angular }] }),
+            ..DualBrush::default()
+        };
+        b.texture = Texture {
+            enabled: true,
+            pattern: Some(Arc::new(Pattern::new("P", 2, 2, vec![0, 255, 80, 90]).unwrap())),
+            mode: TextureMode::LinearHeight,
+            ..Texture::default()
+        };
         let text = serde_json::to_string(&b).unwrap();
         let back: Brush = serde_json::from_str(&text).unwrap();
         assert_eq!(back, b);
@@ -887,8 +893,14 @@ mod tests {
 
     #[test]
     fn a_patch_changes_only_its_values() {
-        let base = Brush { tip: Tip::Sampled(SampledTip { images: vec![image()], ranks: vec![] }), scatter: Scatter { amount: 30.0, ..Scatter::default() }, ..Brush::default() };
-        let b = base.patched(&json!({"size": 80, "scatter": {"count": 3}, "mode": "multiply", "transfer": {"flow": {"control": "penPressure"}}})).unwrap();
+        let base = Brush {
+            tip: Tip::Sampled(SampledTip { images: vec![image()], ranks: vec![] }),
+            scatter: Scatter { amount: 30.0, ..Scatter::default() },
+            ..Brush::default()
+        };
+        let b = base
+            .patched(&json!({"size": 80, "scatter": {"count": 3}, "mode": "multiply", "transfer": {"flow": {"control": "penPressure"}}}))
+            .unwrap();
         assert_eq!((b.size, b.scatter.count, b.scatter.amount, b.scatter.enabled), (80.0, 3, 30.0, true));
         assert_eq!(b.transfer.flow.control, Control::PenPressure);
         assert!(b.transfer.enabled && !b.shape.enabled);

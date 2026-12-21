@@ -1,6 +1,6 @@
 //! Texture filters: Craquelure to Texturizer.
 
-use super::buf::{Img, Plane, contrast, lum, luma, blur, mix, mix3, rgb, shrink, smoothstep};
+use super::buf::{Img, Plane, blur, contrast, lum, luma, mix, mix3, rgb, shrink, smoothstep};
 use super::cells::Cells;
 use super::noise::{covered, fbm, normal, rnd, simplex, smooth_noise, strokes, uniform};
 use super::relief::{light, shade, texture};
@@ -137,7 +137,10 @@ fn grain(s: &Img, v: &Values, cx: &FilterContext) -> Out {
                 let l = lum(p);
                 let dark = covered(u, (1.0 - l) * k * 0.55, 0.03);
                 let pale = covered(1.0 - u, l * k * 0.55, 0.03);
-                bent(rgb(p, |c| { let c = c * (1.0 - 0.85 * dark); c + (1.0 - c) * pale * 0.85 }))
+                bent(rgb(p, |c| {
+                    let c = c * (1.0 - 0.85 * dark);
+                    c + (1.0 - c) * pale * 0.85
+                }))
             })
         }
     })

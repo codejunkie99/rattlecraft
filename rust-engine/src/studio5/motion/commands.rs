@@ -70,9 +70,13 @@ fn index(p: Params, a: &FrameAnimation) -> Result<usize, String> {
 
 fn frames_reply(session: &StudioSession) -> Value {
     match &session.v5.motion.timeline {
-        Timeline::Frames(a) => json!({"ok": true, "type": "frames", "frames": a.frames.len(), "active": a.active, "duration": to_seconds(a.duration()), "plays": a.plays}),
-        Timeline::Video(v) => json!({"ok": true, "type": "video", "frames": v.frame_count(), "duration": to_seconds(v.duration), "time": to_seconds(v.current),
-            "frame": v.rate.frame_at(v.current), "timecode": v.timecode(v.current), "fps": v.rate.fps(), "rate": [v.rate.num(), v.rate.den()]}),
+        Timeline::Frames(a) => {
+            json!({"ok": true, "type": "frames", "frames": a.frames.len(), "active": a.active, "duration": to_seconds(a.duration()), "plays": a.plays})
+        }
+        Timeline::Video(v) => {
+            json!({"ok": true, "type": "video", "frames": v.frame_count(), "duration": to_seconds(v.duration), "time": to_seconds(v.current),
+            "frame": v.rate.frame_at(v.current), "timecode": v.timecode(v.current), "fps": v.rate.fps(), "rate": [v.rate.num(), v.rate.den()]})
+        }
         Timeline::None => json!({"ok": true, "type": "none", "frames": 0}),
     }
 }
@@ -92,11 +96,18 @@ fn change_frames(session: &mut StudioSession, label: &str, start: bool, f: impl 
 fn clip_reply(session: &StudioSession, id: u32) -> Reply {
     let v = session.v5.motion.video()?;
     let c = v.clip(id);
-    Ok(json!({"layer": id, "start": to_seconds(c.start), "end": to_seconds(c.end()), "duration": to_seconds(c.duration), "offset": to_seconds(c.offset),
-        "speed": c.speed as f64 / 100.0, "timelineDuration": to_seconds(v.duration)}))
+    Ok(
+        json!({"layer": id, "start": to_seconds(c.start), "end": to_seconds(c.end()), "duration": to_seconds(c.duration), "offset": to_seconds(c.offset),
+        "speed": c.speed as f64 / 100.0, "timelineDuration": to_seconds(v.duration)}),
+    )
 }
 
-fn write_file(session: &mut StudioSession, p: Params, name: &str, make: impl FnOnce(&StudioSession, &State, Params) -> Result<(Vec<u8>, usize), String>) -> Reply {
+fn write_file(
+    session: &mut StudioSession,
+    p: Params,
+    name: &str,
+    make: impl FnOnce(&StudioSession, &State, Params) -> Result<(Vec<u8>, usize), String>,
+) -> Reply {
     let state = session.v5.motion.synced(session);
     let path = session.output_path(p.0, name);
     session.io.resolve_write(&path)?;
@@ -240,7 +251,11 @@ fn set_transition(v: &mut VideoTimeline, p: Params, id: u32) -> Result<(), Strin
         let color = p.color("color", Rgba8::black())?;
         Some(Transition { kind, duration, color: [color.r, color.g, color.b] })
     };
-    if at_start { c.intro = transition } else { c.outro = transition }
+    if at_start {
+        c.intro = transition
+    } else {
+        c.outro = transition
+    }
     video::set_clip(v, id, c)
 }
 
@@ -296,8 +311,10 @@ pub fn items(session: &StudioSession) -> Vec<Value> {
                 for (prop, track) in &c.tracks {
                     for (i, k) in track.keys().iter().enumerate() {
                         let t = c.timeline_time(k.time);
-                        out.push(json!({"type": "keyframe", "layer": l.id, "property": prop.name(), "index": i, "time": s(t), "frame": v.rate.frame_at(t),
-                            "value": value_json(&k.value), "interp": k.interp.to_json()}));
+                        out.push(
+                            json!({"type": "keyframe", "layer": l.id, "property": prop.name(), "index": i, "time": s(t), "frame": v.rate.frame_at(t),
+                            "value": value_json(&k.value), "interp": k.interp.to_json()}),
+                        );
                     }
                 }
             }
@@ -415,9 +432,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
         return Err("`delay` must be between 0 and 3600 seconds".into());
     }
     match id {
-        "timeline.createFrames" => change_frames(session, "Create Frame Animation", false, |s, doc| {
-            frames::create(s, doc, delay.unwrap_or(from_seconds(DEFAULT_DELAY)?))
-        }),
+        "timeline.createFrames" => {
+            change_frames(session, "Create Frame Animation", false, |s, doc| frames::create(s, doc, delay.unwrap_or(from_seconds(DEFAULT_DELAY)?)))
+        }
         "timeline.addFrame" => change_frames(session, "New Frame", true, |s, _| {
             let last = s.frames()?.frames.len() - 1;
             let source = s.frames()?.active;
@@ -580,7 +597,8 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
             edit(session, "Timeline Settings", |s, _| {
                 let v = s.video_mut()?;
                 v.rate = rate.unwrap_or(v.rate);
-                v.drop_frame = p.bool("dropFrame", if rate.is_some() { v.rate.supports_drop_frame() } else { v.drop_frame })? && v.rate.supports_drop_frame();
+                v.drop_frame =
+                    p.bool("dropFrame", if rate.is_some() { v.rate.supports_drop_frame() } else { v.drop_frame })? && v.rate.supports_drop_frame();
                 v.subpixel = p.bool("subpixel", v.subpixel)?;
                 if let Some(d) = duration {
                     if d <= 0 {
@@ -674,7 +692,8 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
                 let v = s.video_mut()?;
                 let t = position(p, v)?;
                 let half = v.rate.frame_start(1) / 2;
-                let (time, near) = if prop == Prop::GlobalLight { (t, half) } else { (v.clip(id).source_time(t), half * v.clip(id).speed as i64 / 10_000 + 1) };
+                let (time, near) =
+                    if prop == Prop::GlobalLight { (t, half) } else { (v.clip(id).source_time(t), half * v.clip(id).speed as i64 / 10_000 + 1) };
                 let missing = "There is no keyframe at this time";
                 let track = if prop == Prop::GlobalLight { &mut v.light } else { v.clip_mut(id).tracks.get_mut(&prop).ok_or(missing)? };
                 if all {
@@ -767,7 +786,11 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
         "timeline.createGroup" => {
             let mut layers = Vec::new();
             for v in p.array("layers")?.ok_or("Missing `layers`: a list of layer ids in the order of time")? {
-                let id = v.as_u64().map(|n| n as u32).filter(|n| session.doc.layers.iter().any(|l| l.id == *n)).ok_or("`layers` must have ids of layers")?;
+                let id = v
+                    .as_u64()
+                    .map(|n| n as u32)
+                    .filter(|n| session.doc.layers.iter().any(|l| l.id == *n))
+                    .ok_or("`layers` must have ids of layers")?;
                 if !layers.contains(&id) {
                     layers.push(id);
                 }
@@ -827,7 +850,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
                 c.mute = p.bool("mute", c.mute)?;
                 Ok(c.clone())
             })?;
-            Ok(json!({"id": c.id, "start": to_seconds(c.start), "duration": to_seconds(c.duration), "gain": c.gain_db, "pan": c.pan * 100.0, "mute": c.mute}))
+            Ok(
+                json!({"id": c.id, "start": to_seconds(c.start), "duration": to_seconds(c.duration), "gain": c.gain_db, "pan": c.pan * 100.0, "mute": c.mute}),
+            )
         }
         "timeline.waveform" => {
             let motion = &session.v5.motion;
@@ -837,7 +862,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
             let columns = p.u32("columns", 1000, 1..=16_384)? as usize;
             let w = audio::waveform(s, 0, s.frames(), columns);
             let part = |i: usize| w.iter().map(|c| c[i]).collect::<Vec<f32>>();
-            Ok(json!({"id": n, "sampleRate": s.rate, "channels": s.channels, "duration": to_seconds(s.duration()), "min": part(0), "max": part(1), "rms": part(2)}))
+            Ok(
+                json!({"id": n, "sampleRate": s.rate, "channels": s.channels, "duration": to_seconds(s.duration()), "min": part(0), "max": part(1), "rms": part(2)}),
+            )
         }
         "timeline.list" => {
             let mut v = frames_reply(session);

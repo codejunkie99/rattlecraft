@@ -238,9 +238,7 @@ enum Token {
 }
 
 /// Two characters come first, so that `<=` is not `<` and `=`.
-const SIGNS: &[&str] = &[
-    "||", "&&", "==", "!=", "<>", "<=", ">=", "<", ">", "=", "!", "+", "-", "*", "/", "%", "(", ")", ",", "?", ":", "{", "}",
-];
+const SIGNS: &[&str] = &["||", "&&", "==", "!=", "<>", "<=", ">=", "<", ">", "=", "!", "+", "-", "*", "/", "%", "(", ")", ",", "?", ":", "{", "}"];
 
 struct Parser<'a> {
     chars: Vec<char>,
@@ -799,9 +797,8 @@ enum Format {
 
 impl Format {
     fn parse(s: &str) -> Result<Self, String> {
-        let bad = || {
-            format!("Unknown format `{}`. Use 03 (digits), .2 (decimals), upper, lower, slug, a or A", s.chars().take(20).collect::<String>())
-        };
+        let bad =
+            || format!("Unknown format `{}`. Use 03 (digits), .2 (decimals), upper, lower, slug, a or A", s.chars().take(20).collect::<String>());
         Ok(match s {
             "" => Self::Plain,
             "upper" => Self::Upper,

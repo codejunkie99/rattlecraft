@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::formats_pro::GradientPreset;
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::{FillSpec, Layer};
 use crate::rt_core::raster::Surface;
-use crate::formats_pro::GradientPreset;
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, GradientFill, GradientStop, GradientStyle};
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
@@ -418,9 +418,14 @@ impl LiveGradient {
         let mut params = params.as_object().cloned().unwrap_or_default();
         params.insert("points".into(), json!([[from.0, from.1], [to.0, to.1]]));
         if v.choice("type") == 0 {
-            let hex = |c: Rgb| { let b = c.map(to_byte); json!([b[0], b[1], b[2]]) };
-            let stops: Vec<Value> = gradient.ramp.colors.iter().map(|s| json!({"pos": s.pos, "color": hex(s.value), "midpoint": s.midpoint})).collect();
-            let opacities: Vec<Value> = gradient.ramp.opacities.iter().map(|s| json!({"pos": s.pos, "opacity": s.value * 100.0, "midpoint": s.midpoint})).collect();
+            let hex = |c: Rgb| {
+                let b = c.map(to_byte);
+                json!([b[0], b[1], b[2]])
+            };
+            let stops: Vec<Value> =
+                gradient.ramp.colors.iter().map(|s| json!({"pos": s.pos, "color": hex(s.value), "midpoint": s.midpoint})).collect();
+            let opacities: Vec<Value> =
+                gradient.ramp.opacities.iter().map(|s| json!({"pos": s.pos, "opacity": s.value * 100.0, "midpoint": s.midpoint})).collect();
             params.insert("stops".into(), json!(stops));
             params.insert("opacityStops".into(), json!(opacities));
             params.remove("preset");
@@ -513,7 +518,11 @@ mod tests {
 
     fn ramp(method: Method, mid: f32) -> Ramp {
         let c = |pos, value, midpoint| Stop { pos, value, midpoint };
-        Ramp { colors: vec![c(0.0, [1.0, 0.0, 0.0], mid), c(1.0, [0.0, 0.0, 1.0], 0.5)], opacities: vec![Stop { pos: 0.0, value: 1.0, midpoint: 0.5 }], method }
+        Ramp {
+            colors: vec![c(0.0, [1.0, 0.0, 0.0], mid), c(1.0, [0.0, 0.0, 1.0], 0.5)],
+            opacities: vec![Stop { pos: 0.0, value: 1.0, midpoint: 0.5 }],
+            method,
+        }
     }
 
     #[test]

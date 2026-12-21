@@ -58,7 +58,14 @@ fn blur(px: &[Px], weight: impl Fn(usize) -> f32 + Sync, w: usize, sigma: f32) -
         return masked_blur(px, weight, w, sigma);
     }
     let radii = box_radii(sigma);
-    let data: Vec<Px> = px.par_iter().enumerate().map(|(i, p)| { let m = weight(i); [p[0] * m, p[1] * m, p[2] * m, m] }).collect();
+    let data: Vec<Px> = px
+        .par_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let m = weight(i);
+            [p[0] * m, p[1] * m, p[2] * m, m]
+        })
+        .collect();
     let mut out = both_ways(data, w, |line: &mut [Px]| {
         let n = line.len();
         let mut sum = vec![[0.0f64; 4]; n + 1];
@@ -95,7 +102,13 @@ fn smooth(px: &[Px], weight: impl Fn(usize) -> f32 + Sync, w: usize, sigma: f32,
     let base: Vec<Px> = mean.par_iter().zip(&keep).map(|(m, k)| [m[0] * (1.0 - k), m[1] * (1.0 - k), m[2] * (1.0 - k), 1.0]).collect();
     let gain: Vec<Px> = keep.par_iter().map(|k| [*k, 0.0, 0.0, 1.0]).collect();
     let (base, gain) = (blur(&base, &weight, w, sigma), blur(&gain, &weight, w, sigma));
-    px.par_iter().enumerate().map(|(i, p)| { let (b, k) = (base[i], gain[i][0]); [b[0] + k * p[0], b[1] + k * p[1], b[2] + k * p[2], p[3]] }).collect()
+    px.par_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let (b, k) = (base[i], gain[i][0]);
+            [b[0] + k * p[0], b[1] + k * p[1], b[2] + k * p[2], p[3]]
+        })
+        .collect()
 }
 
 /// The median of each channel in a square window with the radius `r`. Transparent pixels do
@@ -189,7 +202,8 @@ fn dark_detail(v: &[f32], w: usize, r: usize) -> Vec<f32> {
 /// Horizontal parts of an area, so that large layers do not need much memory.
 fn bands(area: Bounds) -> impl Iterator<Item = Bounds> {
     const ROWS: i32 = 1024;
-    (0..area.h().div_ceil(ROWS as usize) as i32).map(move |i| Bounds::new(area.x0, area.y0 + i * ROWS, area.x1, (area.y0 + (i + 1) * ROWS).min(area.y1)))
+    (0..area.h().div_ceil(ROWS as usize) as i32)
+        .map(move |i| Bounds::new(area.x0, area.y0 + i * ROWS, area.x1, (area.y0 + (i + 1) * ROWS).min(area.y1)))
 }
 
 // ---- New layers ----
@@ -255,22 +269,24 @@ pub fn frequency_separation(session: &mut StudioSession, params: &Value) -> Resu
         let (px, soft) = (crop(&px, win, band, CLEAR), crop(&soft, win, band, CLEAR));
         let (at, row) = ((band.y0 - b.y0) as usize * b.w() * 4, b.w() * 4);
         let size = band.area() * 4;
-        low.pixels.data[at..at + size].par_chunks_mut(row).zip(high.pixels.data[at..at + size].par_chunks_mut(row)).enumerate().for_each(|(j, (low, high))| {
-            for i in 0..b.w() {
-                let (p, s) = (px[j * b.w() + i], soft[j * b.w() + i]);
-                let a = to_byte(p[3]);
-                if a == 0 {
-                    continue;
+        low.pixels.data[at..at + size].par_chunks_mut(row).zip(high.pixels.data[at..at + size].par_chunks_mut(row)).enumerate().for_each(
+            |(j, (low, high))| {
+                for i in 0..b.w() {
+                    let (p, s) = (px[j * b.w() + i], soft[j * b.w() + i]);
+                    let a = to_byte(p[3]);
+                    if a == 0 {
+                        continue;
+                    }
+                    for c in 0..3 {
+                        let (l, h) = split(to_byte(p[c]), to_byte(s[c]));
+                        low[i * 4 + c] = l;
+                        high[i * 4 + c] = h;
+                    }
+                    low[i * 4 + 3] = a;
+                    high[i * 4 + 3] = a;
                 }
-                for c in 0..3 {
-                    let (l, h) = split(to_byte(p[c]), to_byte(s[c]));
-                    low[i * 4 + c] = l;
-                    high[i * 4 + c] = h;
-                }
-                low[i * 4 + 3] = a;
-                high[i * 4 + 3] = a;
-            }
-        });
+            },
+        );
     }
     session.push_history("Frequency Separation");
     let low = insert_above(session, i, low);
@@ -311,7 +327,11 @@ pub fn dodge_burn_layers(session: &mut StudioSession, params: &Value) -> Result<
     } else {
         let s = v.int("strength") as i16;
         let curve = |name: &[u8], midtones: i16| {
-            let mut l = Layer::new_adjustment(0, name, AdjustmentParams::Curves { shadows: midtones / 3, midtones, highlights: midtones / 3, black_pt: 0, white_pt: 255 });
+            let mut l = Layer::new_adjustment(
+                0,
+                name,
+                AdjustmentParams::Curves { shadows: midtones / 3, midtones, highlights: midtones / 3, black_pt: 0, white_pt: 255 },
+            );
             l.has_mask = true;
             l.flags.mask_enabled = true;
             l.mask = Mask8::new(w, h, 0);
@@ -510,7 +530,15 @@ pub fn remove_line(session: &mut StudioSession, params: &Value) -> Result<Value,
     let (o, seed, from) = (options(&v), v.int("seed") as u32, SampleFrom::from_index(v.choice("sample")));
     let (mut target, (area, cover, healed, parts)) = with_target(session, Plane::Pixels, |session, target| {
         let r = half.ceil() as i32 + 1;
-        let box_of = |a: &Sample, b: &Sample| Bounds::new(a.x.min(b.x).floor() as i32 - r, a.y.min(b.y).floor() as i32 - r, a.x.max(b.x).ceil() as i32 + r, a.y.max(b.y).ceil() as i32 + r).intersect(target.canvas);
+        let box_of = |a: &Sample, b: &Sample| {
+            Bounds::new(
+                a.x.min(b.x).floor() as i32 - r,
+                a.y.min(b.y).floor() as i32 - r,
+                a.x.max(b.x).ceil() as i32 + r,
+                a.y.max(b.y).ceil() as i32 + r,
+            )
+            .intersect(target.canvas)
+        };
         let area = points.windows(2).fold(Bounds::EMPTY, |b, p| b.union(box_of(&p[0], &p[1])));
         check_size(area)?;
         if area.is_empty() {
@@ -607,7 +635,15 @@ pub fn whiten(session: &mut StudioSession, params: &Value) -> Result<Value, Stri
         let px: Vec<Px> = crop(&cover, area, wide, 0.0).into_iter().map(|c| [c, 0.0, 0.0, 1.0]).collect();
         Ok((wide, blur(&px, |_| 1.0, wide.w(), feather).into_iter().map(|p| p[0]).collect()))
     })?;
-    let new: Vec<Px> = target.before.read(area).into_par_iter().map(|p| { let c = whiten_color(rgb(p), eyes, amount, brightness); [c[0], c[1], c[2], p[3]] }).collect();
+    let new: Vec<Px> = target
+        .before
+        .read(area)
+        .into_par_iter()
+        .map(|p| {
+            let c = whiten_color(rgb(p), eyes, amount, brightness);
+            [c[0], c[1], c[2], p[3]]
+        })
+        .collect();
     let (before, w, selection) = (target.before.clone(), area.w(), target.selection().cloned());
     let done = target.render(session, area, &|y, x0, out| {
         before.read_row(y, x0, out);
@@ -626,10 +662,7 @@ pub fn whiten(session: &mut StudioSession, params: &Value) -> Result<Value, Stri
 }
 
 pub const MOVE_SPECS: &[ParamSpec] = specs![
-    [
-        ParamSpec::choice("mode", "Mode", &["move", "extend"], 0),
-        ParamSpec::int("seed", "Random Seed", Unit::None, 0, 1_000_000, 1),
-    ],
+    [ParamSpec::choice("mode", "Mode", &["move", "extend"], 0), ParamSpec::int("seed", "Random Seed", Unit::None, 0, 1_000_000, 1),],
     DIFFUSION,
     [ParamSpec::choice("sample", "Sample", SAMPLE_NAMES, 0)]
 ];

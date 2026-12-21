@@ -22,12 +22,12 @@ use super::legacy::{self, LegacyFilter};
 use super::render::embed;
 use super::resample::{Raster, float as float_pixels};
 use crate::io_policy::IoPolicy;
+use crate::rt_core::color::BitDepth;
 use crate::rt_core::color::{BlendMode, Rgba8, blend_rgb, coord_hash_u8};
 use crate::rt_core::doc::Layer;
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{StudioSession, command_catalog};
-use crate::rt_core::color::BitDepth;
 use crate::studio5::adjust::PixelAdjustment;
 use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::edit::mix;
@@ -219,7 +219,13 @@ impl SmartFilter {
                     }
                     MapRequest::Layer(_) | MapRequest::LayerMask | MapRequest::AlphaChannel(_) => self.second_image(stage.area),
                 };
-                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, map: map.as_deref(), ..Default::default() };
+                let ctx = FilterContext {
+                    foreground: self.foreground,
+                    background: self.background,
+                    seed: self.seed,
+                    map: map.as_deref(),
+                    ..Default::default()
+                };
                 (spec.run)(input, &values, &ctx)?
             }
             Some(Code::Legacy(f)) => f.run(input, &self.values)?,

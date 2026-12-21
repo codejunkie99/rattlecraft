@@ -16,13 +16,17 @@ use crate::session::StudioSession;
 use crate::studio5::params::Params;
 
 /// The keys that select the layer or the behaviour of a command. They are not adjustment values.
-const COMMON: [&str; 14] = [
-    "id", "params", "history", "direct", "name", "clip", "preset", "auto", "clipShadows", "clipHighlights", "snapMidtones", "path", "type", "seed",
-];
+const COMMON: [&str; 14] =
+    ["id", "params", "history", "direct", "name", "clip", "preset", "auto", "clipShadows", "clipHighlights", "snapMidtones", "path", "type", "seed"];
 
 /// Reads the parameters of an adjustment: a preset or an automatic setting first, and then the
 /// single values. Returns the keys that nothing used.
-pub fn read_model(session: &StudioSession, base: Adjustment, p: &Value, image: impl FnOnce() -> Histogram) -> Result<(Adjustment, Vec<String>), String> {
+pub fn read_model(
+    session: &StudioSession,
+    base: Adjustment,
+    p: &Value,
+    image: impl FnOnce() -> Histogram,
+) -> Result<(Adjustment, Vec<String>), String> {
     let mut a = base;
     let params = Params(p);
     let mut start = false;
@@ -222,7 +226,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: &Value) -> Result<Valu
             let model = session.v5.adjust.model(&session.doc.layers[i]);
             v["model"] = match (&*model, params.bool("table", false)?) {
                 // A lookup table is large, so the result contains it only on request.
-                (Adjustment::ColorLookup(l), false) if l.table.is_some() => json!({"type": model.key(), "file": l.file, "dither": l.dither, "table": format!("{:?}", l.table)}),
+                (Adjustment::ColorLookup(l), false) if l.table.is_some() => {
+                    json!({"type": model.key(), "file": l.file, "dither": l.dither, "table": format!("{:?}", l.table)})
+                }
                 _ => model.to_json(),
             };
             v["specs"] = fields::specs(model.key()).iter().map(|s| json!({"key": s.key, "schema": s.json_schema()})).collect();
@@ -287,7 +293,8 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: &Value) -> Result<Valu
             let [luminosity, red, green, blue] = h.counts.map(|c| c.to_vec());
             let mut v = json!({"ok": true, "pixels": h.total, "luminosity": luminosity, "red": red, "green": green, "blue": blue});
             if let Adjustment::Curves(c) = &*session.v5.adjust.model(&session.doc.layers[i]) {
-                v["curves"] = c.channels.iter().map(|q| json!(q.sample(c.interpolation).iter().map(|y| y.round() as u8).collect::<Vec<_>>())).collect();
+                v["curves"] =
+                    c.channels.iter().map(|q| json!(q.sample(c.interpolation).iter().map(|y| y.round() as u8).collect::<Vec<_>>())).collect();
             }
             Ok(v)
         }

@@ -231,7 +231,9 @@ fn prepare(meta: &mut Meta, w: u32, h: u32, upright: bool) {
         if let Some(text) = meta.xmp.as_ref().and_then(|x| String::from_utf8(x.clone()).ok()) {
             let mut text = text;
             for n in 2..=8 {
-                text = text.replace(&format!("tiff:Orientation=\"{n}\""), "tiff:Orientation=\"1\"").replace(&format!("<tiff:Orientation>{n}<"), "<tiff:Orientation>1<");
+                text = text
+                    .replace(&format!("tiff:Orientation=\"{n}\""), "tiff:Orientation=\"1\"")
+                    .replace(&format!("<tiff:Orientation>{n}<"), "<tiff:Orientation>1<");
             }
             meta.xmp = Some(text.into_bytes());
         }
@@ -277,7 +279,8 @@ pub fn carry(source: &[u8], out: Vec<u8>, ext: &str, w: u32, h: u32, upright: bo
                 segment(0xed, &[], d);
             }
             // The JFIF segment stays the first one.
-            let at = if out.get(2..4) == Some(&[0xff, 0xe0]) { out.get(4..6).map_or(2, |l| 4 + u16::from_be_bytes([l[0], l[1]]) as usize) } else { 2 };
+            let at =
+                if out.get(2..4) == Some(&[0xff, 0xe0]) { out.get(4..6).map_or(2, |l| 4 + u16::from_be_bytes([l[0], l[1]]) as usize) } else { 2 };
             let mut out = out;
             if at <= out.len() {
                 out.splice(at..at, add);

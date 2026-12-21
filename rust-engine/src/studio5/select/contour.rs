@@ -139,7 +139,11 @@ impl Trace<'_> {
                 (false, false) => (dir + 1) % 4,
                 // Two selected pixels touch at a corner. The mean value tells whether they connect.
                 (true, false) => {
-                    if corner.iter().map(|&v| v as u32).sum::<u32>() > 510 { (dir + 3) % 4 } else { (dir + 1) % 4 }
+                    if corner.iter().map(|&v| v as u32).sum::<u32>() > 510 {
+                        (dir + 3) % 4
+                    } else {
+                        (dir + 1) % 4
+                    }
                 }
             };
             if next != dir && (self.pixel_edges || corner.iter().all(|&v| v == 0 || v == 255)) {

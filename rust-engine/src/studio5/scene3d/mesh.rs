@@ -8,9 +8,9 @@ use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 
-use crate::studio5::once::once;
 use super::bvh::Bvh;
 use super::math::{Aabb, Mat4, Vec2, Vec3, Vec4};
+use crate::studio5::once::once;
 
 /// Limits for one mesh and for the complete scene. A file cannot ask for more memory.
 pub const MAX_VERTICES: usize = 12_000_000;
@@ -120,7 +120,12 @@ impl Mesh {
         if self.normals.len() != n {
             return Err("The mesh has a wrong number of normals".into());
         }
-        for (len, what) in [(self.uvs.len(), "UV coordinates"), (self.uvs1.len(), "second UV coordinates"), (self.colors.len(), "colors"), (self.tangents.len(), "tangents")] {
+        for (len, what) in [
+            (self.uvs.len(), "UV coordinates"),
+            (self.uvs1.len(), "second UV coordinates"),
+            (self.colors.len(), "colors"),
+            (self.tangents.len(), "tangents"),
+        ] {
             if len != 0 && len != n {
                 return Err(format!("The mesh has a wrong number of {what}"));
             }
@@ -169,7 +174,13 @@ impl Mesh {
             .map(|t| {
                 let [a, b, c] = t.map(|i| self.uvs[i as usize]);
                 let r = (b - a).cross(c - a);
-                if r > 0.0 { 1 } else if r < 0.0 { 2 } else { 0 }
+                if r > 0.0 {
+                    1
+                } else if r < 0.0 {
+                    2
+                } else {
+                    0
+                }
             })
             .collect();
         for (t, &s) in self.triangles.iter().zip(&sign) {
@@ -248,7 +259,11 @@ impl Mesh {
         f.slots = self.slots.iter().map(|s| s.name.clone()).collect();
         for (s, slot) in self.slots.iter().enumerate() {
             for t in &self.triangles[slot.start as usize..(slot.start + slot.count) as usize] {
-                f.corners.extend(t.iter().map(|&i| Corner { pos: ids[i as usize], uv: if self.uvs.is_empty() { NO_INDEX } else { i }, normal: NO_INDEX }));
+                f.corners.extend(t.iter().map(|&i| Corner {
+                    pos: ids[i as usize],
+                    uv: if self.uvs.is_empty() { NO_INDEX } else { i },
+                    normal: NO_INDEX,
+                }));
                 f.tri_slot.push(s as u32);
                 f.tri_smooth.push(SMOOTH_BY_ANGLE);
             }
@@ -531,7 +546,8 @@ mod tests {
     fn tangents_follow_the_u_direction_also_on_mirrored_areas() {
         let mut m = Mesh::new("quads");
         // Two quads with a common edge at x = 0. The left quad has mirrored UV coordinates.
-        m.positions = vec![vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 0.0)];
+        m.positions =
+            vec![vec3(-1.0, 0.0, 0.0), vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(-1.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 1.0, 0.0)];
         m.normals = vec![Vec3::Z; 6];
         m.uvs = vec![vec2(1.0, 1.0), vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0), vec2(1.0, 0.0)];
         m.triangles = vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];

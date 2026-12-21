@@ -11,9 +11,7 @@ use rattlecraft_engine::rt_core::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
 use serde_json::{Value, json};
 
-use super::args::{
-    Args, CliResult, FAILED, INPUT, Known, OUTPUT, ROOTS, SERVER, error, print, usage,
-};
+use super::args::{Args, CliResult, FAILED, INPUT, Known, OUTPUT, ROOTS, SERVER, error, print, usage};
 use super::window::Window;
 use super::{batch, chain, control, help};
 
@@ -67,52 +65,20 @@ pub fn run(arguments: &[String]) -> CliResult {
             ],
             batch::run,
         ),
-        "commands" => (
-            &[&[("json", false), ("menu", true), ("search", true)]],
-            commands,
-        ),
+        "commands" => (&[&[("json", false), ("menu", true), ("search", true)]], commands),
         "formats" => (&[&[("json", false)]], list_formats),
-        "render" => (
-            &[
-                &[
-                    ("out", true),
-                    ("max-size", true),
-                    ("region", true),
-                    ("background", true),
-                ],
-                ROOTS,
-            ],
-            render,
-        ),
+        "render" => (&[&[("out", true), ("max-size", true), ("region", true), ("background", true)], ROOTS], render),
         "demo" => (&[SAVE, ROOTS], demo),
         "control" => (&[SERVER, ROOTS], control::run),
-        "mcp" => (
-            &[
-                SERVER,
-                &[
-                    ("headless", false),
-                    ("window", true),
-                    ("window-timeout", true),
-                ],
-                ROOTS,
-            ],
-            server,
-        ),
+        "mcp" => (&[SERVER, &[("headless", false), ("window", true), ("window-timeout", true)], ROOTS], server),
         other => return Err(unknown(other)),
     };
-    let args = Args::parse(rest, known).map_err(|e| {
-        usage(format!(
-            "{}. See `rattlecraft-cli {name} --help`",
-            e.message
-        ))
-    })?;
+    let args = Args::parse(rest, known).map_err(|e| usage(format!("{}. See `rattlecraft-cli {name} --help`", e.message)))?;
     action(&args)
 }
 
 fn unknown(name: &str) -> super::args::CliError {
-    usage(format!(
-        "unknown subcommand {name}. See `rattlecraft-cli --help`"
-    ))
+    usage(format!("unknown subcommand {name}. See `rattlecraft-cli --help`"))
 }
 
 fn pretty(value: &Value) -> CliResult {
@@ -160,12 +126,7 @@ fn save_all(session: &StudioSession, outputs: &[&str], params: &Value) -> CliRes
 }
 
 /// Runs the steps, writes the outputs and prints the results if the user wants them.
-fn finish(
-    args: &Args,
-    session: &mut StudioSession,
-    steps: &[chain::Step],
-    params: &Value,
-) -> CliResult {
+fn finish(args: &Args, session: &mut StudioSession, steps: &[chain::Step], params: &Value) -> CliResult {
     let results = chain::run_all(session, steps)?;
     let outputs = args.all("out");
     if args.has("json") || outputs.is_empty() {
@@ -190,10 +151,7 @@ fn run_chain(args: &Args) -> CliResult {
         Some(path) => chain::open(&io, path).map_err(|mut e| {
             let similar = catalog::similar(path);
             if !similar.is_empty() {
-                e.message.push_str(&format!(
-                    ". Commands with a similar name: {}",
-                    similar.join(", ")
-                ));
+                e.message.push_str(&format!(". Commands with a similar name: {}", similar.join(", ")));
             }
             e
         })?,
@@ -208,9 +166,7 @@ fn script(args: &Args) -> CliResult {
     let text = match args.single_word("<file.jsonl>")? {
         "-" => {
             let mut text = String::new();
-            std::io::stdin()
-                .read_to_string(&mut text)
-                .map_err(|e| error(INPUT, format!("cannot read stdin: {e}")))?;
+            std::io::stdin().read_to_string(&mut text).map_err(|e| error(INPUT, format!("cannot read stdin: {e}")))?;
             text
         }
         path => chain::read_text(&io, path)?,
@@ -239,10 +195,7 @@ fn demo(args: &Args) -> CliResult {
     session.io = io;
     for output in outputs {
         let (path, bytes) = chain::save(&session, output, &params)?;
-        print(&format!(
-            "Wrote {path} ({bytes} bytes, {} layers)",
-            session.doc.layers.len()
-        ))?;
+        print(&format!("Wrote {path} ({bytes} bytes, {} layers)", session.doc.layers.len()))?;
     }
     Ok(())
 }
@@ -255,72 +208,42 @@ fn render(args: &Args) -> CliResult {
         ([input, output], None) => (*input, *output),
         _ => return Err(usage("render needs <in> and one --out <file.png>")),
     };
-    if !Path::new(output)
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-    {
-        return Err(usage(
-            "render writes PNG only, so the output name must end with .png",
-        ));
+    if !Path::new(output).extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        return Err(usage("render writes PNG only, so the output name must end with .png"));
     }
     let max = u64::from(preview::MAX_SIZE);
     let options = preview::Options {
-        max_size: args
-            .number("max-size", 1, max)?
-            .map_or(preview::DEFAULT_SIZE, |n| n as u32),
+        max_size: args.number("max-size", 1, max)?.map_or(preview::DEFAULT_SIZE, |n| n as u32),
         region: args.one("region")?.map(region).transpose()?,
-        background: Background::from_name(args.one("background")?.unwrap_or("transparent"))
-            .map_err(usage)?,
+        background: Background::from_name(args.one("background")?.unwrap_or("transparent")).map_err(usage)?,
     };
     io.resolve_write(output).map_err(|e| error(OUTPUT, e))?;
     let session = chain::open(&io, input)?;
     let picture = preview::render(&session, &options).map_err(|e| error(FAILED, e))?;
-    let path = io
-        .write(output, &picture.png)
-        .map_err(|e| error(OUTPUT, e))?;
-    print(&format!(
-        "Saved {} ({} bytes, {}x{})",
-        path.display(),
-        picture.png.len(),
-        picture.width,
-        picture.height
-    ))
+    let path = io.write(output, &picture.png).map_err(|e| error(OUTPUT, e))?;
+    print(&format!("Saved {} ({} bytes, {}x{})", path.display(), picture.png.len(), picture.width, picture.height))
 }
 
 /// Reads `x,y,width,height`.
 fn region(text: &str) -> CliResult<Region> {
     let numbers: Option<Vec<u32>> = text.split(',').map(|n| n.trim().parse().ok()).collect();
     match numbers.as_deref() {
-        Some(&[x, y, width, height]) => Ok(Region {
-            x,
-            y,
-            width,
-            height,
-        }),
-        _ => Err(usage(
-            "--region must be x,y,width,height in document pixels",
-        )),
+        Some(&[x, y, width, height]) => Ok(Region { x, y, width, height }),
+        _ => Err(usage("--region must be x,y,width,height in document pixels")),
     }
 }
 
 fn commands(args: &Args) -> CliResult {
     let menu = args.one("menu")?;
     if menu.is_some_and(|m| catalog::list(Some(m)).is_empty()) {
-        return Err(usage(format!(
-            "no menu has this name. The menus are: {}",
-            catalog::menus().join(", ")
-        )));
+        return Err(usage(format!("no menu has this name. The menus are: {}", catalog::menus().join(", "))));
     }
     let words = args.words().join(" ");
     let query = match args.one("search")? {
         Some(text) => text.to_string(),
         None => words,
     };
-    let found = if query.is_empty() {
-        catalog::list(menu)
-    } else {
-        catalog::search(&query, menu)
-    };
+    let found = if query.is_empty() { catalog::list(menu) } else { catalog::search(&query, menu) };
     // A program that reads the output gets JSON, as before.
     if args.has("json") || !std::io::stdout().is_terminal() {
         return pretty(&found.iter().map(|c| catalog::describe(c, true)).collect());
@@ -369,41 +292,22 @@ fn parameter_lines(schema: &Value) -> Vec<String> {
         }
         text
     };
-    schema["properties"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(line)
-        .collect()
+    schema["properties"].as_object().into_iter().flatten().map(line).collect()
 }
 
 fn plain(value: &Value) -> String {
-    value
-        .as_str()
-        .map_or_else(|| value.to_string(), str::to_string)
+    value.as_str().map_or_else(|| value.to_string(), str::to_string)
 }
 
 fn list_formats(args: &Args) -> CliResult {
     if args.has("json") {
         return pretty(&formats::list().iter().map(|f| f.describe()).collect());
     }
-    let mut text = format!(
-        "{:<10} {:<6} {:<6} {}",
-        "extension", "read", "write", "name"
-    );
+    let mut text = format!("{:<10} {:<6} {:<6} {}", "extension", "read", "write", "name");
     for f in formats::list() {
         let yes = |b| if b { "yes" } else { "no" };
-        let extension = if f.alias.is_empty() {
-            f.extension.to_string()
-        } else {
-            format!("{}, {}", f.extension, f.alias)
-        };
-        text.push_str(&format!(
-            "\n{extension:<10} {:<6} {:<6} {}",
-            yes(f.read),
-            yes(f.write),
-            f.name
-        ));
+        let extension = if f.alias.is_empty() { f.extension.to_string() } else { format!("{}, {}", f.extension, f.alias) };
+        text.push_str(&format!("\n{extension:<10} {:<6} {:<6} {}", yes(f.read), yes(f.write), f.name));
     }
     print(&text)
 }
@@ -428,14 +332,7 @@ fn server(args: &Args) -> CliResult {
     session.io = IoPolicy::confined(&read, &write).map_err(usage)?;
     let limit = Duration::from_secs(seconds.unwrap_or(60));
     let mut window = Window::start(program, &read, &write, limit).map_err(|e| error(FAILED, e))?;
-    mcp::serve_window(
-        &mut session,
-        &mut window,
-        std::io::stdin(),
-        std::io::stdout(),
-        options,
-    )
-    .map_err(|e| error(FAILED, e))
+    mcp::serve_window(&mut session, &mut window, std::io::stdin(), std::io::stdout(), options).map_err(|e| error(FAILED, e))
 }
 
 #[cfg(test)]
@@ -445,12 +342,7 @@ mod tests {
     #[test]
     fn each_command_parameter_has_a_line_of_text() {
         let lines = parameter_lines(&catalog::input_schema("filter.blur.gaussianBlur"));
-        assert!(
-            lines
-                .iter()
-                .any(|l| l.starts_with("radius: ") && l.contains("..")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.starts_with("radius: ") && l.contains("..")), "{lines:?}");
         for c in catalog::list(None) {
             let schema = catalog::input_schema(c.id);
             let count = schema["properties"].as_object().map_or(0, |p| p.len());
@@ -460,24 +352,8 @@ mod tests {
 
     #[test]
     fn a_region_has_four_whole_numbers() {
-        assert_eq!(
-            region("1, 2,3,4").unwrap(),
-            Region {
-                x: 1,
-                y: 2,
-                width: 3,
-                height: 4
-            }
-        );
-        for wrong in [
-            "",
-            "1,2,3",
-            "1,2,3,4,5",
-            "-1,2,3,4",
-            "a,b,c,d",
-            "1.5,2,3,4",
-            "99999999999,0,1,1",
-        ] {
+        assert_eq!(region("1, 2,3,4").unwrap(), Region { x: 1, y: 2, width: 3, height: 4 });
+        for wrong in ["", "1,2,3", "1,2,3,4,5", "-1,2,3,4", "a,b,c,d", "1.5,2,3,4", "99999999999,0,1,1"] {
             assert!(region(wrong).is_err(), "{wrong}");
         }
     }

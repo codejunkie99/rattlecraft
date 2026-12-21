@@ -59,7 +59,17 @@ pub fn open(st: &mut AppState) {
         let below = ws::without_active(st);
         let long = below.w.max(below.h) as f32;
         let brush = Brush { size: (long / 8.0).clamp(8.0, 600.0).round(), ..Brush::default() };
-        let mut d = Liquify { work: Some(work), below, tool: Warp::ForwardWarp, brush, pin: true, mesh: false, backdrop: true, show_frozen: true, amount: 50.0 };
+        let mut d = Liquify {
+            work: Some(work),
+            below,
+            tool: Warp::ForwardWarp,
+            brush,
+            pin: true,
+            mesh: false,
+            backdrop: true,
+            show_frozen: true,
+            amount: 50.0,
+        };
         d.paint_all(st);
         Ok(d)
     });
@@ -202,22 +212,32 @@ impl Dialog for Liquify {
 
         let mut mask = row().gap(8.0);
         let frozen = self.work.as_ref().is_some_and(|w| w.liquify().is_frozen());
-        mask = mask.child(ui.btn("liquify-freeze-all", "Freeze all", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.freeze_all())))));
+        mask = mask.child(
+            ui.btn("liquify-freeze-all", "Freeze all", Button::Secondary)
+                .on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.freeze_all())))),
+        );
         if frozen {
             mask = mask
-                .child(ui.btn("liquify-thaw-all", "Thaw all", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.thaw_all())))))
-                .child(ui.btn("liquify-invert", "Invert", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.invert_freeze())))));
+                .child(
+                    ui.btn("liquify-thaw-all", "Thaw all", Button::Secondary)
+                        .on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.thaw_all())))),
+                )
+                .child(
+                    ui.btn("liquify-invert", "Invert", Button::Secondary)
+                        .on_press(|st: &mut AppState| with(st, |d, st| d.freeze(st, |w, _| Ok(w.invert_freeze())))),
+                );
         }
         let mut freeze = ws::group_body().child(mask);
         if ui.s.session().doc.has_selection {
-            freeze = freeze.child(ui.btn("liquify-from-selection", "Freeze outside the selection", Button::Secondary).on_press(|st: &mut AppState| {
-                with(st, |d, st| {
-                    d.freeze(st, |w, st| {
-                        w.freeze_from(st.session(), MaskSource::Selection, MaskOp::Replace)?;
-                        Ok(w.invert_freeze())
+            freeze =
+                freeze.child(ui.btn("liquify-from-selection", "Freeze outside the selection", Button::Secondary).on_press(|st: &mut AppState| {
+                    with(st, |d, st| {
+                        d.freeze(st, |w, st| {
+                            w.freeze_from(st.session(), MaskSource::Selection, MaskOp::Replace)?;
+                            Ok(w.invert_freeze())
+                        });
                     });
-                });
-            }));
+                }));
         }
         let look = ws::group_body()
             .gap(0.0)
@@ -262,8 +282,12 @@ impl Dialog for Liquify {
             row()
                 .gap(2.0)
                 .items_center()
-                .child(ws::small_btn(ui, "liquify-undo", &icons::UNDO, "Undo the last stroke", can(|w| w.liquify().can_undo()), |st| with(st, |d, st| d.undo(st, false))))
-                .child(ws::small_btn(ui, "liquify-redo", &icons::REDO, "Redo the stroke", can(|w| w.liquify().can_redo()), |st| with(st, |d, st| d.undo(st, true)))),
+                .child(ws::small_btn(ui, "liquify-undo", &icons::UNDO, "Undo the last stroke", can(|w| w.liquify().can_undo()), |st| {
+                    with(st, |d, st| d.undo(st, false))
+                }))
+                .child(ws::small_btn(ui, "liquify-redo", &icons::REDO, "Redo the stroke", can(|w| w.liquify().can_redo()), |st| {
+                    with(st, |d, st| d.undo(st, true))
+                })),
         )
     }
 

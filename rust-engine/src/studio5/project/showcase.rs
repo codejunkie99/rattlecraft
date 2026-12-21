@@ -28,9 +28,12 @@ impl StudioSession {
         // Rich twilight sky gradient
         for y in 0..h {
             let t = ((y as u32) * 255) / h.max(1);
-            let r = if t < 150 { lerp_u8(13, 88, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(88, 234, (((t - 150) * 255) / 105).min(255) as u8) };
-            let g = if t < 150 { lerp_u8(20, 44, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(44, 118, (((t - 150) * 255) / 105).min(255) as u8) };
-            let b = if t < 150 { lerp_u8(52, 110, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(110, 96, (((t - 150) * 255) / 105).min(255) as u8) };
+            let r =
+                if t < 150 { lerp_u8(13, 88, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(88, 234, (((t - 150) * 255) / 105).min(255) as u8) };
+            let g =
+                if t < 150 { lerp_u8(20, 44, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(44, 118, (((t - 150) * 255) / 105).min(255) as u8) };
+            let b =
+                if t < 150 { lerp_u8(52, 110, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(110, 96, (((t - 150) * 255) / 105).min(255) as u8) };
             for x in 0..w {
                 doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(r, g, b, 255));
             }
@@ -69,10 +72,7 @@ impl StudioSession {
         let mut ridge1 = Layer::new_raster(4, b"Distant Ridge", w, h, Rgba8::transparent());
         for x in 0..w {
             let xf = x as f32;
-            let peak = 335.0
-                + (xf * 0.0085).sin() * 48.0
-                + (xf * 0.023 + 1.2).cos() * 24.0
-                - (xf - 480.0).abs().max(0.0) * -0.02;
+            let peak = 335.0 + (xf * 0.0085).sin() * 48.0 + (xf * 0.023 + 1.2).cos() * 24.0 - (xf - 480.0).abs().max(0.0) * -0.02;
             let py = peak.clamp(180.0, h as f32) as u32;
             for y in py..h {
                 let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
@@ -86,10 +86,7 @@ impl StudioSession {
         let mut ridge2 = Layer::new_raster(5, b"Alpine Foreground", w, h, Rgba8::transparent());
         for x in 0..w {
             let xf = x as f32;
-            let peak = 420.0
-                + (xf * 0.011 + 2.5).sin() * 54.0
-                + (xf * 0.031).sin() * 19.0
-                - ((xf - 210.0).abs() * 0.01);
+            let peak = 420.0 + (xf * 0.011 + 2.5).sin() * 54.0 + (xf * 0.031).sin() * 19.0 - ((xf - 210.0).abs() * 0.01);
             let py = peak.clamp(260.0, h as f32) as u32;
             for y in py..h {
                 let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
@@ -178,11 +175,7 @@ impl StudioSession {
         type_specs.insert(sub_id, sub_spec);
 
         // Layer 9: Non-destructive Vibrance Adjustment Layer
-        let adj = Layer::new_adjustment(
-            9,
-            b"Vibrance +22",
-            AdjustmentParams::Vibrance { vibrance: 22, saturation: 8 },
-        );
+        let adj = Layer::new_adjustment(9, b"Vibrance +22", AdjustmentParams::Vibrance { vibrance: 22, saturation: 8 });
         doc.add_layer(adj);
 
         let mut s = Self::new_blank("Sierra Dusk.rcraft", w, h, Rgba8::transparent());
@@ -202,11 +195,7 @@ impl StudioSession {
         }];
         s.variables = vec![TemplateVar { layer_id: 7, var_name: "headline".into(), is_visibility: false }];
         let data_set = |name: &str, text: &str| DataSet { name: name.into(), values: [("headline".into(), text.into())].into_iter().collect() };
-        s.data_sets = vec![
-            data_set("Default", "RATTLE CRAFT"),
-            data_set("Release v1.0", "RATTLE 1.0"),
-            data_set("Night Edition", "MIDNIGHT PRO"),
-        ];
+        s.data_sets = vec![data_set("Default", "RATTLE CRAFT"), data_set("Release v1.0", "RATTLE 1.0"), data_set("Night Edition", "MIDNIGHT PRO")];
         s.curves_pts[0] = vec![(0, 0), (64, 54), (192, 206), (255, 255)];
         s
     }

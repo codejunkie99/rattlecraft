@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use rattlecraft_engine::studio5::project::history::HistoryEntry;
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::color_modes::{cmyk_to_rgb, lab_to_rgb, rgb_to_cmyk, rgb_to_lab};
 use rattlecraft_engine::studio_fx::{hsv_to_rgba, rgba_to_hsv};
+use rattlecraft_engine::studio5::project::history::HistoryEntry;
 use rune::{Cursor, Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
 use serde_json::{Value, json};
 
@@ -29,7 +29,11 @@ pub enum Target {
     /// The stroke color of the shape tools.
     ShapeStroke,
     /// Any other color. `set` gets each change: `Begin` before the first change, `End` after the last change.
-    Custom { title: String, start: Rgba8, set: Rc<dyn Fn(&mut AppState, Rgba8, Edit)> },
+    Custom {
+        title: String,
+        start: Rgba8,
+        set: Rc<dyn Fn(&mut AppState, Rgba8, Edit)>,
+    },
 }
 
 impl Target {
@@ -134,7 +138,8 @@ impl Model {
 }
 
 const RGB: &[Channel] = &[channel("R", "Red", 0.0, 255.0, ""), channel("G", "Green", 0.0, 255.0, ""), channel("B", "Blue", 0.0, 255.0, "")];
-const HSB: &[Channel] = &[channel("H", "Hue", 0.0, 360.0, "°"), channel("S", "Saturation", 0.0, 100.0, "%"), channel("B", "Brightness", 0.0, 100.0, "%")];
+const HSB: &[Channel] =
+    &[channel("H", "Hue", 0.0, 360.0, "°"), channel("S", "Saturation", 0.0, 100.0, "%"), channel("B", "Brightness", 0.0, 100.0, "%")];
 const LAB: &[Channel] =
     &[channel("L", "Lightness", 0.0, 100.0, ""), channel("a", "Green to red", -128.0, 127.0, ""), channel("b", "Blue to yellow", -128.0, 127.0, "")];
 const CMYK: &[Channel] = &[
@@ -319,7 +324,9 @@ pub fn manage(st: &mut AppState, m: &mut Mix) -> Option<Press> {
     if !commands::exists(CONVERT) {
         return None;
     }
-    let color = |v: Vec<f32>, a: u8| <[f32; 3]>::try_from(v).ok().map(|v| v.map(|v| v.round().clamp(0.0, 255.0) as u8)).map(|c| Rgba8::new(c[0], c[1], c[2], a));
+    let color = |v: Vec<f32>, a: u8| {
+        <[f32; 3]>::try_from(v).ok().map(|v| v.map(|v| v.round().clamp(0.0, 255.0) as u8)).map(|c| Rgba8::new(c[0], c[1], c[2], a))
+    };
     if m.from == Model::Cmyk {
         let c = color(convert(st, "Press", "Document", &m.cmyk)?, m.rgb.a)?;
         m.take(c, Model::Cmyk);
@@ -550,7 +557,14 @@ pub fn per_line(w: f32, side: f32) -> usize {
 }
 
 /// Color squares in lines. `press` gets the position in the list.
-pub fn swatches<'c>(ui: &Ui, key: &str, colors: impl IntoIterator<Item = (&'c str, Rgba8)>, w: f32, side: f32, press: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+pub fn swatches<'c>(
+    ui: &Ui,
+    key: &str,
+    colors: impl IntoIterator<Item = (&'c str, Rgba8)>,
+    w: f32,
+    side: f32,
+    press: impl Fn(&mut AppState, usize) + Clone + 'static,
+) -> El {
     let n = per_line(w, side);
     let mut out = col().w(w).gap(4.0);
     let mut line = row().gap(4.0);
@@ -561,7 +575,13 @@ pub fn swatches<'c>(ui: &Ui, key: &str, colors: impl IntoIterator<Item = (&'c st
             used = 0;
         }
         let press = press.clone();
-        line = line.child(ui.swatch(format!("{key}-{i}"), fill(c), side).role("button").help(name.to_string()).hit().on_press(move |st: &mut AppState| press(st, i)));
+        line = line.child(
+            ui.swatch(format!("{key}-{i}"), fill(c), side)
+                .role("button")
+                .help(name.to_string())
+                .hit()
+                .on_press(move |st: &mut AppState| press(st, i)),
+        );
         used += 1;
     }
     if used > 0 { out.child(line) } else { out }
@@ -589,14 +609,19 @@ pub fn gamut_button(ui: &Ui, key: &str, mix: Mix, press: Press, set: Set) -> El 
 
 // ---- The window ----
 
-
 /// The undo step of the picker. All changes of one picker are one step.
 enum Step {
     Waiting,
     /// `set` got `Begin`. The document did not change.
     Open,
     /// The first change made an undo step: its number and its name, and what the history had before.
-    Pushed { at: usize, label: String, future: Vec<HistoryEntry>, labels: Vec<String>, dirty: bool },
+    Pushed {
+        at: usize,
+        label: String,
+        future: Vec<HistoryEntry>,
+        labels: Vec<String>,
+        dirty: bool,
+    },
 }
 
 pub struct Picker {
@@ -687,11 +712,21 @@ impl Dialog for Picker {
         let m = self.mix;
         let start = self.start;
         let half = |key: &str, c: Rgba8, name: &str| {
-            col().gap(4.0).w(RIGHT * 0.5).child(el().key(key.to_string()).size(RIGHT * 0.5, 40.0).fill(fill(c)).help(name.to_string())).child(ui.hint(name))
+            col()
+                .gap(4.0)
+                .w(RIGHT * 0.5)
+                .child(el().key(key.to_string()).size(RIGHT * 0.5, 40.0).fill(fill(c)).help(name.to_string()))
+                .child(ui.hint(name))
         };
         let compare = el()
             .size(RIGHT, 58.0)
-            .child(el().absolute(0.0, 0.0).size(RIGHT, 40.0).radius(size::R_BUTTON).clip_rounded(size::R_BUTTON).child(el().size(RIGHT, 40.0).fill(t.control)))
+            .child(
+                el().absolute(0.0, 0.0)
+                    .size(RIGHT, 40.0)
+                    .radius(size::R_BUTTON)
+                    .clip_rounded(size::R_BUTTON)
+                    .child(el().size(RIGHT, 40.0).fill(t.control)),
+            )
             .child(el().absolute(0.0, 0.0).child(half("cp-new", m.rgb(), "New")))
             .child(
                 el().absolute(RIGHT * 0.5, 0.0)
@@ -730,7 +765,12 @@ impl Dialog for Picker {
                 set_once(st, m, [c.r, c.g, c.b], change);
             }
         });
-        let hint = row().h(16.0).gap(6.0).items_center().child(ui.icon(&icons::EYEDROPPER, 12.0, t.text3)).child(ui.hint("Press the picture to take a color from it."));
+        let hint = row()
+            .h(16.0)
+            .gap(6.0)
+            .items_center()
+            .child(ui.icon(&icons::EYEDROPPER, 12.0, t.text3))
+            .child(ui.hint("Press the picture to take a color from it."));
         col().w(DIM[0]).h(DIM[1]).justify_between().child(top).child(grid).child(hint)
     }
 

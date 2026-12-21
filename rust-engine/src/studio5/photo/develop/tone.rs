@@ -26,11 +26,7 @@ fn zone_units(b: f32, headroom: f32, positive: bool) -> [f32; 4] {
     let sh = (1.0 - smoothstep(-4.6, -1.4, b)) * (0.45 + 0.55 * smoothstep(-11.0, -7.0, b));
     let wh = smoothstep(-3.4, 0.0, z);
     let bl = 1.0 - smoothstep(-9.0, -4.2, b);
-    if positive {
-        [0.75 * bump, 1.7 * sh, 0.85 * wh, 1.6 * bl]
-    } else {
-        [bump + headroom * smoothstep(-2.5, 0.0, z), 1.5 * sh, 0.85 * wh, 0.5 * bl]
-    }
+    if positive { [0.75 * bump, 1.7 * sh, 0.85 * wh, 1.6 * bl] } else { [bump + headroom * smoothstep(-2.5, 0.0, z), 1.5 * sh, 0.85 * wh, 0.5 * bl] }
 }
 
 /// The local tone change as a function of the average brightness around a pixel.
@@ -261,7 +257,17 @@ fn root_table(f: impl Fn(f64) -> f64) -> UnitLut {
 fn base_curve(x: f64) -> f64 {
     // The points follow the usual shape of a neutral camera rendering on encoded values.
     static CURVE: std::sync::LazyLock<MonotoneCurve> = std::sync::LazyLock::new(|| {
-        MonotoneCurve::new(&[[0.0, 0.0], [20.0, 13.0], [50.0, 50.0], [90.0, 109.0], [118.0, 146.0], [160.0, 193.0], [200.0, 225.0], [230.0, 243.0], [255.0, 255.0]])
+        MonotoneCurve::new(&[
+            [0.0, 0.0],
+            [20.0, 13.0],
+            [50.0, 50.0],
+            [90.0, 109.0],
+            [118.0, 146.0],
+            [160.0, 193.0],
+            [200.0, 225.0],
+            [230.0, 243.0],
+            [255.0, 255.0],
+        ])
     });
     CURVE.eval(x)
 }

@@ -100,7 +100,8 @@ fn spread(y: &Plane, marks: &[Option<[f32; 2]>]) -> Vec<[f32; 2]> {
         }
     }
     let link = |i: usize, j: usize| (-(y.data[i] - y.data[j]).powi(2) / 50.0).exp() + 1e-3;
-    let cells: [Vec<u32>; 2] = std::array::from_fn(|k| (0..w * h).filter(|i| marks[*i].is_none() && (i % w + i / w) % 2 == k).map(|i| i as u32).collect());
+    let cells: [Vec<u32>; 2] =
+        std::array::from_fn(|k| (0..w * h).filter(|i| marks[*i].is_none() && (i % w + i / w) % 2 == k).map(|i| i as u32).collect());
     for _ in 0..80 {
         for list in &cells {
             let new: Vec<[f32; 2]> = list

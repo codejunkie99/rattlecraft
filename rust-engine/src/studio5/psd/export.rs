@@ -15,8 +15,7 @@ use super::effects;
 use super::import::{self, Import, LIVE, base_fill, baseline, bit_depth, color_mode, decode_planes};
 use super::mask::{MaskInfo, flags};
 use super::model::{
-    Block, BlockData, Blocks, Channel, File, Header, LayerInfo, LayerRecord, LayerSection, Mode, Rect, Resources, SIGNATURE,
-    Version,
+    Block, BlockData, Blocks, Channel, File, Header, LayerInfo, LayerRecord, LayerSection, Mode, Rect, Resources, SIGNATURE, Version,
 };
 use super::path::{PathData, split_name};
 use super::pattern::{self, Patterns};
@@ -138,11 +137,8 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
         mask: old.has_mask != new.has_mask || (new.has_mask && old.mask.data != new.mask.data),
         mask_switch: new.has_mask && a.mask_enabled != b.mask_enabled,
         vector: base.vector_masks.get(id).map(|m| &m.data) != s.vector_masks.get(id).map(|m| &m.data),
-        style: json(&base.styles.get(id)) != json(&s.v5.compositor.styles.get(id))
-            || old.effects != new.effects
-            || s.ext_styles.contains_key(id),
-        fill: new.kind == LayerKind::Fill
-            && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
+        style: json(&base.styles.get(id)) != json(&s.v5.compositor.styles.get(id)) || old.effects != new.effects || s.ext_styles.contains_key(id),
+        fill: new.kind == LayerKind::Fill && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
         adjustment: new.kind == LayerKind::Adjustment
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
         typed: new.kind == LayerKind::Text && base.types.get(id) != typography::model_of(s, *id).ok().as_ref(),
@@ -382,10 +378,7 @@ impl Writer<'_> {
         }
         if ch.text {
             let f = &l.flags;
-            let bits = f.alpha_lock as u32
-                | (f.locked_pixels as u32) << 1
-                | (f.locked_position as u32) << 2
-                | (f.locked_all as u32) << 31;
+            let bits = f.alpha_lock as u32 | (f.locked_pixels as u32) << 1 | (f.locked_position as u32) << 2 | (f.locked_all as u32) << 31;
             let before = rec.blocks.block(b"lspf").and_then(|d| super::bytes::Reader::new(d).u32().ok()).unwrap_or(0);
             rec.blocks.set_block(b"lspf", u32_block(before & !0x8000_0007 | bits), wide);
             rec.flags = rec.flags & !1 | f.alpha_lock as u8;
@@ -401,11 +394,8 @@ impl Writer<'_> {
         // The content. A new kind of layer removes the data of the old kind.
         let same_kind = !ch.kind;
         if ch.kind {
-            rec.blocks.retain(|b| {
-                !LIVE.contains(&&b.key)
-                    && !adjust::KEYS.contains(&&b.key)
-                    && ![b"selc", b"SoCo", b"GdFl", b"PtFl"].contains(&&b.key)
-            });
+            rec.blocks
+                .retain(|b| !LIVE.contains(&&b.key) && !adjust::KEYS.contains(&&b.key) && ![b"selc", b"SoCo", b"GdFl", b"PtFl"].contains(&&b.key));
         }
         match l.kind {
             LayerKind::Group => {
@@ -814,10 +804,7 @@ impl Writer<'_> {
             list.push((-1, alpha));
         }
         list.extend(planes.into_iter().enumerate().map(|(i, p)| (i as i16, p)));
-        let new: Vec<Channel> = list
-            .into_par_iter()
-            .map(|(id, p)| Channel { id, data: self.encode(&p, r.width(), r.height()).into() })
-            .collect();
+        let new: Vec<Channel> = list.into_par_iter().map(|(id, p)| Channel { id, data: self.encode(&p, r.width(), r.height()).into() }).collect();
         let extra: Vec<Channel> = rec.channels.iter().filter(|c| c.id < -1).cloned().collect();
         rec.rect = r;
         rec.channels = new.into_iter().chain(extra).collect();
@@ -945,14 +932,10 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     let entries = order(&s.doc);
 
     // The same document gives the same bytes.
-    let same_order = base.is_some_and(|b| {
-        b.doc.layers.iter().map(|l| (l.id, l.parent_id)).eq(s.doc.layers.iter().map(|l| (l.id, l.parent_id)))
-    });
+    let same_order = base.is_some_and(|b| b.doc.layers.iter().map(|l| (l.id, l.parent_id)).eq(s.doc.layers.iter().map(|l| (l.id, l.parent_id))));
     let same_size = base.is_some_and(|b| (b.doc.w, b.doc.h) == (w, h));
     let parts = base.map(|b| document_parts(s, b));
-    let look = |b: &Import| -> Vec<Changes> {
-        s.doc.layers.par_iter().zip(&b.doc.layers).map(|(l, o)| compare(s, b, o, l)).collect()
-    };
+    let look = |b: &Import| -> Vec<Changes> { s.doc.layers.par_iter().zip(&b.doc.layers).map(|(l, o)| compare(s, b, o, l)).collect() };
     let changes = base.filter(|_| same_order).map(look);
     let same_kind = base.is_some_and(|b| b.mode == mode && (b.depth == depth || bit_depth(b.depth) == bit_depth(depth)));
     if let (Some(f), Some(b), Some(changes)) = (source, base, &changes)
@@ -1098,9 +1081,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         if s.doc.layers.iter().any(|l| l.kind == LayerKind::Text) && unchanged < s.doc.layers.len() {
             // The document has a copy of all text that is not correct after a change.
             let text = |l: &&Layer| l.kind == LayerKind::Text;
-            let keep = changes.as_ref().is_some_and(|c| {
-                s.doc.layers.iter().zip(c).filter(|(l, _)| text(l)).all(|(_, c)| !c.pixels && !c.kind)
-            });
+            let keep = changes.as_ref().is_some_and(|c| s.doc.layers.iter().zip(c).filter(|(l, _)| text(l)).all(|(_, c)| !c.pixels && !c.kind));
             if !keep {
                 file.layers.blocks.remove_block(b"Txt2");
             }
@@ -1304,14 +1285,7 @@ fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 7]>) 
 }
 
 /// Writes the merged image, its description and the thumbnail.
-fn write_merged(
-    s: &StudioSession,
-    file: &mut File,
-    w: &Writer,
-    opt: &Options,
-    flat: bool,
-    one: Option<&Layer>,
-) -> Result<(), String> {
+fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, flat: bool, one: Option<&Layer>) -> Result<(), String> {
     let (width, height) = (s.doc.w as usize, s.doc.h as usize);
     let (mode, depth, colors) = (w.enc.mode, w.enc.depth, w.enc.colors());
     let image = match one {

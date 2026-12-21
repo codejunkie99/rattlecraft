@@ -180,11 +180,7 @@ impl Vec3 {
     #[inline(always)]
     pub fn normalized(self) -> Vec3 {
         let l2 = self.length_squared();
-        if l2 > 1e-30 && l2 < f32::INFINITY {
-            self * (1.0 / l2.sqrt())
-        } else {
-            self.normalized_far()
-        }
+        if l2 > 1e-30 && l2 < f32::INFINITY { self * (1.0 / l2.sqrt()) } else { self.normalized_far() }
     }
 
     /// The unit vector for components whose square is outside the range of `f32`.
@@ -232,10 +228,7 @@ impl Vec3 {
         let sign = if self.z >= 0.0 { 1.0f32 } else { -1.0 };
         let a = -1.0 / (sign + self.z);
         let b = self.x * self.y * a;
-        (
-            vec3(1.0 + sign * self.x * self.x * a, sign * b, -sign * self.x),
-            vec3(b, sign + self.y * self.y * a, -self.y),
-        )
+        (vec3(1.0 + sign * self.x * self.x * a, sign * b, -sign * self.x), vec3(b, sign + self.y * self.y * a, -self.y))
     }
 
     #[inline(always)]
@@ -348,11 +341,7 @@ impl Quat {
 
     pub fn normalized(self) -> Quat {
         let l = (self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w).sqrt();
-        if l > 1e-12 && l.is_finite() {
-            Quat { x: self.x / l, y: self.y / l, z: self.z / l, w: self.w / l }
-        } else {
-            Quat::IDENTITY
-        }
+        if l > 1e-12 && l.is_finite() { Quat { x: self.x / l, y: self.y / l, z: self.z / l, w: self.w / l } } else { Quat::IDENTITY }
     }
 
     pub fn rotate(self, v: Vec3) -> Vec3 {
@@ -425,9 +414,8 @@ impl Default for Mat4 {
 }
 
 impl Mat4 {
-    pub const IDENTITY: Mat4 = Mat4 {
-        cols: [vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)],
-    };
+    pub const IDENTITY: Mat4 =
+        Mat4 { cols: [vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)] };
 
     pub fn from_array(a: [f32; 16]) -> Mat4 {
         let c = |i: usize| vec4(a[i], a[i + 1], a[i + 2], a[i + 3]);
@@ -450,14 +438,7 @@ impl Mat4 {
 
     pub fn trs(t: Vec3, r: Quat, s: Vec3) -> Mat4 {
         let m = Mat3::from_quat(r);
-        Mat4 {
-            cols: [
-                (m.cols[0] * s.x).extend(0.0),
-                (m.cols[1] * s.y).extend(0.0),
-                (m.cols[2] * s.z).extend(0.0),
-                t.extend(1.0),
-            ],
-        }
+        Mat4 { cols: [(m.cols[0] * s.x).extend(0.0), (m.cols[1] * s.y).extend(0.0), (m.cols[2] * s.z).extend(0.0), t.extend(1.0)] }
     }
 
     /// Splits an affine matrix into translation, rotation and scale. A mirrored matrix gets a
@@ -506,13 +487,7 @@ impl Mat4 {
     pub fn normal_matrix(&self) -> Mat3 {
         let m = self.upper3();
         let s = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
-        Mat3 {
-            cols: [
-                m.cols[1].cross(m.cols[2]) * s,
-                m.cols[2].cross(m.cols[0]) * s,
-                m.cols[0].cross(m.cols[1]) * s,
-            ],
-        }
+        Mat3 { cols: [m.cols[1].cross(m.cols[2]) * s, m.cols[2].cross(m.cols[0]) * s, m.cols[0].cross(m.cols[1]) * s] }
     }
 
     pub fn inverse(&self) -> Option<Mat4> {
@@ -545,27 +520,13 @@ impl Mat4 {
     /// infinite distance has the depth 0. This gives an even precision with `f32` depth.
     pub fn perspective_reversed(tan_half_fov_y: f32, aspect: f32, near: f32) -> Mat4 {
         let f = 1.0 / tan_half_fov_y;
-        Mat4 {
-            cols: [
-                vec4(f / aspect, 0.0, 0.0, 0.0),
-                vec4(0.0, f, 0.0, 0.0),
-                vec4(0.0, 0.0, 0.0, -1.0),
-                vec4(0.0, 0.0, near, 0.0),
-            ],
-        }
+        Mat4 { cols: [vec4(f / aspect, 0.0, 0.0, 0.0), vec4(0.0, f, 0.0, 0.0), vec4(0.0, 0.0, 0.0, -1.0), vec4(0.0, 0.0, near, 0.0)] }
     }
 
     /// An orthographic projection with reversed depth: `near` gives 1 and `far` gives 0.
     pub fn orthographic_reversed(half_w: f32, half_h: f32, near: f32, far: f32) -> Mat4 {
         let d = 1.0 / (far - near);
-        Mat4 {
-            cols: [
-                vec4(1.0 / half_w, 0.0, 0.0, 0.0),
-                vec4(0.0, 1.0 / half_h, 0.0, 0.0),
-                vec4(0.0, 0.0, d, 0.0),
-                vec4(0.0, 0.0, far * d, 1.0),
-            ],
-        }
+        Mat4 { cols: [vec4(1.0 / half_w, 0.0, 0.0, 0.0), vec4(0.0, 1.0 / half_h, 0.0, 0.0), vec4(0.0, 0.0, d, 0.0), vec4(0.0, 0.0, far * d, 1.0)] }
     }
 
     /// A view matrix from the camera axes. The camera looks along `-back`.
@@ -595,7 +556,8 @@ impl Default for Aabb {
 }
 
 impl Aabb {
-    pub const EMPTY: Aabb = Aabb { min: vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY), max: vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY) };
+    pub const EMPTY: Aabb =
+        Aabb { min: vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY), max: vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY) };
 
     pub fn from_points(points: impl IntoIterator<Item = Vec3>) -> Aabb {
         let mut b = Aabb::EMPTY;
@@ -641,16 +603,7 @@ impl Aabb {
 
     pub fn corners(&self) -> [Vec3; 8] {
         let (a, b) = (self.min, self.max);
-        [
-            a,
-            vec3(b.x, a.y, a.z),
-            vec3(a.x, b.y, a.z),
-            vec3(b.x, b.y, a.z),
-            vec3(a.x, a.y, b.z),
-            vec3(b.x, a.y, b.z),
-            vec3(a.x, b.y, b.z),
-            b,
-        ]
+        [a, vec3(b.x, a.y, a.z), vec3(a.x, b.y, a.z), vec3(b.x, b.y, a.z), vec3(a.x, a.y, b.z), vec3(b.x, a.y, b.z), vec3(a.x, b.y, b.z), b]
     }
 
     /// The box around the transformed box.

@@ -141,7 +141,15 @@ impl Dialog for Shortcuts {
                         .items_center()
                         .justify_between()
                         .child(text(measure::fit(label, inner - 40.0 - key_w, 12.0, 450.0)).font(TY).color(t.text2))
-                        .child(row().h(20.0).w(key_w.ceil()).radius(4.0).center().fill(t.control).child(text(key.clone()).font(TY_SMALL_MED).color(t.text))),
+                        .child(
+                            row()
+                                .h(20.0)
+                                .w(key_w.ceil())
+                                .radius(4.0)
+                                .center()
+                                .fill(t.control)
+                                .child(text(key.clone()).font(TY_SMALL_MED).color(t.text)),
+                        ),
                 );
             }
             list = list.child(ui.gap(12.0));
@@ -150,10 +158,12 @@ impl Dialog for Shortcuts {
             list = list.child(ui.empty("No shortcut found", "Try an other word, a menu name or a key.", None));
         }
         let count: usize = found.iter().map(|(_, k)| k.len()).sum();
-        let body = el()
-            .size(W, H)
-            .child(row().absolute(16.0, 0.0).child(text_field(ui, "shortcuts-query", &self.query, "Search shortcuts", inner, |st| edit_of(st, |d: &mut Shortcuts| &mut d.query))))
-            .child(el().key("shortcuts-list").absolute(16.0, 40.0).size(inner, H - 48.0).scroll(scroll()).child(list));
+        let body =
+            el().size(W, H)
+                .child(row().absolute(16.0, 0.0).child(text_field(ui, "shortcuts-query", &self.query, "Search shortcuts", inner, |st| {
+                    edit_of(st, |d: &mut Shortcuts| &mut d.query)
+                })))
+                .child(el().key("shortcuts-list").absolute(16.0, 40.0).size(inner, H - 48.0).scroll(scroll()).child(list));
         window(ui, "Keyboard shortcuts", [W, H], body, ui.hint(format!("{count} shortcuts")))
     }
 

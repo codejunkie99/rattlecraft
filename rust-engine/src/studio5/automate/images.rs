@@ -11,7 +11,9 @@ use crate::session::StudioSession;
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
 
 /// Extensions that a folder scan accepts.
-pub const IMAGE_FILES: &[&str] = &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "tga", "gif", "ico", "qoi", "ppm", "pnm", "hdr", "psd", "rcraft", "rcrf", "ora", "dng", "exr"];
+pub const IMAGE_FILES: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "tga", "gif", "ico", "qoi", "ppm", "pnm", "hdr", "psd", "rcraft", "rcrf", "ora", "dng", "exr",
+];
 
 pub const POSITIONS: &[&str] = &["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"];
 
@@ -120,7 +122,8 @@ pub fn text(content: &str, font: TypeFont, size_px: f32, color: Rgba8, align: Te
         TextAlign::Center => w as i32 / 2,
         TextAlign::Right => w as i32 - drawn as i32 / 2,
     };
-    let spec = TypeLayerSpec { text: content.to_string(), font, size_px: drawn, color, x, y: (drawn * 0.2) as i32, align, ..TypeLayerSpec::default() };
+    let spec =
+        TypeLayerSpec { text: content.to_string(), font, size_px: drawn, color, x, y: (drawn * 0.2) as i32, align, ..TypeLayerSpec::default() };
     rasterize_type_layer(&mut px, &spec);
     let b = px.opaque_bounds();
     if b.is_empty() {
@@ -144,7 +147,9 @@ pub fn rotate(src: &Surface, degrees: f32) -> Surface {
     let nw = (w * cos.abs() + h * sin.abs()).ceil().clamp(1.0, 16384.0) as u32;
     let nh = (w * sin.abs() + h * cos.abs()).ceil().clamp(1.0, 16384.0) as u32;
     let mut out = Surface::new(nw, nh, Rgba8::transparent());
-    let sample = |x: i64, y: i64| if x < 0 || y < 0 || x >= src.w as i64 || y >= src.h as i64 { Rgba8::transparent() } else { src.get_pixel(x as u32, y as u32) };
+    let sample = |x: i64, y: i64| {
+        if x < 0 || y < 0 || x >= src.w as i64 || y >= src.h as i64 { Rgba8::transparent() } else { src.get_pixel(x as u32, y as u32) }
+    };
     for y in 0..nh {
         for x in 0..nw {
             let (dx, dy) = (x as f64 + 0.5 - nw as f64 / 2.0, y as f64 + 0.5 - nh as f64 / 2.0);

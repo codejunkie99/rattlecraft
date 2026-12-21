@@ -163,7 +163,11 @@ impl Dialog for ColorRange {
         let w = DIM[0];
         let dim = fit(st.doc_size());
         let doc = &st.session().doc;
-        let px = st.panels.color.pictures.get("cr-mask", st.revision, || mask_picture(Some(&doc.selection).filter(|_| doc.has_selection), [dim[0] as u32, dim[1] as u32]));
+        let px = st
+            .panels
+            .color
+            .pictures
+            .get("cr-mask", st.revision, || mask_picture(Some(&doc.selection).filter(|_| doc.has_selection), [dim[0] as u32, dim[1] as u32]));
         let at = [((PICTURE[0] - dim[0]) * 0.5).round(), ((PICTURE[1] - dim[1]) * 0.5).round()];
         let picture = el()
             .key("cr-mask")
@@ -200,11 +204,16 @@ impl Dialog for ColorRange {
             };
             out = out.child(row().w(w).h(32.0).items_center().justify_between().child(color).child(more));
         }
-        out = out.child(ui.slider("cr-fuzziness", "Fuzziness", Num::new(self.fuzziness, 0.0, 255.0, ""), 45.0, w, |st, v, phase| change(st, phase, |d| d.fuzziness = v)));
+        out = out.child(ui.slider("cr-fuzziness", "Fuzziness", Num::new(self.fuzziness, 0.0, 255.0, ""), 45.0, w, |st, v, phase| {
+            change(st, phase, |d| d.fuzziness = v)
+        }));
         if complete() && self.range == 0 {
-            out = out.child(ui.switch_row("cr-localized", "Only near the samples", self.localized, |st, on| change(st, Edit::End, |d| d.localized = on)));
+            out = out
+                .child(ui.switch_row("cr-localized", "Only near the samples", self.localized, |st, on| change(st, Edit::End, |d| d.localized = on)));
             if self.localized {
-                out = out.child(ui.slider("cr-cluster", "Distance", Num::percent(self.cluster), 100.0, w, |st, v, phase| change(st, phase, |d| d.cluster = v)));
+                out = out.child(
+                    ui.slider("cr-cluster", "Distance", Num::percent(self.cluster), 100.0, w, |st, v, phase| change(st, phase, |d| d.cluster = v)),
+                );
             }
         }
         out = out.child(ui.switch_row("cr-invert", "Invert", self.invert, |st, on| change(st, Edit::End, |d| d.invert = on)));

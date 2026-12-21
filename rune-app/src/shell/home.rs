@@ -143,7 +143,8 @@ fn tips(ui: &Ui) -> El {
     let mut line = row().w(W).h(20.0).gap(24.0).items_center();
     for (id, name) in [("file.new", "New document"), ("file.open", "Open a file"), ("edit.search", "Search all commands")] {
         let Some(keys) = crate::keymap::shortcut(id) else { continue };
-        line = line.child(row().gap(6.0).items_center().child(text(keys).font(TY_SMALL_MED).color(t.text2)).child(text(name).font(TY_SMALL).color(t.text3)));
+        line = line
+            .child(row().gap(6.0).items_center().child(text(keys).font(TY_SMALL_MED).color(t.text2)).child(text(name).font(TY_SMALL).color(t.text3)));
     }
     line
 }
@@ -169,7 +170,9 @@ pub fn view(ui: &Ui, area: Rect) -> El {
         .child(ui.btn("home-open", "Open…", Button::Secondary).on_press(|st: &mut AppState, tx: &mut Tx| {
             st.cmd_tx("file.open", tx);
         }))
-        .child(ui.btn("home-sample", "Open sample picture", Button::Quiet).on_press(|st: &mut AppState| st.add_doc(StudioSession::new_showcase_doc())));
+        .child(
+            ui.btn("home-sample", "Open sample picture", Button::Quiet).on_press(|st: &mut AppState| st.add_doc(StudioSession::new_showcase_doc())),
+        );
     let column = col()
         .absolute(((area.w - W) * 0.5).round(), top)
         .w(W)

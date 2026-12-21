@@ -10,9 +10,9 @@ use crate::rt_core::color::{BitDepth, ColorMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind, ShapeKind, ShapeStyle};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
+use crate::studio_pro2::{ContentAwareParams, content_aware_fill};
 use crate::studio5;
 use crate::studio5::edit::edit_active;
-use crate::studio_pro2::{ContentAwareParams, content_aware_fill};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
 
 impl StudioSession {

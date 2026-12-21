@@ -88,9 +88,8 @@ fn mesh(warp: &Descriptor) -> Option<WarpMesh> {
     let side = |k: &str| b.number(k).unwrap_or(0.0);
     let (left, top, w, h) = (side("Left"), side("Top "), side("Rght") - side("Left"), side("Btom") - side("Top "));
     let points: Vec<[f64; 2]> = x.iter().zip(&y).map(|(x, y)| [x - left, y - top]).collect();
-    let flat = points.iter().enumerate().all(|(i, p)| {
-        (p[0] - w * (i % 4) as f64 / 3.0).abs() < 0.01 && (p[1] - h * (i / 4) as f64 / 3.0).abs() < 0.01
-    });
+    let flat =
+        points.iter().enumerate().all(|(i, p)| (p[0] - w * (i % 4) as f64 / 3.0).abs() < 0.01 && (p[1] - h * (i / 4) as f64 / 3.0).abs() < 0.01);
     let ok = points.iter().flatten().all(|v| v.is_finite() && v.abs() < 1e6);
     (!flat && ok).then(|| WarpMesh { x_stops: vec![0.0, 1.0], y_stops: vec![0.0, 1.0], points: Arc::new(points) })
 }
@@ -127,8 +126,7 @@ fn read_layer(rec: &LayerRecord, id: u32) -> Option<(PlacedLayer, (f64, f64))> {
 
 /// All smart objects of a file that have their content.
 pub fn read(file: &File, records: &HashMap<u32, usize>) -> (Vec<PlacedSource>, Vec<PlacedLayer>) {
-    let mut layers: Vec<(PlacedLayer, (f64, f64))> =
-        records.iter().filter_map(|(id, i)| read_layer(file.records().get(*i)?, *id)).collect();
+    let mut layers: Vec<(PlacedLayer, (f64, f64))> = records.iter().filter_map(|(id, i)| read_layer(file.records().get(*i)?, *id)).collect();
     layers.sort_by_key(|l| l.0.layer_id);
     let mut sources: Vec<PlacedSource> = Vec::new();
     if layers.is_empty() {

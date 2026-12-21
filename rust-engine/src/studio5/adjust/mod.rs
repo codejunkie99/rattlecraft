@@ -42,9 +42,17 @@ const fn image(id: &'static str, label: &'static str, description: &'static str)
 
 pub const COMMANDS: &[CommandSpec] = &[
     layer("layer.adjustment.edit", "Edit Adjustment", "Change values of an adjustment layer: params (object), id, history (false during a drag)"),
-    layer("layer.adjustment.get", "Adjustment Values", "Return the type, the values and the parameter descriptions of an adjustment layer: id, table"),
+    layer(
+        "layer.adjustment.get",
+        "Adjustment Values",
+        "Return the type, the values and the parameter descriptions of an adjustment layer: id, table",
+    ),
     layer("layer.adjustment.reset", "Reset Adjustment", "Set all values of an adjustment layer to their defaults: id"),
-    layer("layer.adjustment.auto", "Auto Adjustment…", "Calculate Levels, Curves, Brightness/Contrast or Black & White from the image below the layer"),
+    layer(
+        "layer.adjustment.auto",
+        "Auto Adjustment…",
+        "Calculate Levels, Curves, Brightness/Contrast or Black & White from the image below the layer",
+    ),
     layer("layer.adjustment.sample", "Set Black, Gray or White Point…", "Set a point of Levels or Curves from a color, or from the image at x and y"),
     layer("layer.adjustment.clip", "Clip Adjustment to Layer Below", "Limit an adjustment to the layer below, or release it: on, id"),
     layer("layer.adjustment.viewPrevious", "View Previous Adjustment", "Show the look before the last edit, or the present look again: on, id"),

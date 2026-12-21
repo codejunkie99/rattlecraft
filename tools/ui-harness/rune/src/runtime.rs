@@ -186,8 +186,7 @@ impl<S: 'static> Runtime<S> {
     pub fn pointer_move(&mut self, x: f32, y: f32) {
         self.core.pointer = Some((x, y));
         let tree = &self.core.tree;
-        let target =
-            tree.hit(x, y).and_then(|hit| tree.chain(hit).find(|&i| tree.items[i].handlers.pointer_move.is_some()));
+        let target = tree.hit(x, y).and_then(|hit| tree.chain(hit).find(|&i| tree.items[i].handlers.pointer_move.is_some()));
         if let Some(index) = target {
             let item = &tree.items[index];
             let event = PointerEvent { x: x - item.rect.x, y: y - item.rect.y };
@@ -293,9 +292,9 @@ impl<S: 'static> Runtime<S> {
     /// The innermost element at a position, also if it is not a target for a press.
     fn scroll_target(&self, x: f32, y: f32) -> Option<usize> {
         let tree = &self.core.tree;
-        (0..tree.items.len()).rev().find(|&i| {
-            tree.items[i].rect.contains(x, y) && !tree.is_inert(i) && tree.clip_of(i).is_none_or(|c| c.contains(x, y))
-        })
+        (0..tree.items.len())
+            .rev()
+            .find(|&i| tree.items[i].rect.contains(x, y) && !tree.is_inert(i) && tree.clip_of(i).is_none_or(|c| c.contains(x, y)))
     }
 
     /// Sends a key to the focused text input, and then to `on_key` if the input does not use it.
@@ -378,9 +377,13 @@ mod tests {
     #[test]
     fn only_the_innermost_handler_gets_a_press() {
         let mut rt = runtime(|_, _| {
-            el().w_full().h_full().key("back").hit().on_press(logger("back"))
-                .child(el().key("card").size(100.0, 100.0).hit().on_press(|_: &mut State| {})
-                    .child(row().key("button").size(20.0, 20.0).hit().on_press(logger("button")).child(text("x").key("label"))))
+            el().w_full().h_full().key("back").hit().on_press(logger("back")).child(
+                el().key("card")
+                    .size(100.0, 100.0)
+                    .hit()
+                    .on_press(|_: &mut State| {})
+                    .child(row().key("button").size(20.0, 20.0).hit().on_press(logger("button")).child(text("x").key("label"))),
+            )
         });
         click(&mut rt, "label");
         click(&mut rt, "card");
@@ -396,22 +399,18 @@ mod tests {
 
     #[test]
     fn a_drag_has_local_positions_and_the_distance_from_the_press() {
-        let mut rt = runtime(|_, _| {
-            el().w_full().h_full().child(el().key("pad").absolute(50.0, 40.0).size(60.0, 60.0).hit().on_drag(
-                |s: &mut State, d: &mut Drag, _| {
+        let mut rt =
+            runtime(|_, _| {
+                el().w_full().h_full().child(el().key("pad").absolute(50.0, 40.0).size(60.0, 60.0).hit().on_drag(|s: &mut State, d: &mut Drag, _| {
                     s.log.push(format!("{:?} {} {} {} {} {}", d.phase, d.x, d.y, d.dx, d.dy, d.cancelled()))
-                },
-            ))
-        });
+                }))
+            });
         rt.pointer_down(60.0, 50.0);
         rt.pointer_move(65.0, 52.0);
         rt.pointer_move(190.0, 52.0);
         rt.pointer_up(190.0, 53.0);
         rt.pointer_move(10.0, 10.0);
-        assert_eq!(
-            rt.state.log,
-            ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 130 2 false", "Up 140 13 130 3 false"]
-        );
+        assert_eq!(rt.state.log, ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 130 2 false", "Up 140 13 130 3 false"]);
         rt.state.log.clear();
         rt.pointer_down(60.0, 50.0);
         rt.cancel_drag();
@@ -423,8 +422,7 @@ mod tests {
     fn pointer_moves_reach_the_nearest_handler_with_local_positions() {
         let mut rt = runtime(|_, _| {
             el().w_full().h_full().child(
-                el().absolute(20.0, 30.0).size(50.0, 50.0).hit()
-                    .on_pointer_move_local(|s: &mut State, e: PointerEvent, _| s.moves.push((e.x, e.y))),
+                el().absolute(20.0, 30.0).size(50.0, 50.0).hit().on_pointer_move_local(|s: &mut State, e: PointerEvent, _| s.moves.push((e.x, e.y))),
             )
         });
         rt.pointer_move(25.0, 36.0);
@@ -435,7 +433,10 @@ mod tests {
     #[test]
     fn a_wheel_handler_can_leave_the_event_to_the_scroll_area() {
         let view: fn(&State, &mut Cx<State>) -> El = |_, _| {
-            el().key("area").w(100.0).h(100.0).scroll(ScrollSpec { stick_bottom: false })
+            el().key("area")
+                .w(100.0)
+                .h(100.0)
+                .scroll(ScrollSpec { stick_bottom: false })
                 .child(el().key("a").w_full().h(150.0).on_wheel(|s: &mut State, e: WheelEvent, _| {
                     s.log.push(format!("{}", e.dy));
                     false
@@ -456,8 +457,7 @@ mod tests {
     #[test]
     fn keys_go_to_the_focused_input_first() {
         let mut rt = runtime(|_, _| {
-            col().w_full().h_full()
-                .child(kit_seam::bind_edit(el().key("field").size(100.0, 20.0).hit(), |s: &mut State| &mut s.field))
+            col().w_full().h_full().child(kit_seam::bind_edit(el().key("field").size(100.0, 20.0).hit(), |s: &mut State| &mut s.field))
         });
         let on_key: KeyFn<State> = |s, e, _| {
             s.log.push(format!("{:?}", e.key));
@@ -505,7 +505,10 @@ mod tests {
         let mut rt = Runtime::new(
             State::default(),
             move |_, _| {
-                row().w_full().h_full().fill(grey)
+                row()
+                    .w_full()
+                    .h_full()
+                    .fill(grey)
                     .child(row().size(50.0, 200.0).fill(Color::TRANSPARENT).hover(Color::WHITE).hit())
                     .child(row().size(50.0, 200.0).hover(Color::WHITE).hit())
             },

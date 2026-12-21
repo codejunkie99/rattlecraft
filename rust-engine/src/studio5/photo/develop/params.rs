@@ -303,8 +303,7 @@ pub fn specs() -> &'static [ParamSpec] {
     &ALL
 }
 
-const LIST_KEYS: &[&str] =
-    &["neutralPoint", "pointCurve", "pointCurveRed", "pointCurveGreen", "pointCurveBlue", "pointColors", "guides", "masks"];
+const LIST_KEYS: &[&str] = &["neutralPoint", "pointCurve", "pointCurveRed", "pointCurveGreen", "pointCurveBlue", "pointColors", "guides", "masks"];
 
 impl DevelopParams {
     /// Reads the settings from the JSON parameters of a command. A preset gives the start values.

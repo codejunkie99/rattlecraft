@@ -87,7 +87,12 @@ fn unpack(b: &[u8]) -> Option<NativeBuffer> {
     let samples = match size {
         1 => Samples::U8(Arc::new(raw)),
         2 => Samples::U16(Arc::new((0..count).into_par_iter().map(|i| u16::from_be_bytes([raw[i], raw[count + i]])).collect())),
-        _ => Samples::F32(Arc::new((0..count).into_par_iter().map(|i| super::pixels::finite(f32::from_be_bytes([raw[i], raw[count + i], raw[2 * count + i], raw[3 * count + i]]))).collect())),
+        _ => Samples::F32(Arc::new(
+            (0..count)
+                .into_par_iter()
+                .map(|i| super::pixels::finite(f32::from_be_bytes([raw[i], raw[count + i], raw[2 * count + i], raw[3 * count + i]])))
+                .collect(),
+        )),
     };
     Some(NativeBuffer { w, h, space, samples })
 }
@@ -138,12 +143,20 @@ pub(super) fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
     let mode: Mode = head.get("mode").cloned().and_then(|m| serde_json::from_value(m).ok()).ok_or_else(bad)?;
     let space = head.get("space").and_then(Value::as_u64).and_then(|i| SPACES.get(i as usize)).copied().ok_or_else(bad)?;
     let depth = head.get("bits").and_then(Value::as_u64).and_then(depth).ok_or_else(bad)?;
-    let palette: Vec<Rgba8> = list("palette").into_iter().take(256).filter_map(|c| serde_json::from_value::<[u8; 4]>(c).ok()).map(|c| Rgba8::new(c[0], c[1], c[2], c[3])).collect();
+    let palette: Vec<Rgba8> = list("palette")
+        .into_iter()
+        .take(256)
+        .filter_map(|c| serde_json::from_value::<[u8; 4]>(c).ok())
+        .map(|c| Rgba8::new(c[0], c[1], c[2], c[3]))
+        .collect();
     let mut inks = Vec::new();
     for i in list("inks").into_iter().take(4) {
         let color: [u8; 3] = i.get("color").cloned().and_then(|c| serde_json::from_value(c).ok()).ok_or_else(bad)?;
         let curve: Vec<(f32, f32)> = i.get("curve").cloned().and_then(|c| serde_json::from_value(c).ok()).ok_or_else(bad)?;
-        if curve.len() > 64 || curve.iter().any(|p| !(0.0..=1.0).contains(&p.0) || !(0.0..=1.0).contains(&p.1)) || curve.windows(2).any(|w| w[0].0 >= w[1].0) {
+        if curve.len() > 64
+            || curve.iter().any(|p| !(0.0..=1.0).contains(&p.0) || !(0.0..=1.0).contains(&p.1))
+            || curve.windows(2).any(|w| w[0].0 >= w[1].0)
+        {
             return Err(bad());
         }
         inks.push(Ink { name: i.get("name").and_then(Value::as_str).unwrap_or("Ink").chars().take(64).collect(), color, curve });
@@ -151,7 +164,12 @@ pub(super) fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
     if (mode == Mode::Duotone) == inks.is_empty() {
         return Err(bad());
     }
-    let samplers = list("samplers").into_iter().take(10).filter_map(|s| serde_json::from_value::<[u32; 3]>(s).ok()).map(|s| Sampler { x: s[0], y: s[1], size: s[2].clamp(1, 101) }).collect();
+    let samplers = list("samplers")
+        .into_iter()
+        .take(10)
+        .filter_map(|s| serde_json::from_value::<[u32; 3]>(s).ok())
+        .map(|s| Sampler { x: s[0], y: s[1], size: s[2].clamp(1, 101) })
+        .collect();
     let mut links = std::collections::HashMap::new();
     for c in chunks {
         let Some(id) = c.name.strip_prefix("copy/").and_then(|id| id.parse::<u32>().ok()) else { continue };
@@ -162,7 +180,8 @@ pub(super) fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         let Samples::U8(data) = copy.samples else { return Err(damaged()) };
         let deep = get("layer")?.map(|n| DeepBuffer { w: n.w, h: n.h, rgba: Arc::new(n.to_planes().data) });
         let native = get("native")?;
-        let fits = deep.as_ref().is_none_or(|d| (d.w, d.h) == size) && native.as_ref().is_none_or(|n| (n.w, n.h) == size && n.space == space && n.samples.depth() == depth);
+        let fits = deep.as_ref().is_none_or(|d| (d.w, d.h) == size)
+            && native.as_ref().is_none_or(|n| (n.w, n.h) == size && n.space == space && n.samples.depth() == depth);
         if copy.space != Space::Rgb || !fits || native.is_none() != (space == Space::Rgb) {
             return Err(damaged());
         }

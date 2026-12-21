@@ -4,19 +4,19 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::library::{self, UserStyle};
 use super::options::{BlendOptions, Knockout};
 use super::style::*;
-use super::library::{self, UserStyle};
 use super::{composite_doc, legacy, render, scene};
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::{FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{CommandSpec, StudioSession};
+use crate::studio5::blend;
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::layout::frames;
 use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
-use crate::studio5::blend;
 
 mod matting;
 mod split;
@@ -113,9 +113,33 @@ pub const OVERRIDES: &[&str] = &[
 ];
 
 const MODES: &[&str] = &[
-    "normal", "dissolve", "darken", "multiply", "colorBurn", "linearBurn", "darkerColor", "lighten", "screen", "colorDodge",
-    "linearDodge", "lighterColor", "overlay", "softLight", "hardLight", "vividLight", "linearLight", "pinLight", "hardMix",
-    "difference", "exclusion", "subtract", "divide", "hue", "saturation", "color", "luminosity",
+    "normal",
+    "dissolve",
+    "darken",
+    "multiply",
+    "colorBurn",
+    "linearBurn",
+    "darkerColor",
+    "lighten",
+    "screen",
+    "colorDodge",
+    "linearDodge",
+    "lighterColor",
+    "overlay",
+    "softLight",
+    "hardLight",
+    "vividLight",
+    "linearLight",
+    "pinLight",
+    "hardMix",
+    "difference",
+    "exclusion",
+    "subtract",
+    "divide",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
 ];
 
 const fn mode(default: usize) -> ParamSpec {
@@ -185,8 +209,7 @@ const SATIN: &[ParamSpec] = &[
     pixels("size", "Size", 250.0, 14.0),
     ParamSpec::bool("invert", "Invert", true),
 ];
-const COLOR_OVERLAY: &[ParamSpec] =
-    &[ENABLED, mode(0), ParamSpec::color("color", "Color", [128, 128, 128]), percent("opacity", "Opacity", 100.0)];
+const COLOR_OVERLAY: &[ParamSpec] = &[ENABLED, mode(0), ParamSpec::color("color", "Color", [128, 128, 128]), percent("opacity", "Opacity", 100.0)];
 const GRADIENT: &[ParamSpec] = &[
     ENABLED,
     mode(0),
@@ -269,11 +292,8 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             P
         }
         "layer.layerMask.setOptions" => {
-            const P: &[ParamSpec] = &[
-                percent("density", "Density", 100.0),
-                pixels("feather", "Feather", 1000.0, 0.0),
-                ParamSpec::bool("linked", "Linked", true),
-            ];
+            const P: &[ParamSpec] =
+                &[percent("density", "Density", 100.0), pixels("feather", "Feather", 1000.0, 0.0), ParamSpec::bool("linked", "Linked", true)];
             P
         }
         "layer.layerMask.copyTo" => {
@@ -286,10 +306,8 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         }
         "layer.newFillLayer.gradient" => &GRADIENT_FILL,
         "layer.newFillLayer.pattern" => {
-            const P: &[ParamSpec] = &[
-                ParamSpec::text("pattern", "Pattern", ""),
-                ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0),
-            ];
+            const P: &[ParamSpec] =
+                &[ParamSpec::text("pattern", "Pattern", ""), ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0)];
             P
         }
         "layer.layerStyle.dropShadow" | "layer.layerStyle.innerShadow" => SHADOW,
@@ -362,8 +380,7 @@ fn targets(s: &StudioSession, p: &Params) -> Result<Vec<u32>, String> {
     } else if let Some(v) = p.get("layer") {
         vec![id(v)?]
     } else {
-        let sel: Vec<u32> =
-            s.v5.compositor.selected.iter().copied().filter(|i| s.doc.find_layer_index(*i).is_some()).collect();
+        let sel: Vec<u32> = s.v5.compositor.selected.iter().copied().filter(|i| s.doc.find_layer_index(*i).is_some()).collect();
         if sel.is_empty() { s.doc.layers.get(s.active_layer_idx()).map(|l| l.id).into_iter().collect() } else { sel }
     };
     if list.is_empty() {
@@ -623,9 +640,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
         }
         "layer.new.layer" | "layer.new.group" => {
             let group = id.ends_with("group");
-            let name = name_of(&p)?.unwrap_or_else(|| {
-                if group { b"Group".to_vec() } else { format!("Layer {}", s.doc.next_layer_id).into_bytes() }
-            });
+            let name = name_of(&p)?.unwrap_or_else(|| if group { b"Group".to_vec() } else { format!("Layer {}", s.doc.next_layer_id).into_bytes() });
             let (w, h) = if group { (1, 1) } else { (s.doc.w, s.doc.h) };
             let above = s.doc.layers.get(s.active_layer_idx()).map(|l| l.id);
             s.push_history(if group { "New Group" } else { "New Layer" });
@@ -933,8 +948,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
                     }
                     true
                 };
-                let gone: Vec<u32> =
-                    (0..parents.len()).filter(|i| flat || shown(*i)).map(|i| s.doc.layers[i].id).filter(|x| *x != new).collect();
+                let gone: Vec<u32> = (0..parents.len()).filter(|i| flat || shown(*i)).map(|i| s.doc.layers[i].id).filter(|x| *x != new).collect();
                 delete(s, &gone);
             }
             activate(s, new);
@@ -962,16 +976,26 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
                 let c = &mut s.v5.compositor;
                 let own = (c.styles.remove(&i), c.options.remove(&i));
                 let baked = bake(s, vec![plain]);
-                if let Some(v) = keep.0 { s.ext_styles.insert(i, v); }
-                if let Some(v) = keep.1 { s.vector_masks.insert(i, v); }
+                if let Some(v) = keep.0 {
+                    s.ext_styles.insert(i, v);
+                }
+                if let Some(v) = keep.1 {
+                    s.vector_masks.insert(i, v);
+                }
                 let c = &mut s.v5.compositor;
-                if let Some(v) = own.0 { c.styles.insert(i, v); }
-                if let Some(v) = own.1 { c.options.insert(i, v); }
+                if let Some(v) = own.0 {
+                    c.styles.insert(i, v);
+                }
+                if let Some(v) = own.1 {
+                    c.options.insert(i, v);
+                }
                 forget_kind(s, i);
                 let k = index(s, i)?;
                 let l = &mut s.doc.layers[k];
                 (l.pixels, l.has_pixels, l.kind, l.offset_x, l.offset_y) = (baked.0, true, LayerKind::Raster, 0, 0);
-                if let Some(d) = baked.1 { s.v5.deep.layers.insert(i, d); }
+                if let Some(d) = baked.1 {
+                    s.v5.deep.layers.insert(i, d);
+                }
                 done.push(i);
             }
             s.dirty = true;
@@ -1225,9 +1249,11 @@ fn mode_of(p: &Params, d: BlendMode) -> Result<BlendMode, String> {
 fn choice<T: Copy>(p: &Params, key: &str, d: T, list: &[(&str, T)]) -> Result<T, String> {
     match p.str(key)? {
         None => Ok(d),
-        Some(n) => list.iter().find(|x| x.0.eq_ignore_ascii_case(n)).map(|x| x.1).ok_or_else(|| {
-            format!("`{key}` must be one of: {}", list.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))
-        }),
+        Some(n) => list
+            .iter()
+            .find(|x| x.0.eq_ignore_ascii_case(n))
+            .map(|x| x.1)
+            .ok_or_else(|| format!("`{key}` must be one of: {}", list.iter().map(|x| x.0).collect::<Vec<_>>().join(", "))),
     }
 }
 
@@ -1265,13 +1291,18 @@ fn gradient(p: &Params, d: GradientFill) -> Result<GradientFill, String> {
         let (a, b) = (g.stops.first().map_or([0; 3], |x| x.color), g.stops.last().map_or([255; 3], |x| x.color));
         g.stops = two_stops(rgb(p, "startColor", a)?, rgb(p, "endColor", b)?);
     }
-    g.style = choice(p, "style", g.style, &[
-        ("linear", GradientStyle::Linear),
-        ("radial", GradientStyle::Radial),
-        ("angle", GradientStyle::Angle),
-        ("reflected", GradientStyle::Reflected),
-        ("diamond", GradientStyle::Diamond),
-    ])?;
+    g.style = choice(
+        p,
+        "style",
+        g.style,
+        &[
+            ("linear", GradientStyle::Linear),
+            ("radial", GradientStyle::Radial),
+            ("angle", GradientStyle::Angle),
+            ("reflected", GradientStyle::Reflected),
+            ("diamond", GradientStyle::Diamond),
+        ],
+    )?;
     g.angle_deg = p.f32("angle", g.angle_deg, -360.0..=360.0)?;
     g.scale = p.f32("scale", g.scale * 100.0, 1.0..=1000.0)? / 100.0;
     g.reverse = p.bool("reverse", g.reverse)?;
@@ -1466,14 +1497,7 @@ fn default_bevel() -> Bevel {
 }
 
 fn default_stroke() -> Stroke {
-    Stroke {
-        enabled: true,
-        size: 3.0,
-        position: StrokePosition::Outside,
-        blend: BlendMode::Normal,
-        opacity: 1.0,
-        fill: EffectFill::Color([0; 3]),
-    }
+    Stroke { enabled: true, size: 3.0, position: StrokePosition::Outside, blend: BlendMode::Normal, opacity: 1.0, fill: EffectFill::Color([0; 3]) }
 }
 
 fn overlay(fill: EffectFill) -> Overlay {
@@ -1526,18 +1550,24 @@ fn set_effect(s: &StudioSession, st: &mut LayerStyle, o: &mut BlendOptions, what
         "bevelEmboss" => {
             let x = st.bevel.get_or_insert_with(default_bevel);
             x.enabled = p.bool("enabled", true)?;
-            x.style = choice(p, "style", x.style, &[
-                ("innerBevel", BevelStyle::InnerBevel),
-                ("outerBevel", BevelStyle::OuterBevel),
-                ("emboss", BevelStyle::Emboss),
-                ("pillowEmboss", BevelStyle::PillowEmboss),
-                ("strokeEmboss", BevelStyle::StrokeEmboss),
-            ])?;
-            x.technique = choice(p, "technique", x.technique, &[
-                ("smooth", BevelTechnique::Smooth),
-                ("chiselHard", BevelTechnique::ChiselHard),
-                ("chiselSoft", BevelTechnique::ChiselSoft),
-            ])?;
+            x.style = choice(
+                p,
+                "style",
+                x.style,
+                &[
+                    ("innerBevel", BevelStyle::InnerBevel),
+                    ("outerBevel", BevelStyle::OuterBevel),
+                    ("emboss", BevelStyle::Emboss),
+                    ("pillowEmboss", BevelStyle::PillowEmboss),
+                    ("strokeEmboss", BevelStyle::StrokeEmboss),
+                ],
+            )?;
+            x.technique = choice(
+                p,
+                "technique",
+                x.technique,
+                &[("smooth", BevelTechnique::Smooth), ("chiselHard", BevelTechnique::ChiselHard), ("chiselSoft", BevelTechnique::ChiselSoft)],
+            )?;
             x.depth = p.f32("depth", x.depth * 100.0, 1.0..=1000.0)? / 100.0;
             x.up = p.bool("up", x.up)?;
             x.size = p.f32("size", x.size, 0.0..=250.0)?;
@@ -1633,11 +1663,12 @@ fn set_effect(s: &StudioSession, st: &mut LayerStyle, o: &mut BlendOptions, what
             let x = &mut st.strokes[i];
             x.enabled = p.bool("enabled", true)?;
             x.size = p.f32("size", x.size, 1.0..=250.0)?;
-            x.position = choice(p, "position", x.position, &[
-                ("outside", StrokePosition::Outside),
-                ("inside", StrokePosition::Inside),
-                ("center", StrokePosition::Center),
-            ])?;
+            x.position = choice(
+                p,
+                "position",
+                x.position,
+                &[("outside", StrokePosition::Outside), ("inside", StrokePosition::Inside), ("center", StrokePosition::Center)],
+            )?;
             x.blend = mode_of(p, x.blend)?;
             x.opacity = part(p, "opacity", x.opacity)?;
             if p.has("color") {
@@ -1649,8 +1680,7 @@ fn set_effect(s: &StudioSession, st: &mut LayerStyle, o: &mut BlendOptions, what
             }
         }
         "blendingOptions" => {
-            o.knockout =
-                choice(p, "knockout", o.knockout, &[("none", Knockout::None), ("shallow", Knockout::Shallow), ("deep", Knockout::Deep)])?;
+            o.knockout = choice(p, "knockout", o.knockout, &[("none", Knockout::None), ("shallow", Knockout::Shallow), ("deep", Knockout::Deep)])?;
             for (i, k) in ["red", "green", "blue"].iter().enumerate() {
                 o.channels[i] = p.bool(k, o.channels[i])?;
             }
@@ -1928,8 +1958,7 @@ fn user_style(s: &mut StudioSession, what: &str, p: &Params) -> Res {
             Ok(json!({"ok": true, "name": to}))
         }
         "exportStyles" => {
-            let list: Vec<UserStyle> =
-                s.v5.compositor.user_styles.iter().filter(|u| name.as_ref().is_none_or(|n| *n == u.name)).cloned().collect();
+            let list: Vec<UserStyle> = s.v5.compositor.user_styles.iter().filter(|u| name.as_ref().is_none_or(|n| *n == u.name)).cloned().collect();
             if list.is_empty() {
                 return Err("There are no saved styles to export".into());
             }

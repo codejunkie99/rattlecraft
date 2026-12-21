@@ -76,8 +76,28 @@ mod tests {
     #[test]
     fn words_break_at_syllables() {
         for expected in [
-            "win-ter", "run-ning", "call-ing", "string", "thing", "called", "hap-pi-ness", "na-tion", "lit-tle", "com-puter", "un-der-stand",
-            "mo-ment", "start-ing", "friend-ship", "child-hood", "doc-tor", "unite", "cap-tain", "govern-ment", "sim-ple", "abcde", "it's",
+            "win-ter",
+            "run-ning",
+            "call-ing",
+            "string",
+            "thing",
+            "called",
+            "hap-pi-ness",
+            "na-tion",
+            "lit-tle",
+            "com-puter",
+            "un-der-stand",
+            "mo-ment",
+            "start-ing",
+            "friend-ship",
+            "child-hood",
+            "doc-tor",
+            "unite",
+            "cap-tain",
+            "govern-ment",
+            "sim-ple",
+            "abcde",
+            "it's",
         ] {
             let word: Vec<char> = expected.chars().filter(|&c| c != '-').collect();
             let mut out = String::new();

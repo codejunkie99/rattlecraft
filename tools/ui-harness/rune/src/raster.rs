@@ -187,14 +187,7 @@ impl Surface {
         }
     }
 
-    fn fill_with(
-        &mut self,
-        area: Area,
-        paint: Paint,
-        clip: &Clip,
-        solid: impl Fn(i32) -> (i32, i32),
-        coverage: impl Fn(i32, i32) -> f32,
-    ) {
+    fn fill_with(&mut self, area: Area, paint: Paint, clip: &Clip, solid: impl Fn(i32) -> (i32, i32), coverage: impl Fn(i32, i32) -> f32) {
         if paint[3] <= 0.0 {
             return;
         }
@@ -279,9 +272,7 @@ impl Surface {
                         let (fx, fy) = (cu.fract(), cv.fract());
                         let (i1, j1) = ((i + 1).min(w - 1), (j + 1).min(h - 1));
                         let (p00, p10, p01, p11) = (texel(i, j), texel(i1, j), texel(i, j1), texel(i1, j1));
-                        std::array::from_fn(|k| {
-                            (p00[k] * (1.0 - fx) + p10[k] * fx) * (1.0 - fy) + (p01[k] * (1.0 - fx) + p11[k] * fx) * fy
-                        })
+                        std::array::from_fn(|k| (p00[k] * (1.0 - fx) + p10[k] * fx) * (1.0 - fy) + (p01[k] * (1.0 - fx) + p11[k] * fx) * fy)
                     }
                 };
                 if a > 0.0 {

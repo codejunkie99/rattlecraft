@@ -78,10 +78,25 @@ impl ColorLine {
 #[derive(Clone, Debug)]
 pub enum Paint {
     Solid(Color),
-    Linear { from: [f32; 2], to: [f32; 2], line: ColorLine },
-    Radial { from: [f32; 2], r0: f32, to: [f32; 2], r1: f32, line: ColorLine },
+    Linear {
+        from: [f32; 2],
+        to: [f32; 2],
+        line: ColorLine,
+    },
+    Radial {
+        from: [f32; 2],
+        r0: f32,
+        to: [f32; 2],
+        r1: f32,
+        line: ColorLine,
+    },
     /// Angles in degrees, against the direction of the clock.
-    Sweep { center: [f32; 2], start: f32, end: f32, line: ColorLine },
+    Sweep {
+        center: [f32; 2],
+        start: f32,
+        end: f32,
+        line: ColorLine,
+    },
     Picture(Arc<Surface>),
 }
 
@@ -483,8 +498,24 @@ fn blend(mode: CompositeMode, s: [f32; 3], b: [f32; 3]) -> [f32; 3] {
                 M::Overlay => hard(b, s),
                 M::Darken => s.min(b),
                 M::Lighten => s.max(b),
-                M::ColorDodge => if b <= 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { (b / (1.0 - s)).min(1.0) },
-                M::ColorBurn => if b >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) },
+                M::ColorDodge => {
+                    if b <= 0.0 {
+                        0.0
+                    } else if s >= 1.0 {
+                        1.0
+                    } else {
+                        (b / (1.0 - s)).min(1.0)
+                    }
+                }
+                M::ColorBurn => {
+                    if b >= 1.0 {
+                        1.0
+                    } else if s <= 0.0 {
+                        0.0
+                    } else {
+                        1.0 - ((1.0 - b) / s).min(1.0)
+                    }
+                }
                 M::HardLight => hard(s, b),
                 M::SoftLight => {
                     let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };

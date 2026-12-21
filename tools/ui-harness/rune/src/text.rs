@@ -26,12 +26,8 @@ impl Font {
         let face = Face::parse(data, 0).expect("the fonts of the repository are valid");
         let mut kerning = Vec::new();
         if let Some(gpos) = face.tables().gpos {
-            let mut lookups: Vec<u16> = gpos
-                .features
-                .into_iter()
-                .filter(|f| f.tag == Tag::from_bytes(b"kern"))
-                .flat_map(|f| f.lookup_indices.into_iter())
-                .collect();
+            let mut lookups: Vec<u16> =
+                gpos.features.into_iter().filter(|f| f.tag == Tag::from_bytes(b"kern")).flat_map(|f| f.lookup_indices.into_iter()).collect();
             lookups.sort_unstable();
             lookups.dedup();
             for index in lookups {

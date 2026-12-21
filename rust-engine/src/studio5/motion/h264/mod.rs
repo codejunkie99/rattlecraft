@@ -79,13 +79,28 @@ impl Encoder {
             return Err("The frame rate is not valid".into());
         }
         let qp = 12 + (100 - quality.clamp(1, 100)) * 39 / 99;
-        Ok(Encoder { w: w * 16, h: h * 16, size: (width.next_multiple_of(2), height.next_multiple_of(2)), rate, qp, last: None, since_key: 0, frames: Vec::new(), keys: Vec::new() })
+        Ok(Encoder {
+            w: w * 16,
+            h: h * 16,
+            size: (width.next_multiple_of(2), height.next_multiple_of(2)),
+            rate,
+            qp,
+            last: None,
+            since_key: 0,
+            frames: Vec::new(),
+            keys: Vec::new(),
+        })
     }
 
     /// Adds one frame with the size of the video: RGBA with 8 bits. The alpha values are not used.
     pub fn push(&mut self, rgba: &[u8], width: u32) -> Result<(), String> {
         let line = width as usize * 4;
-        if line == 0 || rgba.is_empty() || rgba.len() % line != 0 || width.next_multiple_of(2) != self.size.0 || (rgba.len() / line).next_multiple_of(2) != self.size.1 as usize {
+        if line == 0
+            || rgba.is_empty()
+            || rgba.len() % line != 0
+            || width.next_multiple_of(2) != self.size.0
+            || (rgba.len() / line).next_multiple_of(2) != self.size.1 as usize
+        {
             return Err("A frame has another size than the video".into());
         }
         let source = planes(rgba, line, self.w, self.h);
@@ -136,7 +151,15 @@ impl Encoder {
         let side = (self.w.max(self.h) / 16) as u64;
         let fits = |l: &&(u8, u64, u64, u64)| speed <= l.1 && blocks <= l.2 && side * side <= l.2 * 8 && bits <= l.3 * 1000;
         let level = LEVELS.iter().find(fits).map_or(62, |l| l.0);
-        Ok(Stream { width: self.size.0, height: self.size.1, rate: self.rate, sps: self.sps(level), pps: pps(), frames: self.frames, keys: self.keys })
+        Ok(Stream {
+            width: self.size.0,
+            height: self.size.1,
+            rate: self.rate,
+            sps: self.sps(level),
+            pps: pps(),
+            frames: self.frames,
+            keys: self.keys,
+        })
     }
 
     fn sps(&self, level: u8) -> Vec<u8> {

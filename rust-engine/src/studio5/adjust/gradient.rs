@@ -306,9 +306,7 @@ fn mix_nodes<const N: usize>(nodes: &[Node<N>], pos: f32, smooth: f32) -> Option
         let m0 = if i > 0 && joined(i - 1) { mean(slope(i - 1, c)) } else { d };
         let m1 = if joined(i + 1) { mean(slope(i + 1, c)) } else { d };
         let (t2, t3) = (t * t, t * t * t);
-        let curve = a.1[c] * (2.0 * t3 - 3.0 * t2 + 1.0)
-            + b.1[c] * (3.0 * t2 - 2.0 * t3)
-            + width * (m0 * (t3 - 2.0 * t2 + t) + m1 * (t3 - t2));
+        let curve = a.1[c] * (2.0 * t3 - 3.0 * t2 + 1.0) + b.1[c] * (3.0 * t2 - 2.0 * t3) + width * (m0 * (t3 - 2.0 * t2 + t) + m1 * (t3 - t2));
         lerp(straight, curve, smooth)
     }))
 }
@@ -338,10 +336,7 @@ mod tests {
         let mut g = Gradient::evenly(&[[255, 0, 0], [0, 255, 0], [0, 0, 255]]);
         g.smoothness = 0;
         g.colors[0].midpoint = 0.25;
-        g.opacities = vec![
-            OpacityStop { pos: 0.0, opacity: 0.0, midpoint: 0.5 },
-            OpacityStop { pos: 1.0, opacity: 1.0, midpoint: 0.5 },
-        ];
+        g.opacities = vec![OpacityStop { pos: 0.0, opacity: 0.0, midpoint: 0.5 }, OpacityStop { pos: 1.0, opacity: 1.0, midpoint: 0.5 }];
         assert!(near(g.color_at(0.0, CLASSIC), [1.0, 0.0, 0.0, 0.0]));
         // The middle color of the first part is at 25 % of the part.
         assert!(near(g.color_at(0.125, CLASSIC), [0.5, 0.5, 0.0, 0.125]));

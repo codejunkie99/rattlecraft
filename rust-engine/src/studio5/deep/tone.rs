@@ -27,7 +27,10 @@ pub struct Local {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tone {
     /// Multiplies the light by 2^stops, then applies 1/gamma as exponent.
-    Exposure { stops: f32, gamma: f32 },
+    Exposure {
+        stops: f32,
+        gamma: f32,
+    },
     /// Compresses only the values near white and above.
     Highlight,
     /// Changes the histogram of the brightness, but never increases the contrast.
@@ -86,7 +89,8 @@ pub fn exposure(stops: f32, gamma: f32) -> impl Fn(f32) -> f32 + Sync {
 fn compress_highlights(b: &DeepBuffer) -> DeepBuffer {
     const KNEE: f64 = 0.5;
     let peak = |p: &[f32]| p[0].max(p[1]).max(p[2]);
-    let top = b.rgba.par_chunks(4 << 12).map(|c| c.chunks_exact(4).filter(|p| p[3] > 0.0).map(peak).fold(0.0, f32::max)).reduce(|| 0.0, f32::max) as f64;
+    let top =
+        b.rgba.par_chunks(4 << 12).map(|c| c.chunks_exact(4).filter(|p| p[3] > 0.0).map(peak).fold(0.0, f32::max)).reduce(|| 0.0, f32::max) as f64;
     if top <= 1.0 {
         return b.clone();
     }
@@ -127,7 +131,9 @@ fn equalize(b: &DeepBuffer) -> DeepBuffer {
     let (low, high) = b
         .rgba
         .par_chunks(4 << 12)
-        .map(|c| c.chunks_exact(4).filter(|p| p[3] > 0.0 && luminance(p) > floor).map(log).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v))))
+        .map(|c| {
+            c.chunks_exact(4).filter(|p| p[3] > 0.0 && luminance(p) > floor).map(log).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)))
+        })
         .reduce(|| (f32::MAX, f32::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1)));
     if low >= high {
         // One brightness: only make sure that it is not above white.
@@ -231,7 +237,8 @@ fn local(b: &DeepBuffer, l: Local) -> DeepBuffer {
         let s = &line.data[i * 3..i * 3 + 3];
         if s[2] > 1e-6 { (s[0] * v + s[1]) / s[2] } else { v }
     };
-    let mut sorted: Vec<f32> = b.rgba.par_chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0.0 && luminance(p) > floor).map(|(i, p)| base(i, log(p))).collect();
+    let mut sorted: Vec<f32> =
+        b.rgba.par_chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0.0 && luminance(p) > floor).map(|(i, p)| base(i, log(p))).collect();
     if sorted.is_empty() {
         return b.clone();
     }

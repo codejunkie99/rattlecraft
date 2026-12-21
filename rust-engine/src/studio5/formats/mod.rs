@@ -26,9 +26,9 @@ pub mod patterns;
 pub mod pictures;
 pub mod png;
 pub mod presets;
+pub mod quantize;
 #[cfg(test)]
 mod samples;
-pub mod quantize;
 pub mod scale;
 pub mod styles;
 pub mod swatches;
@@ -104,7 +104,14 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { open_notes: Vec::new(), library: library::Library::built_in(), styles: Arc::default(), metadata: Arc::default(), slices: None, previews: Vec::new() }
+        Self {
+            open_notes: Vec::new(),
+            library: library::Library::built_in(),
+            styles: Arc::default(),
+            metadata: Arc::default(),
+            slices: None,
+            previews: Vec::new(),
+        }
     }
 }
 
@@ -238,7 +245,9 @@ impl Area for Module {
             return Some(result.map(|list| install(session, name, pictures::document(list))));
         }
         let format = decoder_missing(bytes)?;
-        Some(Err(format!("This is a {format} file. This program has no decoder for {format}. Save the image as PNG, TIFF or JPEG in another program first.")))
+        Some(Err(format!(
+            "This is a {format} file. This program has no decoder for {format}. Save the image as PNG, TIFF or JPEG in another program first."
+        )))
     }
 
     fn after_open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) {

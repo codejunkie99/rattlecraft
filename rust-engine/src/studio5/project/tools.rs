@@ -7,8 +7,8 @@
 use std::borrow::Cow;
 
 use crate::pro_tools::{
-    apply_dynamic_brush_segment, art_history_stroke, color_replacement_stroke, healing_brush_stroke, magnetic_lasso_snap,
-    mixer_brush_stroke, patch_selection, red_eye_remove, spot_healing_stroke,
+    apply_dynamic_brush_segment, art_history_stroke, color_replacement_stroke, healing_brush_stroke, magnetic_lasso_snap, mixer_brush_stroke,
+    patch_selection, red_eye_remove, spot_healing_stroke,
 };
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer};

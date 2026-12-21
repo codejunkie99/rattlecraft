@@ -90,5 +90,7 @@ pub fn watermark(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     s.push_history("Watermark");
     s.doc.add_layer(layer);
     s.dirty = true;
-    Ok(json!({"ok": true, "marks": count, "content": shown, "x": bounds.x, "y": bounds.y, "width": bounds.w, "height": bounds.h, "layer": s.active_layer_idx()}))
+    Ok(
+        json!({"ok": true, "marks": count, "content": shown, "x": bounds.x, "y": bounds.y, "width": bounds.w, "height": bounds.h, "layer": s.active_layer_idx()}),
+    )
 }

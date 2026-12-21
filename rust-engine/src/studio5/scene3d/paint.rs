@@ -46,7 +46,17 @@ pub struct Brush {
 
 impl Default for Brush {
     fn default() -> Self {
-        Brush { size: 40.0, hardness: 0.5, opacity: 1.0, flow: 1.0, map: MapSlot::BaseColor, color: [214, 84, 42], value: 0.2, erase: false, texture_size: 1024 }
+        Brush {
+            size: 40.0,
+            hardness: 0.5,
+            opacity: 1.0,
+            flow: 1.0,
+            map: MapSlot::BaseColor,
+            color: [214, 84, 42],
+            value: 0.2,
+            erase: false,
+            texture_size: 1024,
+        }
     }
 }
 
@@ -176,7 +186,15 @@ fn faces_camera(stage: &Stage, view: &View, h: &SceneHit) -> bool {
 
 /// Paints a stroke. The points are x and y in pixels of the canvas `w` x `h`, and the pressure
 /// from 0 to 1. Without `node`, the stroke changes each object that is visible below the brush.
-pub fn stroke(scene: &Scene, layers: &LayerTextures, w: u32, h: u32, node: Option<u32>, brush: &Brush, points: &[[f32; 3]]) -> Result<Painted, String> {
+pub fn stroke(
+    scene: &Scene,
+    layers: &LayerTextures,
+    w: u32,
+    h: u32,
+    node: Option<u32>,
+    brush: &Brush,
+    points: &[[f32; 3]],
+) -> Result<Painted, String> {
     if points.is_empty() || points.len() > MAX_POINTS {
         return Err(format!("A stroke must have 1 to {MAX_POINTS} points"));
     }
@@ -246,7 +264,10 @@ fn prepare(scene: &mut Scene, node: u32, slot: usize, b: &Brush) -> Result<u32, 
     let mut m: Material = scene.materials.get(&old).map(|m| (**m).clone()).ok_or("The object has no material")?;
     if matches!(m.projection, Projection::Box(_)) {
         if !m.maps.is_empty() {
-            return Err(format!("The material {} repeats its textures with a box projection, so a stroke would show in many places. Use scene3d.unwrap on the object first.", m.name));
+            return Err(format!(
+                "The material {} repeats its textures with a box projection, so a stroke would show in many places. Use scene3d.unwrap on the object first.",
+                m.name
+            ));
         }
         m.projection = Projection::Uv;
     }
@@ -354,7 +375,16 @@ fn nearest(p: Vec2, t: &[Vec2; 3]) -> (f32, f32, f32) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_object(out: &mut Painted, layers: &LayerTextures, stage: &Stage, view: &View, mask: &Mask, inst: u32, material: u32, b: &Brush) -> Result<usize, String> {
+fn paint_object(
+    out: &mut Painted,
+    layers: &LayerTextures,
+    stage: &Stage,
+    view: &View,
+    mask: &Mask,
+    inst: u32,
+    material: u32,
+    b: &Brush,
+) -> Result<usize, String> {
     let object = &stage.insts[inst as usize];
     let Some(NodeKind::Mesh { mesh, materials, .. }) = out.scene.node(object.node).map(|n| n.kind.clone()) else { return Ok(0) };
     let mesh = out.scene.meshes.get(&mesh).cloned().ok_or("The object has no mesh")?;
@@ -373,10 +403,12 @@ fn paint_object(out: &mut Painted, layers: &LayerTextures, stage: &Stage, view: 
     let margin = (tw.max(th) as f32 / 256.0).clamp(2.0, 8.0);
     let uvs = if r.uv_set == 1 && !mesh.uvs1.is_empty() { &mesh.uvs1 } else { &mesh.uvs };
     let xf = r.transform();
-    let corners = |t: u32| mesh.triangles[t as usize].map(|i| {
-        let p = xf.point(uvs[i as usize]);
-        vec2(p.x * tw as f32, p.y * th as f32)
-    });
+    let corners = |t: u32| {
+        mesh.triangles[t as usize].map(|i| {
+            let p = xf.point(uvs[i as usize]);
+            vec2(p.x * tw as f32, p.y * th as f32)
+        })
+    };
     // Calls `f` with the place, the weights and the distance of each texel near a triangle.
     let texels = |c: &[Vec2; 3], reach: f32, f: &mut dyn FnMut(usize, f32, f32, f32)| {
         let area = (c[1] - c[0]).cross(c[2] - c[0]);
@@ -395,7 +427,8 @@ fn paint_object(out: &mut Painted, layers: &LayerTextures, stage: &Stage, view: 
             }
         }
     };
-    let own: Vec<u32> = (0..mesh.triangles.len() as u32).filter(|t| materials.get(mesh.slot_of(*t)).or(materials.last()) == Some(&material)).collect();
+    let own: Vec<u32> =
+        (0..mesh.triangles.len() as u32).filter(|t| materials.get(mesh.slot_of(*t)).or(materials.last()) == Some(&material)).collect();
     // A texture that repeats very often would need too much time.
     let work: f64 = own
         .iter()

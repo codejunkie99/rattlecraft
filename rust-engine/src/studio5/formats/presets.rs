@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
+use super::colors::{SwatchColor, hex};
 use super::gradients::{self, Gradient, ToolColors, pixel};
 use super::library::{self, Library, Named, OWN_GROUP, Shelf};
 use super::patterns::{self, Pattern};
@@ -13,7 +14,6 @@ use super::scale::{self, Kernel};
 use super::styles;
 use super::swatches::{self, Swatch};
 use super::tones;
-use super::colors::{SwatchColor, hex};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
@@ -31,7 +31,12 @@ macro_rules! command {
 
 pub const COMMANDS: &[CommandSpec] = &[
     command!("presets.list", "List Presets", "Window", "List the groups and the presets of the library"),
-    command!("presets.import", "Import Presets…", "Edit", "Import swatches, gradients, patterns, layer styles, shapes, curves, levels, hue, channel mixer and lookup tables"),
+    command!(
+        "presets.import",
+        "Import Presets…",
+        "Edit",
+        "Import swatches, gradients, patterns, layer styles, shapes, curves, levels, hue, channel mixer and lookup tables"
+    ),
     command!("presets.export", "Export Presets…", "Edit", "Export swatches, gradients or patterns to a file of another editor"),
     command!("presets.rename", "Rename Preset…", "Edit", "Rename a preset or a preset group"),
     command!("presets.delete", "Delete Preset", "Edit", "Delete a preset or a preset group from the library"),
@@ -40,10 +45,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     command!("presets.reset", "Reset Presets", "Edit", "Restore the built-in presets of one kind"),
 ];
 
-
 /// The file extensions of `presets.import`.
-const IMPORT: &[&str] =
-    &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "pat", "asl", "csh", "acv", "alv", "ahu", "cha", "cube", "3dl", "look"];
+const IMPORT: &[&str] = &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "pat", "asl", "csh", "acv", "alv", "ahu", "cha", "cube", "3dl", "look"];
 const KIND: ParamSpec = ParamSpec::choice("kind", "Presets", KINDS, 0);
 const INDEX: ParamSpec = ParamSpec::int("index", "Index", Unit::None, -1, 20_000, -1);
 const GROUP: ParamSpec = ParamSpec::text("group", "Group", "");
@@ -51,42 +54,46 @@ const GROUP: ParamSpec = ParamSpec::text("group", "Group", "");
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "presets.list" => const { &[KIND, GROUP] },
-        "presets.import" => const {
-            &[ParamSpec::file("path", "Preset file", IMPORT, false), ParamSpec::text("group", "Group", "")]
-        },
-        "presets.export" => const {
-            &[
-                KIND,
-                ParamSpec::file("path", "File", &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "svg", "css", "pat"], true),
-                GROUP,
-                INDEX,
-                ParamSpec::choice("palFormat", "PAL format", &["jasc", "riff"], 0),
-                ParamSpec::choice("patFormat", "PAT format", &["photoshop", "gimp"], 0),
-            ]
-        },
+        "presets.import" => const { &[ParamSpec::file("path", "Preset file", IMPORT, false), ParamSpec::text("group", "Group", "")] },
+        "presets.export" => {
+            const {
+                &[
+                    KIND,
+                    ParamSpec::file("path", "File", &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "svg", "css", "pat"], true),
+                    GROUP,
+                    INDEX,
+                    ParamSpec::choice("palFormat", "PAL format", &["jasc", "riff"], 0),
+                    ParamSpec::choice("patFormat", "PAT format", &["photoshop", "gimp"], 0),
+                ]
+            }
+        }
         "presets.rename" => const { &[KIND, INDEX, GROUP, ParamSpec::text("name", "New name", "")] },
         "presets.delete" => const { &[KIND, INDEX, GROUP] },
         "presets.move" => const { &[KIND, INDEX, ParamSpec::int("to", "New position", Unit::None, 0, 20_000, 0), GROUP] },
         "presets.newGroup" => const { &[KIND, ParamSpec::text("name", "Name", "")] },
         "presets.reset" => const { &[KIND] },
         "presets.addSwatch" => const { &[ParamSpec::text("name", "Name", ""), GROUP] },
-        "presets.applyGradient" => const {
-            &[
-                ParamSpec::int("index", "Gradient", Unit::None, 0, 20_000, 0),
-                ParamSpec::choice("shape", "Shape", SHAPES, 0),
-                ParamSpec::float("angle", "Angle", Unit::Degrees, -360.0, 360.0, 90.0),
-                ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0),
-                ParamSpec::bool("reverse", "Reverse", false),
-                ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
-            ]
-        },
-        "presets.fillPattern" => const {
-            &[
-                ParamSpec::int("index", "Pattern", Unit::None, 0, 20_000, 0),
-                ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0),
-                ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 86.27),
-            ]
-        },
+        "presets.applyGradient" => {
+            const {
+                &[
+                    ParamSpec::int("index", "Gradient", Unit::None, 0, 20_000, 0),
+                    ParamSpec::choice("shape", "Shape", SHAPES, 0),
+                    ParamSpec::float("angle", "Angle", Unit::Degrees, -360.0, 360.0, 90.0),
+                    ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0),
+                    ParamSpec::bool("reverse", "Reverse", false),
+                    ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
+                ]
+            }
+        }
+        "presets.fillPattern" => {
+            const {
+                &[
+                    ParamSpec::int("index", "Pattern", Unit::None, 0, 20_000, 0),
+                    ParamSpec::float("scale", "Scale", Unit::Percent, 1.0, 1000.0, 100.0),
+                    ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 86.27),
+                ]
+            }
+        }
         "presets.exportAco" => const { &[ParamSpec::file("path", "Swatch file", &["aco"], true), GROUP] },
         "presets.exportGrd" => const { &[ParamSpec::file("path", "Gradient file", &["grd"], true), GROUP, INDEX] },
         "presets.exportPat" => const { &[ParamSpec::file("path", "Pattern file", &["pat"], true), GROUP, INDEX] },
@@ -309,7 +316,10 @@ fn list(session: &StudioSession, p: &Params) -> Result<Value, String> {
     let (count, groups) = match kind {
         "gradients" => (lib.gradients.len(), groups(&lib.gradients, only, |g| json!({"css": g.css(90.0, &tools)}))?),
         "patterns" => (lib.patterns.len(), groups(&lib.patterns, only, |t| json!({"width": t.tile.w, "height": t.tile.h}))?),
-        _ => (lib.swatches.len(), groups(&lib.swatches, only, |s| json!({"color": hex(s.color.to_rgb8()), "value": s.color.describe(), "kind": s.kind}))?),
+        _ => (
+            lib.swatches.len(),
+            groups(&lib.swatches, only, |s| json!({"color": hex(s.color.to_rgb8()), "value": s.color.describe(), "kind": s.kind}))?,
+        ),
     };
     Ok(json!({"ok": true, "kind": kind, "count": count, "groups": groups}))
 }
@@ -378,11 +388,14 @@ fn import(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
 fn export(session: &StudioSession, p: &Params, params: &Value) -> Result<Value, String> {
     let kind = kind(p)?;
     p.str("path")?;
-    let path = session.output_path(params, match kind {
-        "gradients" => "gradients.grd",
-        "patterns" => "patterns.pat",
-        _ => "swatches.ase",
-    });
+    let path = session.output_path(
+        params,
+        match kind {
+            "gradients" => "gradients.grd",
+            "patterns" => "patterns.pat",
+            _ => "swatches.ase",
+        },
+    );
     let ext = path.extension().map_or_else(String::new, |e| e.to_string_lossy().to_ascii_lowercase());
     let title = text(p, "group")?.unwrap_or("RattleCraft");
     let lib = &session.v5.formats.library;
@@ -427,7 +440,8 @@ fn export(session: &StudioSession, p: &Params, params: &Value) -> Result<Value, 
                 "aco" => swatches::write_aco(&items)?,
                 "act" => swatches::write_act(&colors, None)?,
                 "ase" if index(p)?.is_none() && text(p, "group")?.is_none() => {
-                    let groups: Vec<(String, Vec<Swatch>)> = lib.swatches.groups.iter().filter(|g| !g.items.is_empty()).map(|g| (g.name.clone(), g.items.clone())).collect();
+                    let groups: Vec<(String, Vec<Swatch>)> =
+                        lib.swatches.groups.iter().filter(|g| !g.items.is_empty()).map(|g| (g.name.clone(), g.items.clone())).collect();
                     swatches::write_ase(&groups)
                 }
                 "ase" => swatches::write_ase(&[(text(p, "group")?.unwrap_or("").to_string(), items.clone())]),
@@ -545,7 +559,8 @@ fn fill_pattern(session: &mut StudioSession, p: &Params) -> Result<Value, String
     if w as u64 * h as u64 > 100_000_000 {
         return Err("The pattern is too large at this scale".into());
     }
-    let tile = if (w, h) == (pattern.tile.w, pattern.tile.h) { pattern.tile.clone() } else { Arc::new(scale::resize(&pattern.tile, w, h, Kernel::Bicubic)) };
+    let tile =
+        if (w, h) == (pattern.tile.w, pattern.tile.h) { pattern.tile.clone() } else { Arc::new(scale::resize(&pattern.tile, w, h, Kernel::Bicubic)) };
     let layer = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
     // The pattern starts at the corner of the document, so that layers with offsets agree.
     let (ox, oy) = (layer.offset_x as i64, layer.offset_y as i64);
@@ -609,7 +624,11 @@ mod tests {
             assert!(s.dispatch("presets.export", &q).unwrap()["bytes"].as_u64().unwrap() > 50);
         }
         assert!(s.dispatch("presets.export", &json!({"kind": "patterns", "path": dir.join("x.aco").display().to_string()})).is_err());
-        assert!(s.dispatch("presets.export", &json!({"kind": "gradients", "path": dir.join("x.ggr").display().to_string()})).unwrap_err().contains("index"));
+        assert!(
+            s.dispatch("presets.export", &json!({"kind": "gradients", "path": dir.join("x.ggr").display().to_string()}))
+                .unwrap_err()
+                .contains("index")
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -618,7 +637,9 @@ mod tests {
         let dir = folder("bad-presets");
         let mut s = session();
         let lib = s.v5.formats.library.clone();
-        for (name, bytes) in [("x.grd", &b"8BGR\0\x05nothing"[..]), ("x.pat", b"8BPT\0\x01\0\0\0\x01"), ("x.aco", b"\0\x01\0\x09"), ("x.txt", b"hello")] {
+        for (name, bytes) in
+            [("x.grd", &b"8BGR\0\x05nothing"[..]), ("x.pat", b"8BPT\0\x01\0\0\0\x01"), ("x.aco", b"\0\x01\0\x09"), ("x.txt", b"hello")]
+        {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
             assert!(s.dispatch("presets.import", &json!({"path": path.display().to_string()})).is_err(), "{name}");

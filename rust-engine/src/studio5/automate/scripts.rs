@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::expr::{Expr, Pattern, Val};
 use super::model::{COLORS, check_name};
-use super::output::{Conflict, FitMode, Folder, Named, Size, Target, crop, encode, folder_param, flat_session, resize_document};
+use super::output::{Conflict, FitMode, Folder, Named, Size, Target, crop, encode, flat_session, folder_param, resize_document};
 use super::player::{transaction, without_change};
 use super::scope::{KINDS, SessionScope, depth_of, has_effects, is_background, kind_name, layer_values, mode_of};
 use super::text_param;
@@ -81,7 +81,8 @@ fn mode_change(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     };
     let change_mode = now != to && from.as_ref().is_none_or(|f| f.contains(&now));
     let change_depth = depth != 0 && depth != old_depth;
-    let change_layers = flatten && (s.doc.layers.len() > 1 || s.doc.layers.first().is_some_and(|l| l.kind != LayerKind::Raster || l.has_mask || has_effects(s, l)));
+    let change_layers =
+        flatten && (s.doc.layers.len() > 1 || s.doc.layers.first().is_some_and(|l| l.kind != LayerKind::Raster || l.has_mask || has_effects(s, l)));
     if change_mode || change_depth || change_layers {
         transaction(s, "Conditional Mode Change", |s| {
             if change_layers {
@@ -256,19 +257,29 @@ fn select_layers(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     }
     let old = s.v5.automate.selected_layers.clone();
     let has = |id: &u32| hits.contains(id);
-    let new: Vec<u32> = s.doc.layers.iter().map(|l| l.id).filter(|id| match p.str_or("action", "replace") {
-        Ok("add") => has(id) || old.contains(id),
-        Ok("subtract") => old.contains(id) && !has(id),
-        Ok("intersect") => old.contains(id) && has(id),
-        _ => has(id),
-    }).collect();
+    let new: Vec<u32> = s
+        .doc
+        .layers
+        .iter()
+        .map(|l| l.id)
+        .filter(|id| match p.str_or("action", "replace") {
+            Ok("add") => has(id) || old.contains(id),
+            Ok("subtract") => old.contains(id) && !has(id),
+            Ok("intersect") => old.contains(id) && has(id),
+            _ => has(id),
+        })
+        .collect();
     if !matches!(p.str_or("action", "replace")?, "replace" | "add" | "subtract" | "intersect") {
         return Err("`action` must be replace, add, subtract or intersect".into());
     }
     if let Some(top) = new.last().and_then(|id| s.doc.find_layer_index(*id)) {
         s.doc.active_layer = top;
     }
-    let names: Vec<Value> = new.iter().filter_map(|id| s.doc.find_layer_index(*id)).map(|i| json!({"id": s.doc.layers[i].id, "name": String::from_utf8_lossy(&s.doc.layers[i].name)})).collect();
+    let names: Vec<Value> = new
+        .iter()
+        .filter_map(|id| s.doc.find_layer_index(*id))
+        .map(|i| json!({"id": s.doc.layers[i].id, "name": String::from_utf8_lossy(&s.doc.layers[i].name)}))
+        .collect();
     s.v5.automate.selected_layers = Arc::new(new);
     Ok(json!({"ok": true, "found": hits.len(), "selected": names.len(), "layers": names, "active": s.active_layer_idx()}))
 }
@@ -289,7 +300,10 @@ fn delete_empty(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     // A group becomes empty when all its members go away, also the groups inside it.
     while groups {
         let next = s.doc.layers.iter().find(|g| {
-            g.kind == LayerKind::Group && !g.flags.locked_all && !gone.contains(&g.id) && !s.doc.layers.iter().any(|l| l.parent_id == g.id && !gone.contains(&l.id))
+            g.kind == LayerKind::Group
+                && !g.flags.locked_all
+                && !gone.contains(&g.id)
+                && !s.doc.layers.iter().any(|l| l.parent_id == g.id && !gone.contains(&l.id))
         });
         match next {
             Some(g) => gone.push(g.id),
@@ -321,7 +335,11 @@ fn flatten_masks(s: &mut StudioSession) -> Result<Value, String> {
         .filter_map(|(i, l)| {
             let ok = l.kind == LayerKind::Raster && l.has_pixels && !l.flags.locked_all && !l.flags.locked_pixels;
             if !ok {
-                let why = if l.kind == LayerKind::Raster { "the layer is locked" } else { "only a pixel layer can hold its mask. Rasterize this layer first" };
+                let why = if l.kind == LayerKind::Raster {
+                    "the layer is locked"
+                } else {
+                    "only a pixel layer can hold its mask. Rasterize this layer first"
+                };
                 skipped.push(json!({"name": String::from_utf8_lossy(&l.name), "reason": why}));
             }
             ok.then_some(i)
@@ -356,7 +374,8 @@ fn render_alone(s: &mut StudioSession, id: u32, neutral: bool) -> Result<crate::
         let mut keep = vec![id];
         // Members come before or after their group, so the list grows until nothing changes.
         loop {
-            let more: Vec<u32> = s.doc.layers.iter().filter(|l| l.parent_id != 0 && keep.contains(&l.parent_id) && !keep.contains(&l.id)).map(|l| l.id).collect();
+            let more: Vec<u32> =
+                s.doc.layers.iter().filter(|l| l.parent_id != 0 && keep.contains(&l.parent_id) && !keep.contains(&l.id)).map(|l| l.id).collect();
             if more.is_empty() {
                 break;
             }
@@ -444,10 +463,16 @@ fn export_copy(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     };
     let mut folder = Folder::new(&s.io, &dir, conflict)?;
     let out = encode(s, &target)?;
-    let scope = SessionScope::new(s).with("width", Val::num(out.w)).with("height", Val::num(out.h)).with("format", Val::text(target.ext.clone())).with("date", Val::text(p.str_or("date", "")?));
+    let scope = SessionScope::new(s)
+        .with("width", Val::num(out.w))
+        .with("height", Val::num(out.h))
+        .with("format", Val::text(target.ext.clone()))
+        .with("date", Val::text(p.str_or("date", "")?));
     let stem = pattern.file_name(&scope)?;
     let (path, written) = write_named(s, folder.name(&stem, &target.ext), &out.bytes)?;
-    Ok(json!({"ok": true, "path": path.display().to_string(), "written": written, "width": out.w, "height": out.h, "bytes": out.bytes.len(), "format": target.ext}))
+    Ok(
+        json!({"ok": true, "path": path.display().to_string(), "written": written, "width": out.w, "height": out.h, "bytes": out.bytes.len(), "format": target.ext}),
+    )
 }
 
 fn export_layers(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -494,7 +519,10 @@ fn export_layers(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
             px = crop(&px, b.x, b.y, b.w, b.h);
         }
         let out = encode(&mut flat_session(s, px), &target)?;
-        let mut scope = SessionScope::new(s).with("index", Val::num((n + 1) as f64)).with("count", Val::num(ids.len() as f64)).with("prefix", Val::text(prefix.clone()));
+        let mut scope = SessionScope::new(s)
+            .with("index", Val::num((n + 1) as f64))
+            .with("count", Val::num(ids.len() as f64))
+            .with("prefix", Val::text(prefix.clone()));
         for (k, v) in layer_values(s, *i).0 {
             scope.extra.set(k, v);
         }

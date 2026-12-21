@@ -234,8 +234,8 @@ impl Default for Curves {
 /// The keys of the blocks for adjustments. A layer with one of these blocks is an adjustment
 /// layer.
 pub const KEYS: [&[u8; 4]; 17] = [
-    b"levl", b"curv", b"CgEd", b"brit", b"expA", b"vibA", b"hue2", b"hue ", b"blnc", b"blwh", b"phfl", b"mixr", b"clrL",
-    b"nvrt", b"post", b"thrs", b"grdm",
+    b"levl", b"curv", b"CgEd", b"brit", b"expA", b"vibA", b"hue2", b"hue ", b"blnc", b"blwh", b"phfl", b"mixr", b"clrL", b"nvrt", b"post", b"thrs",
+    b"grdm",
 ];
 
 fn versioned(data: &[u8]) -> Result<Descriptor, String> {
@@ -324,8 +324,7 @@ impl Adjustment {
                 })
             }
             b"phfl" => {
-                let mut f =
-                    PhotoFilter { color: FileColor::default(), wide_lab: None, density: 0, preserve_luminosity: true };
+                let mut f = PhotoFilter { color: FileColor::default(), wide_lab: None, density: 0, preserve_luminosity: true };
                 if version(&mut r, &[2, 3])? == 3 {
                     f.wide_lab = Some([r.i32()?, r.i32()?, r.i32()?]);
                 } else {
@@ -396,9 +395,7 @@ impl Adjustment {
                     .with("useLegacy", Item::Bool(b.legacy))
                     .with("Auto", Item::Bool(b.auto)),
             ),
-            Self::Vibrance(v) => {
-                (b"vibA", d.with("vibrance", Item::Int(v.vibrance)).with("Strt", Item::Int(v.saturation)))
-            }
+            Self::Vibrance(v) => (b"vibA", d.with("vibrance", Item::Int(v.vibrance)).with("Strt", Item::Int(v.saturation))),
             Self::BlackWhite(b) => (
                 b"blwh",
                 [("Rd  ", b.reds), ("Yllw", b.yellows), ("Grn ", b.greens), ("Cyn ", b.cyans), ("Bl  ", b.blues), ("Mgnt", b.magentas)]
@@ -572,9 +569,7 @@ impl Adjustment {
         use AdjustmentParams as A;
         let byte = |v: u16| v.min(255) as u8;
         match self {
-            Self::BrightnessContrast(b) => {
-                A::BrightnessContrast { brightness: b.brightness.clamp(-255, 255), contrast: b.contrast.clamp(-255, 255) }
-            }
+            Self::BrightnessContrast(b) => A::BrightnessContrast { brightness: b.brightness.clamp(-255, 255), contrast: b.contrast.clamp(-255, 255) },
             Self::Levels(l) => {
                 let r = l.records.first().copied().unwrap_or_default();
                 A::Levels {
@@ -591,9 +586,7 @@ impl Adjustment {
                 offset_x1000: (e.offset.clamp(-1.0, 1.0) * 1000.0).round() as i32,
                 gamma_x100: (e.gamma.clamp(0.01, 9.99) * 100.0).round() as u16,
             },
-            Self::Vibrance(v) => {
-                A::Vibrance { vibrance: v.vibrance.clamp(-100, 100), saturation: v.saturation.clamp(-100, 100) }
-            }
+            Self::Vibrance(v) => A::Vibrance { vibrance: v.vibrance.clamp(-100, 100), saturation: v.saturation.clamp(-100, 100) },
             Self::HueSaturation(h) => {
                 let [hue, saturation, lightness] = if h.colorize { h.colorization } else { h.master }.map(|v| v as i32);
                 A::HueSaturation { hue, saturation, lightness, colorize: h.colorize }
@@ -626,8 +619,7 @@ impl Adjustment {
             }
             Self::ChannelMixer(m) => {
                 let row = |i: usize| m.rows.get(i).copied().unwrap_or_default();
-                let [r_pct, g_pct, b_pct] =
-                    if m.monochrome { [row(0)[0], row(0)[1], row(0)[2]] } else { [row(0)[0], row(1)[1], row(2)[2]] };
+                let [r_pct, g_pct, b_pct] = if m.monochrome { [row(0)[0], row(0)[1], row(0)[2]] } else { [row(0)[0], row(1)[1], row(2)[2]] };
                 A::ChannelMixer { r_pct, g_pct, b_pct, mono: m.monochrome }
             }
             Self::ColorLookup(_) => A::ColorLookup { warmth: 0, contrast: 0, fade: 0 },
@@ -673,12 +665,9 @@ impl Adjustment {
                 tint_color: [225, 211, 179],
                 preset: String::new(),
             }),
-            A::PhotoFilter { .. } => Self::PhotoFilter(PhotoFilter {
-                color: FileColor::default(),
-                wide_lab: None,
-                density: 0,
-                preserve_luminosity: true,
-            }),
+            A::PhotoFilter { .. } => {
+                Self::PhotoFilter(PhotoFilter { color: FileColor::default(), wide_lab: None, density: 0, preserve_luminosity: true })
+            }
             A::ChannelMixer { mono, .. } => {
                 let mut rows = vec![[0i16; 5]; 4];
                 for (i, row) in rows.iter_mut().enumerate() {
@@ -713,11 +702,7 @@ impl Adjustment {
             }
         }
         match (&mut *self, old, new) {
-            (
-                Self::BrightnessContrast(b),
-                A::BrightnessContrast { brightness: b0, contrast: c0 },
-                A::BrightnessContrast { brightness, contrast },
-            ) => {
+            (Self::BrightnessContrast(b), A::BrightnessContrast { brightness: b0, contrast: c0 }, A::BrightnessContrast { brightness, contrast }) => {
                 set(&mut b.brightness, b0, brightness, brightness);
                 set(&mut b.contrast, c0, contrast, contrast);
             }
@@ -752,11 +737,7 @@ impl Adjustment {
                 let v = [hue, saturation, lightness].map(|v| v.clamp(-360, 360) as i16);
                 *if colorize { &mut h.colorization } else { &mut h.master } = v;
             }
-            (
-                Self::ColorBalance(c),
-                _,
-                A::ColorBalance { shadows_r, shadows_g, shadows_b, mid_r, mid_g, mid_b, hi_r, hi_g, hi_b },
-            ) => {
+            (Self::ColorBalance(c), _, A::ColorBalance { shadows_r, shadows_g, shadows_b, mid_r, mid_g, mid_b, hi_r, hi_g, hi_b }) => {
                 c.shadows = [shadows_r, shadows_g, shadows_b];
                 c.midtones = [mid_r, mid_g, mid_b];
                 c.highlights = [hi_r, hi_g, hi_b];
@@ -832,13 +813,7 @@ impl Levels {
             return Err(format!("version {v} of the block is unknown"));
         }
         let record = |r: &mut Reader| {
-            Ok::<_, String>(LevelsRecord {
-                in_black: r.u16()?,
-                in_white: r.u16()?,
-                out_black: r.u16()?,
-                out_white: r.u16()?,
-                gamma_x100: r.u16()?,
-            })
+            Ok::<_, String>(LevelsRecord { in_black: r.u16()?, in_white: r.u16()?, out_black: r.u16()?, out_white: r.u16()?, gamma_x100: r.u16()? })
         };
         let mut records = Vec::with_capacity(LEVELS_ALL);
         for _ in 0..LEVELS_FIRST {
@@ -1250,14 +1225,10 @@ mod tests {
                 A::Levels { in_white, gamma_x100, out_black, out_white, .. } => {
                     A::Levels { in_black: 33, in_white, gamma_x100, out_black, out_white }
                 }
-                A::HueSaturation { hue, saturation, colorize, .. } => {
-                    A::HueSaturation { hue, saturation, lightness: -44, colorize }
-                }
+                A::HueSaturation { hue, saturation, colorize, .. } => A::HueSaturation { hue, saturation, lightness: -44, colorize },
                 A::BrightnessContrast { brightness, .. } => A::BrightnessContrast { brightness, contrast: 55 },
                 A::PhotoFilter { color, .. } => A::PhotoFilter { color, density: 204 },
-                A::BlackWhite { yellows, greens, cyans, blues, magentas, .. } => {
-                    A::BlackWhite { reds: -7, yellows, greens, cyans, blues, magentas }
-                }
+                A::BlackWhite { yellows, greens, cyans, blues, magentas, .. } => A::BlackWhite { reds: -7, yellows, greens, cyans, blues, magentas },
                 _ => continue,
             };
             let mut b = a.clone();

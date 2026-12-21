@@ -123,7 +123,9 @@ mod tests {
 
     #[test]
     fn long_names_become_shorter_than_the_limit() {
-        for name in ["Background copy with a very long name", "Überlagerungsebene für Schatten", "背景レイヤーのコピー 背景レイヤー", "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"] {
+        for name in
+            ["Background copy with a very long name", "Überlagerungsebene für Schatten", "背景レイヤーのコピー 背景レイヤー", "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"]
+        {
             for max in [40.0, 80.0, 120.0] {
                 let a = fit(name, max, 12.0, 450.0);
                 assert!(ty(&a) <= max + 0.01, "{a}");

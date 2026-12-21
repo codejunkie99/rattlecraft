@@ -85,8 +85,14 @@ fn document(w: u32, h: u32) -> StudioSession {
                 l.blend = if i == 5 { BlendMode::PassThrough } else { BlendMode::Normal };
                 l
             }
-            4 => Layer::new_adjustment(0, name.as_bytes(), AdjustmentParams::Levels { in_black: 10, in_white: 240, gamma_x100: 110, out_black: 0, out_white: 255 }),
-            9 => Layer::new_adjustment(0, name.as_bytes(), AdjustmentParams::HueSaturation { hue: 12, saturation: 15, lightness: 0, colorize: false }),
+            4 => Layer::new_adjustment(
+                0,
+                name.as_bytes(),
+                AdjustmentParams::Levels { in_black: 10, in_white: 240, gamma_x100: 110, out_black: 0, out_white: 255 },
+            ),
+            9 => {
+                Layer::new_adjustment(0, name.as_bytes(), AdjustmentParams::HueSaturation { hue: 12, saturation: 15, lightness: 0, colorize: false })
+            }
             14 => Layer::new_adjustment(0, name.as_bytes(), AdjustmentParams::BrightnessContrast { brightness: 8, contrast: 12 }),
             19 => Layer::new_adjustment(0, name.as_bytes(), AdjustmentParams::Vibrance { vibrance: 25, saturation: 5 }),
             _ => {

@@ -399,8 +399,14 @@ mod tests {
     /// Two walls of a building with a common edge in the center.
     fn walls() -> Vec<Quad> {
         vec![
-            Quad { src: q([(20.0, 40.0), (100.0, 10.0), (100.0, 150.0), (20.0, 120.0)]), dst: q([(20.0, 20.0), (100.0, 10.0), (104.0, 150.0), (20.0, 140.0)]) },
-            Quad { src: q([(100.0, 10.0), (190.0, 50.0), (190.0, 110.0), (100.0, 150.0)]), dst: q([(100.0, 10.0), (190.0, 15.0), (185.0, 145.0), (104.0, 150.0)]) },
+            Quad {
+                src: q([(20.0, 40.0), (100.0, 10.0), (100.0, 150.0), (20.0, 120.0)]),
+                dst: q([(20.0, 20.0), (100.0, 10.0), (104.0, 150.0), (20.0, 140.0)]),
+            },
+            Quad {
+                src: q([(100.0, 10.0), (190.0, 50.0), (190.0, 110.0), (100.0, 150.0)]),
+                dst: q([(100.0, 10.0), (190.0, 15.0), (185.0, 145.0), (104.0, 150.0)]),
+            },
         ]
     }
 
@@ -416,7 +422,10 @@ mod tests {
 
     #[test]
     fn one_quad_is_equal_to_the_homography() {
-        let quad = Quad { src: q([(20.0, 30.0), (160.0, 10.0), (180.0, 130.0), (10.0, 110.0)]), dst: q([(40.0, 20.0), (150.0, 35.0), (170.0, 120.0), (5.0, 140.0)]) };
+        let quad = Quad {
+            src: q([(20.0, 30.0), (160.0, 10.0), (180.0, 130.0), (10.0, 110.0)]),
+            dst: q([(40.0, 20.0), (150.0, 35.0), (170.0, 120.0), (5.0, 140.0)]),
+        };
         let h = homography(&quad.src, &quad.dst).unwrap();
         let layout = Layout::new(vec![quad]).unwrap();
         let m = &layout.maps().unwrap()[0];
@@ -440,7 +449,10 @@ mod tests {
                 let p = inv.apply(v2(x as f64 + 0.5, y as f64 + 0.5));
                 if p.x > 3.0 && p.y > 3.0 && p.x < 197.0 && p.y < 147.0 {
                     let c = out.get(x, y);
-                    assert!((c[0] as f64 - (p.x - 0.5 + 20.0)).abs() <= 0.51 && (c[1] as f64 - (p.y - 0.5 + 60.0)).abs() <= 0.51, "{x} {y} {c:?} {p:?}");
+                    assert!(
+                        (c[0] as f64 - (p.x - 0.5 + 20.0)).abs() <= 0.51 && (c[1] as f64 - (p.y - 0.5 + 60.0)).abs() <= 0.51,
+                        "{x} {y} {c:?} {p:?}"
+                    );
                     assert_eq!(c[3], 255);
                     checked += 1;
                 }
@@ -452,8 +464,14 @@ mod tests {
     #[test]
     fn two_quads_agree_on_the_common_edge() {
         let skewed = vec![
-            Quad { src: q([(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]), dst: q([(20.0, 30.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]) },
-            Quad { src: q([(100.0, 0.0), (200.0, 0.0), (200.0, 100.0), (100.0, 100.0)]), dst: q([(100.0, 0.0), (180.0, 20.0), (200.0, 100.0), (100.0, 100.0)]) },
+            Quad {
+                src: q([(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]),
+                dst: q([(20.0, 30.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]),
+            },
+            Quad {
+                src: q([(100.0, 0.0), (200.0, 0.0), (200.0, 100.0), (100.0, 100.0)]),
+                dst: q([(100.0, 0.0), (180.0, 20.0), (200.0, 100.0), (100.0, 100.0)]),
+            },
         ];
         // Without common weights the two projective maps differ between the corners.
         let p = v2(100.0, 50.0);
@@ -513,10 +531,7 @@ mod tests {
         assert_eq!(s.doc.layers[0].pixels.data, before);
         s.dispatch("edit.perspectiveWarp", &json!({"corners": [[0.1, 0.1], [0.9, 0.0], [1, 1], [0, 0.9]]})).unwrap();
         assert_eq!(s.doc.layers[0].pixels.get_pixel(2, 2).a, 0);
-        let quads: Vec<Value> = walls()
-            .iter()
-            .map(|w| json!({"src": w.src.map(|p| [p.x, p.y]), "dst": w.dst.map(|p| [p.x, p.y])}))
-            .collect();
+        let quads: Vec<Value> = walls().iter().map(|w| json!({"src": w.src.map(|p| [p.x, p.y]), "dst": w.dst.map(|p| [p.x, p.y])})).collect();
         let out = s.dispatch("edit.perspectiveWarp", &json!({"quads": quads, "straighten": "both"})).unwrap();
         assert_eq!(out["quads"].as_array().unwrap().len(), 2);
         assert_eq!(s.past.len(), 3);

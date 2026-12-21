@@ -146,19 +146,47 @@ pub fn union_bounds(session: &StudioSession, tree: &Tree, ids: &[u32], mode: Bou
 const DIRECTIONS: &[&str] = &["left", "right", "up", "down"];
 
 /// The point of the bounds that `x` and `y` describe.
-const ANCHORS: &[&str] = &[
-    "topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight",
-];
+const ANCHORS: &[&str] = &["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"];
 
 const RELATIVE: &[&str] = &["canvas", "artboard"];
 const MASKS: &[&str] = &["layer", "vector", "both"];
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "layer.move", label: "Move Layers…", menu: "Layer", shortcut: None, description: "Move layers and groups with their linked masks by a distance in pixels" },
-    CommandSpec { id: "layer.nudge", label: "Nudge Layers…", menu: "Layer", shortcut: None, description: "Move layers by one step, or by ten steps with `large`" },
-    CommandSpec { id: "layer.setPosition", label: "Set Layer Position…", menu: "Layer", shortcut: None, description: "Move layers so that one point of their bounds has the given position" },
-    CommandSpec { id: "layer.bounds", label: "Layer Bounds…", menu: "Layer", shortcut: None, description: "Show the position and size of layers from visible pixels or shapes" },
-    CommandSpec { id: "layer.linkMask", label: "Link Mask…", menu: "Layer", shortcut: None, description: "Link a mask with its layer, or unlink it, so that a move does not change the mask" },
+    CommandSpec {
+        id: "layer.move",
+        label: "Move Layers…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Move layers and groups with their linked masks by a distance in pixels",
+    },
+    CommandSpec {
+        id: "layer.nudge",
+        label: "Nudge Layers…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Move layers by one step, or by ten steps with `large`",
+    },
+    CommandSpec {
+        id: "layer.setPosition",
+        label: "Set Layer Position…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Move layers so that one point of their bounds has the given position",
+    },
+    CommandSpec {
+        id: "layer.bounds",
+        label: "Layer Bounds…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Show the position and size of layers from visible pixels or shapes",
+    },
+    CommandSpec {
+        id: "layer.linkMask",
+        label: "Link Mask…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Link a mask with its layer, or unlink it, so that a move does not change the mask",
+    },
 ];
 
 const IDS: ParamSpec = ParamSpec::text("ids", "Layer ids (empty = active layer)", "");
@@ -167,40 +195,42 @@ const BOUNDS: ParamSpec = ParamSpec::choice("bounds", "Bounds from", BOUNDS_NAME
 pub fn params(id: &str) -> &'static [ParamSpec] {
     const M: i32 = MAX_POS;
     match id {
-        "layer.move" => const {
-            &[
-                IDS,
-                ParamSpec::int("dx", "Horizontal", Unit::Pixels, -M, M, 0),
-                ParamSpec::int("dy", "Vertical", Unit::Pixels, -M, M, 0),
-            ]
-        },
-        "layer.nudge" => const {
-            &[
-                IDS,
-                ParamSpec::choice("direction", "Direction", DIRECTIONS, 0),
-                ParamSpec::int("distance", "Distance", Unit::Pixels, 1, 10_000, 1),
-                ParamSpec::bool("large", "Ten times the distance", false),
-            ]
-        },
-        "layer.setPosition" => const {
-            &[
-                IDS,
-                ParamSpec::text("x", "X (empty = no change)", ""),
-                ParamSpec::text("y", "Y (empty = no change)", ""),
-                ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
-                ParamSpec::choice("anchor", "Reference point", ANCHORS, 0),
-                ParamSpec::choice("relativeTo", "Relative to", RELATIVE, 0),
-                BOUNDS,
-            ]
-        },
+        "layer.move" => {
+            const { &[IDS, ParamSpec::int("dx", "Horizontal", Unit::Pixels, -M, M, 0), ParamSpec::int("dy", "Vertical", Unit::Pixels, -M, M, 0)] }
+        }
+        "layer.nudge" => {
+            const {
+                &[
+                    IDS,
+                    ParamSpec::choice("direction", "Direction", DIRECTIONS, 0),
+                    ParamSpec::int("distance", "Distance", Unit::Pixels, 1, 10_000, 1),
+                    ParamSpec::bool("large", "Ten times the distance", false),
+                ]
+            }
+        }
+        "layer.setPosition" => {
+            const {
+                &[
+                    IDS,
+                    ParamSpec::text("x", "X (empty = no change)", ""),
+                    ParamSpec::text("y", "Y (empty = no change)", ""),
+                    ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
+                    ParamSpec::choice("anchor", "Reference point", ANCHORS, 0),
+                    ParamSpec::choice("relativeTo", "Relative to", RELATIVE, 0),
+                    BOUNDS,
+                ]
+            }
+        }
         "layer.bounds" => const { &[IDS, BOUNDS] },
-        "layer.linkMask" => const {
-            &[
-                ParamSpec::int("id", "Layer id (0 = active layer)", Unit::None, 0, i32::MAX, 0),
-                ParamSpec::choice("mask", "Mask", MASKS, 2),
-                ParamSpec::bool("linked", "Linked", true),
-            ]
-        },
+        "layer.linkMask" => {
+            const {
+                &[
+                    ParamSpec::int("id", "Layer id (0 = active layer)", Unit::None, 0, i32::MAX, 0),
+                    ParamSpec::choice("mask", "Mask", MASKS, 2),
+                    ParamSpec::bool("linked", "Linked", true),
+                ]
+            }
+        }
         _ => &[],
     }
 }

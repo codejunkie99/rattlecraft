@@ -288,9 +288,7 @@ pub fn expand_edge(m: &Mask8, r: f32) -> Mask8 {
     if r <= 0.0 {
         return m.clone_mask();
     }
-    let grown = outside(m, r, |d, gx, gy| {
-        if d + 0.7072 <= r { 255 } else { (half_plane_area(gx, gy, r - d) * 255.0 + 0.5) as u8 }
-    });
+    let grown = outside(m, r, |d, gx, gy| if d + 0.7072 <= r { 255 } else { (half_plane_area(gx, gy, r - d) * 255.0 + 0.5) as u8 });
     // Two edges in one pixel can give a smaller value. A selection never gets smaller.
     mask::zip_map(&grown, m, u8::max)
 }
@@ -345,8 +343,8 @@ pub fn test_noise(n: usize, seed: u64) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::studio5::select::shapes::{Frame, ellipse, polygon, rectangle};
     use crate::studio5::outline::FillRule;
+    use crate::studio5::select::shapes::{Frame, ellipse, polygon, rectangle};
 
     #[test]
     fn the_transform_is_equal_to_a_direct_search() {

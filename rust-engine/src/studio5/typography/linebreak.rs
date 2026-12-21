@@ -173,10 +173,7 @@ fn allowed(s: &Before, b: u8, next: Option<u8>, c: char, raw: u8, previous: char
     if s.opens {
         return false;
     }
-    if b == QU_PF
-        && next.is_none_or(|n| {
-            is_break_class(n) || matches!(n, SP | GL | WJ | CL | QU | QU_PI | QU_PF | CP | CP_WIDE | EX | IS | SY | ZW)
-        })
+    if b == QU_PF && next.is_none_or(|n| is_break_class(n) || matches!(n, SP | GL | WJ | CL | QU | QU_PI | QU_PF | CP | CP_WIDE | EX | IS | SY | ZW))
     {
         return false;
     }
@@ -257,7 +254,8 @@ fn number_ranges(raw: &[u8], classes: &[u8]) -> Vec<bool> {
     let n = raw.len();
     let mut inside = vec![false; n + 1];
     // Positions of the characters that are not attached marks.
-    let base: Vec<usize> = (0..n).filter(|&i| i == 0 || !matches!(raw[i], CM | ZWJ) || matches!(classes[i - 1], SP | ZW) || is_break_class(classes[i - 1])).collect();
+    let base: Vec<usize> =
+        (0..n).filter(|&i| i == 0 || !matches!(raw[i], CM | ZWJ) || matches!(classes[i - 1], SP | ZW) || is_break_class(classes[i - 1])).collect();
     let get = |k: usize| base.get(k).map(|&i| classes[i]);
     let mut k = 0;
     while k < base.len() {
@@ -319,10 +317,44 @@ mod tests {
     #[test]
     fn class_numbers_agree_with_the_table() {
         let names: Vec<&str> = LINE_BREAK_NAMES.split(' ').collect();
-        for (value, name) in [(XX, "XX"), (AL, "AL"), (B2, "B2"), (BK, "BK"), (CJ, "CJ"), (CM, "CM"), (CR, "CR"), (EB, "EB"), (EM, "EM"),
-            (EX, "EX"), (GL, "GL"), (HL, "HL"), (ID, "ID"), (JL, "JL"), (JT, "JT"), (JV, "JV"), (LF, "LF"), (NL, "NL"), (NS, "NS"),
-            (NU, "NU"), (OP, "OP"), (PO, "PO"), (PR, "PR"), (QU, "QU"), (RI, "RI"), (SA, "SA"), (SG, "SG"), (SP, "SP"), (WJ, "WJ"),
-            (ZWJ, "ZWJ"), (QU_PI, "QUi"), (QU_PF, "QUf"), (OP_WIDE, "OPw"), (CP_WIDE, "CPw"), (SA_MARK, "SAm"), (HANGUL, "H")] {
+        for (value, name) in [
+            (XX, "XX"),
+            (AL, "AL"),
+            (B2, "B2"),
+            (BK, "BK"),
+            (CJ, "CJ"),
+            (CM, "CM"),
+            (CR, "CR"),
+            (EB, "EB"),
+            (EM, "EM"),
+            (EX, "EX"),
+            (GL, "GL"),
+            (HL, "HL"),
+            (ID, "ID"),
+            (JL, "JL"),
+            (JT, "JT"),
+            (JV, "JV"),
+            (LF, "LF"),
+            (NL, "NL"),
+            (NS, "NS"),
+            (NU, "NU"),
+            (OP, "OP"),
+            (PO, "PO"),
+            (PR, "PR"),
+            (QU, "QU"),
+            (RI, "RI"),
+            (SA, "SA"),
+            (SG, "SG"),
+            (SP, "SP"),
+            (WJ, "WJ"),
+            (ZWJ, "ZWJ"),
+            (QU_PI, "QUi"),
+            (QU_PF, "QUf"),
+            (OP_WIDE, "OPw"),
+            (CP_WIDE, "CPw"),
+            (SA_MARK, "SAm"),
+            (HANGUL, "H"),
+        ] {
             assert_eq!(names[value as usize], name);
         }
     }

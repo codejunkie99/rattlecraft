@@ -73,7 +73,13 @@ fn build_range(prims: &mut [Prim], start: u32, depth: usize) -> Build {
         return leaf;
     }
     let size = cb.size();
-    let axis = if size.x >= size.y && size.x >= size.z { 0 } else if size.y >= size.z { 1 } else { 2 };
+    let axis = if size.x >= size.y && size.x >= size.z {
+        0
+    } else if size.y >= size.z {
+        1
+    } else {
+        2
+    };
     let extent = size.axis(axis);
     let mut mid = 0;
     if depth < SAH_DEPTH && extent > 0.0 {
@@ -211,13 +217,27 @@ impl Prepared {
     fn new(r: &Ray) -> Prepared {
         let d: [f32; 3] = r.dir.into();
         let a = d.map(f32::abs);
-        let kz = if a[0] > a[1] && a[0] > a[2] { 0 } else if a[1] > a[2] { 1 } else { 2 };
+        let kz = if a[0] > a[1] && a[0] > a[2] {
+            0
+        } else if a[1] > a[2] {
+            1
+        } else {
+            2
+        };
         let (mut kx, mut ky) = ((kz + 1) % 3, (kz + 2) % 3);
         if d[kz] < 0.0 {
             std::mem::swap(&mut kx, &mut ky);
         }
         // A finite inverse prevents 0 * infinity in the box test.
-        let inv = d.map(|v| if v.abs() > 1e-25 { 1.0 / v } else if v.is_sign_negative() { -1e25 } else { 1e25 });
+        let inv = d.map(|v| {
+            if v.abs() > 1e-25 {
+                1.0 / v
+            } else if v.is_sign_negative() {
+                -1e25
+            } else {
+                1e25
+            }
+        });
         Prepared { o: r.origin.into(), inv, neg: inv.map(|v| v < 0.0), kx, ky, kz, sx: d[kx] / d[kz], sy: d[ky] / d[kz], sz: 1.0 / d[kz] }
     }
 
@@ -593,7 +613,19 @@ mod tests {
             let (p, t) = random_mesh(n, size, &mut seed);
             let bvh = Bvh::build(&p, &t);
             // One leaf with all triangles is the reference.
-            let all = Bvh { nodes: Vec::new(), tris: t.iter().map(|t| Tri(t.map(|k| { let q = p[k as usize]; [q.x, q.y, q.z, 0.0] }))).collect(), ids: Vec::new() };
+            let all = Bvh {
+                nodes: Vec::new(),
+                tris: t
+                    .iter()
+                    .map(|t| {
+                        Tri(t.map(|k| {
+                            let q = p[k as usize];
+                            [q.x, q.y, q.z, 0.0]
+                        }))
+                    })
+                    .collect(),
+                ids: Vec::new(),
+            };
             let mut hits = 0;
             for _ in 0..400 {
                 let o = vec3(rng(&mut seed), rng(&mut seed), rng(&mut seed)) * 14.0 - Vec3::splat(2.0);

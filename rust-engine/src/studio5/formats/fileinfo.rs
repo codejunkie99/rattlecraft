@@ -14,24 +14,38 @@ use crate::studio5::deep::DeepBuffer;
 use crate::studio5::params::{ParamSpec, Params, Unit};
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "file.fileInfo", label: "File Info…", menu: "File", shortcut: None, description: "Show or change title, author, copyright, description, keywords and rating" },
-    CommandSpec { id: "file.metadata.remove", label: "Remove Metadata…", menu: "File", shortcut: None, description: "Remove all metadata, or only the position or the camera data" },
+    CommandSpec {
+        id: "file.fileInfo",
+        label: "File Info…",
+        menu: "File",
+        shortcut: None,
+        description: "Show or change title, author, copyright, description, keywords and rating",
+    },
+    CommandSpec {
+        id: "file.metadata.remove",
+        label: "Remove Metadata…",
+        menu: "File",
+        shortcut: None,
+        description: "Remove all metadata, or only the position or the camera data",
+    },
 ];
 
 const WHAT: &[&str] = &["all", "gps", "camera"];
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
-        "file.fileInfo" => const {
-            &[
-                ParamSpec::text("title", "Title", ""),
-                ParamSpec::text("author", "Author (; between names)", ""),
-                ParamSpec::text("copyright", "Copyright", ""),
-                ParamSpec::text("description", "Description", ""),
-                ParamSpec::text("keywords", "Keywords (, between words)", ""),
-                ParamSpec::int("rating", "Rating", Unit::None, -1, 5, 0),
-            ]
-        },
+        "file.fileInfo" => {
+            const {
+                &[
+                    ParamSpec::text("title", "Title", ""),
+                    ParamSpec::text("author", "Author (; between names)", ""),
+                    ParamSpec::text("copyright", "Copyright", ""),
+                    ParamSpec::text("description", "Description", ""),
+                    ParamSpec::text("keywords", "Keywords (, between words)", ""),
+                    ParamSpec::int("rating", "Rating", Unit::None, -1, 5, 0),
+                ]
+            }
+        }
         "file.metadata.remove" => const { &[ParamSpec::choice("what", "Remove", WHAT, 0)] },
         _ => &[],
     }

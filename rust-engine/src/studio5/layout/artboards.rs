@@ -212,8 +212,7 @@ fn move_block(doc: &mut Document, id: u32, parent: u32, before: Option<u32>) {
         let tree = Tree::new(doc);
         tree.descendants(id).into_iter().map(|i| doc.layers[i].id).chain([id]).collect()
     };
-    let (mut moved, mut rest): (Vec<Layer>, Vec<Layer>) =
-        std::mem::take(&mut doc.layers).into_iter().partition(|l| block.contains(&l.id));
+    let (mut moved, mut rest): (Vec<Layer>, Vec<Layer>) = std::mem::take(&mut doc.layers).into_iter().partition(|l| block.contains(&l.id));
     if let Some(l) = moved.iter_mut().find(|l| l.id == id) {
         l.parent_id = parent;
     }
@@ -257,11 +256,7 @@ fn nest_plan(session: &StudioSession, ids: &[u32]) -> Vec<(u32, u32, Option<u32>
                 _ => 0,
             };
             // A layer that leaves an artboard goes directly above it.
-            let before = if target != 0 {
-                Some(target)
-            } else {
-                tree.index(parent).and_then(|i| session.doc.layers.get(i + 1)).map(|l| l.id)
-            };
+            let before = if target != 0 { Some(target) } else { tree.index(parent).and_then(|i| session.doc.layers.get(i + 1)).map(|l| l.id) };
             (target != parent).then_some((id, target, before))
         })
         .collect()
@@ -278,11 +273,7 @@ fn free_place(session: &StudioSession, w: u32) -> (i32, i32) {
     };
     let right = all.right() + GAP as i64;
     let last = boards.iter().map(|a| a.rect).max_by_key(|r| r.right()).unwrap_or(all);
-    if right + w as i64 <= MAX_DIM as i64 {
-        (right as i32, last.y)
-    } else {
-        (all.x, (all.bottom() + GAP as i64).min(i32::MAX as i64) as i32)
-    }
+    if right + w as i64 <= MAX_DIM as i64 { (right as i32, last.y) } else { (all.x, (all.bottom() + GAP as i64).min(i32::MAX as i64) as i32) }
 }
 
 fn unique_name(doc: &Document, base: &str, always_number: bool) -> String {
@@ -365,10 +356,7 @@ fn board_json(session: &StudioSession, a: &Artboard) -> Value {
 }
 
 fn result(session: &StudioSession, id: u32, growth: canvas::Growth) -> Value {
-    let mut out = live(session, &session.doc)
-        .iter()
-        .find(|a| a.layer_id == id)
-        .map_or_else(|| json!({}), |a| board_json(session, a));
+    let mut out = live(session, &session.doc).iter().find(|a| a.layer_id == id).map_or_else(|| json!({}), |a| board_json(session, a));
     out["ok"] = json!(true);
     growth.report(&mut out);
     out
@@ -379,9 +367,7 @@ fn plain_units(session: &StudioSession, p: Params) -> Result<Vec<u32>, String> {
     let tree = Tree::new(&session.doc);
     let units = tree.units(&layer_ids(session, p)?);
     let boards = live(session, &session.doc);
-    let has_board = |id: u32| {
-        boards.iter().any(|b| b.layer_id == id || tree.ancestors(b.layer_id).contains(&id))
-    };
+    let has_board = |id: u32| boards.iter().any(|b| b.layer_id == id || tree.ancestors(b.layer_id).contains(&id));
     match units.iter().find(|&&id| has_board(id)) {
         Some(&id) => Err(format!("The layer {:?} is an artboard. An artboard cannot be inside another one.", tree.name(id))),
         None => Ok(units),
@@ -500,8 +486,7 @@ fn move_board(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     Ok(result(session, a.layer_id, moved.growth))
 }
 
-const ANCHORS: &[&str] =
-    &["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"];
+const ANCHORS: &[&str] = &["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"];
 
 fn resize(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let a = board_param(session, p)?;
@@ -594,8 +579,7 @@ fn duplicate(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     }
     let id = new_ids[&a.layer_id];
     session.doc.active_layer = session.doc.find_layer_index(id).unwrap_or(0);
-    let copied: Vec<guides::Guide> =
-        session.v5.layout.content.guides.iter().filter(|g| g.artboard == a.layer_id).cloned().collect();
+    let copied: Vec<guides::Guide> = session.v5.layout.content.guides.iter().filter(|g| g.artboard == a.layer_id).cloned().collect();
     let content = &mut session.v5.layout.content;
     guides::add(content, copied.into_iter().map(|g| guides::Guide { artboard: id, ..g }));
     content.artboards.push(Artboard { layer_id: id, ..a });
@@ -626,8 +610,7 @@ fn delete(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         l.parent_id = 0;
     }
     session.doc.layers.retain(|l| l.id != a.layer_id && !gone.contains(&l.id));
-    session.doc.active_layer =
-        active.and_then(|i| session.doc.find_layer_index(i)).unwrap_or(session.doc.layers.len() - 1);
+    session.doc.active_layer = active.and_then(|i| session.doc.find_layer_index(i)).unwrap_or(session.doc.layers.len() - 1);
     let content = &mut session.v5.layout.content;
     content.artboards.retain(|b| b.layer_id != a.layer_id);
     content.guides.retain(|g| g.artboard != a.layer_id);
@@ -806,10 +789,8 @@ pub fn render_artboard(session: &StudioSession, id: u32, scale: f64) -> Result<S
 
 /// Draws one artboard. Without `background`, empty parts stay transparent.
 pub fn render_with(session: &StudioSession, id: u32, scale: f64, background: bool) -> Result<Surface, String> {
-    let a = live(session, &session.doc)
-        .into_iter()
-        .find(|a| a.layer_id == id)
-        .ok_or_else(|| format!("The document has no artboard with the id {id}"))?;
+    let a =
+        live(session, &session.doc).into_iter().find(|a| a.layer_id == id).ok_or_else(|| format!("The document has no artboard with the id {id}"))?;
     if !scale.is_finite() || scale <= 0.0 {
         return Err("The scale must be above 0".into());
     }
@@ -897,20 +878,104 @@ fn draw_over(out: &mut Surface, image: &Surface, place: IRect) {
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "layer.artboard.new", label: "New Artboard…", menu: "Layer", shortcut: None, description: "Add an artboard with a preset or a custom size" },
-    CommandSpec { id: "layer.artboard.fromLayers", label: "Artboard From Layers…", menu: "Layer", shortcut: None, description: "Put layers into a new artboard with the size of their visible pixels" },
-    CommandSpec { id: "layer.artboard.fromGroup", label: "Artboard From Group", menu: "Layer", shortcut: None, description: "Make an artboard from the group `id`, or from the active group" },
-    CommandSpec { id: "layer.artboard.move", label: "Move Artboard…", menu: "Layer", shortcut: None, description: "Move an artboard with its layers and guides" },
-    CommandSpec { id: "layer.artboard.resize", label: "Resize Artboard…", menu: "Layer", shortcut: None, description: "Change the size of an artboard. The layers do not change." },
-    CommandSpec { id: "layer.artboard.duplicate", label: "Duplicate Artboard…", menu: "Layer", shortcut: None, description: "Copy an artboard with all its layers and guides" },
-    CommandSpec { id: "layer.artboard.delete", label: "Delete Artboard…", menu: "Layer", shortcut: None, description: "Delete an artboard with its layers, or keep the layers" },
-    CommandSpec { id: "layer.artboard.rename", label: "Rename Artboard…", menu: "Layer", shortcut: None, description: "Change the name of an artboard" },
-    CommandSpec { id: "layer.artboard.background", label: "Artboard Background…", menu: "Layer", shortcut: None, description: "Set a white, black, transparent or custom background" },
-    CommandSpec { id: "layer.artboard.reorder", label: "Reorder Artboard…", menu: "Layer", shortcut: None, description: "Move an artboard up or down in the stack of artboards" },
-    CommandSpec { id: "layer.artboard.arrange", label: "Arrange Artboards…", menu: "Layer", shortcut: None, description: "Put all artboards into rows and columns" },
-    CommandSpec { id: "layer.artboard.nestLayers", label: "Nest Layers in Artboards", menu: "Layer", shortcut: None, description: "Put each layer into the artboard that contains it" },
-    CommandSpec { id: "layer.artboard.list", label: "List Artboards", menu: "Layer", shortcut: None, description: "Show the names, rectangles and backgrounds of all artboards" },
-    CommandSpec { id: "layer.artboard.find", label: "Find Artboard", menu: "Layer", shortcut: None, description: "Find the artboard of the layer `id`, or at the point `x`, `y`" },
+    CommandSpec {
+        id: "layer.artboard.new",
+        label: "New Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Add an artboard with a preset or a custom size",
+    },
+    CommandSpec {
+        id: "layer.artboard.fromLayers",
+        label: "Artboard From Layers…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put layers into a new artboard with the size of their visible pixels",
+    },
+    CommandSpec {
+        id: "layer.artboard.fromGroup",
+        label: "Artboard From Group",
+        menu: "Layer",
+        shortcut: None,
+        description: "Make an artboard from the group `id`, or from the active group",
+    },
+    CommandSpec {
+        id: "layer.artboard.move",
+        label: "Move Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Move an artboard with its layers and guides",
+    },
+    CommandSpec {
+        id: "layer.artboard.resize",
+        label: "Resize Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Change the size of an artboard. The layers do not change.",
+    },
+    CommandSpec {
+        id: "layer.artboard.duplicate",
+        label: "Duplicate Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Copy an artboard with all its layers and guides",
+    },
+    CommandSpec {
+        id: "layer.artboard.delete",
+        label: "Delete Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Delete an artboard with its layers, or keep the layers",
+    },
+    CommandSpec {
+        id: "layer.artboard.rename",
+        label: "Rename Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Change the name of an artboard",
+    },
+    CommandSpec {
+        id: "layer.artboard.background",
+        label: "Artboard Background…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Set a white, black, transparent or custom background",
+    },
+    CommandSpec {
+        id: "layer.artboard.reorder",
+        label: "Reorder Artboard…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Move an artboard up or down in the stack of artboards",
+    },
+    CommandSpec {
+        id: "layer.artboard.arrange",
+        label: "Arrange Artboards…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put all artboards into rows and columns",
+    },
+    CommandSpec {
+        id: "layer.artboard.nestLayers",
+        label: "Nest Layers in Artboards",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put each layer into the artboard that contains it",
+    },
+    CommandSpec {
+        id: "layer.artboard.list",
+        label: "List Artboards",
+        menu: "Layer",
+        shortcut: None,
+        description: "Show the names, rectangles and backgrounds of all artboards",
+    },
+    CommandSpec {
+        id: "layer.artboard.find",
+        label: "Find Artboard",
+        menu: "Layer",
+        shortcut: None,
+        description: "Find the artboard of the layer `id`, or at the point `x`, `y`",
+    },
 ];
 
 const ID: ParamSpec = ParamSpec::int("id", "Artboard id (0 = active artboard)", Unit::None, 0, i32::MAX, 0);

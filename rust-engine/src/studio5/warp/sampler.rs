@@ -101,25 +101,12 @@ pub trait Texture: Sync {
 pub fn cubic_weights(t: f32) -> [f32; 4] {
     let t2 = t * t;
     let t3 = t2 * t;
-    [
-        -0.5 * t3 + t2 - 0.5 * t,
-        1.5 * t3 - 2.5 * t2 + 1.0,
-        -1.5 * t3 + 2.0 * t2 + 0.5 * t,
-        0.5 * t3 - 0.5 * t2,
-    ]
+    [-0.5 * t3 + t2 - 0.5 * t, 1.5 * t3 - 2.5 * t2 + 1.0, -1.5 * t3 + 2.0 * t2 + 0.5 * t, 0.5 * t3 - 0.5 * t2]
 }
 
 /// Runs the 4 x 4 filter. `load` converts one source pixel to a premultiplied color.
 #[inline(always)]
-fn filter_4x4<P: Copy>(
-    px: &[P],
-    w: i32,
-    h: i32,
-    edge: Edge,
-    mut x: f32,
-    mut y: f32,
-    load: impl Fn(P) -> [f32; 4],
-) -> [f32; 4] {
+fn filter_4x4<P: Copy>(px: &[P], w: i32, h: i32, edge: Edge, mut x: f32, mut y: f32, load: impl Fn(P) -> [f32; 4]) -> [f32; 4] {
     // This test also rejects positions that are not a number.
     if !(x > -2.0 && y > -2.0 && x < w as f32 + 1.0 && y < h as f32 + 1.0) {
         if edge == Edge::Transparent || x.is_nan() || y.is_nan() {

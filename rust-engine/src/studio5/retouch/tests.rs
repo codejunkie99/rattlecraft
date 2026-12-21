@@ -322,7 +322,11 @@ fn every_tool_refuses_locked_layers_and_changes_nothing() {
     for id in stroke_ids() {
         for lock in 0..2 {
             let mut s = tool_session();
-            if lock == 0 { s.doc.layers[0].flags.locked_all = true } else { s.doc.layers[0].flags.locked_pixels = true }
+            if lock == 0 {
+                s.doc.layers[0].flags.locked_all = true
+            } else {
+                s.doc.layers[0].flags.locked_pixels = true
+            }
             let old = fingerprint(&s);
             let e = s.dispatch(id, &drawn(id)).unwrap_err();
             assert!(e.contains("locked"), "{id}: {e}");
@@ -541,7 +545,11 @@ fn patch_replaces_the_region_and_joins_the_border() {
     }
     // The destination mode copies the region to another place.
     let (mut s, _) = spotted(140, 110, |x, y| (x - 50.0).abs() < 3.0 && (y - 50.0).abs() < 3.0);
-    run(&mut s, "retouch.patch", json!({"region": [[40, 40], [60, 40], [60, 60], [40, 60]], "offset": [50, 10], "mode": "destination", "diffusion": 7}));
+    run(
+        &mut s,
+        "retouch.patch",
+        json!({"region": [[40, 40], [60, 40], [60, 60], [40, 60]], "offset": [50, 10], "mode": "destination", "diffusion": 7}),
+    );
     let c = px(&s, 0, 100, 60);
     assert!(c.r < 90 && c.b > 200, "{c:?}");
     let e = s.dispatch("retouch.patch", &json!({"offset": [5, 5]})).unwrap_err();
@@ -630,7 +638,13 @@ fn the_bucket_fills_exactly_the_connected_region() {
     assert_eq!((r["regionPixels"].as_u64(), r["changedPixels"].as_u64()), (Some(8), Some(8)));
     for (y, row) in map.iter().enumerate() {
         for (x, c) in row.chars().enumerate() {
-            let want = if c == '#' { Rgba8::black() } else if y < 2 { red } else { Rgba8::white() };
+            let want = if c == '#' {
+                Rgba8::black()
+            } else if y < 2 {
+                red
+            } else {
+                Rgba8::white()
+            };
             assert_eq!(px(&s, 0, x as i32, y as i32), want, "{x} {y}");
         }
     }

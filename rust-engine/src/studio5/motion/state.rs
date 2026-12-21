@@ -260,9 +260,12 @@ fn sync_video(v: &mut VideoTimeline, session: &StudioSession, moved: Option<[f64
 fn migrate_v4(session: &StudioSession, next_id: &mut u32) -> Option<FrameAnimation> {
     let old = &session.timeline;
     let example = old.frames.len() == 3
-        && old.frames.iter().zip([(180, 0, 100), (180, -4, 95), (220, -8, 100)]).enumerate().all(|(i, (f, e))| {
-            f.name == format!("Frame {}", i + 1) && (f.duration_ms as i64, f.offset_y as i64, f.opacity_pct as i64) == e
-        });
+        && old
+            .frames
+            .iter()
+            .zip([(180, 0, 100), (180, -4, 95), (220, -8, 100)])
+            .enumerate()
+            .all(|(i, (f, e))| f.name == format!("Frame {}", i + 1) && (f.duration_ms as i64, f.offset_y as i64, f.opacity_pct as i64) == e);
     if old.frames.is_empty() || example {
         return None;
     }

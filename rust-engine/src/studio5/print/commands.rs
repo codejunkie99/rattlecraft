@@ -38,8 +38,7 @@ pub const COMMANDS: &[CommandSpec] = &[
 ];
 
 /// The names of the package layouts, and the two free forms.
-static PACKAGE_KEYS: LazyLock<Vec<&'static str>> =
-    LazyLock::new(|| PACKAGES.iter().map(|p| p.0).chain(["grid", "custom"]).collect());
+static PACKAGE_KEYS: LazyLock<Vec<&'static str>> = LazyLock::new(|| PACKAGES.iter().map(|p| p.0).chain(["grid", "custom"]).collect());
 
 /// The commands that a preview can show.
 const PREVIEW_KEYS: &[&str] = &["file.print", "file.printTiles", "file.print.picturePackage", "file.export.exportPdf"];
@@ -67,9 +66,8 @@ fn job_specs() -> Vec<ParamSpec> {
 }
 
 /// The work that `file.printQueue` can do.
-const ACTIONS: &[&str] = &[
-    "show", "refresh", "pause", "resume", "hold", "release", "cancel", "retry", "moveUp", "moveDown", "moveTo", "setPrinter", "clearHistory",
-];
+const ACTIONS: &[&str] =
+    &["show", "refresh", "pause", "resume", "hold", "release", "cancel", "retry", "moveUp", "moveDown", "moveTo", "setPrinter", "clearHistory"];
 
 fn queue_specs() -> Vec<ParamSpec> {
     vec![
@@ -104,10 +102,7 @@ fn separation_specs() -> Vec<ParamSpec> {
 }
 
 fn coverage_specs() -> Vec<ParamSpec> {
-    let mut v = vec![
-        ParamSpec::int("limit", "Total ink limit", Unit::Percent, 1, 3100, 300),
-        ParamSpec::file("path", "Map file", &["png"], true),
-    ];
+    let mut v = vec![ParamSpec::int("limit", "Total ink limit", Unit::Percent, 1, 3100, 300), ParamSpec::file("path", "Map file", &["png"], true)];
     v.extend(PageSetup::default().specs().into_iter().filter(|s| s.key == "area"));
     v.extend(OutputOptions::default().specs().into_iter().filter(|s| s.key == "spotChannels"));
     v
@@ -146,9 +141,8 @@ fn preview_specs() -> Vec<ParamSpec> {
 
 /// The parameter tables. They are made one time from the default values.
 pub fn params(id: &str) -> &'static [ParamSpec] {
-    static PRINT: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
-        [target_specs(true), PageSetup::default().specs(), OutputOptions::default().specs()].concat()
-    });
+    static PRINT: LazyLock<Vec<ParamSpec>> =
+        LazyLock::new(|| [target_specs(true), PageSetup::default().specs(), OutputOptions::default().specs()].concat());
     static SETUP: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| {
         let mut v = PageSetup::default().specs();
         v.push(ParamSpec::bool("useForNewDocuments", "Use for new documents", false));
@@ -161,8 +155,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         LazyLock::new(|| [target_specs(true), PageSetup::for_tiles().tile_specs(), OutputOptions::default().specs()].concat());
     static PACKAGE: LazyLock<Vec<ParamSpec>> = LazyLock::new(package_specs);
     static PREVIEW: LazyLock<Vec<ParamSpec>> = LazyLock::new(preview_specs);
-    static SUBMIT: LazyLock<Vec<ParamSpec>> =
-        LazyLock::new(|| PRINT.iter().filter(|s| !["destination", "path"].contains(&s.key)).copied().collect());
+    static SUBMIT: LazyLock<Vec<ParamSpec>> = LazyLock::new(|| PRINT.iter().filter(|s| !["destination", "path"].contains(&s.key)).copied().collect());
     static QUEUE: LazyLock<Vec<ParamSpec>> = LazyLock::new(queue_specs);
     static SEPARATIONS: LazyLock<Vec<ParamSpec>> = LazyLock::new(separation_specs);
     static COVERAGE: LazyLock<Vec<ParamSpec>> = LazyLock::new(coverage_specs);
@@ -633,7 +626,11 @@ fn queue_action(session: &mut StudioSession, v: &Value) -> Result<Value, String>
             "hold" => q.hold(io, id()?)?,
             "release" | "retry" => {
                 let id = id()?;
-                if action == "retry" { q.retry(io, id)? } else { q.release(io, id)? }
+                if action == "retry" {
+                    q.retry(io, id)?
+                } else {
+                    q.release(io, id)?
+                }
                 facts["sent"] = json!(q.process(io, &connect)?);
             }
             "cancel" => q.cancel(io, id()?, &connect)?,
@@ -767,7 +764,10 @@ fn export_separations(session: &StudioSession, v: &Value) -> Result<Value, Strin
     let ink = separations::coverage(&image, limit);
     let mut warnings = [layout.warnings.clone(), unknown].concat();
     if ink.over_pixels > 0 {
-        warnings.push(format!("The total ink is above {limit} percent on {:.2} percent of the image. The largest value is {:.0} percent", ink.over, ink.max));
+        warnings.push(format!(
+            "The total ink is above {limit} percent on {:.2} percent of the image. The largest value is {:.0} percent",
+            ink.over, ink.max
+        ));
     }
     let mut out = output::layout_summary(&layout, &r.setup);
     out["ok"] = json!(true);
@@ -905,13 +905,16 @@ mod tests {
             assert!(!list.is_empty(), "{id}");
             let mut all = serde_json::Map::new();
             for p in list {
-                all.insert(p.key.into(), match &p.kind {
-                    ParamKind::Int { default, .. } => json!(default),
-                    ParamKind::Float { default, .. } => json!(default),
-                    ParamKind::Bool { default } => json!(default),
-                    ParamKind::Choice { options, default } => json!(options[*default]),
-                    _ => continue,
-                });
+                all.insert(
+                    p.key.into(),
+                    match &p.kind {
+                        ParamKind::Int { default, .. } => json!(default),
+                        ParamKind::Float { default, .. } => json!(default),
+                        ParamKind::Bool { default } => json!(default),
+                        ParamKind::Choice { options, default } => json!(options[*default]),
+                        _ => continue,
+                    },
+                );
             }
             let all = Value::Object(all);
             assert_eq!(setup::check(list, &all), Ok(Vec::new()), "{id}");
@@ -966,7 +969,8 @@ mod tests {
         let (out, data) = c.file("file.print", json!({}));
         assert_eq!((out["pageWidth"].as_f64(), out["pageHeight"].as_f64(), out["scale"].as_f64()), (Some(8.5), Some(11.0), Some(100.0)));
         assert!(near(&page_box(&Reader::new(&data).pages()[0], "MediaBox"), &[0.0, 0.0, 612.0, 792.0]));
-        let set = c.run("file.pageSetup", json!({"paper": "a4", "orientation": "landscape", "units": "mm", "scaleMode": "fit", "marginLeft": 20})).unwrap();
+        let set =
+            c.run("file.pageSetup", json!({"paper": "a4", "orientation": "landscape", "units": "mm", "scaleMode": "fit", "marginLeft": 20})).unwrap();
         assert_eq!((set["pageWidth"].as_f64(), set["pageHeight"].as_f64()), (Some(297.0), Some(210.0)));
         assert_eq!(set["setup"]["paper"], "A4");
         assert!(c.s.dirty, "the page setup is a part of the project");
@@ -1034,7 +1038,8 @@ mod tests {
         let pages = r.pages();
         assert!(near(&page_box(&pages[0], "MediaBox"), &[0.0, 0.0, 10.0, 20.0]));
         assert!(near(&page_box(&pages[1], "MediaBox"), &[0.0, 0.0, 10.0, 5.0]));
-        for bad in [json!([{"x": 0, "y": 0, "w": 41, "h": 1}]), json!([{"x": 0, "y": 0, "w": 0, "h": 1}]), json!([{"x": 0}]), json!([7]), json!("x")] {
+        for bad in [json!([{"x": 0, "y": 0, "w": 41, "h": 1}]), json!([{"x": 0, "y": 0, "w": 0, "h": 1}]), json!([{"x": 0}]), json!([7]), json!("x")]
+        {
             assert!(!c.error("file.export.exportPdf", json!({"areas": bad})).is_empty());
         }
         assert!(!c.error("file.print", json!({"area": "selection"})).is_empty(), "there is no selection");
@@ -1161,7 +1166,9 @@ mod tests {
         for id in ["file.print.printers", "file.printOneCopy"] {
             assert!(c.error(id, json!({})).contains("confined"));
         }
-        for id in ["file.print", "file.export.exportPdf", "file.printTiles", "file.print.picturePackage", "file.export.separations", "file.print.preview"] {
+        for id in
+            ["file.print", "file.export.exportPdf", "file.printTiles", "file.print.picturePackage", "file.export.separations", "file.print.preview"]
+        {
             let v = c.run(id, json!({})).unwrap_or_else(|e| panic!("{id}: {e}"));
             let path = v["path"].as_str().unwrap_or_else(|| panic!("{id} {v}"));
             assert!(Path::new(path).starts_with(std::fs::canonicalize(&c.dir).unwrap()), "{id}: {path}");
@@ -1327,13 +1334,31 @@ mod tests {
         let marks = json!({"colorSpace": "rgb", "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true,
             "colorBars": true, "labels": true, "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"});
         run(&mut c, "marks.pdf", export, marks, &mut facts);
-        run(&mut c, "marks.png", "file.print.preview", json!({"command": export, "maxWidth": 1000, "maxHeight": 1000, "showMargins": false, "colorSpace": "rgb",
+        run(
+            &mut c,
+            "marks.png",
+            "file.print.preview",
+            json!({"command": export, "maxWidth": 1000, "maxHeight": 1000, "showMargins": false, "colorSpace": "rgb",
             "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true, "colorBars": true, "labels": true,
-            "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"}), &mut facts);
+            "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"}),
+            &mut facts,
+        );
         run(&mut c, "film.pdf", export, json!({"colorSpace": "rgb", "negative": true, "emulsionDown": true}), &mut facts);
         run(&mut c, "print.pdf", "file.print", json!({"colorSpace": "rgb", "paper": "a4", "scaleMode": "percent", "scale": 200}), &mut facts);
-        run(&mut c, "tiles.pdf", "file.printTiles", json!({"colorSpace": "rgb", "paper": "a5", "scaleMode": "percent", "scale": 1000, "overlap": 0.25}), &mut facts);
-        run(&mut c, "package.pdf", "file.print.picturePackage", json!({"colorSpace": "rgb", "sizes": [{"count": 2, "w": 3, "h": 4}, {"count": 3, "w": 2, "h": 1.5}]}), &mut facts);
+        run(
+            &mut c,
+            "tiles.pdf",
+            "file.printTiles",
+            json!({"colorSpace": "rgb", "paper": "a5", "scaleMode": "percent", "scale": 1000, "overlap": 0.25}),
+            &mut facts,
+        );
+        run(
+            &mut c,
+            "package.pdf",
+            "file.print.picturePackage",
+            json!({"colorSpace": "rgb", "sizes": [{"count": 2, "w": 3, "h": 4}, {"count": 3, "w": 2, "h": 1.5}]}),
+            &mut facts,
+        );
         run(&mut c, "plates.pdf", "file.export.separations", json!({}), &mut facts);
         run(&mut c, "halftone.pdf", "file.export.separations", json!({"screen": "halftone", "deviceResolution": 600, "frequency": 60}), &mut facts);
         run(&mut c, "plates.png", "file.export.separations", json!({}), &mut facts);

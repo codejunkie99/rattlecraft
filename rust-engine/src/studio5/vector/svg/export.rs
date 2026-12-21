@@ -134,7 +134,8 @@ impl Writer {
         let defs = if self.defs.is_empty() { String::new() } else { format!("<defs>{nl}{}</defs>{nl}", self.defs) };
         format!(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">{nl}<title>{}</title>{nl}{defs}{}</svg>{nl}",
-            escape(title), self.body
+            escape(title),
+            self.body
         )
     }
 
@@ -143,7 +144,8 @@ impl Writer {
         for i in from..doc.layers.len() {
             let l = &doc.layers[i];
             // A child of a group that is not in the output belongs to the top level.
-            let known = l.parent_id != 0 && l.parent_id != l.id && doc.layers[from..].iter().any(|g| g.id == l.parent_id && g.kind == LayerKind::Group);
+            let known =
+                l.parent_id != 0 && l.parent_id != l.id && doc.layers[from..].iter().any(|g| g.id == l.parent_id && g.kind == LayerKind::Group);
             if (if known { l.parent_id } else { 0 }) != parent || depth > 32 {
                 continue;
             }
@@ -178,11 +180,14 @@ impl Writer {
                     attrs.push_str(&format!(" clip-path=\"url(#{r})\""));
                 }
             }
-            let soft = session.vector_masks.get(&l.id).filter(|_| v.masks.get(&l.id).is_none_or(|m| m.density < 1.0 || m.feather > 0.0 || m.inverted));
+            let soft =
+                session.vector_masks.get(&l.id).filter(|_| v.masks.get(&l.id).is_none_or(|m| m.density < 1.0 || m.feather > 0.0 || m.inverted));
             let mut mask: Option<crate::rt_core::raster::Mask8> = soft.cloned();
             if l.has_mask && l.flags.mask_enabled {
                 match &mut mask {
-                    Some(m) if m.data.len() == l.mask.data.len() => m.data.iter_mut().zip(&l.mask.data).for_each(|(a, &b)| *a = ((*a as u32 * b as u32 + 127) / 255) as u8),
+                    Some(m) if m.data.len() == l.mask.data.len() => {
+                        m.data.iter_mut().zip(&l.mask.data).for_each(|(a, &b)| *a = ((*a as u32 * b as u32 + 127) / 255) as u8)
+                    }
                     _ => mask = Some(l.mask.clone()),
                 }
             }
@@ -191,7 +196,10 @@ impl Writer {
                 s.data.chunks_exact_mut(4).zip(&m.data).for_each(|(p, &v)| p.copy_from_slice(&[255, 255, 255, v]));
                 let r = self.new_ref("mask");
                 let image = self.image_tag(&s, 0, 0, "")?;
-                self.defs.push_str(&format!("<mask id=\"{r}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{}\" height=\"{}\">{image}</mask>", m.w, m.h));
+                self.defs.push_str(&format!(
+                    "<mask id=\"{r}\" maskUnits=\"userSpaceOnUse\" x=\"0\" y=\"0\" width=\"{}\" height=\"{}\">{image}</mask>",
+                    m.w, m.h
+                ));
                 attrs.push_str(&format!(" mask=\"url(#{r})\""));
             }
         }
@@ -249,7 +257,11 @@ impl Writer {
         let png = encode_surface_format(&part, ExportFormat::Png, 100)?;
         Ok(format!(
             "<image{attrs} x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" href=\"data:image/png;base64,{}\"/>",
-            x + b.x as i32, y + b.y as i32, b.w, b.h, to_base64(&png)
+            x + b.x as i32,
+            y + b.y as i32,
+            b.w,
+            b.h,
+            to_base64(&png)
         ))
     }
 
@@ -291,7 +303,10 @@ impl Writer {
                 let r = self.new_ref("pattern");
                 let image = self.image_tag(&s, 0, 0, "")?;
                 let m = self.matrix(t.matrix);
-                self.defs.push_str(&format!("<pattern id=\"{r}\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\" patternTransform=\"{m}\">{image}</pattern>", t.w, t.h));
+                self.defs.push_str(&format!(
+                    "<pattern id=\"{r}\" patternUnits=\"userSpaceOnUse\" width=\"{}\" height=\"{}\" patternTransform=\"{m}\">{image}</pattern>",
+                    t.w, t.h
+                ));
                 format!(" {name}=\"url(#{r})\"")
             }
         })
@@ -303,9 +318,20 @@ impl Writer {
             Spread::Reflect => " spreadMethod=\"reflect\"",
             Spread::Repeat => " spreadMethod=\"repeat\"",
         };
-        let stops: String = g.stops.iter().map(|(t, c)| format!("<stop offset=\"{}\"{}/>", format_number(*t, 5, self.o.minify), self.color("stop-color", *c).replace("stop-color-opacity", "stop-opacity"))).collect();
+        let stops: String = g
+            .stops
+            .iter()
+            .map(|(t, c)| {
+                format!(
+                    "<stop offset=\"{}\"{}/>",
+                    format_number(*t, 5, self.o.minify),
+                    self.color("stop-color", *c).replace("stop-color-opacity", "stop-opacity")
+                )
+            })
+            .collect();
         let m = self.matrix(g.placed(b));
-        let (tag, geometry) = if g.radial { ("radialGradient", "cx=\"0\" cy=\"0\" r=\"1\"") } else { ("linearGradient", "x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"") };
+        let (tag, geometry) =
+            if g.radial { ("radialGradient", "cx=\"0\" cy=\"0\" r=\"1\"") } else { ("linearGradient", "x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\"") };
         format!("<{tag} id=\"{id}\" gradientUnits=\"userSpaceOnUse\" {geometry} gradientTransform=\"{m}\"{spread}>{stops}</{tag}>")
     }
 
@@ -322,7 +348,13 @@ impl Writer {
                     let r = if radii[0] > 0.0 { format!(" rx=\"{}\"", self.n(radii[0])) } else { String::new() };
                     Some(format!("rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{r}", self.n(*x), self.n(*y), self.n(*w), self.n(*h)))
                 }
-                Shape::Ellipse { x, y, w, h } => Some(format!("ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"", self.n(x + w * 0.5), self.n(y + h * 0.5), self.n(w * 0.5), self.n(h * 0.5))),
+                Shape::Ellipse { x, y, w, h } => Some(format!(
+                    "ellipse cx=\"{}\" cy=\"{}\" rx=\"{}\" ry=\"{}\"",
+                    self.n(x + w * 0.5),
+                    self.n(y + h * 0.5),
+                    self.n(w * 0.5),
+                    self.n(h * 0.5)
+                )),
                 _ => None,
             },
             _ => None,
@@ -375,7 +407,12 @@ pub fn text_path(t: &TypeLayerSpec) -> Path {
         let glyphs: Vec<_> = line.chars().map(|c| face.glyph_index(c).unwrap_or_default()).collect();
         let advance = |g| face.glyph_hor_advance(g).unwrap_or(0) as f32 * scale + t.tracking;
         let width: f32 = glyphs.iter().map(|&g| advance(g)).sum();
-        let mut x = t.x as f32 - match t.align { TextAlign::Left => 0.0, TextAlign::Center => width * 0.5, TextAlign::Right => width };
+        let mut x = t.x as f32
+            - match t.align {
+                TextAlign::Left => 0.0,
+                TextAlign::Center => width * 0.5,
+                TextAlign::Right => width,
+            };
         let y = (t.y as f32 + ascent + i as f32 * step).round();
         for g in glyphs {
             face.outline_glyph(g, &mut Glyph { b: &mut b, x: x.round() as f64, y: y as f64, scale: scale as f64 });

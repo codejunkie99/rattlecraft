@@ -165,7 +165,10 @@ impl<'a> File<'a> {
             2 => {
                 let mut out = Vec::with_capacity(size);
                 let data = r.peek(r.left());
-                flate2::read::ZlibDecoder::new(data).take(size as u64).read_to_end(&mut out).map_err(|e| format!("The XCF file has damaged zlib data: {e}"))?;
+                flate2::read::ZlibDecoder::new(data)
+                    .take(size as u64)
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("The XCF file has damaged zlib data: {e}"))?;
                 if out.len() == size { Ok(out) } else { Err(r.damaged()) }
             }
             p => Err(format!("The XCF compression {p} is not supported")),

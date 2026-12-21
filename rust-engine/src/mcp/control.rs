@@ -83,28 +83,17 @@ pub fn parse(line: &[u8]) -> Result<Request, Value> {
     if !(id.is_null() || id.is_string() || id.is_number()) {
         return wrong(&Value::Null, "The `id` must be a string or a number");
     }
-    if let Some(key) = object
-        .keys()
-        .find(|k| !["id", "command", "params"].contains(&k.as_str()))
-    {
+    if let Some(key) = object.keys().find(|k| !["id", "command", "params"].contains(&k.as_str())) {
         return wrong(id, &format!("The request has the unknown key `{key}`"));
     }
     let Some(command) = request["command"].as_str() else {
         return wrong(id, "The request has no `command`");
     };
-    Ok(Request {
-        id: id.clone(),
-        command: command.to_string(),
-        params: request["params"].clone(),
-    })
+    Ok(Request { id: id.clone(), command: command.to_string(), params: request["params"].clone() })
 }
 
 /// Runs a request on a session. `event` receives the progress events before the answer.
-pub fn answer(
-    session: &mut StudioSession,
-    request: &Request,
-    event: &mut dyn FnMut(Value),
-) -> Value {
+pub fn answer(session: &mut StudioSession, request: &Request, event: &mut dyn FnMut(Value)) -> Value {
     let id = &request.id;
     let cancelled = AtomicBool::new(false);
     let result = tools::execute(
@@ -112,9 +101,7 @@ pub fn answer(
             session,
             cancelled: &cancelled,
             progress: &mut |done, total, text| {
-                event(
-                    json!({"event": "progress", "id": id, "done": done, "total": total, "text": text}),
-                );
+                event(json!({"event": "progress", "id": id, "done": done, "total": total, "text": text}));
             },
         },
         &request.command,

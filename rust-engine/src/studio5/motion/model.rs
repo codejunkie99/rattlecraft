@@ -681,9 +681,7 @@ mod tests {
 
     #[test]
     fn frame_lookup_uses_the_delays() {
-        let frame = |id, delay| {
-            Arc::new(AnimFrame { id, name: String::new(), delay, dispose: Dispose::Auto, opacity: 255, layers: BTreeMap::new() })
-        };
+        let frame = |id, delay| Arc::new(AnimFrame { id, name: String::new(), delay, dispose: Dispose::Auto, opacity: 255, layers: BTreeMap::new() });
         let a = FrameAnimation {
             frames: vec![frame(1, 10), frame(2, 0), frame(3, 5)],
             active: 0,

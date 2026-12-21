@@ -372,7 +372,14 @@ mod tests {
         }
         assert_eq!(a.to_vec8(), (0..15).map(|i| i * 17).collect::<Vec<u8>>());
         let good: serde_json::Value = serde_json::to_value(&a).unwrap();
-        for (k, v) in [("width", 6.into()), ("bits", 12.into()), ("data", "AAAA".into()), ("height", 100_000.into()), ("data", "%".into()), ("width", 8000.into())] {
+        for (k, v) in [
+            ("width", 6.into()),
+            ("bits", 12.into()),
+            ("data", "AAAA".into()),
+            ("height", 100_000.into()),
+            ("data", "%".into()),
+            ("width", 8000.into()),
+        ] {
             let mut j = good.clone();
             j[k] = v;
             assert!(serde_json::from_value::<TipImage>(j).is_err(), "{k}");

@@ -267,13 +267,12 @@ impl Dialog for ImageSize {
             .child(result_picture(ui, &d))
             .child(change_line(ui, whole(d.old), whole(d.px)))
             .child(ui.gap(4.0))
-            .child(
-                row()
-                    .w(W)
-                    .justify_between()
-                    .child(field(0, "size-width", "Width"))
-                    .child(row().py(2.0).child(unit_field(ui, "size-unit", d.unit, move |_, u| unit.borrow_mut().unit = u))),
-            )
+            .child(row().w(W).justify_between().child(field(0, "size-width", "Width")).child(row().py(2.0).child(unit_field(
+                ui,
+                "size-unit",
+                d.unit,
+                move |_, u| unit.borrow_mut().unit = u,
+            ))))
             .child(
                 row().w(W).items_center().justify_between().child(field(1, "size-height", "Height")).child(
                     row()
@@ -435,7 +434,12 @@ fn canvas_picture(ui: &Ui, d: &Canvas) -> El {
     let (cp, cs) = place([0.0, 0.0], new);
     let (ip, is) = place(off, old);
     let paper = d.color(ui.s).map_or(alpha(ui.t.text, 0.14), color_of);
-    let mut out = el().size(W, VIEW_H).radius(size::R_BUTTON).clip_rounded(size::R_BUTTON).fill(ui.t.stage).child(el().absolute(cp[0], cp[1]).size(cs[0], cs[1]).fill(paper));
+    let mut out = el()
+        .size(W, VIEW_H)
+        .radius(size::R_BUTTON)
+        .clip_rounded(size::R_BUTTON)
+        .fill(ui.t.stage)
+        .child(el().absolute(cp[0], cp[1]).size(cs[0], cs[1]).fill(paper));
     if let Some(p) = &d.thumb {
         out = out.child(el().absolute(ip[0], ip[1]).size(is[0], is[1]).pixels_fit(p, SurfaceFit::Fill));
     }
@@ -508,7 +512,18 @@ impl Dialog for CanvasSize {
 
     fn place(&self, st: &AppState) -> Place {
         let other = if self.0.borrow().extension == 5 { 40.0 } else { 0.0 };
-        let h = VIEW_H + 8.0 + 20.0 + 12.0 + 2.0 * (size::BUTTON_H + 8.0) + 40.0 + 3.0 * CELL + 4.0 + 8.0 + 40.0 + other + list_height(st, &["canvas-unit", "canvas-color"]);
+        let h = VIEW_H
+            + 8.0
+            + 20.0
+            + 12.0
+            + 2.0 * (size::BUTTON_H + 8.0)
+            + 40.0
+            + 3.0 * CELL
+            + 4.0
+            + 8.0
+            + 40.0
+            + other
+            + list_height(st, &["canvas-unit", "canvas-color"]);
         Place::Modal { w: W, h }
     }
 
@@ -529,13 +544,12 @@ impl Dialog for CanvasSize {
             .child(canvas_picture(ui, &d))
             .child(change_line(ui, whole(d.old), whole(d.px)))
             .child(ui.gap(4.0))
-            .child(
-                row()
-                    .w(W)
-                    .justify_between()
-                    .child(field(0, "canvas-width", "Width"))
-                    .child(row().py(2.0).child(unit_field(ui, "canvas-unit", d.unit, move |_, u| unit.borrow_mut().unit = u))),
-            )
+            .child(row().w(W).justify_between().child(field(0, "canvas-width", "Width")).child(row().py(2.0).child(unit_field(
+                ui,
+                "canvas-unit",
+                d.unit,
+                move |_, u| unit.borrow_mut().unit = u,
+            ))))
             .child(field(1, "canvas-height", "Height"))
             .child(ui.switch_row("canvas-relative", "Relative to the present size", d.relative, move |_, on| relative.borrow_mut().relative = on))
             .child(row().w(W).justify_between().child(row().h(CELL).items_center().child(ui.label2("Anchor"))).child(anchor_grid(ui, &d, &self.0)))

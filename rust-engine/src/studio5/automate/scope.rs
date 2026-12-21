@@ -203,9 +203,7 @@ pub fn kind_name(k: LayerKind) -> &'static str {
 }
 
 pub fn has_effects(s: &StudioSession, l: &Layer) -> bool {
-    l.effects.has_any()
-        || s.ext_styles.get(&l.id).is_some_and(|e| e.has_any())
-        || s.v5.compositor.styles.get(&l.id).is_some_and(style_is_on)
+    l.effects.has_any() || s.ext_styles.get(&l.id).is_some_and(|e| e.has_any()) || s.v5.compositor.styles.get(&l.id).is_some_and(style_is_on)
 }
 
 fn style_is_on(st: &crate::studio5::compositor::style::LayerStyle) -> bool {
@@ -246,7 +244,11 @@ pub fn layer_bounds(d: &Document, l: &Layer) -> (i32, i32, u32, u32) {
         return (0, 0, d.w, d.h);
     }
     let r = l.pixels.opaque_bounds();
-    if r.is_empty() { (l.offset_x, l.offset_y, 0, 0) } else { (l.offset_x.saturating_add(r.x as i32), l.offset_y.saturating_add(r.y as i32), r.w, r.h) }
+    if r.is_empty() {
+        (l.offset_x, l.offset_y, 0, 0)
+    } else {
+        (l.offset_x.saturating_add(r.x as i32), l.offset_y.saturating_add(r.y as i32), r.w, r.h)
+    }
 }
 
 /// A JSON number. A whole result becomes an integer, because many commands accept only this.

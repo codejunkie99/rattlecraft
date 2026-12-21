@@ -15,11 +15,7 @@ use crate::session::StudioSession;
 ///
 /// Smart objects and live shapes draw their pixels from other data, so an edit would disappear
 /// at the next change of that data. The function refuses these layers.
-pub fn edit_active(
-    session: &mut StudioSession,
-    label: &str,
-    f: impl FnOnce(&Surface) -> Result<Surface, String>,
-) -> Result<(), String> {
+pub fn edit_active(session: &mut StudioSession, label: &str, f: impl FnOnce(&Surface) -> Result<Surface, String>) -> Result<(), String> {
     let idx = session.active_layer_idx();
     let layer = session.doc.layers.get(idx).ok_or("The document has no layer")?;
     if !layer.has_pixels {

@@ -189,7 +189,13 @@ impl Work {
             for ((o, n), p) in out.iter_mut().zip(now).zip(old) {
                 if n != p {
                     let c = unpremul(n);
-                    *o = if !lock { c } else if n[3] > 0.0 { [c[0], c[1], c[2], o[3]] } else { *o };
+                    *o = if !lock {
+                        c
+                    } else if n[3] > 0.0 {
+                        [c[0], c[1], c[2], o[3]]
+                    } else {
+                        *o
+                    };
                 }
             }
         })
@@ -198,10 +204,7 @@ impl Work {
 
 pub const BLUR_SPECS: &[ParamSpec] = specs![
     brush_specs(50.0, 0.0, 25.0),
-    [
-        ParamSpec::float("strength", "Strength", Unit::Percent, 1.0, 100.0, 50.0),
-        ParamSpec::float("radius", "Radius", Unit::Pixels, 0.5, 20.0, 2.0),
-    ],
+    [ParamSpec::float("strength", "Strength", Unit::Percent, 1.0, 100.0, 50.0), ParamSpec::float("radius", "Radius", Unit::Pixels, 0.5, 20.0, 2.0),],
     PLANE
 ];
 pub const SHARPEN_SPECS: &[ParamSpec] = specs![
@@ -405,7 +408,8 @@ pub fn under_tip(work: &Work, all: Option<&Image>, target: &Target, r: i32, cx: 
     let (n, c) = ((2 * r + 1) as usize, target.canvas);
     let tip = Bounds::new(cx - r, cy - r, cx + r + 1, cy + r + 1);
     let clamp = |v: i32, lo: i32, hi: i32| v.clamp(lo, (hi - 1).max(lo));
-    let area = Bounds::new(clamp(tip.x0, c.x0, c.x1), clamp(tip.y0, c.y0, c.y1), clamp(tip.x1 - 1, c.x0, c.x1) + 1, clamp(tip.y1 - 1, c.y0, c.y1) + 1);
+    let area =
+        Bounds::new(clamp(tip.x0, c.x0, c.x1), clamp(tip.y0, c.y0, c.y1), clamp(tip.x1 - 1, c.x0, c.x1) + 1, clamp(tip.y1 - 1, c.y0, c.y1) + 1);
     let px = match all {
         Some(im) => im.read(area).into_iter().map(premul).collect(),
         None => work.load(area),
@@ -427,9 +431,8 @@ pub fn open_smudge(session: &mut StudioSession, params: &Value) -> Result<Opened
         return Err(format!("`size` must be between 1 and {MAX_SMUDGE} for the Smudge tool"));
     }
     let f = rgb_of(session.foreground);
-    let (target, all) = with_target(session, plane(&v), |session, target| {
-        Ok(v.bool("sampleAllLayers").then(|| sampled(session, target, SampleFrom::All, false)))
-    })?;
+    let (target, all) =
+        with_target(session, plane(&v), |session, target| Ok(v.bool("sampleAllLayers").then(|| sampled(session, target, SampleFrom::All, false))))?;
     let tool = Smudge {
         work: Work::new(target.before.clone()),
         strength: v.float("strength") / 100.0,

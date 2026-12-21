@@ -86,7 +86,13 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { guide_color: guides::DEFAULT_COLOR, guide_presets: Vec::new(), auto_nest: true, align: align::AlignOptions::default(), snap: snap::SnapPrefs::default() }
+        Self {
+            guide_color: guides::DEFAULT_COLOR,
+            guide_presets: Vec::new(),
+            auto_nest: true,
+            align: align::AlignOptions::default(),
+            snap: snap::SnapPrefs::default(),
+        }
     }
 }
 
@@ -225,10 +231,7 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
-        PARTS
-            .iter()
-            .find_map(|p| (p.run)(session, id, Params(params)))
-            .unwrap_or_else(|| Err(format!("Unknown command: {id}")))
+        PARTS.iter().find_map(|p| (p.run)(session, id, Params(params))).unwrap_or_else(|| Err(format!("Unknown command: {id}")))
     }
 }
 
@@ -361,7 +364,8 @@ mod tests {
                 assert!(!p.label.is_empty(), "{} {}", c.id, p.key);
             }
         }
-        let values = [json!(null), json!(-1), json!(1e300), json!("x"), json!(""), json!([]), json!([[]]), json!({}), json!(true), json!(4294967296u64)];
+        let values =
+            [json!(null), json!(-1), json!(1e300), json!("x"), json!(""), json!([]), json!([[]]), json!({}), json!(true), json!(4294967296u64)];
         let mut s = full();
         let (doc, layout) = (s.doc.clone(), s.v5.layout.clone());
         let mut call = |id: &str, p: Value| {

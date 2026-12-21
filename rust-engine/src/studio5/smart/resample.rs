@@ -84,8 +84,7 @@ pub enum Sampling {
 pub const SAMPLING_NAMES: &[&str] = &["nearest", "bilinear", "bicubic", "bicubicSmoother", "bicubicSharper"];
 
 impl Sampling {
-    const ALL: [Sampling; 5] =
-        [Sampling::Nearest, Sampling::Bilinear, Sampling::Bicubic, Sampling::BicubicSmoother, Sampling::BicubicSharper];
+    const ALL: [Sampling; 5] = [Sampling::Nearest, Sampling::Bilinear, Sampling::Bicubic, Sampling::BicubicSmoother, Sampling::BicubicSharper];
 
     pub fn name(self) -> &'static str {
         SAMPLING_NAMES[self as usize]
@@ -125,7 +124,10 @@ pub struct Raster {
 enum Kernel {
     Triangle,
     /// The cubic family of Mitchell and Netravali.
-    Cubic { b: f64, c: f64 },
+    Cubic {
+        b: f64,
+        c: f64,
+    },
 }
 
 impl Kernel {
@@ -304,12 +306,8 @@ impl<'a> Placed<'a> {
         for round in 0..4 {
             let m = mesh.eval(at[0], at[1]);
             let (Some(p), Some(j)) = (self.map.apply(m.p[0], m.p[1]), self.map.jacobian(m.p[0], m.p[1])) else { break };
-            let d = [
-                j[0] * m.du[0] + j[1] * m.du[1],
-                j[0] * m.dv[0] + j[1] * m.dv[1],
-                j[2] * m.du[0] + j[3] * m.du[1],
-                j[2] * m.dv[0] + j[3] * m.dv[1],
-            ];
+            let d =
+                [j[0] * m.du[0] + j[1] * m.du[1], j[0] * m.dv[0] + j[1] * m.dv[1], j[2] * m.du[0] + j[3] * m.du[1], j[2] * m.dv[0] + j[3] * m.dv[1]];
             let det = d[0] * d[3] - d[1] * d[2];
             if det.abs() < 1.0e-9 {
                 break;
@@ -319,10 +317,7 @@ impl<'a> Placed<'a> {
             if round == 3 || r[0].abs().max(r[1].abs()) < 1.0e-4 {
                 break;
             }
-            let next = [
-                (at[0] + inv[0] * r[0] + inv[1] * r[1]).clamp(0.0, 1.0),
-                (at[1] + inv[2] * r[0] + inv[3] * r[1]).clamp(0.0, 1.0),
-            ];
+            let next = [(at[0] + inv[0] * r[0] + inv[1] * r[1]).clamp(0.0, 1.0), (at[1] + inv[2] * r[0] + inv[3] * r[1]).clamp(0.0, 1.0)];
             if (next[0] - guess[0]).abs() > reach[0] || (next[1] - guess[1]).abs() > reach[1] {
                 // Another part of a folded mesh. The interpolated position is better.
                 at = guess;
@@ -340,12 +335,7 @@ fn coverage(polygon: &[Point], area: PixelRect) -> Mask8 {
     // precision, so this function first cuts off the parts far outside.
     const MARGIN: f64 = 4.0;
     let mut points: Vec<Point> = polygon.iter().map(|p| [p[0] - area.x as f64, p[1] - area.y as f64]).collect();
-    for (axis, limit, sign) in [
-        (0, -MARGIN, 1.0),
-        (0, area.w as f64 + MARGIN, -1.0),
-        (1, -MARGIN, 1.0),
-        (1, area.h as f64 + MARGIN, -1.0),
-    ] {
+    for (axis, limit, sign) in [(0, -MARGIN, 1.0), (0, area.w as f64 + MARGIN, -1.0), (1, -MARGIN, 1.0), (1, area.h as f64 + MARGIN, -1.0)] {
         points = cut(&points, axis, limit, sign);
     }
     let local = points.iter().map(|p| (p[0] as f32, p[1] as f32)).collect();
@@ -852,9 +842,7 @@ impl Grid {
         let longest = |patches: usize, across: usize, at: &dyn Fn(usize, usize) -> usize| -> Vec<f64> {
             (0..patches)
                 .map(|p| {
-                    (0..across)
-                        .map(|k| (0..3).map(|i| dist(placed[at(3 * p + i, k)], placed[at(3 * p + i + 1, k)])).sum::<f64>())
-                        .fold(0.0, f64::max)
+                    (0..across).map(|k| (0..3).map(|i| dist(placed[at(3 * p + i, k)], placed[at(3 * p + i + 1, k)])).sum::<f64>()).fold(0.0, f64::max)
                 })
                 .collect()
         };

@@ -3,8 +3,8 @@
 //! The brush, the pencil, the eraser and the mixer brush use the stylus engine. The other tools use the retouch engine.
 //! A complete stroke is one undo step. A stroke that the system stops leaves the document without a change.
 
-use std::sync::Arc;
 use rune::time::Instant;
+use std::sync::Arc;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Mask8;
@@ -292,7 +292,11 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
         (Ok(changed), false) => {
             st.tools.paint.live = Some(live);
             // The start of a stroke can also change the size of the layer, so the first frame draws the complete document.
-            if e.down() { st.touch() } else { st.touch_part(changed) }
+            if e.down() {
+                st.touch()
+            } else {
+                st.touch_part(changed)
+            }
             return true;
         }
         (Ok(_), true) => {

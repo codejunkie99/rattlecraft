@@ -62,7 +62,8 @@ pub fn solve(img: &Surface, map: &[u8]) -> Vec<f32> {
     if band.is_empty() {
         return alpha;
     }
-    let color: Vec<Rgb> = img.data.par_chunks_exact(4).with_min_len(PART).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect();
+    let color: Vec<Rgb> =
+        img.data.par_chunks_exact(4).with_min_len(PART).map(|p| [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]).collect();
     let first = sample(&color, map, &band, w, h);
     band.iter().zip(&first).for_each(|(&i, s)| alpha[i as usize] = s.0);
     if w < 3 || h < 3 {
@@ -130,7 +131,8 @@ pub fn solve(img: &Surface, map: &[u8]) -> Vec<f32> {
         })
         .collect();
     let sum = |a: &[f32], b: &[f32]| -> f64 {
-        let parts: Vec<f64> = a.par_chunks(PART).zip(b.par_chunks(PART)).map(|(a, b)| a.iter().zip(b).map(|(a, b)| *a as f64 * *b as f64).sum()).collect();
+        let parts: Vec<f64> =
+            a.par_chunks(PART).zip(b.par_chunks(PART)).map(|(a, b)| a.iter().zip(b).map(|(a, b)| *a as f64 * *b as f64).sum()).collect();
         parts.iter().sum()
     };
     // Conjugate gradients with the diagonal as preconditioner. The known pixels are in
@@ -319,7 +321,11 @@ pub fn foreground(img: &Surface, alpha: &[f32]) -> Vec<Rgb> {
             return state.into_iter().map(|v| v.0).collect();
         }
         let next = ((sw * 2).min(w), (sh * 2).min(h));
-        state = (0..next.0 * next.1).into_par_iter().with_min_len(PART).map(|i| state[at(i / next.0, next.1, sh) * sw + at(i % next.0, next.0, sw)]).collect();
+        state = (0..next.0 * next.1)
+            .into_par_iter()
+            .with_min_len(PART)
+            .map(|i| state[at(i / next.0, next.1, sh) * sw + at(i % next.0, next.0, sw)])
+            .collect();
         size = next;
     }
 }
@@ -352,7 +358,13 @@ mod tests {
         let map = (0..w * h)
             .map(|i| {
                 let d = ((i % w) as f32 - w as f32 / 2.0).hypot((i / w) as f32 - h as f32 / 2.0) - w as f32 * 0.3;
-                if d < -14.0 { FOREGROUND } else if d > 14.0 { BACKGROUND } else { UNKNOWN }
+                if d < -14.0 {
+                    FOREGROUND
+                } else if d > 14.0 {
+                    BACKGROUND
+                } else {
+                    UNKNOWN
+                }
             })
             .collect();
         (img, alpha, front, map)

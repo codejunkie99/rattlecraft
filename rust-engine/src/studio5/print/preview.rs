@@ -158,11 +158,8 @@ impl Canvas {
                     let along_x = horizontal != side;
                     let (m, n) = if along_x { (m.0, n.0) } else { (m.1, n.1) };
                     // The layout can have another image size than the surface.
-                    let (start, len, full, real) = if along_x {
-                        (placed.src.x, placed.src.w, placed.full.0, s.w)
-                    } else {
-                        (placed.src.y, placed.src.h, placed.full.1, s.h)
-                    };
+                    let (start, len, full, real) =
+                        if along_x { (placed.src.x, placed.src.w, placed.full.0, s.w) } else { (placed.src.y, placed.src.h, placed.full.1, s.h) };
                     let f = real as f64 / full.max(1) as f64;
                     let (lo, hi) = (start as f64 * f, (start + len) as f64 * f);
                     let (m, n) = ((m * f).clamp(lo, hi), (n * f).clamp(lo, hi));
@@ -245,8 +242,13 @@ mod tests {
 
     /// The image has 72 x 36 points in the center of a page with 144 x 72 points.
     fn page(change: impl Fn(&mut PageSetup)) -> Page {
-        let mut setup =
-            PageSetup { paper: PaperSize::Custom, custom: (144.0, 72.0), margins: Edges::default(), scale_mode: ScaleMode::PrintSize, ..PageSetup::default() };
+        let mut setup = PageSetup {
+            paper: PaperSize::Custom,
+            custom: (144.0, 72.0),
+            margins: Edges::default(),
+            scale_mode: ScaleMode::PrintSize,
+            ..PageSetup::default()
+        };
         change(&mut setup);
         let text = PageText { label: String::new(), description: String::new() };
         single(&setup, &Art::new(100, 50, 100.0), Info { text: &text, bars: Bars::Rgb }).unwrap().pages.remove(0)

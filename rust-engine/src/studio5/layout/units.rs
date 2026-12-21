@@ -24,15 +24,7 @@ pub enum LengthUnit {
 
 pub const UNIT_NAMES: &[&str] = &["px", "in", "cm", "mm", "pt", "pc", "%"];
 
-const ALL: [LengthUnit; 7] = [
-    LengthUnit::Px,
-    LengthUnit::In,
-    LengthUnit::Cm,
-    LengthUnit::Mm,
-    LengthUnit::Pt,
-    LengthUnit::Pc,
-    LengthUnit::Percent,
-];
+const ALL: [LengthUnit; 7] = [LengthUnit::Px, LengthUnit::In, LengthUnit::Cm, LengthUnit::Mm, LengthUnit::Pt, LengthUnit::Pc, LengthUnit::Percent];
 
 /// The data that converts a length to pixels: the resolution, and the length that is 100 %.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,9 +119,7 @@ impl Length {
                     .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && (c == '-' || c == '+'))))
                     .map_or(s.len(), |(i, _)| i);
                 let (num, suffix) = s.split_at(split);
-                let value = num
-                    .parse::<f64>()
-                    .map_err(|_| format!("{s:?} is not a length. Use a number, or text such as \"2.5 cm\""))?;
+                let value = num.parse::<f64>().map_err(|_| format!("{s:?} is not a length. Use a number, or text such as \"2.5 cm\""))?;
                 if suffix.trim().is_empty() {
                     return Ok(Self { value, unit });
                 }
@@ -165,10 +155,7 @@ pub fn has_text(p: Params, key: &str) -> bool {
 
 /// Reads the length parameter `key` in pixels.
 pub fn opt_length(p: Params, key: &str, unit: LengthUnit, scale: Scale) -> Result<Option<f64>, String> {
-    p.get(key)
-        .filter(|_| has_text(p, key))
-        .map(|v| parse_length(v, unit, scale).map_err(|e| format!("`{key}`: {e}")))
-        .transpose()
+    p.get(key).filter(|_| has_text(p, key)).map(|v| parse_length(v, unit, scale).map_err(|e| format!("`{key}`: {e}"))).transpose()
 }
 
 /// Reads the parameter that names the unit of the other lengths.
@@ -216,7 +203,9 @@ mod tests {
         assert_eq!(px(json!(" +50 % ")), Ok(250.0));
         assert_eq!(px(json!("2 inches")), Ok(508.0));
         assert_eq!(parse_length(&json!(1), LengthUnit::Cm, s), Ok(100.0));
-        for bad in [json!("cm"), json!(""), json!("1.2.3"), json!("5 miles"), json!("é"), json!("1e9999"), json!(true), json!([1]), json!("99999999 in")] {
+        for bad in
+            [json!("cm"), json!(""), json!("1.2.3"), json!("5 miles"), json!("é"), json!("1e9999"), json!(true), json!([1]), json!("99999999 in")]
+        {
             assert!(px(bad.clone()).is_err(), "{bad}");
         }
     }

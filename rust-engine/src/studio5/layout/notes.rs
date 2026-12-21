@@ -31,11 +31,29 @@ const MAX_NOTES: usize = 10_000;
 const MAX_TEXT: usize = 100_000;
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "note.add", label: "Add Note…", menu: "Image", shortcut: None, description: "Add a note with a text, an author name, a position and a color" },
-    CommandSpec { id: "note.edit", label: "Edit Note…", menu: "Image", shortcut: None, description: "Change the text, author, position, color or open state of a note" },
+    CommandSpec {
+        id: "note.add",
+        label: "Add Note…",
+        menu: "Image",
+        shortcut: None,
+        description: "Add a note with a text, an author name, a position and a color",
+    },
+    CommandSpec {
+        id: "note.edit",
+        label: "Edit Note…",
+        menu: "Image",
+        shortcut: None,
+        description: "Change the text, author, position, color or open state of a note",
+    },
     CommandSpec { id: "note.delete", label: "Delete Note", menu: "Image", shortcut: None, description: "Delete one note, or all notes" },
     CommandSpec { id: "note.list", label: "List Notes", menu: "Image", shortcut: None, description: "Show all notes" },
-    CommandSpec { id: "note.export", label: "Export Notes…", menu: "File", shortcut: None, description: "Write the notes to a JSON file or to an XFDF file with PDF annotations" },
+    CommandSpec {
+        id: "note.export",
+        label: "Export Notes…",
+        menu: "File",
+        shortcut: None,
+        description: "Write the notes to a JSON file or to an XFDF file with PDF annotations",
+    },
     CommandSpec { id: "note.import", label: "Import Notes…", menu: "File", shortcut: None, description: "Add the notes of a JSON file" },
 ];
 
@@ -65,10 +83,8 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             &P
         }
         "note.delete" => {
-            static P: [ParamSpec; 2] = [
-                ParamSpec::int("id", "Note id", Unit::None, 0, i32::MAX, 0),
-                ParamSpec::bool("all", "Delete all notes", false),
-            ];
+            static P: [ParamSpec; 2] =
+                [ParamSpec::int("id", "Note id", Unit::None, 0, i32::MAX, 0), ParamSpec::bool("all", "Delete all notes", false)];
             &P
         }
         "note.export" => {
@@ -221,7 +237,8 @@ fn page_rect(n: &Note, area: IRect, ppi: u32) -> [f64; 4] {
 
 /// The notes as an XFDF file (ISO 19444-1), which adds annotations to a PDF page.
 pub fn xfdf(notes: &[Note], canvas: IRect, ppi: u32) -> String {
-    let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n<annots>\n");
+    let mut out =
+        String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xfdf xmlns=\"http://ns.adobe.com/xfdf/\" xml:space=\"preserve\">\n<annots>\n");
     for n in notes {
         let [x0, y0, x1, y1] = page_rect(n, canvas, ppi);
         let [r, g, b] = n.color;
@@ -250,7 +267,12 @@ pub fn pdf_annotations(notes: &[Note], area: IRect, ppi: u32) -> Vec<String> {
             let c = n.color.map(|v| (v as f64 / 255.0 * 1000.0).round() / 1000.0);
             format!(
                 "<< /Type /Annot /Subtype /Text /Rect [{x0} {y0} {x1} {y1}] /Contents {} /T {} /C [{} {} {}] /Name /Note /Open {} /F 4 >>",
-                pdf_text(&n.text), pdf_text(&n.author), c[0], c[1], c[2], n.open
+                pdf_text(&n.text),
+                pdf_text(&n.author),
+                c[0],
+                c[1],
+                c[2],
+                n.open
             )
         })
         .collect()
@@ -280,11 +302,7 @@ fn export(session: &mut StudioSession, p: Params) -> Result<Value, String> {
 /// Notes from a file can have wrong values. This function keeps only usable values.
 pub fn clean(n: Note) -> Option<Note> {
     let good = |v: f64| v.is_finite() && v.abs() <= 1e6;
-    (good(n.x) && good(n.y)).then(|| Note {
-        text: n.text.chars().take(MAX_TEXT).collect(),
-        author: n.author.chars().take(255).collect(),
-        ..n
-    })
+    (good(n.x) && good(n.y)).then(|| Note { text: n.text.chars().take(MAX_TEXT).collect(), author: n.author.chars().take(255).collect(), ..n })
 }
 
 fn import(session: &mut StudioSession, p: Params) -> Result<Value, String> {
@@ -357,7 +375,9 @@ mod tests {
         run_ok(&mut s, "note.import", json!({"path": name}));
         let n = &s.v5.layout.content.notes;
         assert_eq!((n.len(), n[1].id, &n[1].text, n[1].color), (2, 2, &n[0].text, [16, 32, 48]));
-        for (data, text) in [("", "not a JSON"), ("{}", "no list"), ("[]", "no notes"), ("[{\"x\": \"a\"}]", "Note 1"), ("[{\"x\": 1e300}]", "out of range")] {
+        for (data, text) in
+            [("", "not a JSON"), ("{}", "no list"), ("[]", "no notes"), ("[{\"x\": \"a\"}]", "Note 1"), ("[{\"x\": 1e300}]", "out of range")]
+        {
             std::fs::write(&path, data).unwrap();
             let e = run_err(&mut s, "note.import", json!({"path": name}));
             assert!(e.contains(text), "{e}");

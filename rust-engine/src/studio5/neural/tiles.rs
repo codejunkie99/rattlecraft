@@ -100,13 +100,7 @@ impl Graph {
         let full = self.plan(Shape::new(1, self.input_channels, h, w))?;
         let output = full.output(self);
         let whole = |size: usize, out: usize| vec![Span { input: (0, size), keep: (0, out), output: 0 }];
-        let complete = || Tiling {
-            rows: whole(h, output.h),
-            columns: whole(w, output.w),
-            output,
-            peak_bytes: full.peak_bytes,
-            cost: full.cost,
-        };
+        let complete = || Tiling { rows: whole(h, output.h), columns: whole(w, output.w), output, peak_bytes: full.peak_bytes, cost: full.cost };
         if options.tile.is_none() && full.peak_bytes <= options.max_bytes {
             return Ok(complete());
         }
@@ -293,7 +287,10 @@ mod tests {
                     self.nodes.push(json!({"op": "prelu", "weight": slope}));
                 }
                 6 => self.nodes.push(json!({"op": "layerNorm"})),
-                7 => self.nodes.push([json!({"op": "maxPool", "kernel": 2}), json!({"op": "avgPool", "kernel": 3, "stride": 1, "padding": 1})][self.r.range(0, 1)].clone()),
+                7 => self.nodes.push(
+                    [json!({"op": "maxPool", "kernel": 2}), json!({"op": "avgPool", "kernel": 3, "stride": 1, "padding": 1})][self.r.range(0, 1)]
+                        .clone(),
+                ),
                 8 => {
                     let mode = ["nearest", "bilinear", "bicubic"][self.r.range(0, 2)];
                     let scale = [2.0, 1.5, 0.5, 3.0][self.r.range(0, 3)];
@@ -439,21 +436,31 @@ mod tests {
         let control = Control::default();
         control.start(tiling.cost);
         let mut seen = Vec::new();
-        g.run_tiles(&tiling, &control, |r| Tensor::zeros(Shape::new(1, 1, r.h, r.w)), |_, _| {
-            seen.push(control.progress());
-            Ok(())
-        })
+        g.run_tiles(
+            &tiling,
+            &control,
+            |r| Tensor::zeros(Shape::new(1, 1, r.h, r.w)),
+            |_, _| {
+                seen.push(control.progress());
+                Ok(())
+            },
+        )
         .unwrap();
         assert!(seen.windows(2).all(|p| p[0] < p[1]) && *seen.last().unwrap() == 1.0, "{seen:?}");
         let mut count = 0;
         control.start(tiling.cost);
-        let result = g.run_tiles(&tiling, &control, |r| Tensor::zeros(Shape::new(1, 1, r.h, r.w)), |_, _| {
-            count += 1;
-            if count == 2 {
-                control.cancel();
-            }
-            Ok(())
-        });
+        let result = g.run_tiles(
+            &tiling,
+            &control,
+            |r| Tensor::zeros(Shape::new(1, 1, r.h, r.w)),
+            |_, _| {
+                count += 1;
+                if count == 2 {
+                    control.cancel();
+                }
+                Ok(())
+            },
+        );
         assert_eq!((result, count), (Err(CANCELLED.to_string()), 2));
     }
 }

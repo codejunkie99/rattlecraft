@@ -71,21 +71,12 @@ type Key = ([u8; 16], [u8; 16], Intent, [bool; 6]);
 fn table(v: &View) -> Result<Arc<Grid>, String> {
     static CACHE: Mutex<Recent<Key, Arc<Grid>>> = Mutex::new(Recent::new(8));
     let (doc, target): (&Profile, &Profile) = (&v.document.profile, &v.target.profile);
-    let key = (
-        doc.id,
-        target.id,
-        v.intent,
-        [v.proof, v.warning, v.bpc, v.simulate_paper, v.simulate_black, v.preserve_numbers],
-    );
+    let key = (doc.id, target.id, v.intent, [v.proof, v.warning, v.bpc, v.simulate_paper, v.simulate_black, v.preserve_numbers]);
     cached(&CACHE, key, || {
         let display = &builtin::get(builtin::SRGB).profile;
         let relative = Intent::RelativeColorimetric;
         // Absolute colors keep the tint of the paper. Without compensation, black stays gray.
-        let (last, last_bpc) = if v.simulate_paper {
-            (Intent::AbsoluteColorimetric, false)
-        } else {
-            (relative, !v.simulate_black)
-        };
+        let (last, last_bpc) = if v.simulate_paper { (Intent::AbsoluteColorimetric, false) } else { (relative, !v.simulate_black) };
         let input = Step { profile: doc, intent: v.intent, bpc: v.bpc };
         let print = Step { profile: target, intent: v.intent, bpc: v.bpc };
         let read = Step { profile: target, intent: relative, bpc: last_bpc };

@@ -122,7 +122,13 @@ fn filtered(rows: &[u8], len: usize, bpp: usize, plain: bool) -> Vec<u8> {
                 3 => (a + b) / 2,
                 _ => {
                     let (pa, pb, pc) = ((b - c).abs(), (a - c).abs(), (a + b - 2 * c).abs());
-                    if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+                    if pa <= pb && pa <= pc {
+                        a
+                    } else if pb <= pc {
+                        b
+                    } else {
+                        c
+                    }
                 }
             };
             row[x].wrapping_sub(p as u8)
@@ -191,7 +197,9 @@ pub fn encode(n: &NativeBuffer, palette: &[[u8; 3]], ppi: f64) -> Result<Vec<u8>
             let index = v.chunks_exact(2).map(|p| clear.filter(|_| p[1] < 128).unwrap_or(p[0] as usize).min(last) as u8);
             (3, bits, pack(index, w, bits))
         }
-        (Samples::U8(v), Space::Bitmap) if v.chunks_exact(2).all(|p| p[1] == 255) => (0, 1, pack(v.chunks_exact(2).map(|p| u8::from(p[0] >= 128)), w, 1)),
+        (Samples::U8(v), Space::Bitmap) if v.chunks_exact(2).all(|p| p[1] == 255) => {
+            (0, 1, pack(v.chunks_exact(2).map(|p| u8::from(p[0] >= 128)), w, 1))
+        }
         (samples, Space::Gray | Space::Rgb | Space::Bitmap) => {
             let alpha = match samples {
                 Samples::U8(v) => v.par_chunks_exact(k + 1).any(|p| p[k] != 255),

@@ -12,10 +12,7 @@ const MAX_DEPTH: usize = 32;
 /// Compares a file name with a pattern. `*` matches any text and `?` matches one character.
 /// Upper and lower case are equal.
 pub fn matches(pattern: &str, name: &str) -> bool {
-    let (p, n): (Vec<char>, Vec<char>) = (
-        pattern.to_lowercase().chars().collect(),
-        name.to_lowercase().chars().collect(),
-    );
+    let (p, n): (Vec<char>, Vec<char>) = (pattern.to_lowercase().chars().collect(), name.to_lowercase().chars().collect());
     let (mut i, mut k) = (0, 0);
     // The position after the last `*`, and the name position that it is tried at.
     let mut star: Option<(usize, usize)> = None;
@@ -61,11 +58,7 @@ impl Batch<'_> {
                     }
                     continue;
                 }
-                let name = path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned();
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 if self.patterns.is_empty() || self.patterns.iter().any(|p| matches(p, &name)) {
                     found.push(path);
                 }
@@ -80,21 +73,14 @@ impl Batch<'_> {
         let old = input.extension().unwrap_or_default().to_string_lossy();
         let ext = self.format.unwrap_or(&old);
         let name = match self.name {
-            Some(template) => template
-                .replace("{index}", &index.to_string())
-                .replace("{ext}", ext)
-                .replace("{stem}", &stem),
+            Some(template) => template.replace("{index}", &index.to_string()).replace("{ext}", ext).replace("{stem}", &stem),
             None if ext.is_empty() => stem.into_owned(),
             None => format!("{stem}.{ext}"),
         };
         if name.is_empty() || name.contains(['/', '\\']) || name == ".." || name == "." {
-            return Err(usage(format!(
-                "--name gives the file name `{name}`, which is not valid"
-            )));
+            return Err(usage(format!("--name gives the file name `{name}`, which is not valid")));
         }
-        let folder = input
-            .parent()
-            .and_then(|p| p.strip_prefix(&self.source).ok());
+        let folder = input.parent().and_then(|p| p.strip_prefix(&self.source).ok());
         Ok(self.target.join(folder.unwrap_or(Path::new(""))).join(name))
     }
 }
@@ -110,23 +96,13 @@ pub fn run(args: &Args) -> CliResult {
     }
     chain::check_all(&steps)?;
     let params = chain::save_params(args)?;
-    let source = io
-        .resolve_read(args.required("in")?)
-        .map_err(|e| error(INPUT, e))?;
-    let target = io
-        .create_dir_all(args.required("out")?)
-        .map_err(|e| error(OUTPUT, e))?;
+    let source = io.resolve_read(args.required("in")?).map_err(|e| error(INPUT, e))?;
+    let target = io.create_dir_all(args.required("out")?).map_err(|e| error(OUTPUT, e))?;
     let batch = Batch {
         args,
         source,
         target,
-        patterns: args
-            .all("pattern")
-            .into_iter()
-            .flat_map(|p| p.split(','))
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .collect(),
+        patterns: args.all("pattern").into_iter().flat_map(|p| p.split(',')).map(str::trim).filter(|p| !p.is_empty()).collect(),
         name: args.one("name")?,
         format: args.one("format")?.map(|f| f.trim_start_matches('.')),
     };
@@ -183,22 +159,12 @@ fn one_file(
     };
     let output = batch.output(input, index)?;
     formats::check_output(&output).map_err(|e| error(OUTPUT, e))?;
-    let same = |a: &Path, b: &Path| {
-        a.canonicalize()
-            .ok()
-            .is_some_and(|x| b.canonicalize().ok() == Some(x))
-    };
+    let same = |a: &Path, b: &Path| a.canonicalize().ok().is_some_and(|x| b.canonicalize().ok() == Some(x));
     if same(input, &output) && !batch.args.has("overwrite") {
-        return Err(error(
-            OUTPUT,
-            "the output replaces the input file. Use --overwrite to permit this",
-        ));
+        return Err(error(OUTPUT, "the output replaces the input file. Use --overwrite to permit this"));
     }
     if written.contains(&output) {
-        return Err(error(
-            OUTPUT,
-            format!("{} has the output of another file", output.display()),
-        ));
+        return Err(error(OUTPUT, format!("{} has the output of another file", output.display())));
     }
     chain::run_all(&mut session, steps)?;
     let (path, bytes) = chain::save(&session, &output, params)?;
@@ -223,18 +189,9 @@ mod tests {
         ] {
             assert!(matches(pattern, name), "{pattern} {name}");
         }
-        for (pattern, name) in [
-            ("*.png", "a.png.txt"),
-            ("?", ""),
-            ("?", "ab"),
-            ("", "a"),
-            ("a*b", "acbd"),
-        ] {
+        for (pattern, name) in [("*.png", "a.png.txt"), ("?", ""), ("?", "ab"), ("", "a"), ("a*b", "acbd")] {
             assert!(!matches(pattern, name), "{pattern} {name}");
         }
-        assert!(
-            !matches(&"*a".repeat(30), &"a".repeat(29)),
-            "many stars need no long search"
-        );
+        assert!(!matches(&"*a".repeat(30), &"a".repeat(29)), "many stars need no long search");
     }
 }

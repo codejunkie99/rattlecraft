@@ -80,8 +80,20 @@ pub fn over(mode: BlendMode, dst: Px, src: Px, cover: f32, lock_alpha: bool, x: 
 pub fn blend(mode: BlendMode, d: Rgb, s: Rgb) -> Rgb {
     match mode {
         BlendMode::Normal | BlendMode::PassThrough | BlendMode::Dissolve => s,
-        BlendMode::DarkerColor => if luma(s) < luma(d) { s } else { d },
-        BlendMode::LighterColor => if luma(s) > luma(d) { s } else { d },
+        BlendMode::DarkerColor => {
+            if luma(s) < luma(d) {
+                s
+            } else {
+                d
+            }
+        }
+        BlendMode::LighterColor => {
+            if luma(s) > luma(d) {
+                s
+            } else {
+                d
+            }
+        }
         BlendMode::Hue => set_luma(set_sat(s, sat(d)), luma(d)),
         BlendMode::Saturation => set_luma(set_sat(d, sat(s)), luma(d)),
         BlendMode::Color => set_luma(s, luma(d)),
@@ -139,19 +151,67 @@ fn channel(mode: BlendMode, d: f32, s: f32) -> f32 {
                 d + (2.0 * s - 1.0) * (g - d)
             }
         }
-        VividLight => if s <= 0.5 { burn(d, 2.0 * s) } else { dodge(d, 2.0 * s - 1.0) },
+        VividLight => {
+            if s <= 0.5 {
+                burn(d, 2.0 * s)
+            } else {
+                dodge(d, 2.0 * s - 1.0)
+            }
+        }
         LinearLight => (d + 2.0 * s - 1.0).clamp(0.0, 1.0),
-        PinLight => if s <= 0.5 { d.min(2.0 * s) } else { d.max(2.0 * s - 1.0) },
+        PinLight => {
+            if s <= 0.5 {
+                d.min(2.0 * s)
+            } else {
+                d.max(2.0 * s - 1.0)
+            }
+        }
         // Half a byte step, so that two bytes with the sum 255 always give white.
-        HardMix => if d + s > 1.0 - 0.5 / 255.0 { 1.0 } else { 0.0 },
+        HardMix => {
+            if d + s > 1.0 - 0.5 / 255.0 {
+                1.0
+            } else {
+                0.0
+            }
+        }
         Exclusion => d + s - 2.0 * d * s,
-        Divide => if s <= 0.0 { if d <= 0.0 { 0.0 } else { 1.0 } } else { (d / s).min(1.0) },
-        Reflect => if s >= 1.0 { 1.0 } else { (d * d / (1.0 - s)).min(1.0) },
-        Glow => if d >= 1.0 { 1.0 } else { (s * s / (1.0 - d)).min(1.0) },
+        Divide => {
+            if s <= 0.0 {
+                if d <= 0.0 { 0.0 } else { 1.0 }
+            } else {
+                (d / s).min(1.0)
+            }
+        }
+        Reflect => {
+            if s >= 1.0 {
+                1.0
+            } else {
+                (d * d / (1.0 - s)).min(1.0)
+            }
+        }
+        Glow => {
+            if d >= 1.0 {
+                1.0
+            } else {
+                (s * s / (1.0 - d)).min(1.0)
+            }
+        }
         Negation => 1.0 - (d - s).abs(),
         Xor => (to_byte(d) ^ to_byte(s)) as f32 / 255.0,
-        PaintNetColorBurn => if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - d) / s).min(1.0) },
-        PaintNetColorDodge => if s >= 1.0 { 1.0 } else { (d / (1.0 - s)).min(1.0) },
+        PaintNetColorBurn => {
+            if s <= 0.0 {
+                0.0
+            } else {
+                1.0 - ((1.0 - d) / s).min(1.0)
+            }
+        }
+        PaintNetColorDodge => {
+            if s >= 1.0 {
+                1.0
+            } else {
+                (d / (1.0 - s)).min(1.0)
+            }
+        }
         _ => s,
     }
 }

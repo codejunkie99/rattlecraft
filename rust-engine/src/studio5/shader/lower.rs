@@ -68,20 +68,78 @@ pub type Block = Vec<Id>;
 
 #[derive(Clone, Debug)]
 pub enum Node {
-    Op { op: Op, d: V, args: [V; 3] },
-    Load { d: V, slot: Id },
-    Set { slot: Id, v: V, region: Id },
+    Op {
+        op: Op,
+        d: V,
+        args: [V; 3],
+    },
+    Load {
+        d: V,
+        slot: Id,
+    },
+    Set {
+        slot: Id,
+        v: V,
+        region: Id,
+    },
     /// Reads slot `offset + stride * index` of a group.
-    Get { d: V, group: Id, offset: u32, stride: u32, index: V },
-    Put { group: Id, offset: u32, stride: u32, index: V, v: V, region: Id },
-    Sample { d: [V; 4], image: u16, nearest: bool, x: V, y: V },
-    Convolve { d: [V; 4], kernel: u16, axis: Axis, image: u16, x: V, y: V },
-    If { cond: V, then: Block, els: Block, then_region: Id, els_region: Id },
+    Get {
+        d: V,
+        group: Id,
+        offset: u32,
+        stride: u32,
+        index: V,
+    },
+    Put {
+        group: Id,
+        offset: u32,
+        stride: u32,
+        index: V,
+        v: V,
+        region: Id,
+    },
+    Sample {
+        d: [V; 4],
+        image: u16,
+        nearest: bool,
+        x: V,
+        y: V,
+    },
+    Convolve {
+        d: [V; 4],
+        kernel: u16,
+        axis: Axis,
+        image: u16,
+        x: V,
+        y: V,
+    },
+    If {
+        cond: V,
+        then: Block,
+        els: Block,
+        then_region: Id,
+        els_region: Id,
+    },
     /// `init` runs once. `head` runs before each test of the condition.
-    Loop { region: Id, init: Block, head: Block, cond: Option<V>, inner: Id, body: Block, step: Block, span: Span },
+    Loop {
+        region: Id,
+        init: Block,
+        head: Block,
+        cond: Option<V>,
+        inner: Id,
+        body: Block,
+        step: Block,
+        span: Span,
+    },
     /// The body of a function with more than one `return`.
-    Scope { region: Id, body: Block },
-    Leave { target: Id, region: Id },
+    Scope {
+        region: Id,
+        body: Block,
+    },
+    Leave {
+        target: Id,
+        region: Id,
+    },
 }
 
 /// The operations of one pass.
@@ -283,7 +341,12 @@ impl<'a> Builder<'a> {
     fn too_complex(&mut self) {
         let span = self.program.passes.get(self.pass).map_or(Span::default(), |p| p.span);
         self.site = None;
-        self.fail("too-complex", span, "The program is too large after the compiler has expanded all functions.", "Use loops, or split the work into more passes.");
+        self.fail(
+            "too-complex",
+            span,
+            "The program is too large after the compiler has expanded all functions.",
+            "Use loops, or split the work into more passes.",
+        );
     }
 
     /// Counts the work and reports false if the converter must stop.

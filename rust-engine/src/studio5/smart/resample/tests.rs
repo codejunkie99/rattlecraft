@@ -4,11 +4,7 @@ use crate::studio5::smart::geom::{Placement, affine_quad, rect_quad};
 
 /// A smooth color for each point of the plane.
 fn smooth(x: f64, y: f64) -> [f64; 3] {
-    [
-        128.0 + 100.0 * (x / 23.0).sin() * (y / 31.0).cos(),
-        128.0 + 90.0 * ((x + y) / 37.0).cos(),
-        40.0 + 0.4 * x + 0.2 * y,
-    ]
+    [128.0 + 100.0 * (x / 23.0).sin() * (y / 31.0).cos(), 128.0 + 90.0 * ((x + y) / 37.0).cos(), 40.0 + 0.4 * x + 0.2 * y]
 }
 
 fn smooth_image(w: u32, h: u32) -> SourceImage {
@@ -120,12 +116,8 @@ fn a_smooth_function_keeps_its_values_under_each_transform() {
     // The 8-bit values of the source and of the result each have a rounding error of 0.5, so
     // a perfect method has an error of 1.0 here. The two soft kernels also flatten the waves
     // of the function when they cover 10 or more source pixels.
-    let limits = [
-        (Sampling::Bilinear, 1.1, 3.0),
-        (Sampling::Bicubic, 1.3, 1.0),
-        (Sampling::BicubicSharper, 1.8, 1.5),
-        (Sampling::BicubicSmoother, 1.05, 2.1),
-    ];
+    let limits =
+        [(Sampling::Bilinear, 1.1, 3.0), (Sampling::Bicubic, 1.3, 1.0), (Sampling::BicubicSharper, 1.8, 1.5), (Sampling::BicubicSmoother, 1.05, 2.1)];
     for (s, limit, tenth) in limits {
         for (name, q) in &cases {
             let r = draw(&img, q, s);
@@ -224,10 +216,8 @@ fn a_mesh_that_bends_nothing_agrees_with_the_corner_points() {
     let points = WarpMesh::identity(2, 3, 200.0, 160.0).points.iter().map(|p| map.apply(p[0], p[1]).unwrap()).collect();
     let mesh = WarpMesh::uniform(2, 3, points).unwrap();
     let flat = draw(&img, &q, Sampling::Bicubic);
-    let bent = Placed::new(200, 160, &rect_quad(0.0, 0.0, 200.0, 160.0), Some(&mesh))
-        .unwrap()
-        .draw(&img, Sampling::Bicubic, None, Detail::Final)
-        .unwrap();
+    let bent =
+        Placed::new(200, 160, &rect_quad(0.0, 0.0, 200.0, 160.0), Some(&mesh)).unwrap().draw(&img, Sampling::Bicubic, None, Detail::Final).unwrap();
     assert_eq!((flat.x, flat.y, flat.pixels.w, flat.pixels.h), (bent.x, bent.y, bent.pixels.w, bent.pixels.h));
     for (i, (a, b)) in flat.pixels.data.iter().zip(&bent.pixels.data).enumerate() {
         assert!(a.abs_diff(*b) <= 2, "byte {i}: {a} {b}");
@@ -344,10 +334,7 @@ fn a_draft_is_close_to_the_final_result() {
     let img = smooth_image(400, 300);
     for q in [rect_quad(0.0, 0.0, 100.0, 75.0), [[20.0, 10.0], [220.0, 40.0], [180.0, 190.0], [0.0, 150.0]]] {
         let p = Placed::new(400, 300, &q, None).unwrap();
-        let (a, b) = (
-            p.draw(&img, Sampling::Bicubic, None, Detail::Final).unwrap(),
-            p.draw(&img, Sampling::Bicubic, None, Detail::Draft).unwrap(),
-        );
+        let (a, b) = (p.draw(&img, Sampling::Bicubic, None, Detail::Final).unwrap(), p.draw(&img, Sampling::Bicubic, None, Detail::Draft).unwrap());
         let worst = a.pixels.data.iter().zip(&b.pixels.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 14, "{worst}");
     }

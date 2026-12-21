@@ -184,7 +184,10 @@ impl State {
     /// Reads the result of [`State::save_application`].
     pub fn load_application(&mut self, v: &Value) -> Result<(), String> {
         let library = model::library_from_json(v.get("actions").ok_or("The settings have no `actions`")?, "Actions")?;
-        self.speed = actions::Speed::from_settings(v.get("speed").and_then(Value::as_str).unwrap_or(""), v.get("pauseMs").and_then(Value::as_u64).unwrap_or(0));
+        self.speed = actions::Speed::from_settings(
+            v.get("speed").and_then(Value::as_str).unwrap_or(""),
+            v.get("pauseMs").and_then(Value::as_u64).unwrap_or(0),
+        );
         self.library = Arc::new(library);
         (self.active, self.cursor, self.paused, self.record_at) = (ActionRef::default(), StepPath(vec![0]), None, None);
         Ok(())

@@ -215,11 +215,7 @@ impl<T: Element> Plane<T> {
         }
         let columns = self.shape.columns();
         let band = |b: usize| (0..columns).all(|c| tile_equals(&self.tiles[b * columns + c], data, self.shape.segments(b, c)));
-        if self.shape.bands() < PARALLEL_BANDS {
-            (0..self.shape.bands()).all(band)
-        } else {
-            (0..self.shape.bands()).into_par_iter().all(band)
-        }
+        if self.shape.bands() < PARALLEL_BANDS { (0..self.shape.bands()).all(band) } else { (0..self.shape.bands()).into_par_iter().all(band) }
     }
 
     pub fn to_vec(&self) -> Vec<T> {
@@ -285,7 +281,9 @@ mod tests {
     #[test]
     fn a_copy_keeps_every_shape_exactly() {
         let meter = MemoryMeter::default();
-        for (row, len) in [(0, 0), (0, 5), (1, 1), (4, 4), (4, 7), (256, 256 * 64), (300, 300 * 65), (7680, 7680 * 130), (1000, 999), (1028, 1028 * 63 + 5)] {
+        for (row, len) in
+            [(0, 0), (0, 5), (1, 1), (4, 4), (4, 7), (256, 256 * 64), (300, 300 * 65), (7680, 7680 * 130), (1000, 999), (1028, 1028 * 63 + 5)]
+        {
             let data = pattern(len, row);
             let p = Plane::capture(&data, row, None, &meter);
             assert_eq!(p.len(), len);

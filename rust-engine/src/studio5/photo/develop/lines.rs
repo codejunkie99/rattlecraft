@@ -314,10 +314,13 @@ fn level_angle(across: &[&Ray]) -> Option<f64> {
         return None;
     }
     let mut sum = 0.0;
-    let mut a = v.iter().find(|a| {
-        sum += a.1;
-        sum >= total / 2.0
-    })?.0;
+    let mut a = v
+        .iter()
+        .find(|a| {
+            sum += a.1;
+            sum >= total / 2.0
+        })?
+        .0;
     for _ in 0..5 {
         let w = |x: &(f64, f64)| x.1 * (1.0 - ((x.0 - a) / 0.03).powi(2)).max(0.0);
         let s: f64 = v.iter().map(w).sum();

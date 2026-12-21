@@ -67,9 +67,9 @@ fn color_channels(b: &[u8]) -> Option<usize> {
         return Some(if matches!(b.get(25)?, 0 | 4) { 1 } else { 3 });
     }
     if b.starts_with(&[0xff, 0xd8]) {
-        return jpeg_segments(b).find(|s| matches!(s.0, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf)).and_then(|s| {
-            s.1.get(5).map(|n| *n as usize)
-        });
+        return jpeg_segments(b)
+            .find(|s| matches!(s.0, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf))
+            .and_then(|s| s.1.get(5).map(|n| *n as usize));
     }
     if is_tiff(b) {
         // The photometric interpretation: 0 and 1 are gray, 5 is ink, 8 is Lab.

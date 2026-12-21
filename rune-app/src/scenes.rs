@@ -15,7 +15,9 @@ const BASE: &[Scene] = &[
     ("default", |_| {}),
     ("home", |s| {
         s.home = true;
-        s.recent = ["/home/person/Pictures/coast at dusk.rcraft", "/home/person/Pictures/poster.psd", "/home/person/Downloads/portrait.png"].map(Into::into).to_vec();
+        s.recent = ["/home/person/Pictures/coast at dusk.rcraft", "/home/person/Pictures/poster.psd", "/home/person/Downloads/portrait.png"]
+            .map(Into::into)
+            .to_vec();
     }),
     ("brush", |s| s.set_tool(Tool::Brush)),
     ("light", |s| {

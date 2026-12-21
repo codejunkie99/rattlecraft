@@ -569,10 +569,7 @@ impl El {
     }
 
     /// Runs `handler` for each move of the pointer over the element.
-    pub fn on_pointer_move_local<S: 'static>(
-        mut self,
-        handler: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static,
-    ) -> Self {
+    pub fn on_pointer_move_local<S: 'static>(mut self, handler: impl Fn(&mut S, PointerEvent, &mut Tx) + 'static) -> Self {
         self.0.handlers.pointer_move = Some(Rc::new(move |state, event, tx| handler(downcast(state), event, tx)));
         self
     }

@@ -13,9 +13,7 @@ const INVERT: &str = "image.adjustments.invert";
 
 /// A picture with a different color in each pixel.
 fn picture(w: u32, h: u32) -> RgbaImage {
-    RgbaImage::from_fn(w, h, |x, y| {
-        Rgba([(x * 5) as u8, (y * 7) as u8, (x * y) as u8, 255])
-    })
+    RgbaImage::from_fn(w, h, |x, y| Rgba([(x * 5) as u8, (y * 7) as u8, (x * y) as u8, 255]))
 }
 
 fn inverted(source: &RgbaImage) -> RgbaImage {
@@ -61,18 +59,12 @@ fn each_subcommand_has_a_help_text() {
         .take_while(|l| !l.is_empty())
         .filter_map(|l| l.split_whitespace().next())
         .collect();
-    for name in [
-        "info", "open", "convert", "run", "batch", "script", "commands", "render", "mcp",
-        "control", "demo",
-    ] {
+    for name in ["info", "open", "convert", "run", "batch", "script", "commands", "render", "mcp", "control", "demo"] {
         assert!(names.contains(&name), "{name}");
     }
     for name in names {
         let text = ok(cli(&[name, "--help"]));
-        assert!(
-            text.contains(&format!("Usage: rattlecraft-cli {name}")),
-            "{text}"
-        );
+        assert!(text.contains(&format!("Usage: rattlecraft-cli {name}")), "{text}");
         assert_eq!(ok(cli(&["help", name])), text);
     }
     assert!(ok(cli(&["--version"])).starts_with("rattlecraft-cli "));
@@ -99,30 +91,17 @@ fn the_old_syntax_works() {
 
     let out = base.at("out.png");
     let flip = "image.imageRotation.flipHorizontal";
-    let text = ok(cli(&[
-        "run", &input, "--cmd", INVERT, "--params", "{}", "--cmd", flip, "--out", &out,
-    ]));
+    let text = ok(cli(&["run", &input, "--cmd", INVERT, "--params", "{}", "--cmd", flip, "--out", &out]));
     let size = fs::metadata(&out).unwrap().len();
     assert_eq!(text, format!("Saved {out} ({size} bytes)\n"));
-    assert_eq!(
-        load(&out),
-        image::imageops::flip_horizontal(&inverted(&source))
-    );
+    assert_eq!(load(&out), image::imageops::flip_horizontal(&inverted(&source)));
 
     let actions = json!([{"id": INVERT, "params": {}}]).to_string();
     fs::write(base.at("actions.json"), actions).unwrap();
     base.folder("many");
     fs::copy(&input, base.at("many/a.png")).unwrap();
     fs::write(base.at("many/notes.txt"), "not an image").unwrap();
-    let text = ok(cli(&[
-        "batch",
-        "--actions",
-        &base.at("actions.json"),
-        "--in",
-        &base.at("many"),
-        "--out",
-        &base.at("done"),
-    ]));
+    let text = ok(cli(&["batch", "--actions", &base.at("actions.json"), "--in", &base.at("many"), "--out", &base.at("done")]));
     assert_eq!(text, "Processed 1 file(s).\n");
     assert_eq!(load(base.at("done/a.png")), inverted(&source));
 }
@@ -147,11 +126,7 @@ fn convert_writes_each_format_and_open_reads_it() {
                 checked += 1;
                 // The size of a page depends on the resolution.
                 if !["pdf", "eps", "svg"].contains(&ext) {
-                    assert_eq!(
-                        (&info["width"], &info["height"]),
-                        (&json!(40), &json!(30)),
-                        "{ext}"
-                    );
+                    assert_eq!((&info["width"], &info["height"]), (&json!(40), &json!(30)), "{ext}");
                 }
             }
             // These formats keep all pixel values.
@@ -175,50 +150,22 @@ fn run_and_script_give_the_same_result() {
     let blur = "filter.blur.gaussianBlur";
     let (a, b, c) = (base.at("a.png"), base.at("b.png"), base.at("c.png"));
     let params = format!("@{}", base.at("p.json"));
-    ok(cli(&[
-        "run", &input, blur, "--params", &params, INVERT, "-o", &a,
-    ]));
+    ok(cli(&["run", &input, blur, "--params", &params, INVERT, "-o", &a]));
 
-    let script = format!(
-        "# two steps\n\n{}\n{}\n",
-        json!({"command": blur, "params": {"radius": 2}}),
-        json!({"id": INVERT})
-    );
+    let script = format!("# two steps\n\n{}\n{}\n", json!({"command": blur, "params": {"radius": 2}}), json!({"id": INVERT}));
     fs::write(base.at("s.jsonl"), &script).unwrap();
-    ok(cli(&[
-        "script",
-        &base.at("s.jsonl"),
-        "--in",
-        &input,
-        "--out",
-        &b,
-    ]));
-    ok(cli_with_input(
-        &["script", "-", "--in", &input, "--out", &c],
-        &script,
-    ));
+    ok(cli(&["script", &base.at("s.jsonl"), "--in", &input, "--out", &b]));
+    ok(cli_with_input(&["script", "-", "--in", &input, "--out", &c], &script));
     assert_eq!(load(&a), load(&b));
     assert_eq!(load(&a), load(&c));
     assert_ne!(load(&a), inverted(&source));
 
     // A chain can start without a file and can use the tools of the server.
     let new = json!({"width": 20, "height": 10, "background": "#102030"}).to_string();
-    let result = json_of(&ok(cli(&[
-        "run",
-        "new_document",
-        "--params",
-        &new,
-        INVERT,
-        "--json",
-        "--out",
-        &a,
-    ])));
+    let result = json_of(&ok(cli(&["run", "new_document", "--params", &new, INVERT, "--json", "--out", &a])));
     assert_eq!(result["results"][1]["command"], INVERT);
     assert_eq!(result["files"][0]["bytes"], fs::metadata(&a).unwrap().len());
-    assert_eq!(
-        load(&a),
-        RgbaImage::from_pixel(20, 10, Rgba([0xef, 0xdf, 0xcf, 255]))
-    );
+    assert_eq!(load(&a), RgbaImage::from_pixel(20, 10, Rgba([0xef, 0xdf, 0xcf, 255])));
 }
 
 #[test]
@@ -231,19 +178,7 @@ fn batch_selects_and_names_files() {
     source.save(base.at("in/d.bmp")).unwrap();
     let (from, to) = (base.at("in"), base.at("out"));
     let first = ["batch", "--in", &from, "--out", &to];
-    let text = ok(with(
-        &first,
-        &[
-            "--pattern",
-            "*.png",
-            "--recursive",
-            "--format",
-            "bmp",
-            "--name",
-            "{index}-{stem}.{ext}",
-            INVERT,
-        ],
-    ));
+    let text = ok(with(&first, &["--pattern", "*.png", "--recursive", "--format", "bmp", "--name", "{index}-{stem}.{ext}", INVERT]));
     assert_eq!(text, "Processed 3 file(s).\n");
     for name in ["out/1-a.bmp", "out/2-b.bmp", "out/deep/3-c.bmp"] {
         assert_eq!(load(base.at(name)), inverted(&source), "{name}");
@@ -251,10 +186,7 @@ fn batch_selects_and_names_files() {
     assert!(!Path::new(&base.at("out/4-d.bmp")).exists());
 
     // Two files with the same output, and an output that is the input, are errors.
-    let err = fails(
-        with(&first, &["--pattern", "*.png", "--name", "same.png"]),
-        1,
-    );
+    let err = fails(with(&first, &["--pattern", "*.png", "--name", "same.png"]), 1);
     assert!(err.contains("output of another file"), "{err}");
     let err = fails(cli(&["batch", "--in", &from, "--out", &from, INVERT]), 1);
     assert!(err.contains("--overwrite"), "{err}");
@@ -271,10 +203,7 @@ fn render_writes_a_small_picture() {
     ok(with(&first, &["--max-size", "20"]));
     assert_eq!(load(&out).dimensions(), (20, 15));
     ok(with(&first, &["--region", "5,6,8,4"]));
-    assert_eq!(
-        load(&out),
-        image::imageops::crop_imm(&source, 5, 6, 8, 4).to_image()
-    );
+    assert_eq!(load(&out), image::imageops::crop_imm(&source, 5, 6, 8, 4).to_image());
     fails(cli(&["render", &input, "--out", &base.at("small.jpg")]), 2);
     fails(with(&first, &["--background", "pink"]), 2);
     fails(with(&first, &["--region", "50,0,1,1"]), 1);
@@ -291,42 +220,13 @@ fn exit_codes_tell_the_kind_of_the_error() {
     fails(cli(&["convert", &input, &base.at("x.nothing")]), 2);
     // The parent of this output is a file.
     fails(cli(&["convert", &input, &base.at("in.png/x.png")]), 4);
-    fails(
-        cli(&["run", &input, INVERT, "--params", "{", "--out", &out]),
-        2,
-    );
-    let err = fails(
-        cli(&["run", &input, "--cmd", "filter.gaussianBlur", "--out", &out]),
-        2,
-    );
+    fails(cli(&["run", &input, INVERT, "--params", "{", "--out", &out]), 2);
+    let err = fails(cli(&["run", &input, "--cmd", "filter.gaussianBlur", "--out", &out]), 2);
     assert!(err.contains("filter.blur.gaussianBlur"), "{err}");
     // The program checks the complete chain before it starts.
-    let err = fails(
-        cli(&[
-            "run",
-            &input,
-            INVERT,
-            "filter.blur.gaussianBlur",
-            "--params",
-            "{\"radius\": \"x\"}",
-            "--out",
-            &out,
-        ]),
-        2,
-    );
+    let err = fails(cli(&["run", &input, INVERT, "filter.blur.gaussianBlur", "--params", "{\"radius\": \"x\"}", "--out", &out]), 2);
     assert!(err.contains("radius"), "{err}");
-    fails(
-        cli(&[
-            "run",
-            &input,
-            "select_layer",
-            "--params",
-            "{\"id\": 999}",
-            "--out",
-            &out,
-        ]),
-        1,
-    );
+    fails(cli(&["run", &input, "select_layer", "--params", "{\"id\": 999}", "--out", &out]), 1);
     assert!(!Path::new(&out).exists());
 }
 
@@ -343,18 +243,12 @@ fn the_roots_limit_all_files() {
     fails(run(&["convert", &input, &base.at("write/b.png")]), 3);
     fails(run(&["render", &inside, "--out", &outside]), 4);
     fails(run(&["demo", &outside]), 4);
-    fails(
-        run(&["batch", "--in", &read, "--out", &base.at("other")]),
-        4,
-    );
+    fails(run(&["batch", "--in", &read, "--out", &base.at("other")]), 4);
     fs::write(base.at("p.json"), "{}").unwrap();
     let params = format!("@{}", base.at("p.json"));
     fails(run(&["run", &inside, INVERT, "--params", &params]), 3);
     let export = json!({"path": outside}).to_string();
-    fails(
-        run(&["run", &inside, "file.export.exportAs", "--params", &export]),
-        1,
-    );
+    fails(run(&["run", &inside, "file.export.exportAs", "--params", &export]), 1);
     assert!(!Path::new(&outside).exists() && !Path::new(&base.at("other")).exists());
     // One root alone is an error.
     fails(cli(&["info", &inside, "--read-root", &read]), 2);
@@ -378,28 +272,11 @@ fn control_answers_each_line() {
     assert_eq!(lines[0]["event"], "ready");
     assert_eq!(lines[0]["document"]["width"], 40);
     let answers: Vec<&Value> = lines.iter().filter(|l| l.get("ok").is_some()).collect();
-    let state: Vec<(Value, Value)> = answers
-        .iter()
-        .map(|a| (a["id"].clone(), a["ok"].clone()))
-        .collect();
-    let wanted = [
-        (json!(1), true),
-        (Value::Null, false),
-        (json!(2), true),
-        (json!(3), true),
-    ];
+    let state: Vec<(Value, Value)> = answers.iter().map(|a| (a["id"].clone(), a["ok"].clone())).collect();
+    let wanted = [(json!(1), true), (Value::Null, false), (json!(2), true), (json!(3), true)];
     assert_eq!(state, wanted.map(|(id, ok)| (id, json!(ok))));
-    assert!(
-        lines
-            .iter()
-            .any(|l| l["event"] == "changed" && l["id"] == 1)
-    );
-    assert!(
-        answers[3]["png"]
-            .as_str()
-            .unwrap()
-            .starts_with("iVBORw0KGgo")
-    );
+    assert!(lines.iter().any(|l| l["event"] == "changed" && l["id"] == 1));
+    assert!(answers[3]["png"].as_str().unwrap().starts_with("iVBORw0KGgo"));
     assert_eq!(load(&out), inverted(&source));
 }
 
@@ -411,30 +288,12 @@ fn control_has_the_file_limits_of_the_server() {
         fails(with(&["control"], roots), 2);
     }
     let (read, write) = (base.folder("read"), base.folder("write"));
-    let roots = [
-        "--automation-read-root",
-        &read,
-        "--automation-write-root",
-        &write,
-    ];
-    let line = |id: i32, command: &str, path: &str| {
-        json!({"id": id, "command": command, "params": {"path": path}}).to_string()
-    };
+    let roots = ["--automation-read-root", &read, "--automation-write-root", &write];
+    let line = |id: i32, command: &str, path: &str| json!({"id": id, "command": command, "params": {"path": path}}).to_string();
     let (outside, inside) = (base.at("outside.png"), base.at("write/inside.png"));
-    let requests = [
-        line(1, "open_document", &input),
-        line(2, "save_document", &outside),
-        line(3, "save_document", &inside),
-    ];
-    let text = ok(cli_with_input(
-        &[&["control"][..], &roots[..]].concat(),
-        &requests.join("\n"),
-    ));
-    let answers: Vec<bool> = text
-        .lines()
-        .map(json_of)
-        .filter_map(|l| l["ok"].as_bool())
-        .collect();
+    let requests = [line(1, "open_document", &input), line(2, "save_document", &outside), line(3, "save_document", &inside)];
+    let text = ok(cli_with_input(&[&["control"][..], &roots[..]].concat(), &requests.join("\n")));
+    let answers: Vec<bool> = text.lines().map(json_of).filter_map(|l| l["ok"].as_bool()).collect();
     assert_eq!(answers, [false, false, true]);
     assert!(!Path::new(&outside).exists());
     // Without an input file, the document has the default size.
@@ -447,14 +306,7 @@ fn commands_without_an_input_picture_work() {
     // A new document.
     let out = base.at("new.png");
     let size = r#"{"width": 64, "height": 48}"#;
-    ok(cli(&[
-        "run",
-        "new_document",
-        "--params",
-        size,
-        "--out",
-        &out,
-    ]));
+    ok(cli(&["run", "new_document", "--params", size, "--out", &out]));
     assert_eq!(load(&out).dimensions(), (64, 48));
     // A droplet: make it, and use it on a file.
     let input = base.at("in.png");
@@ -462,12 +314,7 @@ fn commands_without_an_input_picture_work() {
     source.save(&input).unwrap();
     let droplet = base.at("invert.droplet.json");
     let make = json!({"path": droplet, "steps": [{"id": INVERT}]}).to_string();
-    ok(cli(&[
-        "run",
-        "file.automate.createDroplet",
-        "--params",
-        &make,
-    ]));
+    ok(cli(&["run", "file.automate.createDroplet", "--params", &make]));
     assert!(Path::new(&droplet).exists());
     let folder = base.folder("droplet");
     let run = json!({"path": droplet, "files": [input], "output": folder}).to_string();
@@ -475,19 +322,9 @@ fn commands_without_an_input_picture_work() {
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
     // Actions and a plug-in package.
     ok(cli(&["run", "actions.list", "--json"]));
-    let package = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../examples/plugins/paper.rcplugin"
-    );
+    let package = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/plugins/paper.rcplugin");
     let install = json!({"path": package}).to_string();
-    let words = [
-        "run",
-        "plugin.install",
-        "--params",
-        &install,
-        "plugin.list",
-        "--json",
-    ];
+    let words = ["run", "plugin.install", "--params", &install, "plugin.list", "--json"];
     assert!(ok(cli(&words)).contains("\"count\""));
     // The list of commands with their parameters.
     let list = json_of(&ok(cli(&["commands", "--json"])));
@@ -520,10 +357,7 @@ done
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     let root = base.path().display().to_string();
-    let call = |id: i32, name: &str| {
-        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name}})
-            .to_string()
-    };
+    let call = |id: i32, name: &str| json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name}}).to_string();
     let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}});
     let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
     let requests = [
@@ -536,17 +370,7 @@ done
         call(6, "get_layer_tree"),
     ];
     let words = |program: &str| {
-        let words = [
-            "mcp",
-            "--read-root",
-            &root,
-            "--write-root",
-            &root,
-            "--window-timeout",
-            "1",
-            "--window",
-            program,
-        ];
+        let words = ["mcp", "--read-root", &root, "--write-root", &root, "--window-timeout", "1", "--window", program];
         cli_with_input(&words, &requests.join("\n"))
     };
     let text = ok(words(&program));
@@ -555,12 +379,7 @@ done
     assert!(answers[1].to_string().contains("window_select_tool"));
     let result = |i: usize| &answers[i]["result"];
     assert_eq!(result(2)["structuredContent"]["tabs"], json!(["open"]));
-    for (i, message) in [
-        (3, "The window says no"),
-        (4, "no answer in 1 seconds"),
-        (5, "The window is closed"),
-        (6, "The window is closed"),
-    ] {
+    for (i, message) in [(3, "The window says no"), (4, "no answer in 1 seconds"), (5, "The window is closed"), (6, "The window is closed")] {
         assert_eq!(result(i)["isError"], true, "{text}");
         assert!(result(i).to_string().contains(message), "{text}");
     }

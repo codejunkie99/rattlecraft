@@ -91,7 +91,8 @@ pub fn denoise(s: &Surface, set: &Settings, step: &Step) -> Result<(Surface, Noi
     let out: [Plane; 3] = match set.method {
         Method::NonLocalMeans => {
             let y = if sigma[0] > 0.0 { nlm(&[&ycc[0]], &ycc[0], sigma[0], 7, &step.part(0.0, 0.55))?.remove(0) } else { ycc[0].clone() };
-            let mut c = if sigma[1] > 0.0 { nlm(&[&ycc[1], &ycc[2]], &y, sigma[1], 9, &step.part(0.55, 1.0))? } else { vec![ycc[1].clone(), ycc[2].clone()] };
+            let mut c =
+                if sigma[1] > 0.0 { nlm(&[&ycc[1], &ycc[2]], &y, sigma[1], 9, &step.part(0.55, 1.0))? } else { vec![ycc[1].clone(), ycc[2].clone()] };
             let cr = c.remove(1);
             [y, c.remove(0), cr]
         }
@@ -120,7 +121,8 @@ fn nlm(planes: &[&Plane], guide: &Plane, sigma: f32, reach: isize, step: &Step) 
     // Noise in the difference of two patches has the variance 2 sigma^2. It does not count.
     let base = 2.0 * sigma * sigma;
     let limit = 1.0 / (0.35 * base).max(1e-6);
-    let offsets: Vec<(isize, isize)> = (0..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy))).filter(|(dx, dy)| *dy > 0 || *dx > 0).collect();
+    let offsets: Vec<(isize, isize)> =
+        (0..=reach).flat_map(|dy| (-reach..=reach).map(move |dx| (dx, dy))).filter(|(dx, dy)| *dy > 0 || *dx > 0).collect();
     let mut sum: Vec<Vec<f32>> = vec![vec![0.0; w * h]; planes.len()];
     let mut weight = vec![0.0f32; w * h];
     let mut top = vec![0.0f32; w * h];
@@ -174,7 +176,11 @@ fn nlm(planes: &[&Plane], guide: &Plane, sigma: f32, reach: isize, step: &Step) 
         .zip(planes)
         .map(|(s, p)| {
             // The pixel itself gets the weight of its best match.
-            let data = (0..w * h).into_par_iter().with_min_len(4096).map(|i| (s[i] + top[i].max(1e-3) * p.data[i]) / (weight[i] + top[i].max(1e-3))).collect();
+            let data = (0..w * h)
+                .into_par_iter()
+                .with_min_len(4096)
+                .map(|i| (s[i] + top[i].max(1e-3) * p.data[i]) / (weight[i] + top[i].max(1e-3)))
+                .collect();
             Plane { w, h, data }
         })
         .collect())
@@ -197,8 +203,10 @@ fn wavelet(p: &Plane, sigma: f32) -> Plane {
             break;
         }
         const K: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
-        let rows = Plane::from_fn(w, h, |x, y| K.iter().enumerate().map(|(i, k)| k * low.clamped(x as isize + (i as isize - 2) * s, y as isize)).sum());
-        let next = Plane::from_fn(w, h, |x, y| K.iter().enumerate().map(|(i, k)| k * rows.clamped(x as isize, y as isize + (i as isize - 2) * s)).sum());
+        let rows =
+            Plane::from_fn(w, h, |x, y| K.iter().enumerate().map(|(i, k)| k * low.clamped(x as isize + (i as isize - 2) * s, y as isize)).sum());
+        let next =
+            Plane::from_fn(w, h, |x, y| K.iter().enumerate().map(|(i, k)| k * rows.clamped(x as isize, y as isize + (i as isize - 2) * s)).sum());
         let detail = low.zip(&next, |a, b| a - b);
         let noise = (sigma * gain).powi(2);
         let energy = detail.map(|d| d * d).box_mean(2 + s as usize);
@@ -222,7 +230,15 @@ mod tests {
     fn scene(noise: f32) -> Surface {
         let (w, h) = (200, 150);
         let disc = coverage(w, h, |x, y| 40.0 - (x - 90.0).hypot(y - 70.0));
-        compose(w, h, |x, y| [90.0 + 80.0 * clouds(x, y, 60.0, 2), 120.0, 70.0 + y * 0.6], |x, _| if (x as i32 / 8) % 2 == 0 { [210.0, 80.0, 60.0] } else { [230.0, 200.0, 90.0] }, &disc, noise, 11)
+        compose(
+            w,
+            h,
+            |x, y| [90.0 + 80.0 * clouds(x, y, 60.0, 2), 120.0, 70.0 + y * 0.6],
+            |x, _| if (x as i32 / 8) % 2 == 0 { [210.0, 80.0, 60.0] } else { [230.0, 200.0, 90.0] },
+            &disc,
+            noise,
+            11,
+        )
     }
 
     #[test]

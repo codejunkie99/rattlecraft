@@ -270,10 +270,7 @@ impl Tx {
 
 /// Handlers are stored without the state type, because `El` has no type parameter.
 pub(crate) fn downcast<S: 'static>(state: &mut dyn Any) -> &mut S {
-    state.downcast_mut::<S>().unwrap_or_else(|| {
-        panic!(
-            "a handler expects the state type {}, but the runtime has a different state",
-            std::any::type_name::<S>()
-        )
-    })
+    state
+        .downcast_mut::<S>()
+        .unwrap_or_else(|| panic!("a handler expects the state type {}, but the runtime has a different state", std::any::type_name::<S>()))
 }

@@ -16,18 +16,42 @@ use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::params::{ParamSpec, Params, Unit};
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "file.export.assets", label: "Export Assets from Layer Names…", menu: "File", shortcut: None, description: "Write a file for each layer with a name such as `200% hero.jpg80`" },
-    CommandSpec { id: "file.export.favicons", label: "Export Favicons…", menu: "File", shortcut: None, description: "Write favicon.ico, PNG icons, a web manifest and the HTML tags" },
-    CommandSpec { id: "file.export.spriteSheet", label: "Export Sprite Sheet…", menu: "File", shortcut: None, description: "Pack the visible layers into one PNG file with a JSON list" },
+    CommandSpec {
+        id: "file.export.assets",
+        label: "Export Assets from Layer Names…",
+        menu: "File",
+        shortcut: None,
+        description: "Write a file for each layer with a name such as `200% hero.jpg80`",
+    },
+    CommandSpec {
+        id: "file.export.favicons",
+        label: "Export Favicons…",
+        menu: "File",
+        shortcut: None,
+        description: "Write favicon.ico, PNG icons, a web manifest and the HTML tags",
+    },
+    CommandSpec {
+        id: "file.export.spriteSheet",
+        label: "Export Sprite Sheet…",
+        menu: "File",
+        shortcut: None,
+        description: "Pack the visible layers into one PNG file with a JSON list",
+    },
 ];
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "file.export.assets" => const { &[ParamSpec::file("dir", "Folder", &[], true)] },
         "file.export.favicons" => const { &[ParamSpec::file("dir", "Folder", &[], true), ParamSpec::text("name", "Name of the site", "")] },
-        "file.export.spriteSheet" => const {
-            &[ParamSpec::file("path", "PNG file", &["png"], true), ParamSpec::int("padding", "Padding", Unit::Pixels, 0, 256, 2), ParamSpec::int("maxWidth", "Largest width", Unit::Pixels, 16, 16_384, 2048)]
-        },
+        "file.export.spriteSheet" => {
+            const {
+                &[
+                    ParamSpec::file("path", "PNG file", &["png"], true),
+                    ParamSpec::int("padding", "Padding", Unit::Pixels, 0, 256, 2),
+                    ParamSpec::int("maxWidth", "Largest width", Unit::Pixels, 16, 16_384, 2048),
+                ]
+            }
+        }
         _ => &[],
     }
 }
@@ -228,7 +252,9 @@ fn favicons(session: &StudioSession, dir: &str, name: &str) -> Result<Value, Str
     let png = |size: u32| png::encode_surface(&square(&flat, size), Effort::Best, Vec::new());
     let ico: Vec<(u32, Vec<u8>)> = [16, 32, 48].into_iter().map(|s| Ok((s, png(s)?))).collect::<Result<_, String>>()?;
     let mut files = vec![("favicon.ico", write_ico(&ico))];
-    for (file, size) in [("favicon-16x16.png", 16), ("favicon-32x32.png", 32), ("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512)] {
+    for (file, size) in
+        [("favicon-16x16.png", 16), ("favicon-32x32.png", 32), ("apple-touch-icon.png", 180), ("icon-192.png", 192), ("icon-512.png", 512)]
+    {
         files.push((file, png(size)?));
     }
     let title = if name.trim().is_empty() { session.title.as_str() } else { name };
@@ -292,7 +318,9 @@ fn sprite_sheet(session: &StudioSession, path: &std::path::Path, padding: u32, m
     let text = serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?;
     let written = session.io.write(path, &bytes)?;
     let data = session.io.write(path.with_extension("json"), &text)?;
-    Ok(json!({"ok": true, "path": written.display().to_string(), "json": data.display().to_string(), "count": sprites.len(), "w": width, "h": height, "bytes": bytes.len()}))
+    Ok(
+        json!({"ok": true, "path": written.display().to_string(), "json": data.display().to_string(), "count": sprites.len(), "w": width, "h": height, "bytes": bytes.len()}),
+    )
 }
 
 #[cfg(test)]

@@ -229,8 +229,7 @@ pub fn linear_to_srgb(v: f32) -> f32 {
 }
 
 /// Linear light for each 8-bit value.
-pub static LINEAR_OF_U8: LazyLock<[f32; 256]> =
-    LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0)));
+pub static LINEAR_OF_U8: LazyLock<[f32; 256]> = LazyLock::new(|| std::array::from_fn(|i| srgb_to_linear(i as f32 / 255.0)));
 
 /// The smallest linear value that rounds to each 8-bit value, and a first guess for 4096
 /// steps of linear light. The pair gives the exact rounded value without a power function.

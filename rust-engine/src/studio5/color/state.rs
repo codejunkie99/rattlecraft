@@ -5,8 +5,8 @@ use std::sync::Arc;
 use super::builtin;
 use super::icc::Intent;
 use crate::rt_core::doc::Document;
-use crate::studio5::{AreaState, Chunk};
 use crate::studio_pro3::ColorProfile;
+use crate::studio5::{AreaState, Chunk};
 
 /// What happens when a file has another profile than the working space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

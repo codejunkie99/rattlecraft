@@ -184,7 +184,9 @@ fn layer_param(s: &StudioSession, p: &Params) -> Result<usize, String> {
     match p.get("layer") {
         None => Ok(s.active_layer_idx()),
         Some(Value::String(n)) if n.trim().is_empty() => Ok(s.active_layer_idx()),
-        Some(Value::String(n)) => s.doc.layers.iter().position(|l| l.name == n.as_bytes()).ok_or_else(|| format!("The document has no layer \"{n}\"")),
+        Some(Value::String(n)) => {
+            s.doc.layers.iter().position(|l| l.name == n.as_bytes()).ok_or_else(|| format!("The document has no layer \"{n}\""))
+        }
         Some(_) => {
             let id = p.u32("layer", 0, 0..=u32::MAX)?;
             s.doc.find_layer_index(id).ok_or_else(|| format!("The document has no layer with the id {id}"))
@@ -626,7 +628,9 @@ fn export_all(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
             Err(e) => return Err(format!("{e}. {} files were written before this data set.", files.len())),
         }
     }
-    Ok(json!({"ok": errors.is_empty(), "count": files.len(), "files": files, "skipped": skipped, "errors": errors, "warnings": warnings, "dir": dir.display().to_string()}))
+    Ok(
+        json!({"ok": errors.is_empty(), "count": files.len(), "files": files, "skipped": skipped, "errors": errors, "warnings": warnings, "dir": dir.display().to_string()}),
+    )
 }
 
 /// Reads data sets from a table or from JSON.
@@ -636,7 +640,10 @@ fn read_sets(path: &Path, bytes: &[u8], p: &Params, variables: &HashSet<String>)
     let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
     if is_json {
         let v: Value = serde_json::from_str(&text).map_err(|e| format!("The JSON file is not valid: {e}"))?;
-        let list = v.as_array().or_else(|| v.get("dataSets").and_then(Value::as_array)).ok_or("The JSON file must be a list of data sets, or an object with `dataSets`")?;
+        let list = v
+            .as_array()
+            .or_else(|| v.get("dataSets").and_then(Value::as_array))
+            .ok_or("The JSON file must be a list of data sets, or an object with `dataSets`")?;
         if list.len() > csv::MAX_ROWS {
             return Err(format!("The file has more than {} data sets", csv::MAX_ROWS));
         }
@@ -686,8 +693,15 @@ fn read_sets(path: &Path, bytes: &[u8], p: &Params, variables: &HashSet<String>)
         if row.cells.len() != names.len() {
             return Err(format!("Row {} (line {}) has {} columns, but the first row has {}", row.row, row.line, row.cells.len(), names.len()));
         }
-        let name = name_column.map(|c| row.cells[c].trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Data Set {}", sets.len() + 1));
-        let values = names.iter().zip(row.cells).enumerate().filter(|(i, (n, _))| Some(*i) != name_column || variables.contains(*n)).map(|(_, (n, c))| (n.clone(), c)).collect();
+        let name =
+            name_column.map(|c| row.cells[c].trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Data Set {}", sets.len() + 1));
+        let values = names
+            .iter()
+            .zip(row.cells)
+            .enumerate()
+            .filter(|(i, (n, _))| Some(*i) != name_column || variables.contains(*n))
+            .map(|(_, (n, c))| (n.clone(), c))
+            .collect();
         sets.push(DataSet { name, values });
         origin.rows.push(row.row);
     }
@@ -708,12 +722,14 @@ fn import(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         let mut unknown: Vec<&&String> = used.iter().filter(|n| !known.contains(**n)).collect();
         unknown.sort();
         if !unknown.is_empty() {
-            warnings.push(format!("No variable has the name of these columns: {}", unknown.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+            warnings
+                .push(format!("No variable has the name of these columns: {}", unknown.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
         }
         let mut missing: Vec<&String> = known.iter().filter(|n| !used.contains(n)).collect();
         missing.sort();
         if !missing.is_empty() && !sets.is_empty() {
-            warnings.push(format!("The file has no column for these variables: {}", missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+            warnings
+                .push(format!("The file has no column for these variables: {}", missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
         }
     }
     end_preview(s);
@@ -748,18 +764,26 @@ fn export_table(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     }
     let bytes = if ext == "json" {
         let sets: Vec<Value> = state.data_sets.iter().map(|d| json!({"name": d.name, "values": d.values})).collect();
-        serde_json::to_vec_pretty(&json!({"variables": state.variables.iter().map(Variable::to_json).collect::<Vec<_>>(), "dataSets": sets})).map_err(|e| e.to_string())?
+        serde_json::to_vec_pretty(&json!({"variables": state.variables.iter().map(Variable::to_json).collect::<Vec<_>>(), "dataSets": sets}))
+            .map_err(|e| e.to_string())?
     } else {
         let title = if names.iter().any(|n| n == "name") { "data set name" } else { "name" };
         let mut rows = vec![std::iter::once(title.to_string()).chain(names.iter().cloned()).collect::<Vec<_>>()];
-        rows.extend(state.data_sets.iter().map(|d| std::iter::once(d.name.clone()).chain(names.iter().map(|n| d.values.get(n).cloned().unwrap_or_default())).collect()));
+        rows.extend(
+            state
+                .data_sets
+                .iter()
+                .map(|d| std::iter::once(d.name.clone()).chain(names.iter().map(|n| d.values.get(n).cloned().unwrap_or_default())).collect()),
+        );
         // The mark tells Excel that the text is UTF-8.
         let mut out = vec![0xef, 0xbb, 0xbf];
         out.extend(csv::write(&rows, if ext == "tsv" { '\t' } else { ',' }).into_bytes());
         out
     };
     let written = s.io.write(&path, &bytes)?;
-    Ok(json!({"ok": true, "path": written.display().to_string(), "count": s.v5.automate.data_sets.len(), "columns": names.len(), "bytes": bytes.len()}))
+    Ok(
+        json!({"ok": true, "path": written.display().to_string(), "count": s.v5.automate.data_sets.len(), "columns": names.len(), "bytes": bytes.len()}),
+    )
 }
 
 /// Finds mistakes in all data sets. The document does not change.
@@ -771,7 +795,9 @@ fn check(s: &mut StudioSession) -> Result<Value, String> {
         total += 1;
         if problems.len() < MAX_WARNINGS {
             let row = set.and_then(|i| state.origin.rows.get(i)).copied().filter(|r| *r > 0);
-            problems.push(json!({"set": set, "variable": variable, "row": row, "column": row.and(state.origin.columns.get(variable)), "message": message}));
+            problems.push(
+                json!({"set": set, "variable": variable, "row": row, "column": row.and(state.origin.columns.get(variable)), "message": message}),
+            );
         }
     };
     for v in state.variables.iter().filter(|v| s.doc.find_layer_index(v.layer).is_none()) {
@@ -791,7 +817,15 @@ fn check(s: &mut StudioSession) -> Result<Value, String> {
                 VarKind::Pixels(_) => {
                     let path = picture_path(s, value);
                     let folder = super::output::parent_of(&path);
-                    let files = folders.entry(folder.clone()).or_insert_with(|| Some(s.io.read_dir(if folder.as_os_str().is_empty() { Path::new(".") } else { &folder }).ok()?.iter().filter_map(|p| p.file_name().map(|n| n.to_os_string())).collect()));
+                    let files = folders.entry(folder.clone()).or_insert_with(|| {
+                        Some(
+                            s.io.read_dir(if folder.as_os_str().is_empty() { Path::new(".") } else { &folder })
+                                .ok()?
+                                .iter()
+                                .filter_map(|p| p.file_name().map(|n| n.to_os_string()))
+                                .collect(),
+                        )
+                    });
                     if !files.as_ref().is_some_and(|f| path.file_name().is_some_and(|n| f.contains(n))) {
                         add(Some(i), &v.name, format!("{}: the file \"{}\" does not exist", place(), value.trim()));
                     }
@@ -801,7 +835,9 @@ fn check(s: &mut StudioSession) -> Result<Value, String> {
         }
     }
     let text: Vec<Value> = problems.iter().map(|p| p["message"].clone()).collect();
-    Ok(json!({"ok": total == 0, "problems": total, "details": problems, "messages": text, "dataSets": state.data_sets.len(), "variables": state.variables.len()}))
+    Ok(
+        json!({"ok": total == 0, "problems": total, "details": problems, "messages": text, "dataSets": state.data_sets.len(), "variables": state.variables.len()}),
+    )
 }
 
 fn list(s: &mut StudioSession) -> Result<Value, String> {
@@ -816,7 +852,9 @@ fn list(s: &mut StudioSession) -> Result<Value, String> {
         })
         .collect();
     let sets: Vec<Value> = state.data_sets.iter().take(1000).map(|d| json!({"name": d.name, "values": d.values})).collect();
-    Ok(json!({"ok": true, "variables": variables, "dataSets": sets, "count": state.data_sets.len(), "active": state.active_data_set, "preview": state.preview.as_ref().map(|p| p.index)}))
+    Ok(
+        json!({"ok": true, "variables": variables, "dataSets": sets, "count": state.data_sets.len(), "active": state.active_data_set, "preview": state.preview.as_ref().map(|p| p.index)}),
+    )
 }
 
 /// The variables and data sets for the project file.

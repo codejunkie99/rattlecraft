@@ -99,8 +99,23 @@ pub const PRESETS: &[Preset] = &[
     size("1080x1080", 1080, 1080, 72.0),
 ];
 pub const PRESET_NAMES: &[&str] = &[
-    "none", "original", "1:1", "4:5", "5:7", "2:3", "3:2", "4:3", "16:9", "9:16", "4x5in300", "5x7in300", "8x10in300", "letter300",
-    "a4at300", "1920x1080", "1080x1080",
+    "none",
+    "original",
+    "1:1",
+    "4:5",
+    "5:7",
+    "2:3",
+    "3:2",
+    "4:3",
+    "16:9",
+    "9:16",
+    "4x5in300",
+    "5x7in300",
+    "8x10in300",
+    "letter300",
+    "a4at300",
+    "1920x1080",
+    "1080x1080",
 ];
 
 /// The dark area around the crop box in the user interface.
@@ -168,7 +183,12 @@ pub fn overlay_lines(kind: Overlay, b: (f64, f64, f64, f64), orientation: u8) ->
             // Lines at 45 degrees from each corner.
             let s = w.min(h);
             let (dx, dy) = (s / w, s / h);
-            out = vec![vec![(0.0, 0.0), (dx, dy)], vec![(1.0, 0.0), (1.0 - dx, dy)], vec![(1.0, 1.0), (1.0 - dx, 1.0 - dy)], vec![(0.0, 1.0), (dx, 1.0 - dy)]];
+            out = vec![
+                vec![(0.0, 0.0), (dx, dy)],
+                vec![(1.0, 0.0), (1.0 - dx, dy)],
+                vec![(1.0, 1.0), (1.0 - dx, 1.0 - dy)],
+                vec![(0.0, 1.0), (dx, 1.0 - dy)],
+            ];
         }
         Overlay::Triangle => {
             // The diagonal, and a line from each other corner at a right angle to it.
@@ -251,9 +271,12 @@ pub fn trim_box(session: &StudioSession, base: TrimBase, tolerance: u8, sides: [
 /// Makes the canvas large enough for all layer pixels.
 pub fn reveal_all(session: &mut StudioSession) -> Result<Value, String> {
     let (w, h) = (session.doc.w as f64, session.doc.h as f64);
-    let b = session.doc.layers.iter().filter_map(super::free::layer_bounds).fold((0.0, 0.0, w, h), |b: (f64, f64, f64, f64), l| {
-        (b.0.min(l.0), b.1.min(l.1), b.2.max(l.2), b.3.max(l.3))
-    });
+    let b = session
+        .doc
+        .layers
+        .iter()
+        .filter_map(super::free::layer_bounds)
+        .fold((0.0, 0.0, w, h), |b: (f64, f64, f64, f64), l| (b.0.min(l.0), b.1.min(l.1), b.2.max(l.2), b.3.max(l.3)));
     let (nw, nh) = (b.2 - b.0, b.3 - b.1);
     if nw > crate::rt_core::geom::MAX_DIM as f64 || nh > crate::rt_core::geom::MAX_DIM as f64 {
         return Err(format!("The canvas would have {nw} x {nh} pixels. The limit is {} for each side", crate::rt_core::geom::MAX_DIM));
@@ -291,16 +314,7 @@ pub fn turn(session: &mut StudioSession, label: &str, deg: f64, cut: bool, optio
     if cut {
         let (iw, ih) = inner_size(w as f64, h as f64, deg);
         let (nw, nh) = ((iw + 1e-6).floor().max(1.0), (ih + 1e-6).floor().max(1.0));
-        let c = Crop {
-            x: (w as f64 - nw) / 2.0,
-            y: (h as f64 - nh) / 2.0,
-            w: nw,
-            h: nh,
-            angle: -deg,
-            delete: true,
-            output: None,
-            options,
-        };
+        let c = Crop { x: (w as f64 - nw) / 2.0, y: (h as f64 - nh) / 2.0, w: nw, h: nh, angle: -deg, delete: true, output: None, options };
         return crop(session, label, &c);
     }
     let (m, nw, nh) = turn_matrix(w, h, deg, true);

@@ -97,7 +97,8 @@ mod tests {
         let s = Surface::new(3, 2, crate::rt_core::color::Rgba8::new(1, 2, 3, 255));
         let picture = png::encode_surface(&s, png::Effort::Fast, Vec::new()).unwrap();
         let main = b"<DOC><IMAGE x-res=\"300\"/></DOC>";
-        let f = zip::write(&[("mimetype", b"application/x-krita", true), ("maindoc.xml", main, false), ("mergedimage.png", &picture, false)]).unwrap();
+        let f =
+            zip::write(&[("mimetype", b"application/x-krita", true), ("maindoc.xml", main, false), ("mergedimage.png", &picture, false)]).unwrap();
         assert!(is_kra("x", &f));
         let d = import(&f).unwrap().doc;
         assert_eq!((d.w, d.h, d.ppi, &d.layers[0].pixels.data), (3, 2, 300, &s.data));

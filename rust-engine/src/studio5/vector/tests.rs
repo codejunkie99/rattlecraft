@@ -58,7 +58,11 @@ fn every_command_has_parameters_and_a_handler() {
 fn paths_of_the_old_pen_tool_work() {
     let mut s = session();
     let node = |x: f32, y: f32| BezierNode { x, y, in_dx: 0.0, in_dy: 0.0, out_dx: 0.0, out_dy: 0.0 };
-    s.paths.push(VectorPath { name: "Été <1>".into(), nodes: vec![node(10.0, 10.0), node(60.0, 10.0), node(60.0, 50.0), node(10.0, 50.0)], closed: true });
+    s.paths.push(VectorPath {
+        name: "Été <1>".into(),
+        nodes: vec![node(10.0, 10.0), node(60.0, 10.0), node(60.0, 50.0), node(10.0, 50.0)],
+        closed: true,
+    });
     s.active_path_idx = 0;
     run(&mut s, "paths.makeSelection", json!({}));
     assert!(s.doc.has_selection);
@@ -132,7 +136,11 @@ fn shapes_stay_editable() {
 #[test]
 fn state_survives_a_project_file() {
     let mut s = session();
-    run(&mut s, "layer.shape.star", json!({"cx": 50, "cy": 40, "radius": 30, "gradient": {"type": "radial", "stops": [{"offset": 0, "color": "#ff0000"}, {"offset": 1, "color": "#0000ff"}]}}));
+    run(
+        &mut s,
+        "layer.shape.star",
+        json!({"cx": 50, "cy": 40, "radius": 30, "gradient": {"type": "radial", "stops": [{"offset": 0, "color": "#ff0000"}, {"offset": 1, "color": "#0000ff"}]}}),
+    );
     run(&mut s, "layer.vectorMask.hideAll", json!({}));
     run(&mut s, "paths.new", json!({"name": "日本", "d": "M1 2C3 4 5 6 7 8"}));
     let chunks = s.v5.vector.save_chunks();
@@ -169,13 +177,41 @@ fn masks_and_selections() {
 /// A document with each part that the SVG writer supports.
 fn sample() -> StudioSession {
     let mut s = StudioSession::new_blank("A & B <\"test\">", 120, 90, Rgba8::transparent());
-    let gradient = |radial| Paint::Gradient(Gradient { radial, stops: vec![(0.0, [255, 40, 0, 255]), (0.4, [250, 220, 30, 200]), (1.0, [0, 60, 220, 255])], angle: 30.0, ..Default::default() });
+    let gradient = |radial| {
+        Paint::Gradient(Gradient {
+            radial,
+            stops: vec![(0.0, [255, 40, 0, 255]), (0.4, [250, 220, 30, 200]), (1.0, [0, 60, 220, 255])],
+            angle: 30.0,
+            ..Default::default()
+        })
+    };
     let stroke = |width, paint| Some(ShapeStroke { style: StrokeStyle { width, ..Default::default() }, paint });
     let shapes = [
-        ("Back <1>", ShapeLayer::new(Shape::Rectangle { x: 5.0, y: 6.0, w: 80.0, h: 60.0, radii: [9.0; 4] }, gradient(false), stroke(3.0, Paint::solid([10, 20, 30, 255])))),
+        (
+            "Back <1>",
+            ShapeLayer::new(
+                Shape::Rectangle { x: 5.0, y: 6.0, w: 80.0, h: 60.0, radii: [9.0; 4] },
+                gradient(false),
+                stroke(3.0, Paint::solid([10, 20, 30, 255])),
+            ),
+        ),
         ("Back <1>", ShapeLayer::new(Shape::Ellipse { x: 40.5, y: 20.25, w: 60.0, h: 50.0 }, gradient(true), None)),
-        ("星 & \"star\"", ShapeLayer::new(Shape::Polygon { cx: 60.0, cy: 45.0, radius: 35.0, sides: 5, rotation: 12.0, ratio: 0.45, corner_radius: 3.0, smooth_indents: false }, Paint::solid([0, 160, 90, 180]), stroke(2.5, gradient(false)))),
-        ("ring", ShapeLayer::new(Shape::Path { path: Path::from_svg("M80 50A20 20 0 1 1 79.9 50Z M75 50A15 15 0 1 0 75 50.1Z").unwrap() }, Paint::solid([200, 0, 200, 255]), None)),
+        (
+            "星 & \"star\"",
+            ShapeLayer::new(
+                Shape::Polygon { cx: 60.0, cy: 45.0, radius: 35.0, sides: 5, rotation: 12.0, ratio: 0.45, corner_radius: 3.0, smooth_indents: false },
+                Paint::solid([0, 160, 90, 180]),
+                stroke(2.5, gradient(false)),
+            ),
+        ),
+        (
+            "ring",
+            ShapeLayer::new(
+                Shape::Path { path: Path::from_svg("M80 50A20 20 0 1 1 79.9 50Z M75 50A15 15 0 1 0 75 50.1Z").unwrap() },
+                Paint::solid([200, 0, 200, 255]),
+                None,
+            ),
+        ),
     ];
     for (name, shape) in shapes {
         add_shape_layer(&mut s, name, shape).unwrap();
@@ -215,24 +251,84 @@ fn svg_elements() {
         let c = composite_doc(&s, &s.doc);
         <[u8; 4]>::try_from(&c.data[(y * c.w as usize + x) * 4..][..4]).unwrap()
     };
-    let wrap = |t: &str| format!("<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='100' height='50' viewBox='0 0 200 100'>{t}</svg>");
+    let wrap = |t: &str| {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='100' height='50' viewBox='0 0 200 100'>{t}</svg>"
+        )
+    };
     let (red, clear) = ([255, 0, 0, 255], [0, 0, 0, 0]);
     // The view box has twice the size of the document.
     assert_eq!(color(&wrap("<rect x='20' y='20' width='40' height='40' fill='red'/>"), 20, 20), red);
     assert_eq!(color(&wrap("<rect x='20' y='20' width='40' height='40' fill='red'/>"), 40, 20), clear);
-    assert_eq!(color(&wrap("<style>.a{fill:red}</style><g transform='translate(100 0)'><circle class='a' cx='40' cy='40' r='20'/></g>"), 70, 20), red);
-    assert_eq!(color(&wrap("<defs><symbol id='s' viewBox='0 0 10 10'><path d='M0 0h10v10h-10z' fill='red'/></symbol></defs><use xlink:href='#s' x='100' width='20' height='20'/>"), 55, 5), red);
-    assert_eq!(color(&wrap("<defs><clipPath id='c'><circle cx='50' cy='50' r='20'/></clipPath></defs><rect width='200' height='100' fill='red' clip-path='url(#c)'/>"), 25, 25), red);
-    assert_eq!(color(&wrap("<defs><clipPath id='c'><circle cx='50' cy='50' r='20'/></clipPath></defs><rect width='200' height='100' fill='red' clip-path='url(#c)'/>"), 60, 25), clear);
-    assert_eq!(color(&wrap("<defs><mask id='m'><rect width='100' height='100' fill='white'/></mask></defs><rect width='200' height='100' fill='red' mask='url(#m)'/>"), 25, 25), red);
-    assert_eq!(color(&wrap("<defs><mask id='m'><rect width='100' height='100' fill='white'/></mask></defs><rect width='200' height='100' fill='red' mask='url(#m)'/>"), 75, 25), clear);
+    assert_eq!(
+        color(&wrap("<style>.a{fill:red}</style><g transform='translate(100 0)'><circle class='a' cx='40' cy='40' r='20'/></g>"), 70, 20),
+        red
+    );
+    assert_eq!(
+        color(
+            &wrap(
+                "<defs><symbol id='s' viewBox='0 0 10 10'><path d='M0 0h10v10h-10z' fill='red'/></symbol></defs><use xlink:href='#s' x='100' width='20' height='20'/>"
+            ),
+            55,
+            5
+        ),
+        red
+    );
+    assert_eq!(
+        color(
+            &wrap(
+                "<defs><clipPath id='c'><circle cx='50' cy='50' r='20'/></clipPath></defs><rect width='200' height='100' fill='red' clip-path='url(#c)'/>"
+            ),
+            25,
+            25
+        ),
+        red
+    );
+    assert_eq!(
+        color(
+            &wrap(
+                "<defs><clipPath id='c'><circle cx='50' cy='50' r='20'/></clipPath></defs><rect width='200' height='100' fill='red' clip-path='url(#c)'/>"
+            ),
+            60,
+            25
+        ),
+        clear
+    );
+    assert_eq!(
+        color(
+            &wrap(
+                "<defs><mask id='m'><rect width='100' height='100' fill='white'/></mask></defs><rect width='200' height='100' fill='red' mask='url(#m)'/>"
+            ),
+            25,
+            25
+        ),
+        red
+    );
+    assert_eq!(
+        color(
+            &wrap(
+                "<defs><mask id='m'><rect width='100' height='100' fill='white'/></mask></defs><rect width='200' height='100' fill='red' mask='url(#m)'/>"
+            ),
+            75,
+            25
+        ),
+        clear
+    );
     assert_eq!(color(&wrap("<line x1='0' y1='50' x2='200' y2='50' stroke='red' stroke-width='8'/>"), 50, 25), red);
     assert_eq!(color(&wrap("<polygon points='0,0 100,0 100,100 0,100' style='fill:#f00'/>"), 25, 25), red);
     assert_eq!(color(&wrap("<svg x='100' width='50' height='50'><rect width='500' height='500' fill='red'/></svg>"), 60, 10), red);
     assert_eq!(color(&wrap("<svg x='100' width='50' height='50'><rect width='500' height='500' fill='red'/></svg>"), 90, 10), clear);
-    let g = color(&wrap("<defs><linearGradient id='g'><stop offset='0' stop-color='black'/><stop offset='100%' stop-color='white'/></linearGradient></defs><rect width='200' height='100' fill='url(#g)'/>"), 50, 25);
+    let g = color(
+        &wrap(
+            "<defs><linearGradient id='g'><stop offset='0' stop-color='black'/><stop offset='100%' stop-color='white'/></linearGradient></defs><rect width='200' height='100' fill='url(#g)'/>",
+        ),
+        50,
+        25,
+    );
     assert!((126..=130).contains(&g[0]), "{g:?}");
-    let p = wrap("<defs><pattern id='p' width='20' height='20' patternUnits='userSpaceOnUse'><rect width='10' height='20' fill='red'/></pattern></defs><rect width='200' height='100' fill='url(#p)'/>");
+    let p = wrap(
+        "<defs><pattern id='p' width='20' height='20' patternUnits='userSpaceOnUse'><rect width='10' height='20' fill='red'/></pattern></defs><rect width='200' height='100' fill='url(#p)'/>",
+    );
     assert_eq!((color(&p, 2, 25), color(&p, 7, 25), color(&p, 12, 25)), (red, clear, red));
     let mut s = session();
     svg::open(&mut s, "t.svg", wrap("<text x='100' y='60' font-size='40' text-anchor='middle' fill='red'>Hi</text>").as_bytes()).unwrap().unwrap();

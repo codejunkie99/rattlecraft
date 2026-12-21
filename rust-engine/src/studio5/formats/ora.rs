@@ -262,7 +262,11 @@ fn raster(session: &StudioSession, layer: &Layer, base: Option<&Layer>, chunks: 
         mask = Some(Cow::Owned(m));
     }
     let deep = session.v5.deep.layer(layer.id).filter(|b| {
-        !drawn && session.bit_depth != BitDepth::U8 && layer.has_pixels && (b.w, b.h) == (layer.pixels.w, layer.pixels.h) && b.rgba.len() == layer.pixels.data.len()
+        !drawn
+            && session.bit_depth != BitDepth::U8
+            && layer.has_pixels
+            && (b.w, b.h) == (layer.pixels.w, layer.pixels.h)
+            && b.rgba.len() == layer.pixels.data.len()
     });
     if let Some(buffer) = deep {
         let linear = crate::studio5::deep::is_linear(session.bit_depth);
@@ -502,8 +506,7 @@ pub fn export(session: &StudioSession) -> Result<Exported, String> {
         }
     }
     find_bases(session, &branches, &mut bases);
-    let icc: Vec<([u8; 4], Vec<u8>)> =
-        session.v5.color.document_profile.iter().map(|p| (*b"iCCP", png::icc_chunk(p))).collect();
+    let icc: Vec<([u8; 4], Vec<u8>)> = session.v5.color.document_profile.iter().map(|p| (*b"iCCP", png::icc_chunk(p))).collect();
     let rasters: Vec<Option<Raster>> = doc
         .layers
         .par_iter()
@@ -604,14 +607,9 @@ fn adjustment_from_text(s: &str) -> Option<AdjustmentParams> {
             hi_g: n(&v, 7)?,
             hi_b: n(&v, 8)?,
         },
-        "blackWhite" => A::BlackWhite {
-            reds: n(&v, 0)?,
-            yellows: n(&v, 1)?,
-            greens: n(&v, 2)?,
-            cyans: n(&v, 3)?,
-            blues: n(&v, 4)?,
-            magentas: n(&v, 5)?,
-        },
+        "blackWhite" => {
+            A::BlackWhite { reds: n(&v, 0)?, yellows: n(&v, 1)?, greens: n(&v, 2)?, cyans: n(&v, 3)?, blues: n(&v, 4)?, magentas: n(&v, 5)? }
+        }
         "photoFilter" => A::PhotoFilter { color: color(0)?, density: n(&v, 4)? },
         "channelMixer" => A::ChannelMixer { r_pct: n(&v, 0)?, g_pct: n(&v, 1)?, b_pct: n(&v, 2)?, mono: n::<u8>(&v, 3)? != 0 },
         "invert" => A::Invert,
@@ -1219,7 +1217,10 @@ pub(super) mod tests {
         let find = |doc: &Document, name: &str| doc.layers.iter().find(|l| l.name == name.as_bytes()).unwrap().clone();
         for l in &s.doc.layers {
             let b = back.doc.layers.iter().find(|b| b.name == l.name).unwrap();
-            assert_eq!((b.kind, b.opacity, b.blend, b.flags.visible, b.flags.locked_all), (l.kind, l.opacity, l.blend, l.flags.visible, l.flags.locked_all));
+            assert_eq!(
+                (b.kind, b.opacity, b.blend, b.flags.visible, b.flags.locked_all),
+                (l.kind, l.opacity, l.blend, l.flags.visible, l.flags.locked_all)
+            );
             assert_eq!((b.offset_x, b.offset_y), if l.kind == LayerKind::Group { (0, 0) } else { (l.offset_x, l.offset_y) });
             if l.has_pixels {
                 assert_eq!((b.pixels.w, b.pixels.h, &b.pixels.data), (l.pixels.w, l.pixels.h, &l.pixels.data));
@@ -1314,7 +1315,17 @@ pub(super) mod tests {
         s.doc.add_layer(l);
         let adjustments = [
             AdjustmentParams::Levels { in_black: 3, in_white: 250, gamma_x100: 120, out_black: 1, out_white: 254 },
-            AdjustmentParams::ColorBalance { shadows_r: -5, shadows_g: 6, shadows_b: 7, mid_r: 8, mid_g: 9, mid_b: 10, hi_r: 11, hi_g: 12, hi_b: -13 },
+            AdjustmentParams::ColorBalance {
+                shadows_r: -5,
+                shadows_g: 6,
+                shadows_b: 7,
+                mid_r: 8,
+                mid_g: 9,
+                mid_b: 10,
+                hi_r: 11,
+                hi_g: 12,
+                hi_b: -13,
+            },
             AdjustmentParams::GradientMap { dark: Rgba8::new(1, 2, 3, 4), light: Rgba8::new(5, 6, 7, 8) },
             AdjustmentParams::HueSaturation { hue: -180, saturation: 20, lightness: 3, colorize: true },
             AdjustmentParams::Invert,

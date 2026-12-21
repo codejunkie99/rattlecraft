@@ -28,8 +28,8 @@ pub struct Token<'s> {
 
 /// Longer symbols come first, so the first match is the correct one.
 const SYMBOLS: &[&str] = &[
-    "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "^^", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<",
-    ">>", "+", "-", "*", "/", "%", "<", ">", "=", "!", "~", "&", "|", "^", "?", ":", ";", ",", ".", "(", ")", "[", "]", "{", "}",
+    "<<=", ">>=", "==", "!=", "<=", ">=", "&&", "||", "^^", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "+", "-", "*",
+    "/", "%", "<", ">", "=", "!", "~", "&", "|", "^", "?", ":", ";", ",", ".", "(", ")", "[", "]", "{", "}",
 ];
 
 pub fn is_name_start(c: char) -> bool {
@@ -91,7 +91,8 @@ pub fn tokenize<'s>(src: &'s str, report: &mut Report) -> (Vec<Token<'s>>, Vec<S
             let tok = match color(&rest[1..len]) {
                 Some(c) => Tok::Color(c),
                 None => {
-                    let directive = matches!(&rest[1..len], "version" | "define" | "ifdef" | "ifndef" | "endif" | "extension" | "include" | "if" | "else");
+                    let directive =
+                        matches!(&rest[1..len], "version" | "define" | "ifdef" | "ifndef" | "endif" | "extension" | "include" | "if" | "else");
                     if directive {
                         report.error("no-preprocessor", span, "This language has no preprocessor.", "Use `const` for a fixed value.");
                     } else {
@@ -222,7 +223,10 @@ mod tests {
     #[test]
     fn numbers_colors_and_symbols() {
         use Tok::*;
-        assert_eq!(toks("1 1.5 .5 2. 1e3 1.5e-2f 0xFF 7f").0, [Int(1), Float(1.5), Float(0.5), Float(2.0), Float(1000.0), Float(0.015), Int(255), Float(7.0)]);
+        assert_eq!(
+            toks("1 1.5 .5 2. 1e3 1.5e-2f 0xFF 7f").0,
+            [Int(1), Float(1.5), Float(0.5), Float(2.0), Float(1000.0), Float(0.015), Int(255), Float(7.0)]
+        );
         assert_eq!(toks("#336699 #33669980").0, [Color([0x33, 0x66, 0x99, 255]), Color([0x33, 0x66, 0x99, 0x80])]);
         assert_eq!(toks("a<<=b++ +c&&d").0, [Name("a"), Sym("<<="), Name("b"), Sym("++"), Sym("+"), Name("c"), Sym("&&"), Name("d")]);
         assert_eq!(toks("a.x 1.x").1, 1, "1.x is not a number");
@@ -231,7 +235,19 @@ mod tests {
 
     #[test]
     fn wrong_text_gives_messages_and_the_other_tokens() {
-        for (src, n) in [("2x", 1), ("99999999999", 1), ("1e99", 1), ("0x", 1), ("0x123456789", 1), ("#12", 1), ("#version", 1), ("ü a é", 2), ("\"abc", 1), ("/* x", 1), ("a // ü\nb /* é */ c", 0)] {
+        for (src, n) in [
+            ("2x", 1),
+            ("99999999999", 1),
+            ("1e99", 1),
+            ("0x", 1),
+            ("0x123456789", 1),
+            ("#12", 1),
+            ("#version", 1),
+            ("ü a é", 2),
+            ("\"abc", 1),
+            ("/* x", 1),
+            ("a // ü\nb /* é */ c", 0),
+        ] {
             assert_eq!(toks(src).1, n, "{src}");
         }
         assert_eq!(toks("ü a").0, [Tok::Name("a")]);

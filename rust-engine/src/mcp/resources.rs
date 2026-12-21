@@ -110,8 +110,7 @@ fn command(uri: &str) -> Option<Value> {
 }
 
 pub fn not_found(uri: &str) -> RpcError {
-    RpcError::new(RESOURCE_NOT_FOUND, format!("Resource not found: {uri}"))
-        .with_data(json!({"uri": uri}))
+    RpcError::new(RESOURCE_NOT_FOUND, format!("Resource not found: {uri}")).with_data(json!({"uri": uri}))
 }
 
 /// The result of `resources/read`.
@@ -121,21 +120,13 @@ pub fn read(session: &StudioSession, uri: &str) -> Result<Value, RpcError> {
         "rattlecraft://document" => text(document::info(session, true)),
         "rattlecraft://document/layers" => text(document::layer_tree(session)),
         "rattlecraft://document/preview" => {
-            let options = Options {
-                max_size: preview::DEFAULT_SIZE,
-                region: None,
-                background: Background::Transparent,
-            };
-            let image =
-                preview::render(session, &options).map_err(|e| RpcError::new(INTERNAL_ERROR, e))?;
+            let options = Options { max_size: preview::DEFAULT_SIZE, region: None, background: Background::Transparent };
+            let image = preview::render(session, &options).map_err(|e| RpcError::new(INTERNAL_ERROR, e))?;
             let blob = preview::base64(&image.png);
             json!({"contents": [{"uri": uri, "mimeType": "image/png", "blob": blob}]})
         }
         "rattlecraft://commands" => {
-            let list: Vec<Value> = command_catalog()
-                .iter()
-                .map(|c| catalog::describe(c, true))
-                .collect();
+            let list: Vec<Value> = command_catalog().iter().map(|c| catalog::describe(c, true)).collect();
             text(json!({"commands": list}))
         }
         "rattlecraft://formats" => {
@@ -156,10 +147,7 @@ mod tests {
         let session = StudioSession::new_blank("test", 30, 20, Rgba8::white());
         for r in RESOURCES {
             let content = &read(&session, r.uri).unwrap()["contents"][0];
-            assert_eq!(
-                (&content["uri"], &content["mimeType"]),
-                (&json!(r.uri), &json!(r.mime))
-            );
+            assert_eq!((&content["uri"], &content["mimeType"]), (&json!(r.uri), &json!(r.mime)));
             if r.mime == JSON {
                 let value: Value = serde_json::from_str(content["text"].as_str().unwrap()).unwrap();
                 assert!(value.is_object(), "{}", r.uri);
@@ -168,46 +156,22 @@ mod tests {
             }
             assert!(exists(r.uri));
         }
-        assert_eq!(
-            list(Version::LATEST)["resources"].as_array().unwrap().len(),
-            RESOURCES.len()
-        );
-        assert_eq!(
-            list(Version::LATEST)["resources"][0]["title"],
-            "Document state"
-        );
-        assert!(
-            list(Version::V2025_03_26)["resources"][0]
-                .get("title")
-                .is_none()
-        );
+        assert_eq!(list(Version::LATEST)["resources"].as_array().unwrap().len(), RESOURCES.len());
+        assert_eq!(list(Version::LATEST)["resources"][0]["title"], "Document state");
+        assert!(list(Version::V2025_03_26)["resources"][0].get("title").is_none());
     }
 
     #[test]
     fn the_template_gives_one_command() {
         let session = StudioSession::new_blank("test", 2, 2, Rgba8::white());
         let template = templates(Version::LATEST)["resourceTemplates"][0]["uriTemplate"].clone();
-        let uri = template
-            .as_str()
-            .unwrap()
-            .replace("{id}", "filter.blur.gaussianBlur");
+        let uri = template.as_str().unwrap().replace("{id}", "filter.blur.gaussianBlur");
         let result = read(&session, &uri).unwrap();
-        let value: Value =
-            serde_json::from_str(result["contents"][0]["text"].as_str().unwrap()).unwrap();
+        let value: Value = serde_json::from_str(result["contents"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(value["inputSchema"]["properties"]["radius"]["default"], 6.0);
         assert!(exists(&uri) && !is_live(&uri));
-        for unknown in [
-            "",
-            "rattlecraft://",
-            "rattlecraft://commands/",
-            "rattlecraft://commands/x",
-            "file:///etc/passwd",
-        ] {
-            assert_eq!(
-                read(&session, unknown).unwrap_err().code,
-                RESOURCE_NOT_FOUND,
-                "{unknown}"
-            );
+        for unknown in ["", "rattlecraft://", "rattlecraft://commands/", "rattlecraft://commands/x", "file:///etc/passwd"] {
+            assert_eq!(read(&session, unknown).unwrap_err().code, RESOURCE_NOT_FOUND, "{unknown}");
             assert!(!exists(unknown));
         }
     }

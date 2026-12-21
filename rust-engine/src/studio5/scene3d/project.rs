@@ -202,7 +202,8 @@ pub fn load(chunks: &[Chunk]) -> Result<BTreeMap<u32, Arc<Scene>>, String> {
     if index.version != 1 {
         return Err(format!("The 3D data of the project has the version {}. This program reads version 1.", index.version));
     }
-    let find = |name: String| chunks.iter().find(|c| c.name == name).map(|c| c.data.as_slice()).ok_or_else(|| format!("The project has no data for {name}"));
+    let find =
+        |name: String| chunks.iter().find(|c| c.name == name).map(|c| c.data.as_slice()).ok_or_else(|| format!("The project has no data for {name}"));
     for i in index.scenes {
         if i.textures.len() > MAX_TEXTURES || i.panoramas.len() > MAX_TEXTURES {
             return Err("The project has too many textures".into());
@@ -240,7 +241,14 @@ pub fn load(chunks: &[Chunk]) -> Result<BTreeMap<u32, Arc<Scene>>, String> {
             s.panoramas.insert(p.id, Arc::new(HdrImage { w: p.w, h: p.h, data: Arc::new(pixels) }));
         }
         // New objects must get ids that nothing uses.
-        let ids = s.nodes.iter().map(|n| n.id).chain(s.meshes.keys().copied()).chain(s.materials.keys().copied()).chain(s.textures.keys().copied()).chain(s.panoramas.keys().copied());
+        let ids = s
+            .nodes
+            .iter()
+            .map(|n| n.id)
+            .chain(s.meshes.keys().copied())
+            .chain(s.materials.keys().copied())
+            .chain(s.textures.keys().copied())
+            .chain(s.panoramas.keys().copied());
         let top = ids.max().unwrap_or(0);
         s.next_id = s.next_id.max(top.checked_add(1).ok_or("The project has an invalid id")?);
         s.check()?;

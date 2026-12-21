@@ -506,9 +506,7 @@ impl Adjustment {
             Self::Exposure(e) => *e == Exposure::default(),
             Self::Vibrance(v) => v.vibrance == 0 && v.saturation == 0,
             Self::HueSaturation(h) => {
-                !h.colorize
-                    && [h.hue, h.saturation, h.lightness] == [0; 3]
-                    && h.ranges.iter().all(|r| [r.hue, r.saturation, r.lightness] == [0; 3])
+                !h.colorize && [h.hue, h.saturation, h.lightness] == [0; 3] && h.ranges.iter().all(|r| [r.hue, r.saturation, r.lightness] == [0; 3])
             }
             Self::ColorBalance(c) => [c.shadows, c.midtones, c.highlights] == [[0; 3]; 3],
             Self::ChannelMixer(c) => {

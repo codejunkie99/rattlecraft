@@ -24,9 +24,9 @@ pub mod exr;
 mod piz;
 pub mod png;
 pub mod simple;
-pub mod tiff;
 #[cfg(test)]
 mod tests;
+pub mod tiff;
 
 /// A decoded file. The channels are interleaved, with straight alpha at the end. Integer RGB
 /// and gray values are encoded, and floating point values are linear light.
@@ -113,7 +113,12 @@ fn install(session: &mut StudioSession, name: &str, image: Image) -> Result<(), 
         l.name = b"Layer 0".to_vec();
     }
     for (i, data) in image.extra.into_iter().enumerate().filter(|(_, d)| d.len() == w as usize * h as usize) {
-        session.alpha_channels.push(crate::studio_pro3::AlphaChannel { name: format!("Alpha {}", i + 1), mask: Mask8 { w, h, data }, visible: false, tint: Rgba8::new(255, 0, 0, 128) });
+        session.alpha_channels.push(crate::studio_pro3::AlphaChannel {
+            name: format!("Alpha {}", i + 1),
+            mask: Mask8 { w, h, data },
+            visible: false,
+            tint: Rgba8::new(255, 0, 0, 128),
+        });
     }
     remember(session);
     Ok(())
@@ -180,7 +185,8 @@ fn bits(params: &Value, default: BitDepth, allowed: &[u32]) -> Result<BitDepth, 
 
 /// Encodes the document. `None` means that another encoder takes the request.
 pub(super) fn save(session: &StudioSession, request: &SaveRequest) -> Option<Result<Vec<u8>, String>> {
-    let plain = mode_of(session) == Mode::Rgb && depth_of(session) == BitDepth::U8 && !request.params.get("bits").is_some_and(|b| b.as_u64() != Some(8));
+    let plain =
+        mode_of(session) == Mode::Rgb && depth_of(session) == BitDepth::U8 && !request.params.get("bits").is_some_and(|b| b.as_u64() != Some(8));
     match request.ext {
         "png" | "pnm" | "ppm" | "pgm" if plain => None,
         // The formats area changes a document with colors to gray.
@@ -211,7 +217,8 @@ fn encode(session: &StudioSession, request: &SaveRequest) -> Result<Vec<u8>, Str
             tiff::encode(&n, &palette_of(session), ppi, &tiff::Options::from_params(request.params)?)
         }
         "png" => {
-            let n = scaled(native.filter(|n| matches!(n.space, Space::Gray | Space::Indexed | Space::Bitmap)).unwrap_or_else(rgb), request.scale_pct)?;
+            let n =
+                scaled(native.filter(|n| matches!(n.space, Space::Gray | Space::Indexed | Space::Bitmap)).unwrap_or_else(rgb), request.scale_pct)?;
             let default = if depth == BitDepth::U8 { BitDepth::U8 } else { BitDepth::U16 };
             let n = if matches!(n.space, Space::Indexed | Space::Bitmap) { n } else { at_depth(&n, bits(request.params, default, &[8, 16])?) };
             png::encode(&n, &palette_of(session), ppi)
@@ -222,7 +229,9 @@ fn encode(session: &StudioSession, request: &SaveRequest) -> Result<Vec<u8>, Str
                 (_, Some(n)) => n,
                 ("pbm", None) => return Err("A PBM file has only black and white. Change the document to Bitmap mode.".into()),
                 ("ppm", None) => rgb(),
-                ("pgm", None) if native.as_ref().is_none_or(|n| n.space != Space::Gray) => return Err("A PGM file has only gray values. Change the document to Grayscale mode, or use PPM.".into()),
+                ("pgm", None) if native.as_ref().is_none_or(|n| n.space != Space::Gray) => {
+                    return Err("A PGM file has only gray values. Change the document to Grayscale mode, or use PPM.".into());
+                }
                 _ => gray_or_rgb(),
             };
             let n = scaled(if ext == "pam" { n } else { on_white(&n) }, request.scale_pct)?;

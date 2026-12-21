@@ -48,11 +48,7 @@ fn check_groups(in_channels: usize, out_channels: usize, groups: usize) -> Resul
 }
 
 fn check_channels(input: Shape, expected: usize) -> Result<(), String> {
-    if input.c == expected {
-        Ok(())
-    } else {
-        Err(format!("The layer needs {expected} input channels, but the input has {}", input.c))
-    }
+    if input.c == expected { Ok(()) } else { Err(format!("The layer needs {expected} input channels, but the input has {}", input.c)) }
 }
 
 fn check_weights(weight: &[f32], expected: usize, bias: Option<&[f32]>, out_channels: usize) -> Result<(), String> {
@@ -60,9 +56,7 @@ fn check_weights(weight: &[f32], expected: usize, bias: Option<&[f32]>, out_chan
         return Err(format!("The layer needs {expected} weights, but the tensor has {}", weight.len()));
     }
     match bias {
-        Some(b) if b.len() != out_channels => {
-            Err(format!("The layer needs {out_channels} bias values, but the tensor has {}", b.len()))
-        }
+        Some(b) if b.len() != out_channels => Err(format!("The layer needs {out_channels} bias values, but the tensor has {}", b.len())),
         _ => Ok(()),
     }
 }
@@ -94,9 +88,10 @@ impl ConvSpec {
         let padded = padded_shape(input, self.padding, self.mode)?;
         let size = |total: usize, axis: usize| {
             let e = extent(self.kernel[axis], self.dilation[axis]);
-            total.checked_sub(e).map(|rest| rest / self.stride[axis] + 1).ok_or_else(|| {
-                format!("The {}x{} kernel is larger than the padded input {padded}", self.kernel[0], self.kernel[1])
-            })
+            total
+                .checked_sub(e)
+                .map(|rest| rest / self.stride[axis] + 1)
+                .ok_or_else(|| format!("The {}x{} kernel is larger than the padded input {padded}", self.kernel[0], self.kernel[1]))
         };
         let out = Shape::new(input.n, self.out_channels, size(padded.h, 0)?, size(padded.w, 1)?);
         out.count()?;
@@ -214,12 +209,7 @@ impl ConvTransposeSpec {
     }
 }
 
-pub fn conv_transpose2d(
-    input: &Tensor,
-    weight: &[f32],
-    bias: Option<&[f32]>,
-    spec: &ConvTransposeSpec,
-) -> Result<Tensor, String> {
+pub fn conv_transpose2d(input: &Tensor, weight: &[f32], bias: Option<&[f32]>, spec: &ConvTransposeSpec) -> Result<Tensor, String> {
     let s = input.shape();
     let shape = spec.output_shape(s)?;
     check_weights(weight, spec.weight_count(), bias, spec.out_channels)?;

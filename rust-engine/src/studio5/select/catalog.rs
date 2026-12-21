@@ -134,220 +134,223 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         "select.singleColumn" => const { &[ParamSpec::int("x", "Column", Pixels, 0, 16383, 0), MODE, FEATHER] },
         "select.lasso" | "select.polygonalLasso" => LASSO,
         "select.modify.expand" => const { &[ParamSpec::float("radius", "Expand by", Pixels, 0.0, MAX_RADIUS, 4.0)] },
-        "select.modify.contract" => {
-            const { &[ParamSpec::float("radius", "Contract by", Pixels, 0.0, MAX_RADIUS, 4.0), AT_BOUNDS] }
+        "select.modify.contract" => const { &[ParamSpec::float("radius", "Contract by", Pixels, 0.0, MAX_RADIUS, 4.0), AT_BOUNDS] },
+        "select.modify.feather" => const { &[ParamSpec::float("radius", "Feather radius", Pixels, 0.0, 1000.0, 5.0), AT_BOUNDS] },
+        "select.modify.smooth" => const { &[ParamSpec::float("radius", "Sample radius", Pixels, 0.0, MAX_RADIUS, 3.0), AT_BOUNDS] },
+        "select.modify.border" => {
+            const { &[ParamSpec::float("width", "Width", Pixels, 1.0, 400.0, 6.0), ParamSpec::bool("soft", "Soft edges", false), AT_BOUNDS] }
         }
-        "select.modify.feather" => {
-            const { &[ParamSpec::float("radius", "Feather radius", Pixels, 0.0, 1000.0, 5.0), AT_BOUNDS] }
+        "select.move" => {
+            const { &[ParamSpec::int("dx", "Horizontal", Pixels, -32768, 32768, 0), ParamSpec::int("dy", "Vertical", Pixels, -32768, 32768, 0)] }
         }
-        "select.modify.smooth" => {
-            const { &[ParamSpec::float("radius", "Sample radius", Pixels, 0.0, MAX_RADIUS, 3.0), AT_BOUNDS] }
+        "select.transformSelection" => {
+            const {
+                &[
+                    ParamSpec::float("dx", "Horizontal", Pixels, -LIMIT, LIMIT, 0.0),
+                    ParamSpec::float("dy", "Vertical", Pixels, -LIMIT, LIMIT, 0.0),
+                    ParamSpec::float("scaleX", "Width", Percent, -10000.0, 10000.0, 100.0),
+                    ParamSpec::float("scaleY", "Height", Percent, -10000.0, 10000.0, 100.0),
+                    ParamSpec::float("rotate", "Angle", Degrees, -3600.0, 3600.0, 0.0),
+                    ParamSpec::float("skewX", "Horizontal skew", Degrees, -85.0, 85.0, 0.0),
+                    ParamSpec::float("skewY", "Vertical skew", Degrees, -85.0, 85.0, 0.0),
+                ]
+            }
         }
-        "select.modify.border" => const {
-            &[
-                ParamSpec::float("width", "Width", Pixels, 1.0, 400.0, 6.0),
-                ParamSpec::bool("soft", "Soft edges", false),
-                AT_BOUNDS,
-            ]
-        },
-        "select.move" => const {
-            &[
-                ParamSpec::int("dx", "Horizontal", Pixels, -32768, 32768, 0),
-                ParamSpec::int("dy", "Vertical", Pixels, -32768, 32768, 0),
-            ]
-        },
-        "select.transformSelection" => const {
-            &[
-                ParamSpec::float("dx", "Horizontal", Pixels, -LIMIT, LIMIT, 0.0),
-                ParamSpec::float("dy", "Vertical", Pixels, -LIMIT, LIMIT, 0.0),
-                ParamSpec::float("scaleX", "Width", Percent, -10000.0, 10000.0, 100.0),
-                ParamSpec::float("scaleY", "Height", Percent, -10000.0, 10000.0, 100.0),
-                ParamSpec::float("rotate", "Angle", Degrees, -3600.0, 3600.0, 0.0),
-                ParamSpec::float("skewX", "Horizontal skew", Degrees, -85.0, 85.0, 0.0),
-                ParamSpec::float("skewY", "Vertical skew", Degrees, -85.0, 85.0, 0.0),
-            ]
-        },
-        "select.magicWand" => const {
-            &[
-                ParamSpec::int("x", "X", Pixels, 0, 16383, 0),
-                ParamSpec::int("y", "Y", Pixels, 0, 16383, 0),
-                ParamSpec::int("tolerance", "Tolerance", NoUnit, 0, 255, 28),
-                ParamSpec::bool("contiguous", "Contiguous", true),
-                ANTI_ALIAS,
-                SAMPLE_SIZE,
-                ALL_LAYERS,
-                MODE,
-            ]
-        },
-        "select.quickSelect" => const {
-            &[
-                ParamSpec::float("x", "X", Pixels, -LIMIT, LIMIT, 0.0),
-                ParamSpec::float("y", "Y", Pixels, -LIMIT, LIMIT, 0.0),
-                ParamSpec::float("radius", "Brush radius", Pixels, 0.5, 2500.0, 15.0),
-                ParamSpec::bool("autoEnhance", "Auto-enhance", true),
-                ALL_LAYERS,
-                MODE,
-            ]
-        },
-        "select.grow" | "select.similar" => {
-            const { &[ParamSpec::int("tolerance", "Tolerance", NoUnit, 0, 255, 32), ANTI_ALIAS, ALL_LAYERS] }
+        "select.magicWand" => {
+            const {
+                &[
+                    ParamSpec::int("x", "X", Pixels, 0, 16383, 0),
+                    ParamSpec::int("y", "Y", Pixels, 0, 16383, 0),
+                    ParamSpec::int("tolerance", "Tolerance", NoUnit, 0, 255, 28),
+                    ParamSpec::bool("contiguous", "Contiguous", true),
+                    ANTI_ALIAS,
+                    SAMPLE_SIZE,
+                    ALL_LAYERS,
+                    MODE,
+                ]
+            }
         }
-        "select.magneticLasso" => const {
-            &[
-                ParamSpec::float("width", "Width", Pixels, 1.0, 256.0, 10.0),
-                ParamSpec::float("contrast", "Edge contrast", Percent, 1.0, 100.0, 10.0),
-                ParamSpec::float("frequency", "Frequency", NoUnit, 0.0, 100.0, 57.0),
-                ALL_LAYERS,
-                MODE,
-                FEATHER,
-                ANTI_ALIAS,
-            ]
-        },
-        "select.colorRange" => const {
-            &[
-                ParamSpec::choice("select", "Select", PRESETS, 0),
-                ParamSpec::color("color", "Sampled color", [0, 0, 0]),
-                ParamSpec::float("fuzziness", "Fuzziness", NoUnit, 0.0, 255.0, 45.0),
-                ParamSpec::float("toneFuzziness", "Fuzziness of tones", Percent, 0.0, 100.0, 20.0),
-                ParamSpec::float("highlightsFrom", "Highlights from", NoUnit, 0.0, 255.0, 190.0),
-                ParamSpec::float("midtonesFrom", "Midtones from", NoUnit, 0.0, 255.0, 105.0),
-                ParamSpec::float("midtonesTo", "Midtones to", NoUnit, 0.0, 255.0, 150.0),
-                ParamSpec::float("shadowsTo", "Shadows to", NoUnit, 0.0, 255.0, 65.0),
-                ParamSpec::bool("localized", "Localized color clusters", false),
-                ParamSpec::float("clusterRange", "Range", Percent, 0.0, 100.0, 100.0),
-                ParamSpec::bool("invert", "Invert", false),
-                SAMPLE_SIZE,
-                ALL_LAYERS,
-                MODE,
-            ]
-        },
+        "select.quickSelect" => {
+            const {
+                &[
+                    ParamSpec::float("x", "X", Pixels, -LIMIT, LIMIT, 0.0),
+                    ParamSpec::float("y", "Y", Pixels, -LIMIT, LIMIT, 0.0),
+                    ParamSpec::float("radius", "Brush radius", Pixels, 0.5, 2500.0, 15.0),
+                    ParamSpec::bool("autoEnhance", "Auto-enhance", true),
+                    ALL_LAYERS,
+                    MODE,
+                ]
+            }
+        }
+        "select.grow" | "select.similar" => const { &[ParamSpec::int("tolerance", "Tolerance", NoUnit, 0, 255, 32), ANTI_ALIAS, ALL_LAYERS] },
+        "select.magneticLasso" => {
+            const {
+                &[
+                    ParamSpec::float("width", "Width", Pixels, 1.0, 256.0, 10.0),
+                    ParamSpec::float("contrast", "Edge contrast", Percent, 1.0, 100.0, 10.0),
+                    ParamSpec::float("frequency", "Frequency", NoUnit, 0.0, 100.0, 57.0),
+                    ALL_LAYERS,
+                    MODE,
+                    FEATHER,
+                    ANTI_ALIAS,
+                ]
+            }
+        }
+        "select.colorRange" => {
+            const {
+                &[
+                    ParamSpec::choice("select", "Select", PRESETS, 0),
+                    ParamSpec::color("color", "Sampled color", [0, 0, 0]),
+                    ParamSpec::float("fuzziness", "Fuzziness", NoUnit, 0.0, 255.0, 45.0),
+                    ParamSpec::float("toneFuzziness", "Fuzziness of tones", Percent, 0.0, 100.0, 20.0),
+                    ParamSpec::float("highlightsFrom", "Highlights from", NoUnit, 0.0, 255.0, 190.0),
+                    ParamSpec::float("midtonesFrom", "Midtones from", NoUnit, 0.0, 255.0, 105.0),
+                    ParamSpec::float("midtonesTo", "Midtones to", NoUnit, 0.0, 255.0, 150.0),
+                    ParamSpec::float("shadowsTo", "Shadows to", NoUnit, 0.0, 255.0, 65.0),
+                    ParamSpec::bool("localized", "Localized color clusters", false),
+                    ParamSpec::float("clusterRange", "Range", Percent, 0.0, 100.0, 100.0),
+                    ParamSpec::bool("invert", "Invert", false),
+                    SAMPLE_SIZE,
+                    ALL_LAYERS,
+                    MODE,
+                ]
+            }
+        }
         "select.layerTransparency" | "select.layerMask" => const { &[LAYER, INVERT, MODE] },
-        "select.fromChannel" => const {
-            &[SOURCE, ParamSpec::text("channel", "Channel", "luminosity"), INVERT, MODE]
-        },
-        "select.fromPath" => const {
-            &[ParamSpec::text("path", "Path", ""), ParamSpec::choice("fillRule", "Fill rule", FILL_RULES, 0), MODE, FEATHER, ANTI_ALIAS]
-        },
-        "select.luminosity" => const {
-            &[
-                ParamSpec::choice("tones", "Tones", TONES, 0),
-                ParamSpec::int("level", "Level", NoUnit, 1, 16, 1),
-                INVERT,
-                ALL_LAYERS,
-                MODE,
-            ]
-        },
-        "select.selectAndMask" => const {
-            &[
-                ParamSpec::float("radius", "Edge radius", Pixels, 0.0, 250.0, 0.0),
-                ParamSpec::bool("smartRadius", "Smart radius", false),
-                ParamSpec::float("smooth", "Smooth", NoUnit, 0.0, 100.0, 0.0),
-                ParamSpec::float("feather", "Feather", Pixels, 0.0, 1000.0, 0.0),
-                ParamSpec::float("contrast", "Contrast", Percent, 0.0, 100.0, 0.0),
-                ParamSpec::float("shiftEdge", "Shift edge", Percent, -100.0, 100.0, 0.0),
-                ParamSpec::bool("decontaminate", "Decontaminate colors", false),
-                ParamSpec::float("decontaminateAmount", "Amount", Percent, 0.0, 100.0, 100.0),
-                ParamSpec::choice("output", "Output to", OUTPUTS, 0),
-                ParamSpec::text("name", "Name of the new layer", ""),
-                ParamSpec::file("path", "File of the new document", &["png"], true),
-                ALL_LAYERS,
-            ]
-        },
-        "select.focusArea" => const {
-            &[
-                ParamSpec::float("range", "In-focus range (0 = automatic)", Pixels, 0.0, 8.0, 0.0),
-                ParamSpec::float("noise", "Image noise level (0 = automatic)", NoUnit, 0.0, 50.0, 0.0),
-                ParamSpec::bool("softenEdge", "Soften edge", true),
-                ALL_LAYERS,
-                MODE,
-            ]
-        },
+        "select.fromChannel" => const { &[SOURCE, ParamSpec::text("channel", "Channel", "luminosity"), INVERT, MODE] },
+        "select.fromPath" => {
+            const { &[ParamSpec::text("path", "Path", ""), ParamSpec::choice("fillRule", "Fill rule", FILL_RULES, 0), MODE, FEATHER, ANTI_ALIAS] }
+        }
+        "select.luminosity" => {
+            const { &[ParamSpec::choice("tones", "Tones", TONES, 0), ParamSpec::int("level", "Level", NoUnit, 1, 16, 1), INVERT, ALL_LAYERS, MODE] }
+        }
+        "select.selectAndMask" => {
+            const {
+                &[
+                    ParamSpec::float("radius", "Edge radius", Pixels, 0.0, 250.0, 0.0),
+                    ParamSpec::bool("smartRadius", "Smart radius", false),
+                    ParamSpec::float("smooth", "Smooth", NoUnit, 0.0, 100.0, 0.0),
+                    ParamSpec::float("feather", "Feather", Pixels, 0.0, 1000.0, 0.0),
+                    ParamSpec::float("contrast", "Contrast", Percent, 0.0, 100.0, 0.0),
+                    ParamSpec::float("shiftEdge", "Shift edge", Percent, -100.0, 100.0, 0.0),
+                    ParamSpec::bool("decontaminate", "Decontaminate colors", false),
+                    ParamSpec::float("decontaminateAmount", "Amount", Percent, 0.0, 100.0, 100.0),
+                    ParamSpec::choice("output", "Output to", OUTPUTS, 0),
+                    ParamSpec::text("name", "Name of the new layer", ""),
+                    ParamSpec::file("path", "File of the new document", &["png"], true),
+                    ALL_LAYERS,
+                ]
+            }
+        }
+        "select.focusArea" => {
+            const {
+                &[
+                    ParamSpec::float("range", "In-focus range (0 = automatic)", Pixels, 0.0, 8.0, 0.0),
+                    ParamSpec::float("noise", "Image noise level (0 = automatic)", NoUnit, 0.0, 50.0, 0.0),
+                    ParamSpec::bool("softenEdge", "Soften edge", true),
+                    ALL_LAYERS,
+                    MODE,
+                ]
+            }
+        }
         "select.sky" => const { &[ParamSpec::bool("softenEdge", "Soften edge", true), ALL_LAYERS, MODE] },
-        "select.saveSelection" => const {
-            &[ParamSpec::text("name", "Name", ""), CHANNEL, ParamSpec::choice("operation", "Operation", SAVE_NAMES, 0)]
-        },
+        "select.saveSelection" => {
+            const { &[ParamSpec::text("name", "Name", ""), CHANNEL, ParamSpec::choice("operation", "Operation", SAVE_NAMES, 0)] }
+        }
         "select.loadSelection" => const { &[CHANNEL, INVERT, MODE] },
         "select.saveToAlpha" => const { &[ParamSpec::text("name", "Name", "")] },
         "select.loadFromAlpha" => const { &[ParamSpec::int("index", "Channel number from 0", NoUnit, 0, 55, 0), INVERT, MODE] },
         "channels.duplicate" => const { &[CHANNEL, ParamSpec::text("name", "Name", ""), INVERT] },
         "channels.delete" | "channels.invert" => const { &[CHANNEL] },
         "channels.rename" => const { &[CHANNEL, ParamSpec::text("name", "Name", "")] },
-        "channels.newSpot" => const {
-            &[
-                ParamSpec::text("name", "Name", ""),
-                ParamSpec::color("color", "Ink color", [255, 0, 0]),
-                ParamSpec::int("solidity", "Solidity", Percent, 0, 100, 0),
-            ]
-        },
-        "channels.spotOptions" => const {
-            &[CHANNEL, ParamSpec::color("color", "Ink color", [255, 0, 0]), ParamSpec::int("solidity", "Solidity", Percent, 0, 100, 0)]
-        },
+        "channels.newSpot" => {
+            const {
+                &[
+                    ParamSpec::text("name", "Name", ""),
+                    ParamSpec::color("color", "Ink color", [255, 0, 0]),
+                    ParamSpec::int("solidity", "Solidity", Percent, 0, 100, 0),
+                ]
+            }
+        }
+        "channels.spotOptions" => {
+            const { &[CHANNEL, ParamSpec::color("color", "Ink color", [255, 0, 0]), ParamSpec::int("solidity", "Solidity", Percent, 0, 100, 0)] }
+        }
         "channels.split" => const { &[SOURCE, ParamSpec::choice("to", "Result", SPLIT_TO, 0)] },
-        "channels.merge" => const {
-            &[
-                ParamSpec::text("red", "Red", "Red"),
-                ParamSpec::text("green", "Green", "Green"),
-                ParamSpec::text("blue", "Blue", "Blue"),
-                ParamSpec::text("name", "Name", ""),
-            ]
-        },
-        "image.applyImage" => const {
-            &[
-                SOURCE,
-                ParamSpec::text("channel", "Channel", "rgb"),
-                INVERT,
-                ParamSpec::choice("blendMode", "Blending", MODES, 3),
-                OPACITY,
-                SCALE,
-                OFFSET,
-                PRESERVE,
-                ParamSpec::text("maskSource", "Mask image", ""),
-                ParamSpec::text("maskChannel", "Mask channel", ""),
-                ParamSpec::bool("maskInvert", "Invert the mask", false),
-            ]
-        },
-        "image.calculations" => const {
-            &[
-                ParamSpec::text("source1", "Source 1", "merged"),
-                ParamSpec::text("channel1", "Channel 1", "luminosity"),
-                ParamSpec::bool("invert1", "Invert source 1", false),
-                ParamSpec::text("source2", "Source 2", "merged"),
-                ParamSpec::text("channel2", "Channel 2", "luminosity"),
-                ParamSpec::bool("invert2", "Invert source 2", false),
-                ParamSpec::choice("blendMode", "Blending", MODES, 3),
-                OPACITY,
-                SCALE,
-                OFFSET,
-                ParamSpec::text("maskSource", "Mask image", ""),
-                ParamSpec::text("maskChannel", "Mask channel", ""),
-                ParamSpec::bool("maskInvert", "Invert the mask", false),
-                ParamSpec::choice("result", "Result", RESULTS, 0),
-                ParamSpec::text("name", "Name", ""),
-            ]
-        },
-        "edit.fill" => const {
-            &[
-                ParamSpec::choice("contents", "Contents", CONTENTS, 0),
-                ParamSpec::color("color", "Color", [0, 0, 0]),
-                ParamSpec::text("pattern", "Pattern", ""),
-                ParamSpec::int("patternX", "Pattern position X", Pixels, -32768, 32768, 0),
-                ParamSpec::int("patternY", "Pattern position Y", Pixels, -32768, 32768, 0),
-                ParamSpec::int("historyStep", "History state from 0", NoUnit, 0, 1000, 0),
-                ParamSpec::choice("blendMode", "Mode", MODES, 0),
-                OPACITY,
-                PRESERVE,
-            ]
-        },
-        "edit.stroke" => const {
-            &[
-                ParamSpec::float("width", "Width", Pixels, 0.1, 500.0, 3.0),
-                ParamSpec::color("color", "Color", [0, 0, 0]),
-                ParamSpec::choice("position", "Location", POSITIONS, 1),
-                ParamSpec::choice("blendMode", "Mode", MODES, 0),
-                OPACITY,
-                PRESERVE,
-            ]
-        },
+        "channels.merge" => {
+            const {
+                &[
+                    ParamSpec::text("red", "Red", "Red"),
+                    ParamSpec::text("green", "Green", "Green"),
+                    ParamSpec::text("blue", "Blue", "Blue"),
+                    ParamSpec::text("name", "Name", ""),
+                ]
+            }
+        }
+        "image.applyImage" => {
+            const {
+                &[
+                    SOURCE,
+                    ParamSpec::text("channel", "Channel", "rgb"),
+                    INVERT,
+                    ParamSpec::choice("blendMode", "Blending", MODES, 3),
+                    OPACITY,
+                    SCALE,
+                    OFFSET,
+                    PRESERVE,
+                    ParamSpec::text("maskSource", "Mask image", ""),
+                    ParamSpec::text("maskChannel", "Mask channel", ""),
+                    ParamSpec::bool("maskInvert", "Invert the mask", false),
+                ]
+            }
+        }
+        "image.calculations" => {
+            const {
+                &[
+                    ParamSpec::text("source1", "Source 1", "merged"),
+                    ParamSpec::text("channel1", "Channel 1", "luminosity"),
+                    ParamSpec::bool("invert1", "Invert source 1", false),
+                    ParamSpec::text("source2", "Source 2", "merged"),
+                    ParamSpec::text("channel2", "Channel 2", "luminosity"),
+                    ParamSpec::bool("invert2", "Invert source 2", false),
+                    ParamSpec::choice("blendMode", "Blending", MODES, 3),
+                    OPACITY,
+                    SCALE,
+                    OFFSET,
+                    ParamSpec::text("maskSource", "Mask image", ""),
+                    ParamSpec::text("maskChannel", "Mask channel", ""),
+                    ParamSpec::bool("maskInvert", "Invert the mask", false),
+                    ParamSpec::choice("result", "Result", RESULTS, 0),
+                    ParamSpec::text("name", "Name", ""),
+                ]
+            }
+        }
+        "edit.fill" => {
+            const {
+                &[
+                    ParamSpec::choice("contents", "Contents", CONTENTS, 0),
+                    ParamSpec::color("color", "Color", [0, 0, 0]),
+                    ParamSpec::text("pattern", "Pattern", ""),
+                    ParamSpec::int("patternX", "Pattern position X", Pixels, -32768, 32768, 0),
+                    ParamSpec::int("patternY", "Pattern position Y", Pixels, -32768, 32768, 0),
+                    ParamSpec::int("historyStep", "History state from 0", NoUnit, 0, 1000, 0),
+                    ParamSpec::choice("blendMode", "Mode", MODES, 0),
+                    OPACITY,
+                    PRESERVE,
+                ]
+            }
+        }
+        "edit.stroke" => {
+            const {
+                &[
+                    ParamSpec::float("width", "Width", Pixels, 0.1, 500.0, 3.0),
+                    ParamSpec::color("color", "Color", [0, 0, 0]),
+                    ParamSpec::choice("position", "Location", POSITIONS, 1),
+                    ParamSpec::choice("blendMode", "Mode", MODES, 0),
+                    OPACITY,
+                    PRESERVE,
+                ]
+            }
+        }
         _ => &[],
     }
 }

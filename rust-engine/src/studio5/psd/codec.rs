@@ -330,12 +330,10 @@ mod tests {
     #[test]
     fn packbits_matches_the_example_of_the_specification() {
         // The example in Apple Technical Note TN1023.
-        let packed = [
-            0xfe, 0xaa, 0x02, 0x80, 0x00, 0x2a, 0xfd, 0xaa, 0x03, 0x80, 0x00, 0x2a, 0x22, 0xf7, 0xaa,
-        ];
+        let packed = [0xfe, 0xaa, 0x02, 0x80, 0x00, 0x2a, 0xfd, 0xaa, 0x03, 0x80, 0x00, 0x2a, 0x22, 0xf7, 0xaa];
         let plain = [
-            0xaa, 0xaa, 0xaa, 0x80, 0x00, 0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x80, 0x00, 0x2a, 0x22, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
-            0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+            0xaa, 0xaa, 0xaa, 0x80, 0x00, 0x2a, 0xaa, 0xaa, 0xaa, 0xaa, 0x80, 0x00, 0x2a, 0x22, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xaa,
+            0xaa,
         ];
         let mut row = [0; 24];
         assert!(unpack_row(&packed, &mut row));
@@ -363,7 +361,10 @@ mod tests {
                         assert_eq!(decode_with_code(&data, w, rows, depth, wide).unwrap(), plane, "{method:?} {depth} {w}");
                         for cut in 0..data.len().min(60) {
                             let _ = decode_with_code(&data[..cut], w, rows, depth, wide);
-                            assert!(decode_with_code(&data[..data.len() - 1 - cut.min(data.len() - 1)], w, rows, depth, wide).is_err() || method as u16 > 1);
+                            assert!(
+                                decode_with_code(&data[..data.len() - 1 - cut.min(data.len() - 1)], w, rows, depth, wide).is_err()
+                                    || method as u16 > 1
+                            );
                         }
                     }
                 }

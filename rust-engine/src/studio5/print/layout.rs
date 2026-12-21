@@ -625,11 +625,7 @@ fn pack(sizes: &[(f64, f64)], area: Rect, gap: f64) -> Result<Vec<Vec<Rect>>, St
     const ORDERS: [Key; 3] = [|w, h| w * h, |w, h| w.max(h), |w, h| w.min(h)];
     // The score of a place: a smaller value is better.
     type Score = fn(free: Rect, w: f64, h: f64) -> (f64, f64);
-    const RULES: [Score; 3] = [
-        |f, w, h| ((f.w - w).min(f.h - h), (f.w - w).max(f.h - h)),
-        |f, _, h| (f.y + h, f.x),
-        |f, w, _| (f.x + w, f.y),
-    ];
+    const RULES: [Score; 3] = [|f, w, h| ((f.w - w).min(f.h - h), (f.w - w).max(f.h - h)), |f, _, h| (f.y + h, f.x), |f, w, _| (f.x + w, f.y)];
     // Copies of one size usually fit best when all have the same direction. Each bit of a mask
     // turns one size. With many copies or many sizes the search would take too long.
     let mut distinct: Vec<(f64, f64)> = Vec::new();
@@ -670,13 +666,7 @@ fn pack(sizes: &[(f64, f64)], area: Rect, gap: f64) -> Result<Vec<Vec<Rect>>, St
 /// The free area of a sheet is a list of the largest free rectangles. They can overlap.
 /// `free_turn` compares both directions of each copy. Without it, a copy turns only when it does
 /// not fit in its own direction.
-fn pack_with(
-    sizes: &[(f64, f64)],
-    area: Rect,
-    gap: f64,
-    free_turn: bool,
-    rule: fn(Rect, f64, f64) -> (f64, f64),
-) -> Result<Vec<Vec<Rect>>, String> {
+fn pack_with(sizes: &[(f64, f64)], area: Rect, gap: f64, free_turn: bool, rule: fn(Rect, f64, f64) -> (f64, f64)) -> Result<Vec<Vec<Rect>>, String> {
     const E: f64 = 1e-6;
     // Each item takes its size and the gap. The last gap can lie outside the area.
     let whole = Rect::new(area.x, area.y, area.w + gap, area.h + gap);
@@ -695,11 +685,7 @@ fn pack_with(
         best.map(|b| b.1)
     };
     let find = |free: &[Rect], w: f64, h: f64| {
-        if free_turn {
-            search(free, &[(w, h), (h, w)])
-        } else {
-            search(free, &[(w, h)]).or_else(|| search(free, &[(h, w)]))
-        }
+        if free_turn { search(free, &[(w, h), (h, w)]) } else { search(free, &[(w, h)]).or_else(|| search(free, &[(h, w)])) }
     };
     // The free rectangles and the cells of each sheet.
     let mut sheets: Vec<(Vec<Rect>, Vec<Rect>)> = Vec::new();
@@ -729,9 +715,7 @@ fn pack_with(
         }
         next.retain(|f| f.w > E && f.h > E);
         // A free rectangle inside another one gives no new place.
-        let covered = |k: usize, f: Rect| {
-            next.iter().enumerate().any(|(m, g)| m != k && g.contains(f) && (!f.contains(*g) || m < k))
-        };
+        let covered = |k: usize, f: Rect| next.iter().enumerate().any(|(m, g)| m != k && g.contains(f) && (!f.contains(*g) || m < k));
         *free = next.iter().enumerate().filter(|(k, f)| !covered(*k, **f)).map(|(_, f)| *f).collect();
     }
     Ok(sheets.into_iter().map(|(_, cells)| cells).collect())
@@ -814,10 +798,7 @@ pub fn contact_sheet(setup: &PageSetup, items: &[SheetItem], o: &ContactOptions)
             if o.caption_size > 0.0 && !item.caption.is_empty() {
                 let text = fit_text(&item.caption, o.caption_size, cell_w);
                 let tx = x + (cell_w - text_width(&text, o.caption_size)) / 2.0;
-                shapes.push(Shape::fill(
-                    text_outline(&text, o.caption_size, tx, y + cell_h + o.caption_size * 1.2),
-                    Paint::Registration(1.0),
-                ));
+                shapes.push(Shape::fill(text_outline(&text, o.caption_size, tx, y + cell_h + o.caption_size * 1.2), Paint::Registration(1.0)));
             }
         }
         shapes.retain(|s| !s.outline.is_empty());
@@ -937,14 +918,7 @@ mod tests {
     #[test]
     fn a_trimmed_page_gets_a_larger_sheet() {
         let art = Art::new(900, 900, 72.0);
-        let s = PageSetup {
-            page_box: PageBox::Trim,
-            margins: Edges::default(),
-            scale_mode: ScaleMode::Fill,
-            bleed: 8.5,
-            corner_marks: true,
-            ..a4()
-        };
+        let s = PageSetup { page_box: PageBox::Trim, margins: Edges::default(), scale_mode: ScaleMode::Fill, bleed: 8.5, corner_marks: true, ..a4() };
         let l = single(&s, &art, RGB).unwrap();
         let p = &l.pages[0];
         assert!((p.trim.w - 595.2756).abs() < 1e-3);
@@ -1110,8 +1084,7 @@ mod tests {
 
     #[test]
     fn a_contact_sheet_puts_each_image_and_caption_in_its_cell() {
-        let items: Vec<SheetItem> =
-            (0..33).map(|i| SheetItem { caption: format!("Bild {i} – übung.png"), w: 100 + i * 40, h: 300 }).collect();
+        let items: Vec<SheetItem> = (0..33).map(|i| SheetItem { caption: format!("Bild {i} – übung.png"), w: 100 + i * 40, h: 300 }).collect();
         let o = ContactOptions { title: "Reise 2024".into(), ..ContactOptions::default() };
         let l = contact_sheet(&PageSetup::default(), &items, &o).unwrap();
         assert_eq!(l.pages.len(), 2);

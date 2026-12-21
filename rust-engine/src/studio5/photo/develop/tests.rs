@@ -136,7 +136,11 @@ fn each_slider_starts_without_a_jump() {
                 let a = develop_surface(&smooth, &base, &RenderOptions::default()).0;
                 let b = develop_surface(&smooth, &p, &RenderOptions::default()).0;
                 let inside = |x: u32, y: u32| (3..93).contains(&x) && (3..69).contains(&y);
-                (0..96 * 72).filter(|i| inside(i % 96, i / 96)).map(|i| (0..3).map(|k| (px(&a, i % 96, i / 96)[k] - px(&b, i % 96, i / 96)[k]).abs()).max().unwrap()).max().unwrap()
+                (0..96 * 72)
+                    .filter(|i| inside(i % 96, i / 96))
+                    .map(|i| (0..3).map(|k| (px(&a, i % 96, i / 96)[k] - px(&b, i % 96, i / 96)[k]).abs()).max().unwrap())
+                    .max()
+                    .unwrap()
             } else {
                 largest_change(&before, &develop_surface(&s, &p, &RenderOptions::default()).0)
             };
@@ -233,9 +237,13 @@ fn a_32_bit_image_keeps_light_above_white() {
 #[test]
 fn the_result_does_not_depend_on_the_number_of_threads() {
     let s = Scene(6).image(210, 170);
-    let p = params(json!({"preset": "Crisp Landscape", "noiseLuminance": 30, "noiseColor": 30, "grainAmount": 20, "dehaze": 30, "removeCa": true, "transformRotate": 3,
-        "masks": [{"components": [{"type": "brush", "strokes": [{"points": [[0.1, 0.1], [0.8, 0.7]], "size": 0.2}]}], "adjust": {"exposure": 1}}]}));
-    let on = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| develop_surface(&s, &p, &RenderOptions::default()).0.data);
+    let p = params(
+        json!({"preset": "Crisp Landscape", "noiseLuminance": 30, "noiseColor": 30, "grainAmount": 20, "dehaze": 30, "removeCa": true, "transformRotate": 3,
+        "masks": [{"components": [{"type": "brush", "strokes": [{"points": [[0.1, 0.1], [0.8, 0.7]], "size": 0.2}]}], "adjust": {"exposure": 1}}]}),
+    );
+    let on = |n: usize| {
+        rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap().install(|| develop_surface(&s, &p, &RenderOptions::default()).0.data)
+    };
     assert!(on(1) == on(3));
 }
 
@@ -309,7 +317,12 @@ fn the_vignette_styles_have_their_character() {
     for style in ["highlightPriority", "colorPriority", "paintOverlay"] {
         let r = run(&s, json!({"vignetteAmount": -60, "vignetteStyle": style}));
         assert!(px(&r, 1, 1)[0] < 170, "{style}");
-        assert!(largest_change(&run(&flat(9, 9, [240, 120, 90]), json!({"vignetteAmount": -60, "vignetteStyle": style, "vignetteMidpoint": 100})), &flat(9, 9, [240, 120, 90])) < 200);
+        assert!(
+            largest_change(
+                &run(&flat(9, 9, [240, 120, 90]), json!({"vignetteAmount": -60, "vignetteStyle": style, "vignetteMidpoint": 100})),
+                &flat(9, 9, [240, 120, 90])
+            ) < 200
+        );
         assert_eq!(px(&r, 100, 60), [240, 120, 90], "{style}");
         let light = run(&s, json!({"vignetteAmount": 60, "vignetteStyle": style}));
         assert!(px(&light, 1, 1)[1] > 150, "{style}");
@@ -338,7 +351,11 @@ fn grain_has_a_fixed_pattern_and_keeps_the_mean() {
 #[test]
 fn a_preview_looks_like_the_full_result() {
     let s = Scene(10).image(720, 480);
-    for v in [json!({"preset": "Golden Hour"}), json!({"preset": "B&W Silver", "grainAmount": 0}), json!({"exposure": 0.6, "shadows": 60, "transformRotate": 5, "vignetteAmount": -50})] {
+    for v in [
+        json!({"preset": "Golden Hour"}),
+        json!({"preset": "B&W Silver", "grainAmount": 0}),
+        json!({"exposure": 0.6, "shadows": 60, "transformRotate": 5, "vignetteAmount": -50}),
+    ] {
         let p = params(v.clone());
         let o = RenderOptions::default();
         let (small, _) = preview(&s, &p, &o, 240);
@@ -386,9 +403,12 @@ fn develop_speed() {
         ("noise reduction", json!({"noiseLuminance": 40, "noiseColor": 40})),
         ("geometry", json!({"transformRotate": 2, "lensDistortion": 20, "transformVertical": -20})),
         ("upright", json!({"upright": "auto"})),
-        ("all", json!({"preset": "Crisp Landscape", "noiseLuminance": 30, "noiseColor": 30, "transformRotate": 2, "removeCa": true, "grainAmount": 20, "vignetteAmount": -30,
+        (
+            "all",
+            json!({"preset": "Crisp Landscape", "noiseLuminance": 30, "noiseColor": 30, "transformRotate": 2, "removeCa": true, "grainAmount": 20, "vignetteAmount": -30,
             "hueBlue": 10, "gradeShadowsHue": 200, "gradeShadowsSaturation": 20, "defringePurple": 5,
-            "masks": [{"components": [{"type": "linear", "x0": 0, "y0": 0, "x1": 0, "y1": 0.6}], "adjust": {"exposure": -1}}]})),
+            "masks": [{"components": [{"type": "linear", "x0": 0, "y0": 0, "x1": 0, "y1": 0.6}], "adjust": {"exposure": -1}}]}),
+        ),
     ];
     for (name, v) in sets {
         let p = params(v);

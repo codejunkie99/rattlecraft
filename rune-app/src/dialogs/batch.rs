@@ -118,14 +118,16 @@ fn field(ui: &Ui, name: &str, w: f32, control: El) -> El {
 
 /// A folder as text, and a button that takes the folder of a file. The window of the system can select only files.
 fn folder_field(ui: &Ui, key: &'static str, name: &str, w: f32, now: &TextEdit, get: fn(&mut Files) -> &mut TextEdit) -> El {
-    let pick = ui.icon_btn_sm(format!("{key}-pick"), &icons::FOLDER, "Use the folder of a file", Look::Idle).on_press(move |st: &mut AppState, tx: &mut Tx| {
-        st.pick_file(move |st, path| {
-            if let Some(dir) = path.parent() {
-                *get(&mut st.panels.actions.files) = TextEdit::new(dir.display().to_string());
-            }
-        });
-        st.flush(tx);
-    });
+    let pick = ui.icon_btn_sm(format!("{key}-pick"), &icons::FOLDER, "Use the folder of a file", Look::Idle).on_press(
+        move |st: &mut AppState, tx: &mut Tx| {
+            st.pick_file(move |st, path| {
+                if let Some(dir) = path.parent() {
+                    *get(&mut st.panels.actions.files) = TextEdit::new(dir.display().to_string());
+                }
+            });
+            st.flush(tx);
+        },
+    );
     let input = ui.input(key, now, "Path of a folder", w - 28.0, move |st| get(&mut st.panels.actions.files));
     field(ui, name, w, row().w(w).gap(4.0).items_center().child(input).child(pick))
 }
@@ -142,7 +144,8 @@ fn output_fields(ui: &Ui, w: f32, sample: &str) -> El {
     let quality_w = Ui::num_field_w("Quality", "100 %");
     let has_quality = f.format().2;
     let format_w = if has_quality { w - quality_w - 8.0 } else { w };
-    let mut format = row().w(w).gap(8.0).child(ui.select_inline("files-format", &formats, Some(f.format), format_w, |st, i| st.panels.actions.files.format = i));
+    let mut format =
+        row().w(w).gap(8.0).child(ui.select_inline("files-format", &formats, Some(f.format), format_w, |st, i| st.panels.actions.files.format = i));
     if has_quality {
         let n = Num::new(f.quality as f32, 1.0, 100.0, "%");
         format = format.child(ui.num_field("files-quality", "Quality", n, quality_w, |st, v, phase| {
@@ -200,7 +203,11 @@ impl Report {
         let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
         let files = v["files"].as_array().map(Vec::as_slice).unwrap_or_default();
         let plan = v["dryRun"].as_bool().unwrap_or(false);
-        let not_started = if v["cancelled"].as_bool() == Some(true) { "Not started, because you cancelled the batch" } else { "Not started, because an earlier file had an error" };
+        let not_started = if v["cancelled"].as_bool() == Some(true) {
+            "Not started, because you cancelled the batch"
+        } else {
+            "Not started, because an earlier file had an error"
+        };
         let is_open = |f: &&Value| f["cancelled"].as_bool() == Some(true);
         let line = |f: &Value| {
             let file = file_name(&text(f, "file"));
@@ -412,7 +419,8 @@ impl Batch {
                 d.forget_result();
             });
         });
-        let stop = ui.segmented("batch-error", &["Go on", "Stop"], self.stop as usize, SIDE_W, |st, i| st.with_dialog::<Batch>(|d, _| d.stop = i == 1));
+        let stop =
+            ui.segmented("batch-error", &["Go on", "Stop"], self.stop as usize, SIDE_W, |st, i| st.with_dialog::<Batch>(|d, _| d.stop = i == 1));
         col()
             .w(SIDE_W)
             .gap(12.0)
@@ -436,8 +444,19 @@ impl Batch {
             run.current().map(file_name).unwrap_or_default()
         };
         let share = (done as f32 / total.max(1) as f32).min(1.0);
-        let bar = el().size(LIST_W, 4.0).radius(2.0).fill(t.track).child(el().absolute(0.0, 0.0).size((LIST_W * share).round(), 4.0).radius(2.0).fill(t.accent));
-        let mut out = col().key("batch-progress").role("status").w(LIST_W).gap(8.0).child(head).child(bar).child(ui.label2(measure::fit_middle(&now, LIST_W, 12.0, 450.0)));
+        let bar = el()
+            .size(LIST_W, 4.0)
+            .radius(2.0)
+            .fill(t.track)
+            .child(el().absolute(0.0, 0.0).size((LIST_W * share).round(), 4.0).radius(2.0).fill(t.accent));
+        let mut out = col()
+            .key("batch-progress")
+            .role("status")
+            .w(LIST_W)
+            .gap(8.0)
+            .child(head)
+            .child(bar)
+            .child(ui.label2(measure::fit_middle(&now, LIST_W, 12.0, 450.0)));
         if failed > 0 {
             let text = if failed == 1 { "1 file has an error".to_string() } else { format!("{failed} files have an error") };
             out = out.child(row().gap(6.0).items_center().child(ui.icon(&icons::WARNING, 14.0, t.danger)).child(ui.text(text, TY_SMALL, t.danger)));
@@ -456,9 +475,18 @@ impl Batch {
             out = out.child(problem_line(ui, &e, LIST_W));
         }
         let Some(r) = self.report() else {
-            return out.child(ui.empty("No files yet", "A check lists the files and their new names. It writes nothing.", Some(check(Button::Secondary))));
+            return out.child(ui.empty(
+                "No files yet",
+                "A check lists the files and their new names. It writes nothing.",
+                Some(check(Button::Secondary)),
+            ));
         };
-        let head = row().w(LIST_W).h(size::BUTTON_H).items_center().justify_between().child(ui.label(measure::fit(&r.summary(), LIST_W - 100.0, 12.0, 450.0)));
+        let head = row().w(LIST_W).h(size::BUTTON_H).items_center().justify_between().child(ui.label(measure::fit(
+            &r.summary(),
+            LIST_W - 100.0,
+            12.0,
+            450.0,
+        )));
         out = out.child(head.child(check(Button::Quiet)));
         for (i, l) in r.lines.iter().take(MAX_ROWS).enumerate() {
             let sign = match (l.failed, r.plan) {
@@ -466,16 +494,14 @@ impl Batch {
                 (false, true) => el().size(14.0, 14.0),
                 (false, false) => ui.icon(&icons::CHECK, 14.0, t.ok),
             };
-            let detail = if l.failed { ui.paragraph(&l.detail, LIST_W - 22.0) } else { ui.hint(measure::fit_middle(&l.detail, LIST_W - 22.0, 11.0, 450.0)) };
-            out = out.child(
-                row()
-                    .key(format!("batch-file-{i}"))
-                    .role("listitem")
-                    .w(LIST_W)
-                    .gap(8.0)
-                    .child(sign)
-                    .child(col().w(LIST_W - 22.0).gap(2.0).child(ui.label(measure::fit_middle(&l.file, LIST_W - 22.0, 12.0, 450.0))).child(detail)),
-            );
+            let detail =
+                if l.failed { ui.paragraph(&l.detail, LIST_W - 22.0) } else { ui.hint(measure::fit_middle(&l.detail, LIST_W - 22.0, 11.0, 450.0)) };
+            out =
+                out.child(
+                    row().key(format!("batch-file-{i}")).role("listitem").w(LIST_W).gap(8.0).child(sign).child(
+                        col().w(LIST_W - 22.0).gap(2.0).child(ui.label(measure::fit_middle(&l.file, LIST_W - 22.0, 12.0, 450.0))).child(detail),
+                    ),
+                );
         }
         if r.lines.len() > MAX_ROWS {
             out = out.child(ui.hint(format!("{} more files", r.lines.len() - MAX_ROWS)));
@@ -504,12 +530,15 @@ impl Dialog for Batch {
 
     fn footer(&self, ui: &Ui) -> Option<El> {
         if self.run.as_ref().is_some_and(|r| r.is_running() && !r.plan) {
-            return Some(ui.btn("batch-hide", "Hide window", Button::Quiet).help("The batch goes on. The status bar shows it.").on_press(|st: &mut AppState| {
-                st.with_dialog::<Batch>(|d, _| d.hide = true);
-                st.cancel_dialog();
-            }));
+            return Some(ui.btn("batch-hide", "Hide window", Button::Quiet).help("The batch goes on. The status bar shows it.").on_press(
+                |st: &mut AppState| {
+                    st.with_dialog::<Batch>(|d, _| d.hide = true);
+                    st.cancel_dialog();
+                },
+            ));
         }
-        let again = || ui.btn("batch-again", "Run again", Button::Quiet).on_press(|st: &mut AppState| st.with_dialog::<Batch>(|d, st| d.run(st, false)));
+        let again =
+            || ui.btn("batch-again", "Run again", Button::Quiet).on_press(|st: &mut AppState| st.with_dialog::<Batch>(|d, st| d.run(st, false)));
         self.is_done().then(again)
     }
 

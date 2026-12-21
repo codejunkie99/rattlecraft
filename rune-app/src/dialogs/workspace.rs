@@ -291,12 +291,13 @@ pub const LIST: f32 = 184.0;
 /// A name with a list of options. The open list pushes the next rows down, because the workspace scrolls.
 pub fn choice(ui: &Ui, key: &str, name: &str, options: &[&str], current: usize, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
     let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
-    row()
-        .w(INNER)
-        .py(4.0)
-        .justify_between()
-        .child(row().h(size::FIELD_H).items_center().child(ui.label2(name)))
-        .child(ui.select_inline(key, &options, Some(current), LIST, pick))
+    row().w(INNER).py(4.0).justify_between().child(row().h(size::FIELD_H).items_center().child(ui.label2(name))).child(ui.select_inline(
+        key,
+        &options,
+        Some(current),
+        LIST,
+        pick,
+    ))
 }
 
 /// A button with an icon. It has no effect and looks dim if `on` is false.

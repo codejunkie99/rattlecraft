@@ -65,22 +65,12 @@ impl IRect {
     }
 
     pub fn union(self, o: Self) -> Self {
-        Self::from_edges(
-            self.left().min(o.left()),
-            self.top().min(o.top()),
-            self.right().max(o.right()),
-            self.bottom().max(o.bottom()),
-        )
-        .unwrap_or(self)
+        Self::from_edges(self.left().min(o.left()), self.top().min(o.top()), self.right().max(o.right()), self.bottom().max(o.bottom()))
+            .unwrap_or(self)
     }
 
     pub fn intersect(self, o: Self) -> Option<Self> {
-        Self::from_edges(
-            self.left().max(o.left()),
-            self.top().max(o.top()),
-            self.right().min(o.right()),
-            self.bottom().min(o.bottom()),
-        )
+        Self::from_edges(self.left().max(o.left()), self.top().max(o.top()), self.right().min(o.right()), self.bottom().min(o.bottom()))
     }
 
     pub fn contains(self, o: Self) -> bool {
@@ -197,8 +187,7 @@ impl<'a> Tree<'a> {
 
     /// True when the layer and all groups around it are visible.
     pub fn shown(&self, id: u32) -> bool {
-        self.layer(id).is_some_and(|l| l.flags.visible)
-            && self.ancestors(id).iter().all(|&a| self.layer(a).is_some_and(|l| l.flags.visible))
+        self.layer(id).is_some_and(|l| l.flags.visible) && self.ancestors(id).iter().all(|&a| self.layer(a).is_some_and(|l| l.flags.visible))
     }
 
     /// Removes each layer that has a group from the same list around it, so that each
@@ -206,10 +195,7 @@ impl<'a> Tree<'a> {
     pub fn units(&self, ids: &[u32]) -> Vec<u32> {
         let set: HashSet<u32> = ids.iter().copied().collect();
         let mut seen = HashSet::new();
-        ids.iter()
-            .copied()
-            .filter(|&id| !self.ancestors(id).iter().any(|a| set.contains(a)) && seen.insert(id))
-            .collect()
+        ids.iter().copied().filter(|&id| !self.ancestors(id).iter().any(|a| set.contains(a)) && seen.insert(id)).collect()
     }
 
     pub fn name(&self, id: u32) -> String {
@@ -363,12 +349,9 @@ pub fn leaf_bounds(session: &StudioSession, layer: &Layer, mode: BoundsMode) -> 
     let masks = active_masks(session, layer);
     match layer.kind {
         LayerKind::Group => None,
-        LayerKind::Fill | LayerKind::Adjustment => masks
-            .iter()
-            .filter_map(|m| mask_bounds(m, 1).and_then(|b| to_irect(b, 0, 0)))
-            .map(Some)
-            .reduce(|a, b| a?.intersect(b?))
-            .flatten(),
+        LayerKind::Fill | LayerKind::Adjustment => {
+            masks.iter().filter_map(|m| mask_bounds(m, 1).and_then(|b| to_irect(b, 0, 0))).map(Some).reduce(|a, b| a?.intersect(b?)).flatten()
+        }
         LayerKind::Shape if !layer.has_pixels => {
             if mode == BoundsMode::Shape {
                 return shape_rect(layer);
@@ -419,11 +402,7 @@ pub fn layer_bounds(session: &StudioSession, tree: &Tree, id: u32, mode: BoundsM
 /// True when the layer and all groups between it and `top` are visible.
 fn shown_below(tree: &Tree, id: u32, top: u32) -> bool {
     tree.layer(id).is_some_and(|l| l.flags.visible)
-        && tree
-            .ancestors(id)
-            .iter()
-            .take_while(|&&a| a != top)
-            .all(|&a| tree.layer(a).is_some_and(|l| l.flags.visible))
+        && tree.ancestors(id).iter().take_while(|&&a| a != top).all(|&a| tree.layer(a).is_some_and(|l| l.flags.visible))
 }
 
 /// The box around the selected pixels: 50 % or more, the same rule as the selection outline.
@@ -516,15 +495,9 @@ mod tests {
 
     #[test]
     fn shape_bounds_agree_with_the_drawn_shape() {
-        for kind in [
-            ShapeKind::Rect,
-            ShapeKind::RoundedRect,
-            ShapeKind::Ellipse,
-            ShapeKind::Triangle,
-            ShapeKind::Polygon,
-            ShapeKind::Star,
-            ShapeKind::Line,
-        ] {
+        for kind in
+            [ShapeKind::Rect, ShapeKind::RoundedRect, ShapeKind::Ellipse, ShapeKind::Triangle, ShapeKind::Polygon, ShapeKind::Star, ShapeKind::Line]
+        {
             let mut s = session(120, 90);
             s.add_shape_layer(kind, 31, 22, 41, 33, 6);
             let id = s.doc.layers.last().unwrap().id;
@@ -533,11 +506,7 @@ mod tests {
             let b = drawn.opaque_bounds();
             let expected = IRect::new(b.x as i32, b.y as i32, b.w, b.h);
             assert_eq!(layer_bounds(&s, &Tree::new(&s.doc), id, BoundsMode::Pixels), Some(expected), "{kind:?}");
-            assert_eq!(
-                layer_bounds(&s, &Tree::new(&s.doc), id, BoundsMode::Shape),
-                Some(IRect::new(31, 22, 41, 33)),
-                "{kind:?}"
-            );
+            assert_eq!(layer_bounds(&s, &Tree::new(&s.doc), id, BoundsMode::Shape), Some(IRect::new(31, 22, 41, 33)), "{kind:?}");
         }
     }
 

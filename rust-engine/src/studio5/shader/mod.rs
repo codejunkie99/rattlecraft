@@ -108,23 +108,25 @@ impl Area for Module {
             "plugin.info" | "plugin.disable" | "plugin.remove" => &const { [ID] },
             "plugin.install" => &const { [ParamSpec::file("path", "Package", &["rcplugin"], false), REPLACE] },
             "plugin.export" => &const { [ID, ParamSpec::file("path", "Package", &["rcplugin"], true)] },
-            "plugin.pack" => &const {
-                [
-                    ID,
-                    NAME,
-                    ParamSpec::text("version", "Version", "1.0.0"),
-                    KIND,
-                    CODE,
-                    ParamSpec::text("author", "Author", ""),
-                    ParamSpec::text("description", "Description", ""),
-                    ParamSpec::text("license", "License", ""),
-                    ParamSpec::file("path", "Package", &["rcplugin"], true),
-                ]
-            },
+            "plugin.pack" => {
+                &const {
+                    [
+                        ID,
+                        NAME,
+                        ParamSpec::text("version", "Version", "1.0.0"),
+                        KIND,
+                        CODE,
+                        ParamSpec::text("author", "Author", ""),
+                        ParamSpec::text("description", "Description", ""),
+                        ParamSpec::text("license", "License", ""),
+                        ParamSpec::file("path", "Package", &["rcplugin"], true),
+                    ]
+                }
+            }
             "plugin.enable" => &const { [ID, ParamSpec::bool("allowProcess", "Allow this plug-in to start its program", false)] },
-            "plugin.run" => &const {
-                [ID, PARAMS, TIME, SEED, TEXTURES, TIME_LIMIT, ParamSpec::file("path", "File of an export script", &["*"], true)]
-            },
+            "plugin.run" => {
+                &const { [ID, PARAMS, TIME, SEED, TEXTURES, TIME_LIMIT, ParamSpec::file("path", "File of an export script", &["*"], true)] }
+            }
             _ => &[],
         }
     }
@@ -143,9 +145,7 @@ impl Area for Module {
                 session.shader_code = code;
                 Ok(result)
             }
-            "shader.check" => {
-                Ok(check_json(&compile(&code(session, &p)?)))
-            }
+            "shader.check" => Ok(check_json(&compile(&code(session, &p)?))),
             _ if id.starts_with("shader.presets.") => presets::dispatch(session, id, &p),
             _ if id.starts_with("plugin.") => plugins::dispatch(session, id, &p),
             _ => Err(format!("Unknown command: {id}")),

@@ -64,7 +64,11 @@ impl System {
                         continue;
                     }
                     let (weight, diff) = edge(i, j);
-                    if beside { self.right[i] = weight } else { self.down[i] = weight }
+                    if beside {
+                        self.right[i] = weight
+                    } else {
+                        self.down[i] = weight
+                    }
                     for c in 0..4 {
                         self.rhs[i][c] += weight * diff[c];
                         self.rhs[j][c] -= weight * diff[c];
@@ -120,12 +124,24 @@ impl System {
             fine.multiply(&p, &mut ap);
             let pap = fine.dot(&p, &ap);
             let alpha: [f32; 4] = std::array::from_fn(|c| if pap[c] > 0.0 && rz[c] > 0.0 { (rz[c] / pap[c]) as f32 } else { 0.0 });
-            fine.zip(x, &p, |x, p| for c in 0..4 { x[c] += alpha[c] * p[c] });
-            fine.zip(&mut r, &ap, |r, a| for c in 0..4 { r[c] -= alpha[c] * a[c] });
+            fine.zip(x, &p, |x, p| {
+                for c in 0..4 {
+                    x[c] += alpha[c] * p[c]
+                }
+            });
+            fine.zip(&mut r, &ap, |r, a| {
+                for c in 0..4 {
+                    r[c] -= alpha[c] * a[c]
+                }
+            });
             mg.apply(0, &r, &mut z, &mut work);
             let next = fine.dot(&r, &z);
             let beta: [f32; 4] = std::array::from_fn(|c| if rz[c] > 0.0 { (next[c] / rz[c]).max(0.0) as f32 } else { 0.0 });
-            fine.zip(&mut p, &z, |p, z| for c in 0..4 { p[c] = z[c] + beta[c] * p[c] });
+            fine.zip(&mut p, &z, |p, z| {
+                for c in 0..4 {
+                    p[c] = z[c] + beta[c] * p[c]
+                }
+            });
             rz = next;
             error = largest(&z);
             steps += 1;
@@ -399,7 +415,11 @@ impl Multigrid {
             let mut second = vec![ZERO; cx.len()];
             c.residual(&cx, &cb, &mut cr);
             self.apply(k + 1, &cr, &mut second, rest);
-            c.zip(&mut cx, &second, |a, b| for ch in 0..4 { a[ch] += b[ch] });
+            c.zip(&mut cx, &second, |a, b| {
+                for ch in 0..4 {
+                    a[ch] += b[ch]
+                }
+            });
             rest[0].first = cr;
         }
         l.rows(x, |y, row| {

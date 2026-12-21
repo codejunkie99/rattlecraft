@@ -338,10 +338,7 @@ impl LayoutTable {
         let mut language = |l: Data| -> Option<Language> {
             let count = l.u16(4)? as usize;
             budget = budget.checked_sub(count + 1)?;
-            Some(Language {
-                required: l.u16(2).filter(|&r| r != 0xFFFF),
-                features: (0..count).map_while(|i| l.u16(6 + i * 2)).collect(),
-            })
+            Some(Language { required: l.u16(2).filter(|&r| r != 0xFFFF), features: (0..count).map_while(|i| l.u16(6 + i * 2)).collect() })
         };
         let mut scripts = Vec::new();
         if let Some(list) = t.table16(4) {
@@ -362,14 +359,7 @@ impl LayoutTable {
         let features = t.table16(6).map_or(Vec::new(), |list| (0..list.u16(0).unwrap_or(0) as usize).map_while(|i| list.tag(2 + i * 6)).collect());
         let lookup_list = t.u16(8)? as usize;
         let count = if lookup_list == 0 { 0 } else { t.u16(lookup_list).unwrap_or(0) as usize };
-        Some(Self {
-            bytes: bytes.to_vec(),
-            positions,
-            scripts,
-            features,
-            lookup_list,
-            lookups: (0..count).map(|_| OnceLock::new()).collect(),
-        })
+        Some(Self { bytes: bytes.to_vec(), positions, scripts, features, lookup_list, lookups: (0..count).map(|_| OnceLock::new()).collect() })
     }
 
     fn data(&self) -> Data<'_> {
@@ -691,7 +681,13 @@ fn steps(t: &LayoutTable, key: &PlanKey, features: &[Feature], found: &mut Vec<T
     let replaced = t.feature_variations(&key.coords);
     let mut out: Vec<Step> = Vec::new();
     if let Some(index) = language.and_then(|l| l.required) {
-        out.extend(t.feature_lookups(index, replaced).into_iter().map(|lookup| Step { lookup, mask: mask::ALL, value: 1, manual_joiner: false, stage: 0 }));
+        out.extend(t.feature_lookups(index, replaced).into_iter().map(|lookup| Step {
+            lookup,
+            mask: mask::ALL,
+            value: 1,
+            manual_joiner: false,
+            stage: 0,
+        }));
     }
     for f in features {
         let mut indices: Vec<u16> =

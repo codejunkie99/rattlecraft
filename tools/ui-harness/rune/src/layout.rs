@@ -123,10 +123,7 @@ impl Tree {
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
         (0..self.items.len()).rev().find(|&i| {
             let item = &self.items[i];
-            item.is_target()
-                && item.rect.contains(x, y)
-                && !self.is_inert(i)
-                && self.clip_of(i).is_none_or(|c| c.contains(x, y))
+            item.is_target() && item.rect.contains(x, y) && !self.is_inert(i) && self.clip_of(i).is_none_or(|c| c.contains(x, y))
         })
     }
 }
@@ -278,9 +275,7 @@ impl Engine<'_> {
             entries.push(Entry { index: child, margin, size, known, grow });
         }
 
-        let outer = |e: &Entry, axis: usize| {
-            e.size[axis] + if axis == 0 { e.margin[1] + e.margin[3] } else { e.margin[0] + e.margin[2] }
-        };
+        let outer = |e: &Entry, axis: usize| e.size[axis] + if axis == 0 { e.margin[1] + e.margin[3] } else { e.margin[0] + e.margin[2] };
 
         // Lines of entries.
         let mut lines: Vec<std::ops::Range<usize>> = Vec::new();
@@ -307,10 +302,7 @@ impl Engine<'_> {
             let Some(total) = definite[main] else { continue };
             let factors: f32 = entries[line.clone()].iter().map(|e| e.grow).sum();
             if factors > 0.0 {
-                let fixed: f32 = entries[line.clone()]
-                    .iter()
-                    .map(|e| outer(e, main) - if e.grow > 0.0 { e.size[main] } else { 0.0 })
-                    .sum();
+                let fixed: f32 = entries[line.clone()].iter().map(|e| outer(e, main) - if e.grow > 0.0 { e.size[main] } else { 0.0 }).sum();
                 let free = (total - fixed - gap * (line.len() - 1) as f32).max(0.0);
                 for e in &mut entries[line.clone()] {
                     if e.grow > 0.0 {
@@ -351,8 +343,7 @@ impl Engine<'_> {
             };
             at += start[main];
             for e in &mut entries[line.clone()] {
-                let (before, after) =
-                    if cross == 0 { (e.margin[3], e.margin[1]) } else { (e.margin[0], e.margin[2]) };
+                let (before, after) = if cross == 0 { (e.margin[3], e.margin[1]) } else { (e.margin[0], e.margin[2]) };
                 let stretches = align == Align::Stretch && matches!(self.items[e.index].kind, Kind::Box);
                 let auto = if cross == 0 { self.items[e.index].style.width } else { self.items[e.index].style.height } == Len::Auto;
                 if stretches && auto && e.known[cross].is_none() {
@@ -437,7 +428,12 @@ mod tests {
 
     #[test]
     fn a_row_has_gaps_padding_and_centered_children() {
-        let t = lay(row().w(200.0).h(40.0).px(10.0).gap(6.0).items_center()
+        let t = lay(row()
+            .w(200.0)
+            .h(40.0)
+            .px(10.0)
+            .gap(6.0)
+            .items_center()
             .child(el().key("a").size(20.0, 10.0))
             .child(el().key("b").size(30.0, 20.0).mr(4.0))
             .child(el().key("c").size(5.0, 40.0)));
@@ -448,10 +444,7 @@ mod tests {
 
     #[test]
     fn growing_children_share_the_free_space() {
-        let t = lay(col().w(100.0).h(200.0).gap(10.0)
-            .child(el().key("a").h(20.0))
-            .child(el().key("b").grow(1.0))
-            .child(el().key("c").grow(3.0)));
+        let t = lay(col().w(100.0).h(200.0).gap(10.0).child(el().key("a").h(20.0)).child(el().key("b").grow(1.0)).child(el().key("c").grow(3.0)));
         assert_eq!(rect(&t, "a"), [0.0, 0.0, 100.0, 20.0]);
         assert_eq!(rect(&t, "b"), [0.0, 30.0, 100.0, 40.0]);
         assert_eq!(rect(&t, "c"), [0.0, 80.0, 100.0, 120.0]);
@@ -492,9 +485,8 @@ mod tests {
 
     #[test]
     fn absolute_children_do_not_change_the_flow_and_use_the_complete_parent() {
-        let t = lay(el().w(80.0).h(50.0).padding(10.0)
-            .child(el().key("over").w_full().h_full().absolute(3.0, 4.0))
-            .child(el().key("in").size(5.0, 5.0)));
+        let t =
+            lay(el().w(80.0).h(50.0).padding(10.0).child(el().key("over").w_full().h_full().absolute(3.0, 4.0)).child(el().key("in").size(5.0, 5.0)));
         assert_eq!(rect(&t, "over"), [3.0, 4.0, 80.0, 50.0]);
         assert_eq!(rect(&t, "in"), [10.0, 10.0, 5.0, 5.0]);
     }
@@ -508,7 +500,11 @@ mod tests {
     #[test]
     fn a_scroll_area_moves_its_content_and_keeps_the_offset_in_the_range() {
         let build = || {
-            el().key("area").w(50.0).h(100.0).padding(5.0).scroll(ScrollSpec { stick_bottom: false })
+            el().key("area")
+                .w(50.0)
+                .h(100.0)
+                .padding(5.0)
+                .scroll(ScrollSpec { stick_bottom: false })
                 .child(el().key("content").w_full().h(300.0).child(el().key("item").size(10.0, 10.0)))
         };
         let mut offsets = HashMap::from([("area".to_string(), 1000.0)]);
@@ -535,7 +531,11 @@ mod tests {
 
     #[test]
     fn hits_respect_clips_inert_elements_and_the_paint_order() {
-        let t = lay(el().w_full().h_full().key("root").hit()
+        let t = lay(el()
+            .w_full()
+            .h_full()
+            .key("root")
+            .hit()
             .child(el().key("low").absolute(0.0, 0.0).size(100.0, 100.0).hit())
             .child(el().key("cover").absolute(0.0, 0.0).size(100.0, 100.0).inert().child(el().size(100.0, 100.0).hit()))
             .child(el().absolute(200.0, 0.0).size(20.0, 20.0).clip_rounded(0.0).child(el().key("cut").size(80.0, 20.0).hit())));

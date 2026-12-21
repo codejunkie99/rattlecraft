@@ -33,7 +33,11 @@ pub fn default_action_sets() -> Vec<NamedAction> {
             name: "Warm Sunset Grade".into(),
             steps: vec![
                 RecordedAction { id: "image.autoTone".into(), params: json!({}), enabled: true },
-                RecordedAction { id: "image.adjustments.vibrance".into(), params: json!({"vibrance": 28, "saturation": 10, "direct": true}), enabled: true },
+                RecordedAction {
+                    id: "image.adjustments.vibrance".into(),
+                    params: json!({"vibrance": 28, "saturation": 10, "direct": true}),
+                    enabled: true,
+                },
                 RecordedAction { id: "filter.lens.vignette".into(), params: json!({"strength": 38}), enabled: true },
             ],
         },
@@ -81,10 +85,7 @@ impl StudioSession {
 
     pub fn duplicate_active_action(&mut self) {
         if let Some(a) = self.action_sets.get(self.active_action_idx).cloned() {
-            self.action_sets.push(NamedAction {
-                name: format!("{} Copy", a.name),
-                steps: a.steps,
-            });
+            self.action_sets.push(NamedAction { name: format!("{} Copy", a.name), steps: a.steps });
             self.active_action_idx = self.action_sets.len().saturating_sub(1);
             self.action_step_cursor = 0;
         }

@@ -78,7 +78,8 @@ impl State {
     fn find(&self, id: &str, task: Option<Task>) -> Result<Arc<Model>, String> {
         let fits = |m: &&Arc<Model>| task.is_none_or(|t| m.task == t);
         if !id.is_empty() {
-            let m = self.all().find(|m| m.id == id).ok_or_else(|| format!("No model has the id \"{id}\". Use neural.listModels to see all models"))?;
+            let m =
+                self.all().find(|m| m.id == id).ok_or_else(|| format!("No model has the id \"{id}\". Use neural.listModels to see all models"))?;
             return match task.filter(|t| *t != m.task) {
                 Some(t) => Err(format!("The model \"{id}\" is for the task {}, but this command needs {}", m.task.name(), t.name())),
                 None => Ok(m.clone()),
@@ -245,7 +246,9 @@ fn denoise(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let measured = active_noise(session, given)?;
     let noise = (measured * strength).min(MAX_NOISE);
     if noise < NO_NOISE {
-        return Ok(json!({"ok": true, "model": model.id, "noise": measured, "changedPixels": 0, "message": "The noise level is too low for a change"}));
+        return Ok(
+            json!({"ok": true, "model": model.id, "noise": measured, "changedPixels": 0, "message": "The noise level is too low for a change"}),
+        );
     }
     let mut out = filter(session, "Neural Denoise", &model, noise, 1.0, detail)?;
     out["noise"] = json!(measured);

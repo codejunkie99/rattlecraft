@@ -198,7 +198,14 @@ fn trak(id: u32, t: &Track, movie_scale: u32, large: bool) -> (Vec<u8>, u32) {
 }
 
 /// A QuickTime file with JPEG or PNG frames. Each frame has its own duration.
-pub fn mov(frames: &[Vec<u8>], (w, h): (u32, u32), delays: &[Ticks], rate: Option<FrameRate>, is_png: bool, sound: Option<&Pcm>) -> Result<Vec<u8>, String> {
+pub fn mov(
+    frames: &[Vec<u8>],
+    (w, h): (u32, u32),
+    delays: &[Ticks],
+    rate: Option<FrameRate>,
+    is_png: bool,
+    sound: Option<&Pcm>,
+) -> Result<Vec<u8>, String> {
     // A fixed rate is exact in its own time scale.
     let (scale, durations): (u32, Vec<u32>) = match rate {
         Some(r) => (r.num(), vec![r.den(); frames.len()]),

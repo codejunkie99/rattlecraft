@@ -209,7 +209,10 @@ fn pdf(image: &Surface, size: (f64, f64), annotations: &[String]) -> Result<Vec<
     let (w, h) = (plain(w, 4), plain(h, 4));
     let content = format!("q {w} 0 0 {h} 0 0 cm /Im0 Do Q");
     let picture = |space: &str, extra: &str, length: usize| {
-        format!("<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{space} /BitsPerComponent 8 /Filter /FlateDecode{extra} /Length {length} >>", image.w, image.h)
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /{space} /BitsPerComponent 8 /Filter /FlateDecode{extra} /Length {length} >>",
+            image.w, image.h
+        )
     };
     let rgb = deflate(&rgb)?;
     let mask = if transparent { " /SMask 6 0 R" } else { "" };
@@ -289,8 +292,12 @@ mod tests {
         let dir = folder("lossless");
         for format in ["png", "webp"] {
             let r = run_ok(&mut s, "file.export.artboards", json!({"dir": dir.to_string_lossy(), "format": format, "scales": "1, 2x"}));
-            let names: Vec<String> = r["files"].as_array().unwrap().iter()
-                .map(|f| Path::new(f["path"].as_str().unwrap()).file_name().unwrap().to_string_lossy().to_string()).collect();
+            let names: Vec<String> = r["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| Path::new(f["path"].as_str().unwrap()).file_name().unwrap().to_string_lossy().to_string())
+                .collect();
             let e = format;
             assert_eq!(names, [format!("Home_Größe.{e}"), format!("Home_Größe@2x.{e}"), format!("home_größe 2.{e}"), format!("home_größe@2x 2.{e}")]);
             for (i, f) in r["files"].as_array().unwrap().iter().enumerate() {
@@ -308,7 +315,11 @@ mod tests {
     fn jpeg_uses_the_matte_and_pdf_has_one_page() {
         let (mut s, ids) = sample();
         let dir = folder("jpeg-pdf");
-        let r = run_ok(&mut s, "file.export.artboards", json!({"dir": dir.to_string_lossy(), "format": "jpg", "ids": [ids[1]], "matte": [200, 10, 10], "pattern": "{index}-{width}x{height}"}));
+        let r = run_ok(
+            &mut s,
+            "file.export.artboards",
+            json!({"dir": dir.to_string_lossy(), "format": "jpg", "ids": [ids[1]], "matte": [200, 10, 10], "pattern": "{index}-{width}x{height}"}),
+        );
         let path = r["files"][0]["path"].as_str().unwrap().to_string();
         assert!(path.ends_with("2-40x60.jpg"), "{path}");
         let px = image::load_from_memory(&std::fs::read(path).unwrap()).unwrap().to_rgb8().get_pixel(2, 55).0;
@@ -334,7 +345,16 @@ mod tests {
 
     #[test]
     fn names_are_safe_and_wrong_values_give_errors() {
-        for (name, safe) in [("a/b\\c", "a_b_c"), ("..", "artboard"), ("", "artboard"), ("../../x", "_.._x"), ("con", "_con"), ("COM1.x", "_COM1.x"), ("a\u{0}\n", "a__"), ("日本", "日本")] {
+        for (name, safe) in [
+            ("a/b\\c", "a_b_c"),
+            ("..", "artboard"),
+            ("", "artboard"),
+            ("../../x", "_.._x"),
+            ("con", "_con"),
+            ("COM1.x", "_COM1.x"),
+            ("a\u{0}\n", "a__"),
+            ("日本", "日本"),
+        ] {
             assert_eq!(safe_name(name), safe);
         }
         assert_eq!(safe_name(&"ü".repeat(500)).chars().count(), 120);

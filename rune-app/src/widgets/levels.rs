@@ -69,7 +69,15 @@ fn strip(w: usize) -> Pixels {
     Pixels::from_rgba(w as u32, 1, px)
 }
 
-pub fn view(ui: &Ui, key: &str, l: LevelsChannel, counts: Option<&[u64]>, tint: Color, w: f32, set: impl Fn(&mut AppState, LevelsChannel, Edit) + Clone + 'static) -> El {
+pub fn view(
+    ui: &Ui,
+    key: &str,
+    l: LevelsChannel,
+    counts: Option<&[u64]>,
+    tint: Color,
+    w: f32,
+    set: impl Fn(&mut AppState, LevelsChannel, Edit) + Clone + 'static,
+) -> El {
     let t = ui.t;
     let h = handles(&l);
     let drag = |group: std::ops::Range<usize>, set: _| {
@@ -106,18 +114,24 @@ pub fn view(ui: &Ui, key: &str, l: LevelsChannel, counts: Option<&[u64]>, tint: 
         .on_drag(drag(0..3, Box::new(set.clone())))
         .child(el().absolute(0.0, 0.0).size(w, GRAPH_H).radius(size::R_FIELD).fill(t.control));
     if let Some(c) = counts {
-        graph = graph.child(el().absolute(PAD, 4.0).size(w - 2.0 * PAD, GRAPH_H - 4.0).child(histogram::view(c, w - 2.0 * PAD, GRAPH_H - 4.0, alpha(tint, 0.8))));
+        graph = graph.child(el().absolute(PAD, 4.0).size(w - 2.0 * PAD, GRAPH_H - 4.0).child(histogram::view(
+            c,
+            w - 2.0 * PAD,
+            GRAPH_H - 4.0,
+            alpha(tint, 0.8),
+        )));
     }
     for (v, fill) in [(h[0], rgb(0, 0, 0)), (h[1], rgb(128, 128, 128)), (h[2], rgb(255, 255, 255))] {
         graph = graph.child(handle(ui, position(v, w), GRAPH_H + 3.0, fill));
     }
-    let mut output = el()
-        .key(format!("{key}-output-strip"))
-        .role("slider")
-        .size(w, STRIP_H + 18.0)
-        .hit()
-        .on_drag(drag(3..5, Box::new(set.clone())))
-        .child(el().absolute(PAD, 0.0).size(w - 2.0 * PAD, STRIP_H).radius(3.0).clip_rounded(3.0).child(el().w_full().h_full().pixels_fit(&strip(128), SurfaceFit::Fill)));
+    let mut output =
+        el().key(format!("{key}-output-strip")).role("slider").size(w, STRIP_H + 18.0).hit().on_drag(drag(3..5, Box::new(set.clone()))).child(
+            el().absolute(PAD, 0.0)
+                .size(w - 2.0 * PAD, STRIP_H)
+                .radius(3.0)
+                .clip_rounded(3.0)
+                .child(el().w_full().h_full().pixels_fit(&strip(128), SurfaceFit::Fill)),
+        );
     for (v, fill) in [(h[3], rgb(0, 0, 0)), (h[4], rgb(255, 255, 255))] {
         output = output.child(handle(ui, position(v, w), STRIP_H + 2.0, fill));
     }

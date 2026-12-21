@@ -528,7 +528,9 @@ mod tests {
         let arrow = to_path(&Path::from_svg("M0 0 H100").unwrap(), &StrokeStyle { width: 4.0, arrow_end: 4.0, ..Default::default() }).unwrap();
         assert_eq!(arrow.bounds().unwrap().x1, 100.0);
         assert!(arrow.bounds().unwrap().h() > 15.0);
-        let wedge = to_path(&Path::from_svg("M0 0 H100").unwrap(), &StrokeStyle { width: 10.0, profile: vec![(0.0, 0.0), (1.0, 1.0)], ..Default::default() }).unwrap();
+        let wedge =
+            to_path(&Path::from_svg("M0 0 H100").unwrap(), &StrokeStyle { width: 10.0, profile: vec![(0.0, 0.0), (1.0, 1.0)], ..Default::default() })
+                .unwrap();
         assert!((area(&wedge) - 500.0).abs() < 1.0);
     }
 }

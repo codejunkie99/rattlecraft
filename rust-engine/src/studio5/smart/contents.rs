@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use super::geom::{Homography, Placement, PixelRect, Quad, affine_quad, check_quad, placement, quad_center, rect_quad};
+use super::geom::{Homography, PixelRect, Placement, Quad, affine_quad, check_quad, placement, quad_center, rect_quad};
 use super::nested::{self, Context, draws_pixels, layer_name, layer_rect, with_children};
 use super::render::{Plan, doc_rect};
 use super::resample::{Detail, Placed, SourceImage};
@@ -64,9 +64,8 @@ pub fn convert(session: &mut StudioSession, layers: &[u32]) -> Result<u32, Strin
     let canvas = if has_pixels && !has_fill {
         let all = parts.iter().filter(|l| draws_pixels(l)).fold(PixelRect::default(), |r, l| r.union(&layer_rect(l)));
         // Shadows and other effects draw outside the pixels of their layer.
-        let effects = parts.iter().any(|l| {
-            l.effects.has_any() || session.v5.compositor.styles.contains_key(&l.id) || session.ext_styles.contains_key(&l.id)
-        });
+        let effects =
+            parts.iter().any(|l| l.effects.has_any() || session.v5.compositor.styles.contains_key(&l.id) || session.ext_styles.contains_key(&l.id));
         let all = if effects { all.grow([300; 4]) } else { all };
         if all.w > MAX_DIM || all.h > MAX_DIM { doc } else { all }
     } else {
@@ -614,14 +613,7 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
 }
 
 /// Moves pixels of the content document to their place in the outer document.
-fn place_pixels(
-    s: Surface,
-    x: f64,
-    y: f64,
-    map: &Homography,
-    o: &SmartObject,
-    clip: Option<PixelRect>,
-) -> Result<super::resample::Raster, String> {
+fn place_pixels(s: Surface, x: f64, y: f64, map: &Homography, o: &SmartObject, clip: Option<PixelRect>) -> Result<super::resample::Raster, String> {
     let (w, h) = (s.w, s.h);
     let quad = map.map_quad(&rect_quad(x, y, w as f64, h as f64)).ok_or("A layer is too far outside the perspective")?;
     Placed::new(w, h, &quad, None)?.draw(&SourceImage::new(s), o.sampling, clip, Detail::Final)

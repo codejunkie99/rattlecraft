@@ -77,11 +77,7 @@ pub fn padded_shape(input: Shape, padding: Padding, mode: PadMode) -> Result<Sha
     }
     let grow = |size: usize, a: usize, b: usize| size.checked_add(a)?.checked_add(b);
     let too_large = || format!("The padding {padding:?} is too large");
-    let shape = Shape {
-        h: grow(input.h, top, bottom).ok_or_else(too_large)?,
-        w: grow(input.w, left, right).ok_or_else(too_large)?,
-        ..input
-    };
+    let shape = Shape { h: grow(input.h, top, bottom).ok_or_else(too_large)?, w: grow(input.w, left, right).ok_or_else(too_large)?, ..input };
     shape.count()?;
     Ok(shape)
 }

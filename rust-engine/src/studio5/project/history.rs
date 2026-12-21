@@ -116,15 +116,7 @@ impl History {
     /// Prepares the history for a new document. The settings, the running command and the
     /// revision continue.
     pub(super) fn for_new_document(self) -> Self {
-        Self {
-            head: None,
-            snapshots: Vec::new(),
-            toggled: false,
-            merging: false,
-            revision: self.revision + 1,
-            preview: None,
-            ..self
-        }
+        Self { head: None, snapshots: Vec::new(), toggled: false, merging: false, revision: self.revision + 1, preview: None, ..self }
     }
 
     pub(super) fn set_snapshots(&mut self, snapshots: Vec<NamedSnapshot>) {
@@ -193,10 +185,7 @@ impl StudioSession {
     pub(super) fn push_entry(&mut self, label: String, state: Arc<Snapshot>, merge: Option<String>) {
         self.history.toggled = false;
         self.history.revision += 1;
-        let continues = merge.is_some()
-            && self.history.merging
-            && self.future.is_empty()
-            && self.past.last().is_some_and(|e| e.merge == merge);
+        let continues = merge.is_some() && self.history.merging && self.future.is_empty() && self.past.last().is_some_and(|e| e.merge == merge);
         if continues {
             return;
         }
@@ -223,9 +212,7 @@ impl StudioSession {
             return;
         }
         let steps = self.past.len() + self.future.len();
-        while self.past.len() > self.history.max_steps
-            || (self.past.len() > 1 && self.history.meter.bytes() > self.history.memory_budget)
-        {
+        while self.past.len() > self.history.max_steps || (self.past.len() > 1 && self.history.meter.bytes() > self.history.memory_budget) {
             let oldest = self.past.remove(0);
             // State 1 becomes the first state, and its label is the label of this step.
             self.set_base_label(oldest.label);
@@ -249,10 +236,8 @@ impl StudioSession {
 
     pub(super) fn rebuild_history_labels(&mut self) {
         let base = self.history_labels.first().cloned().unwrap_or_else(|| "Document".into());
-        self.history_labels = std::iter::once(base)
-            .chain(self.past.iter().map(|e| e.label.clone()))
-            .chain(self.future.iter().rev().map(|e| e.label.clone()))
-            .collect();
+        self.history_labels =
+            std::iter::once(base).chain(self.past.iter().map(|e| e.label.clone())).chain(self.future.iter().rev().map(|e| e.label.clone())).collect();
     }
 
     pub fn can_undo(&self) -> bool {

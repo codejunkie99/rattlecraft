@@ -73,7 +73,9 @@ pub fn align_exposures(frames: &[&Frame], exposure: &[f64], reference: usize) ->
             let start = Mat3::translation(dx, dy);
             let (w, h) = (a.w as f64, a.h as f64);
             let near = |m: &Mat3| {
-                [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].iter().all(|p| m.map(p.0, p.1).is_some_and(|q| (q.0 - p.0).hypot(q.1 - p.1) < 0.15 * w.max(h)))
+                [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+                    .iter()
+                    .all(|p| m.map(p.0, p.1).is_some_and(|q| (q.0 - p.0).hypot(q.1 - p.1) < 0.15 * w.max(h)))
             };
             [Model::Homography, Model::Translation]
                 .into_iter()
@@ -408,7 +410,8 @@ fn exposures(q: &Params, images: &[Input]) -> Result<(Vec<f64>, &'static str), S
     order.sort_by(|&a, &b| mean[a].total_cmp(&mean[b]));
     let mut v = vec![1.0; images.len()];
     for k in order.windows(2) {
-        let r = exposure_ratio(&images[k[0]].frame, &images[k[1]].frame).ok_or("The command cannot find the exposures. Give `times` in seconds or `exposures` in stops")?;
+        let r = exposure_ratio(&images[k[0]].frame, &images[k[1]].frame)
+            .ok_or("The command cannot find the exposures. Give `times` in seconds or `exposures` in stops")?;
         v[k[1]] = v[k[0]] * r.max(1e-6);
     }
     Ok((v, "estimated"))

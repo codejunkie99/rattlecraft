@@ -16,8 +16,8 @@ use super::xml::escape_html;
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
-use crate::studio5::params::{ParamSpec, Params, Unit};
 use crate::studio_pro3::WebSlice;
+use crate::studio5::params::{ParamSpec, Params, Unit};
 
 const FORMATS: &[&str] = &["png-24", "png-8", "jpeg", "gif", "webp"];
 const DITHERS: &[&str] = &["diffusion", "pattern", "none"];
@@ -74,15 +74,44 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "file.export.saveForWeb" => settings!(PATH),
         "file.export.webPreview" => settings!(ParamSpec::int("variant", "Variant", Unit::None, 0, 3, 0)),
-        "file.export.webSlices" => settings!(ParamSpec::file("dir", "Folder", &[], true), ParamSpec::bool("html", "HTML page", true), ParamSpec::bool("autoSlices", "Include auto slices", true)),
-        "slices.add" => const {
-            &[X, Y, ParamSpec::int("w", "Width", Unit::Pixels, 1, 65_535, 100), ParamSpec::int("h", "Height", Unit::Pixels, 1, 65_535, 100), NAME, URL, TARGET, ALT]
-        },
-        "slices.set" => const {
-            &[INDEX, X, Y, ParamSpec::int("w", "Width", Unit::Pixels, 1, 65_535, 100), ParamSpec::int("h", "Height", Unit::Pixels, 1, 65_535, 100), NAME, URL, TARGET, ALT]
-        },
+        "file.export.webSlices" => settings!(
+            ParamSpec::file("dir", "Folder", &[], true),
+            ParamSpec::bool("html", "HTML page", true),
+            ParamSpec::bool("autoSlices", "Include auto slices", true)
+        ),
+        "slices.add" => {
+            const {
+                &[
+                    X,
+                    Y,
+                    ParamSpec::int("w", "Width", Unit::Pixels, 1, 65_535, 100),
+                    ParamSpec::int("h", "Height", Unit::Pixels, 1, 65_535, 100),
+                    NAME,
+                    URL,
+                    TARGET,
+                    ALT,
+                ]
+            }
+        }
+        "slices.set" => {
+            const {
+                &[
+                    INDEX,
+                    X,
+                    Y,
+                    ParamSpec::int("w", "Width", Unit::Pixels, 1, 65_535, 100),
+                    ParamSpec::int("h", "Height", Unit::Pixels, 1, 65_535, 100),
+                    NAME,
+                    URL,
+                    TARGET,
+                    ALT,
+                ]
+            }
+        }
         "slices.fromLayer" => const { &[NAME, URL, TARGET, ALT] },
-        "slices.divide" => const { &[ParamSpec::int("columns", "Columns", Unit::None, 1, 30, 2), ParamSpec::int("rows", "Rows", Unit::None, 1, 30, 2)] },
+        "slices.divide" => {
+            const { &[ParamSpec::int("columns", "Columns", Unit::None, 1, 30, 2), ParamSpec::int("rows", "Rows", Unit::None, 1, 30, 2)] }
+        }
         "slices.delete" => const { &[ParamSpec::int("index", "Slice (-1 = all)", Unit::None, -1, 1_000, -1)] },
         _ => &[],
     }
@@ -259,7 +288,9 @@ fn png8(w: u32, h: u32, palette: &[[u8; 4]], rgb: &[[u8; 3]], index: &[u8]) -> R
     let per = 8 / depth as usize;
     let rows: Vec<u8> = index
         .chunks_exact(w as usize)
-        .flat_map(|row| row.chunks(per).map(|c| c.iter().enumerate().fold(0u8, |b, (i, v)| b | v << (8 - depth as usize * (i + 1)))).collect::<Vec<u8>>())
+        .flat_map(|row| {
+            row.chunks(per).map(|c| c.iter().enumerate().fold(0u8, |b, (i, v)| b | v << (8 - depth as usize * (i + 1)))).collect::<Vec<u8>>()
+        })
         .collect();
     let used = palette.iter().rposition(|c| c[3] < 255).map_or(0, |i| i + 1);
     let transparency: Vec<u8> = palette[..used].iter().map(|c| c[3]).collect();
@@ -428,7 +459,8 @@ pub fn file_name(name: &str, used: &mut HashSet<String>) -> String {
     let mut base: String = name.trim().chars().take(80).map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
     let upper = base.to_ascii_uppercase();
     // Windows keeps these names for devices.
-    let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")));
+    let device =
+        matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")));
     if base.is_empty() || device {
         base = format!("slice_{base}");
     }
@@ -634,7 +666,14 @@ fn edit_slices(session: &mut StudioSession, id: &str, p: &Params) -> Result<Valu
                 .flat_map(|r| (0..cols).map(move |c| (r, c)))
                 .map(|(r, c)| {
                     let (x, y) = (at(c, cols, w), at(r, rows, h));
-                    Slice { name: format!("slice_{}_{}", r + 1, c + 1), x, y, w: at(c + 1, cols, w) - x, h: at(r + 1, rows, h) - y, ..Slice::default() }
+                    Slice {
+                        name: format!("slice_{}_{}", r + 1, c + 1),
+                        x,
+                        y,
+                        w: at(c + 1, cols, w) - x,
+                        h: at(r + 1, rows, h) - y,
+                        ..Slice::default()
+                    }
                 })
                 .collect();
         }
@@ -757,10 +796,18 @@ mod tests {
         let out = s.dispatch("file.export.webSlices", &json!({"dir": dir.display().to_string(), "format": "png-8"})).unwrap();
         assert_eq!(out["count"].as_u64(), Some(5));
         let page = std::fs::read_to_string(dir.join("index.html")).unwrap();
-        assert!(page.contains("alt=\"&lt;b&gt;&#39;x&#39;&lt;/b&gt;\"") && page.contains("?a=1&amp;b=&quot;2&quot;") && !page.contains("<b>"), "{page}");
-        assert!(page.contains("<title>A &lt;page&gt; &amp; &quot;more&quot;</title>") || page.contains("<title>A &lt;page&gt; &amp; \"more\"</title>"));
+        assert!(
+            page.contains("alt=\"&lt;b&gt;&#39;x&#39;&lt;/b&gt;\"") && page.contains("?a=1&amp;b=&quot;2&quot;") && !page.contains("<b>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<title>A &lt;page&gt; &amp; &quot;more&quot;</title>") || page.contains("<title>A &lt;page&gt; &amp; \"more\"</title>")
+        );
         for f in out["files"].as_array().unwrap() {
-            assert!(std::path::Path::new(f.as_str().unwrap()).starts_with(std::fs::canonicalize(&dir).unwrap()) || f.as_str().unwrap().starts_with(dir.to_str().unwrap()));
+            assert!(
+                std::path::Path::new(f.as_str().unwrap()).starts_with(std::fs::canonicalize(&dir).unwrap())
+                    || f.as_str().unwrap().starts_with(dir.to_str().unwrap())
+            );
         }
         assert_eq!(s.dispatch("file.export.webSlices", &json!({})).unwrap()["ui_action"], "webSlices");
         for bad in [json!({"x": 500, "y": 0}), json!({"w": 0})] {

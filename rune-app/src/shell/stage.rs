@@ -139,20 +139,16 @@ fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
     let t = ui.t;
     let label = "Drop to place in this document";
     let width = measure::width(label, 12.0, 500.0) + 28.0;
-    el().key("drop-hint")
-        .absolute(0.0, 0.0)
-        .size(w, h)
-        .border(2.0, t.accent)
-        .inert()
-        .child(
-            row().absolute((w - width) * 0.5, h - 56.0)
-                .size(width, 32.0)
-                .radius(16.0)
-                .fill(t.accent)
-                .items_center()
-                .child(el().w(14.0))
-                .child(text(label).font(TY_MED).color(t.on_accent)),
-        )
+    el().key("drop-hint").absolute(0.0, 0.0).size(w, h).border(2.0, t.accent).inert().child(
+        row()
+            .absolute((w - width) * 0.5, h - 56.0)
+            .size(width, 32.0)
+            .radius(16.0)
+            .fill(t.accent)
+            .items_center()
+            .child(el().w(14.0))
+            .child(text(label).font(TY_MED).color(t.on_accent)),
+    )
 }
 
 fn on_wheel(st: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx) -> bool {
@@ -241,7 +237,13 @@ fn grid(mut shape: Shape, xf: &ViewXform, part: [i32; 4], step: i32, color: rune
 fn compare_handle(ui: &Ui, w: f32, h: f32, split: f32) -> El {
     let x = (w * split).round();
     let label = |name: &str, at: f32| {
-        el().absolute(at, 10.0).h(20.0).px(6.0).radius(4.0).items_center().fill(rgba(0, 0, 0, 0.6)).child(text(name.to_string()).font(TY_SMALL).color(rgb(255, 255, 255)))
+        el().absolute(at, 10.0)
+            .h(20.0)
+            .px(6.0)
+            .radius(4.0)
+            .items_center()
+            .fill(rgba(0, 0, 0, 0.6))
+            .child(text(name.to_string()).font(TY_SMALL).color(rgb(255, 255, 255)))
     };
     el().absolute(0.0, 0.0)
         .size(w, h)

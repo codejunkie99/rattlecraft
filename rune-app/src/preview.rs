@@ -61,20 +61,26 @@ impl AppState {
             self.touch();
             let Ok(copy) = jobs::copy(self.session()) else { return false };
             self.quick.asked = Some(step);
-            jobs::start_with(self, "Prepare the preview", move |_| SmallCopy::new(copy, step), move |st, made| {
-                if st.quick.asked == Some(step) {
-                    st.quick.asked = None;
-                    st.quick.failed = made.is_err();
-                    st.quick.small = made.ok().map(|c| (step, c));
-                }
-            });
+            jobs::start_with(
+                self,
+                "Prepare the preview",
+                move |_| SmallCopy::new(copy, step),
+                move |st, made| {
+                    if st.quick.asked == Some(step) {
+                        st.quick.asked = None;
+                        st.quick.failed = made.is_err();
+                        st.quick.small = made.ok().map(|c| (step, c));
+                    }
+                },
+            );
         }
         self.quick.token += 1;
         self.quick.waits = Some((Instant::now(), id.to_string(), params.clone()));
         if let Some((step, mut small)) = self.quick.small.take() {
             let size = self.doc_size();
             let shown = self.xform().visible(self.stage_size(), size).map(|p| p.map(|v| v.max(0) as u32));
-            let picture = shown.map(|[x0, y0, x1, y1]| small.picture(self.session(), id, params, geom::Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
+            let picture =
+                shown.map(|[x0, y0, x1, y1]| small.picture(self.session(), id, params, geom::Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
             self.quick.small = Some((step, small));
             match picture {
                 Some(Ok((s, at))) => {
@@ -108,9 +114,8 @@ impl AppState {
         (copy.channel_vis, copy.solo_channel, copy.gamut_warning) = (s.channel_vis, s.solo_channel, s.gamut_warning);
         // The error of the command is a part of the result. A job that ends with an error after Cancel would not call the
         // function below, and `busy` would stay.
-        let work = move |_: &jobs::Progress| -> Result<Result<Surface, String>, String> {
-            Ok(copy.dispatch(&id, &params).map(|_| copy.composite_rgba()))
-        };
+        let work =
+            move |_: &jobs::Progress| -> Result<Result<Surface, String>, String> { Ok(copy.dispatch(&id, &params).map(|_| copy.composite_rgba())) };
         jobs::start_with(self, "Preview", work, move |st, result| {
             st.quick.busy = false;
             // The person changed the value again, or closed the window.

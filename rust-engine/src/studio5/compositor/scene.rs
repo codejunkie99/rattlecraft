@@ -82,10 +82,7 @@ impl Adjuster {
             let bit = |k: usize| corner >> k & 1;
             let w: f32 = (0..3).map(|k| if bit(k) == 1 { f[k] } else { 1.0 - f[k] }).product();
             if w > 0.0 {
-                let p = eval_adjustment_pixel(
-                    Rgba8::new((i[0] + bit(0)) as u8, (i[1] + bit(1)) as u8, (i[2] + bit(2)) as u8, 255),
-                    self.params,
-                );
+                let p = eval_adjustment_pixel(Rgba8::new((i[0] + bit(0)) as u8, (i[1] + bit(1)) as u8, (i[2] + bit(2)) as u8, 255), self.params);
                 for (o, v) in out.iter_mut().zip([p.r, p.g, p.b]) {
                     *o += v as f32 / 255.0 * w;
                 }
@@ -166,7 +163,10 @@ pub enum Content<'a> {
     /// A fill for the complete document.
     Fill(Paint),
     Adjust(Adjuster),
-    Group { children: Vec<Node<'a>>, pass: bool },
+    Group {
+        children: Vec<Node<'a>>,
+        pass: bool,
+    },
 }
 
 pub struct Node<'a> {
@@ -235,13 +235,8 @@ struct Builder<'a> {
 /// The parent of each layer as an index. A missing parent, a parent that is not a group, a
 /// cycle and a tree that is too deep give the root.
 pub fn parents(doc: &Document) -> Vec<Option<usize>> {
-    let groups: HashMap<u32, usize> =
-        doc.layers.iter().enumerate().filter(|(_, l)| l.kind == LayerKind::Group).map(|(i, l)| (l.id, i)).collect();
-    let direct: Vec<Option<usize>> = doc
-        .layers
-        .iter()
-        .map(|l| if l.parent_id == 0 { None } else { groups.get(&l.parent_id).copied() })
-        .collect();
+    let groups: HashMap<u32, usize> = doc.layers.iter().enumerate().filter(|(_, l)| l.kind == LayerKind::Group).map(|(i, l)| (l.id, i)).collect();
+    let direct: Vec<Option<usize>> = doc.layers.iter().map(|l| if l.parent_id == 0 { None } else { groups.get(&l.parent_id).copied() }).collect();
     (0..direct.len())
         .map(|i| {
             let mut at = direct[i];
@@ -428,8 +423,7 @@ impl<'a> Builder<'a> {
             }
         };
         let mo = state.masks.get(&l.id).copied().unwrap_or_default();
-        let mask = (l.has_mask && l.flags.mask_enabled)
-            .then(|| self.mask(&l.mask.data, l.mask.w, l.mask.h, mo.density, mo.feather, wide));
+        let mask = (l.has_mask && l.flags.mask_enabled).then(|| self.mask(&l.mask.data, l.mask.w, l.mask.h, mo.density, mo.feather, wide));
         let vector_mask = session
             .vector_masks
             .get(&l.id)

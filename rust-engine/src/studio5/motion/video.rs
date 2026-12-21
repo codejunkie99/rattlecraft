@@ -237,7 +237,16 @@ pub fn to_frames(state: &mut State, session: &StudioSession) -> Result<usize, St
             .zip(&ids)
             .map(|(view, id)| {
                 let style = view.style.clone().unwrap_or_else(|| rest[id].style.clone());
-                (*id, LayerState { visible: view.visible, x: view.matrix.e.round() as i32, y: view.matrix.f.round() as i32, opacity: view.opacity, style })
+                (
+                    *id,
+                    LayerState {
+                        visible: view.visible,
+                        x: view.matrix.e.round() as i32,
+                        y: view.matrix.f.round() as i32,
+                        opacity: view.opacity,
+                        style,
+                    },
+                )
             })
             .collect();
         let full = frames.len() >= MAX_FRAMES;

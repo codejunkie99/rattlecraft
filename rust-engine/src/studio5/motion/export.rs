@@ -354,7 +354,9 @@ pub fn sequence(session: &mut StudioSession, state: &State, p: Params) -> Result
         }
         Ok(())
     })?;
-    Ok(json!({"files": plan.frames.len(), "first": first.display().to_string(), "last": last.display().to_string(), "bytes": bytes, "width": plan.size.0, "height": plan.size.1}))
+    Ok(
+        json!({"files": plan.frames.len(), "first": first.display().to_string(), "last": last.display().to_string(), "bytes": bytes, "width": plan.size.0, "height": plan.size.1}),
+    )
 }
 
 pub fn sprite_sheet(session: &mut StudioSession, state: &State, p: Params) -> Result<Value, String> {
@@ -393,7 +395,9 @@ pub fn sprite_sheet(session: &mut StudioSession, state: &State, p: Params) -> Re
     let written = session.io.write(&path, &png::encode(&sheet, 6))?;
     let text = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
     let list = session.io.write(path.with_extension("json"), &text)?;
-    Ok(json!({"path": written.display().to_string(), "data": list.display().to_string(), "frames": n, "columns": columns, "rows": rows, "width": sw, "height": sh}))
+    Ok(
+        json!({"path": written.display().to_string(), "data": list.display().to_string(), "frames": n, "columns": columns, "rows": rows, "width": sw, "height": sh}),
+    )
 }
 
 pub fn wav(session: &mut StudioSession, state: &State, p: Params) -> Result<Value, String> {
@@ -533,7 +537,8 @@ pub fn ffmpeg_export(session: &mut StudioSession, state: &State, p: Params) -> R
     let matte = matte(p)?;
     let plan = plan(session, state, p, true)?;
     let rate = plan.rate.unwrap_or_default();
-    let listed = String::from_utf8_lossy(&run("ffmpeg", &["-hide_banner".into(), "-encoders".into()], Duration::from_secs(20), |_| Ok(()))?).into_owned();
+    let listed =
+        String::from_utf8_lossy(&run("ffmpeg", &["-hide_banner".into(), "-encoders".into()], Duration::from_secs(20), |_| Ok(()))?).into_owned();
     let has = |n: &str| listed.lines().any(|l| l.split_whitespace().nth(1) == Some(n));
     let wanted: &[&str] = match format {
         0 => &["libx264", "libopenh264", "mpeg4"],
@@ -633,9 +638,21 @@ pub fn read_video(session: &StudioSession, path: &str, p: Params) -> Result<(Med
     let file = session.io.resolve_read(path)?;
     let input = file_argument(&file)?;
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<String>>();
-    let mut args = text(&["-v", "error", "-protocol_whitelist", "file", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json"]);
+    let mut args = text(&[
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height,r_frame_rate",
+        "-of",
+        "json",
+    ]);
     args.push(input.clone());
-    let info: Value = serde_json::from_slice(&run("ffprobe", &args, Duration::from_secs(30), |_| Ok(()))?).map_err(|e| format!("ffprobe gave no data: {e}"))?;
+    let info: Value =
+        serde_json::from_slice(&run("ffprobe", &args, Duration::from_secs(30), |_| Ok(()))?).map_err(|e| format!("ffprobe gave no data: {e}"))?;
     let s = &info["streams"][0];
     let (w, h) = (s["width"].as_u64().unwrap_or(0), s["height"].as_u64().unwrap_or(0));
     if w == 0 || h == 0 || w > 16_384 || h > 16_384 {

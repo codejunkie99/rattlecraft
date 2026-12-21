@@ -299,7 +299,13 @@ fn shape(kind: usize, t: f32) -> f32 {
     match kind {
         0 => (t * TAU).sin(),
         1 => 1.0 - 4.0 * ((t + 0.25).rem_euclid(1.0) - 0.5).abs(),
-        _ => if t < 0.5 { 1.0 } else { -1.0 },
+        _ => {
+            if t < 0.5 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
     }
 }
 

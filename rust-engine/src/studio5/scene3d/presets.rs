@@ -7,8 +7,32 @@ use super::math::{Vec3, mix, smoothstep, vec2, vec3};
 use super::texture::{Channel, MapRef, Texture, color_from_srgb8};
 
 pub const NAMES: &[&str] = &[
-    "gold", "silver", "copper", "chrome", "brushedSteel", "aluminium", "castIron", "glossyPlastic", "mattePlastic", "rubber", "carPaint", "porcelain", "clearGlass", "greenGlass", "frostedGlass", "oak", "walnut", "marble",
-    "granite", "concrete", "terracotta", "cotton", "velvet", "leather", "carbonFiber", "paper",
+    "gold",
+    "silver",
+    "copper",
+    "chrome",
+    "brushedSteel",
+    "aluminium",
+    "castIron",
+    "glossyPlastic",
+    "mattePlastic",
+    "rubber",
+    "carPaint",
+    "porcelain",
+    "clearGlass",
+    "greenGlass",
+    "frostedGlass",
+    "oak",
+    "walnut",
+    "marble",
+    "granite",
+    "concrete",
+    "terracotta",
+    "cotton",
+    "velvet",
+    "leather",
+    "carbonFiber",
+    "paper",
 ];
 
 const SIZE: u32 = 512;
@@ -169,7 +193,13 @@ pub fn material(k: usize, has_uv: bool, size: f32) -> Result<(Material, Vec<(Map
             o.m = Material { clearcoat: 0.4, clearcoat_roughness: 0.08, ..solid([255, 255, 255], 0.4) };
             o.map(MapSlot::BaseColor, |u, v| {
                 let (a, _, id) = cells(u, v, 48, 61);
-                let base = if id < 0.25 { [0.18, 0.17, 0.18] } else if id < 0.6 { [0.62, 0.56, 0.54] } else { [0.78, 0.75, 0.73] };
+                let base = if id < 0.25 {
+                    [0.18, 0.17, 0.18]
+                } else if id < 0.6 {
+                    [0.62, 0.56, 0.54]
+                } else {
+                    [0.78, 0.75, 0.73]
+                };
                 blend(base, [0.5, 0.48, 0.48], (a * 0.5 + 0.3 * fbm(u, v, 64, 64, 2, 64)).clamp(0.0, 0.6))
             })?;
         }
@@ -193,7 +223,14 @@ pub fn material(k: usize, has_uv: bool, size: f32) -> Result<(Material, Vec<(Map
             o.gray(MapSlot::Bump, |u, v| weave(u, v, 64).0)?;
         }
         "velvet" => {
-            o.m = Material { sheen: 1.0, sheen_color: color_from_srgb8([230, 90, 120]), sheen_roughness: 0.35, specular: 0.2, bump_scale: 0.1, ..solid([92, 10, 30], 0.95) };
+            o.m = Material {
+                sheen: 1.0,
+                sheen_color: color_from_srgb8([230, 90, 120]),
+                sheen_roughness: 0.35,
+                specular: 0.2,
+                bump_scale: 0.1,
+                ..solid([92, 10, 30], 0.95)
+            };
             o.gray(MapSlot::Bump, |u, v| fbm(u, v, 128, 128, 1, 95))?;
         }
         "leather" => {
@@ -202,7 +239,9 @@ pub fn material(k: usize, has_uv: bool, size: f32) -> Result<(Material, Vec<(Map
                 let (a, b, _) = cells(u, v, 40, 101);
                 smoothstep(0.0, 0.35, b - a)
             };
-            o.map(MapSlot::BaseColor, move |u, v| blend([0.22, 0.11, 0.06], [0.46, 0.26, 0.15], grain(u, v) * (0.7 + 0.3 * fbm(u, v, 6, 6, 4, 103))))?;
+            o.map(MapSlot::BaseColor, move |u, v| {
+                blend([0.22, 0.11, 0.06], [0.46, 0.26, 0.15], grain(u, v) * (0.7 + 0.3 * fbm(u, v, 6, 6, 4, 103)))
+            })?;
             o.gray(MapSlot::Roughness, move |u, v| 0.68 - 0.22 * grain(u, v))?;
             o.gray(MapSlot::Bump, move |u, v| grain(u, v))?;
         }
@@ -230,7 +269,17 @@ pub fn material(k: usize, has_uv: bool, size: f32) -> Result<(Material, Vec<(Map
 /// The material of a slot of a shape. Only the parts of the wine bottle have their own.
 pub fn for_slot(slot: &str, m: &Material) -> Material {
     match slot {
-        "Glass" => Material { base_color: Vec3::ONE, transmission: 1.0, roughness: 0.02, ior: 1.5, thin: true, specular_color: Vec3::ONE, attenuation_color: vec3(0.10, 0.22, 0.08), attenuation_distance: 0.02, ..Material::named("Glass") },
+        "Glass" => Material {
+            base_color: Vec3::ONE,
+            transmission: 1.0,
+            roughness: 0.02,
+            ior: 1.5,
+            thin: true,
+            specular_color: Vec3::ONE,
+            attenuation_color: vec3(0.10, 0.22, 0.08),
+            attenuation_distance: 0.02,
+            ..Material::named("Glass")
+        },
         "Wine" => Material { base_color: color_from_srgb8([58, 6, 18]), roughness: 0.05, ..Material::named("Wine") },
         "Capsule" => Material { base_color: color_from_srgb8([110, 14, 28]), metallic: 0.6, roughness: 0.35, ..Material::named("Capsule") },
         "Label" => Material { base_color: color_from_srgb8([244, 238, 222]), roughness: 0.85, ..Material::named("Label") },

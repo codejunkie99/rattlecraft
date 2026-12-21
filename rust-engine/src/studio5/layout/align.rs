@@ -30,8 +30,7 @@ pub enum AlignTo {
 }
 
 const TO_NAMES: &[&str] = &["auto", "layers", "selection", "canvas", "artboard", "key"];
-const TO: [AlignTo; 6] =
-    [AlignTo::Auto, AlignTo::Layers, AlignTo::Selection, AlignTo::Canvas, AlignTo::Artboard, AlignTo::Key];
+const TO: [AlignTo; 6] = [AlignTo::Auto, AlignTo::Layers, AlignTo::Selection, AlignTo::Canvas, AlignTo::Artboard, AlignTo::Key];
 
 /// The options of the align commands. The options bar of the Move tool shows them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,10 +113,7 @@ pub fn distribute_shifts(items: &[Item], edge: Edge, span: Option<IRect>) -> Vec
         Some(area) => {
             // The first item starts at the start of the area, and the last item ends at its end.
             let (low, high) = if edge.horizontal() { (Edge::Left, Edge::Right) } else { (Edge::Top, Edge::Bottom) };
-            (
-                edge.twice(first) + low.twice(area) - low.twice(first),
-                edge.twice(last) + high.twice(area) - high.twice(last),
-            )
+            (edge.twice(first) + low.twice(area) - low.twice(first), edge.twice(last) + high.twice(area) - high.twice(last))
         }
     };
     order
@@ -143,11 +139,7 @@ pub enum Spacing {
 
 /// The movements that put the same free space between neighbours.
 pub fn spacing_shifts(items: &[Item], horizontal: bool, spacing: Spacing) -> Vec<Shift> {
-    let (low, high, axis) = if horizontal {
-        (Edge::Left, Edge::Right, Edge::Left)
-    } else {
-        (Edge::Top, Edge::Bottom, Edge::Top)
-    };
+    let (low, high, axis) = if horizontal { (Edge::Left, Edge::Right, Edge::Left) } else { (Edge::Top, Edge::Bottom, Edge::Top) };
     let (start_of, end_of) = (|r: IRect| low.twice(r) / 2, |r: IRect| high.twice(r) / 2);
     let mut order: Vec<&Item> = items.iter().collect();
     order.sort_by_key(|it| (start_of(it.rect), end_of(it.rect)));
@@ -226,14 +218,7 @@ const CELLS: [CellAlign; 3] = [CellAlign::Start, CellAlign::Center, CellAlign::E
 
 /// Puts items into a grid at `(x, y)`. `cells` has the row and the column of each item. With
 /// `equal`, all cells have the size of the largest item.
-pub fn grid_shifts(
-    items: &[Item],
-    cells: &[(usize, usize)],
-    origin: (i64, i64),
-    gap: (i64, i64),
-    align: CellAlign,
-    equal: bool,
-) -> Vec<Shift> {
+pub fn grid_shifts(items: &[Item], cells: &[(usize, usize)], origin: (i64, i64), gap: (i64, i64), align: CellAlign, equal: bool) -> Vec<Shift> {
     let count = |f: fn(&(usize, usize)) -> usize| cells.iter().map(f).max().map_or(0, |m| m + 1);
     let mut heights = vec![0i64; count(|c| c.0)];
     let mut widths = vec![0i64; count(|c| c.1)];
@@ -294,29 +279,142 @@ fn average_gap(items: &[Item], cells: &[(usize, usize)], horizontal: bool) -> Op
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "layer.align", label: "Align Layers…", menu: "Layer", shortcut: None, description: "Align layers and groups to each other, the selection, the canvas, an artboard or a key layer" },
-    CommandSpec { id: "layer.align.leftEdges", label: "Align Left Edges", menu: "Layer", shortcut: None, description: "Align the left edges of the layers in `ids`" },
-    CommandSpec { id: "layer.align.horizontalCenters", label: "Align Horizontal Centers", menu: "Layer", shortcut: None, description: "Align the horizontal centers of the layers in `ids`" },
-    CommandSpec { id: "layer.align.rightEdges", label: "Align Right Edges", menu: "Layer", shortcut: None, description: "Align the right edges of the layers in `ids`" },
-    CommandSpec { id: "layer.align.topEdges", label: "Align Top Edges", menu: "Layer", shortcut: None, description: "Align the top edges of the layers in `ids`" },
-    CommandSpec { id: "layer.align.verticalCenters", label: "Align Vertical Centers", menu: "Layer", shortcut: None, description: "Align the vertical centers of the layers in `ids`" },
-    CommandSpec { id: "layer.align.bottomEdges", label: "Align Bottom Edges", menu: "Layer", shortcut: None, description: "Align the bottom edges of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute", label: "Distribute Layers…", menu: "Layer", shortcut: None, description: "Put equal distances between edges or centers, or equal spacing between layers" },
-    CommandSpec { id: "layer.distribute.leftEdges", label: "Distribute Left Edges", menu: "Layer", shortcut: None, description: "Put equal distances between the left edges of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.horizontalCenters", label: "Distribute Horizontal Centers", menu: "Layer", shortcut: None, description: "Put equal distances between the horizontal centers of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.rightEdges", label: "Distribute Right Edges", menu: "Layer", shortcut: None, description: "Put equal distances between the right edges of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.topEdges", label: "Distribute Top Edges", menu: "Layer", shortcut: None, description: "Put equal distances between the top edges of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.verticalCenters", label: "Distribute Vertical Centers", menu: "Layer", shortcut: None, description: "Put equal distances between the vertical centers of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.bottomEdges", label: "Distribute Bottom Edges", menu: "Layer", shortcut: None, description: "Put equal distances between the bottom edges of the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.horizontally", label: "Distribute Spacing Horizontally", menu: "Layer", shortcut: None, description: "Put equal horizontal spacing between the layers in `ids`" },
-    CommandSpec { id: "layer.distribute.vertically", label: "Distribute Spacing Vertically", menu: "Layer", shortcut: None, description: "Put equal vertical spacing between the layers in `ids`" },
-    CommandSpec { id: "layer.alignOptions", label: "Align Options…", menu: "Layer", shortcut: None, description: "Set what layers align to, and if the bounds come from pixels or shapes" },
-    CommandSpec { id: "layer.arrangeGrid", label: "Arrange in Grid…", menu: "Layer", shortcut: None, description: "Put layers into rows and columns with fixed spacing" },
-    CommandSpec { id: "layer.tidyUp", label: "Tidy Up", menu: "Layer", shortcut: None, description: "Find the rows and columns of the layers in `ids`, and make the spacing equal" },
+    CommandSpec {
+        id: "layer.align",
+        label: "Align Layers…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align layers and groups to each other, the selection, the canvas, an artboard or a key layer",
+    },
+    CommandSpec {
+        id: "layer.align.leftEdges",
+        label: "Align Left Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the left edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.align.horizontalCenters",
+        label: "Align Horizontal Centers",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the horizontal centers of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.align.rightEdges",
+        label: "Align Right Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the right edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.align.topEdges",
+        label: "Align Top Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the top edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.align.verticalCenters",
+        label: "Align Vertical Centers",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the vertical centers of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.align.bottomEdges",
+        label: "Align Bottom Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Align the bottom edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute",
+        label: "Distribute Layers…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between edges or centers, or equal spacing between layers",
+    },
+    CommandSpec {
+        id: "layer.distribute.leftEdges",
+        label: "Distribute Left Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the left edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.horizontalCenters",
+        label: "Distribute Horizontal Centers",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the horizontal centers of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.rightEdges",
+        label: "Distribute Right Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the right edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.topEdges",
+        label: "Distribute Top Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the top edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.verticalCenters",
+        label: "Distribute Vertical Centers",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the vertical centers of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.bottomEdges",
+        label: "Distribute Bottom Edges",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal distances between the bottom edges of the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.horizontally",
+        label: "Distribute Spacing Horizontally",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal horizontal spacing between the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.distribute.vertically",
+        label: "Distribute Spacing Vertically",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put equal vertical spacing between the layers in `ids`",
+    },
+    CommandSpec {
+        id: "layer.alignOptions",
+        label: "Align Options…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Set what layers align to, and if the bounds come from pixels or shapes",
+    },
+    CommandSpec {
+        id: "layer.arrangeGrid",
+        label: "Arrange in Grid…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put layers into rows and columns with fixed spacing",
+    },
+    CommandSpec {
+        id: "layer.tidyUp",
+        label: "Tidy Up",
+        menu: "Layer",
+        shortcut: None,
+        description: "Find the rows and columns of the layers in `ids`, and make the spacing equal",
+    },
 ];
 
-const BY_NAMES: &[&str] =
-    &["horizontalSpacing", "verticalSpacing", "left", "centerX", "right", "top", "centerY", "bottom"];
+const BY_NAMES: &[&str] = &["horizontalSpacing", "verticalSpacing", "left", "centerX", "right", "top", "centerY", "bottom"];
 const ORDER_NAMES: &[&str] = &["position", "layers"];
 const IDS: ParamSpec = ParamSpec::text("ids", "Layer ids (empty = active layer)", "");
 const KEY: ParamSpec = ParamSpec::int("keyId", "Key layer id", Unit::None, 0, i32::MAX, 0);
@@ -326,29 +424,33 @@ const BOUNDS: ParamSpec = ParamSpec::choice("bounds", "Bounds from", BOUNDS_NAME
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "layer.align" => const { &[IDS, ParamSpec::choice("edge", "Edge", EDGE_NAMES, 0), ALIGN_TO, KEY, BOUNDS] },
-        "layer.distribute" => const {
-            &[
-                IDS,
-                ParamSpec::choice("by", "Distribute", BY_NAMES, 0),
-                ParamSpec::text("spacing", "Spacing (empty = equal)", ""),
-                ALIGN_TO,
-                KEY,
-                BOUNDS,
-            ]
-        },
+        "layer.distribute" => {
+            const {
+                &[
+                    IDS,
+                    ParamSpec::choice("by", "Distribute", BY_NAMES, 0),
+                    ParamSpec::text("spacing", "Spacing (empty = equal)", ""),
+                    ALIGN_TO,
+                    KEY,
+                    BOUNDS,
+                ]
+            }
+        }
         "layer.alignOptions" => const { &[ALIGN_TO, BOUNDS] },
-        "layer.arrangeGrid" => const {
-            &[
-                IDS,
-                ParamSpec::int("columns", "Columns (0 = automatic)", Unit::None, 0, 1000, 0),
-                ParamSpec::int("gapX", "Horizontal gap", Unit::Pixels, -10_000, 10_000, 20),
-                ParamSpec::int("gapY", "Vertical gap", Unit::Pixels, -10_000, 10_000, 20),
-                ParamSpec::choice("cellAlign", "Position in cell", CELL_NAMES, 0),
-                ParamSpec::bool("equalCells", "Cells of equal size", false),
-                ParamSpec::choice("order", "Order", ORDER_NAMES, 0),
-                BOUNDS,
-            ]
-        },
+        "layer.arrangeGrid" => {
+            const {
+                &[
+                    IDS,
+                    ParamSpec::int("columns", "Columns (0 = automatic)", Unit::None, 0, 1000, 0),
+                    ParamSpec::int("gapX", "Horizontal gap", Unit::Pixels, -10_000, 10_000, 20),
+                    ParamSpec::int("gapY", "Vertical gap", Unit::Pixels, -10_000, 10_000, 20),
+                    ParamSpec::choice("cellAlign", "Position in cell", CELL_NAMES, 0),
+                    ParamSpec::bool("equalCells", "Cells of equal size", false),
+                    ParamSpec::choice("order", "Order", ORDER_NAMES, 0),
+                    BOUNDS,
+                ]
+            }
+        }
         _ => &[],
     }
 }
@@ -488,9 +590,7 @@ fn references(session: &StudioSession, input: &Input) -> Result<Vec<IRect>, Stri
         AlignTo::Selection => all(selection.ok_or("There is no selection")?),
         AlignTo::Canvas => all(canvas),
         AlignTo::Artboard => {
-            let board = |it: &Item| {
-                board_rect(session, it.id).ok_or_else(|| format!("The layer {} is not on an artboard", it.id))
-            };
+            let board = |it: &Item| board_rect(session, it.id).ok_or_else(|| format!("The layer {} is not on an artboard", it.id));
             input.items.iter().map(board).collect::<Result<_, _>>()?
         }
         AlignTo::Key => all(input.items.iter().find(|it| Some(it.id) == input.key).map(|it| it.rect).unwrap_or(canvas)),
@@ -518,8 +618,7 @@ fn finish(session: &mut StudioSession, label: &str, input: &Input, shifts: &[Shi
 fn align(session: &mut StudioSession, p: Params, edge: Edge) -> Result<Value, String> {
     let input = read_input(session, p)?;
     let refs = references(session, &input)?;
-    let shifts: Vec<Shift> =
-        input.items.iter().zip(&refs).flat_map(|(it, r)| align_shifts(std::slice::from_ref(it), edge, |_| *r)).collect();
+    let shifts: Vec<Shift> = input.items.iter().zip(&refs).flat_map(|(it, r)| align_shifts(std::slice::from_ref(it), edge, |_| *r)).collect();
     finish(session, "Align Layers", &input, &shifts)
 }
 
@@ -741,8 +840,7 @@ mod tests {
     #[test]
     fn distribution_makes_the_distances_equal() {
         let rects = [(0, 0, 10, 10), (17, 0, 20, 10), (41, 0, 5, 10), (100, 0, 11, 10)];
-        let items: Vec<Item> =
-            rects.iter().enumerate().map(|(i, &(x, y, w, h))| Item { id: i as u32 + 1, rect: IRect::new(x, y, w, h) }).collect();
+        let items: Vec<Item> = rects.iter().enumerate().map(|(i, &(x, y, w, h))| Item { id: i as u32 + 1, rect: IRect::new(x, y, w, h) }).collect();
         let apply = |shifts: &[Shift]| -> Vec<Item> {
             let by = |id| shifts.iter().find(|s| s.id == id).unwrap();
             items.iter().map(|it| Item { id: it.id, rect: it.rect.translate(by(it.id).dx, by(it.id).dy) }).collect()
@@ -772,11 +870,8 @@ mod tests {
 
     #[test]
     fn a_wide_layer_does_not_reverse_the_order() {
-        let items: Vec<Item> = [(0, 10), (20, 180), (50, 10)]
-            .iter()
-            .enumerate()
-            .map(|(i, &(x, w))| Item { id: i as u32 + 1, rect: IRect::new(x, 0, w, 5) })
-            .collect();
+        let items: Vec<Item> =
+            [(0, 10), (20, 180), (50, 10)].iter().enumerate().map(|(i, &(x, w))| Item { id: i as u32 + 1, rect: IRect::new(x, 0, w, 5) }).collect();
         let shifts = spacing_shifts(&items, true, Spacing::Equal);
         let x: Vec<i32> = items.iter().zip(&shifts).map(|(i, s)| i.rect.x + s.dx).collect();
         assert_eq!(x, [0, 10, 190]);

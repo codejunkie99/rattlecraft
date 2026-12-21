@@ -96,9 +96,7 @@ pub fn flow_dog(tone: &Plane, flow: &Flow, sigma: f32, gain: f32, along: f32) ->
     let n = (wide * 2.2 / step).ceil() as i32;
     let weight = |s: f32, i: i32| (-0.5 * (i as f32 * step / s).powi(2)).exp();
     let (sa, sb) = (-n..=n).fold((0.0, 0.0), |s, i| (s.0 + weight(sigma, i), s.1 + weight(wide, i)));
-    let taps: Vec<(f32, f32)> = (0..=n)
-        .map(|i| (i as f32 * step, (1.0 + gain) * weight(sigma, i) / sa - gain * weight(wide, i) / sb))
-        .collect();
+    let taps: Vec<(f32, f32)> = (0..=n).map(|i| (i as f32 * step, (1.0 + gain) * weight(sigma, i) / sa - gain * weight(wide, i) / sb)).collect();
     let across = Plane::from_fn(tone.w, tone.h, |x, y| {
         let t = flow.get(x, y);
         let (nx, ny) = (-t[1], t[0]);

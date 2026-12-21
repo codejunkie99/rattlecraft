@@ -185,7 +185,9 @@ impl Video {
                 let (from, to) = if self.whole { (0, v.duration) } else { v.work };
                 (self.rate(m).frame_count(to - from).max(1), to_seconds(to - from))
             }
-            Timeline::Frames(a) if self.own_rate || self.format.is_constant() => (self.rate(m).frame_count(a.duration()).max(1), to_seconds(a.duration())),
+            Timeline::Frames(a) if self.own_rate || self.format.is_constant() => {
+                (self.rate(m).frame_count(a.duration()).max(1), to_seconds(a.duration()))
+            }
             Timeline::Frames(a) => (a.frames.len() as i64, to_seconds(a.duration())),
         }
     }
@@ -214,7 +216,11 @@ impl Video {
 
     /// The files that the export replaces: the first one is enough to ask the person.
     fn existing(&self, path: &Path) -> Option<PathBuf> {
-        let first = if self.format == Format::Sequence { path.with_file_name(path.file_name()?.to_string_lossy().replace("####", "0001")) } else { path.to_path_buf() };
+        let first = if self.format == Format::Sequence {
+            path.with_file_name(path.file_name()?.to_string_lossy().replace("####", "0001"))
+        } else {
+            path.to_path_buf()
+        };
         crate::platform::exists(&first).then_some(first)
     }
 }
@@ -272,9 +278,15 @@ impl Dialog for Video {
             let fps = ui.num_field("video-fps", "", Num::new(self.rate(&m).fps() as f32, 1.0, 120.0, "").step(1.0, 2), 72.0, |st, x, _| {
                 change(st, |d| (d.fps, d.own_rate) = (x, true));
             });
-            out = out.child(line(ui, "Frame rate", beside(ui, fps, if own { "frames in one second" } else { "Each frame keeps its own duration until you change this." })));
+            out = out.child(line(
+                ui,
+                "Frame rate",
+                beside(ui, fps, if own { "frames in one second" } else { "Each frame keeps its own duration until you change this." }),
+            ));
             let range = match &m.timeline {
-                Timeline::Video(_) => ui.segmented("video-range", &["All", "Work area"], usize::from(!self.whole), 180.0, |st, i| change(st, |d| d.whole = i == 0)),
+                Timeline::Video(_) => {
+                    ui.segmented("video-range", &["All", "Work area"], usize::from(!self.whole), 180.0, |st, i| change(st, |d| d.whole = i == 0))
+                }
                 _ => beside(ui, el(), "All frames"),
             };
             out = out.child(line(ui, "Range", range));
@@ -288,23 +300,31 @@ impl Dialog for Video {
                 beside(ui, el(), "The timeline has no sound.")
             } else {
                 let on = self.sound;
-                let switch = row().key("video-sound").role("switch").hit().on_press(move |st: &mut AppState| change(st, |d| d.sound = !on)).child(ui.switch(on));
+                let switch = row()
+                    .key("video-sound")
+                    .role("switch")
+                    .hit()
+                    .on_press(move |st: &mut AppState| change(st, |d| d.sound = !on))
+                    .child(ui.switch(on));
                 beside(ui, switch, "Write the sound of the timeline into the file.")
             };
             out = out.child(line(ui, "Sound", control));
         }
 
         let browse_w = Ui::btn_w("Browse");
-        let name = row()
-            .w(FIELD_W)
-            .gap(8.0)
-            .items_center()
-            .child(ui.input("video-path", &ui.s.panels.timeline.file_name, "File name", FIELD_W - 8.0 - browse_w, |st| &mut st.panels.timeline.file_name))
-            .child(ui.btn("video-browse", "Browse", Button::Secondary).on_press(|st: &mut AppState, tx: &mut Tx| {
-                // The framework has only a window that opens files. A file in the folder is enough to select the folder.
-                st.pick_file(browsed);
-                st.flush(tx);
-            }));
+        let name =
+            row()
+                .w(FIELD_W)
+                .gap(8.0)
+                .items_center()
+                .child(ui.input("video-path", &ui.s.panels.timeline.file_name, "File name", FIELD_W - 8.0 - browse_w, |st| {
+                    &mut st.panels.timeline.file_name
+                }))
+                .child(ui.btn("video-browse", "Browse", Button::Secondary).on_press(|st: &mut AppState, tx: &mut Tx| {
+                    // The framework has only a window that opens files. A file in the folder is enough to select the folder.
+                    st.pick_file(browsed);
+                    st.flush(tx);
+                }));
         out = out.child(line(ui, "File", name));
 
         let (frames, seconds) = self.amount(&m);

@@ -51,12 +51,7 @@ fn sample_bilinear(src: &Surface, ux: f32, uy: f32) -> Rgba8 {
         let bot = d as f32 * (1.0 - fx) + e as f32 * fx;
         (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8
     };
-    Rgba8::new(
-        b(p00.r, p10.r, p01.r, p11.r),
-        b(p00.g, p10.g, p01.g, p11.g),
-        b(p00.b, p10.b, p01.b, p11.b),
-        b(p00.a, p10.a, p01.a, p11.a),
-    )
+    Rgba8::new(b(p00.r, p10.r, p01.r, p11.r), b(p00.g, p10.g, p01.g, p11.g), b(p00.b, p10.b, p01.b, p11.b), b(p00.a, p10.a, p01.a, p11.a))
 }
 
 /// Applies one interactive Liquify warp stroke segment onto `surf` (comparing against `orig_snap` for Reconstruct).
@@ -177,13 +172,8 @@ pub fn extract_selection_contour_segments(mask: &Mask8, stride: u32) -> Vec<(u32
     }
     let st = stride.max(1) as i32;
     let stu = st as u32;
-    let inside = |x: i32, y: i32| -> bool {
-        if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
-            false
-        } else {
-            mask.get(x as u32, y as u32) >= 128
-        }
-    };
+    let inside =
+        |x: i32, y: i32| -> bool { if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 { false } else { mask.get(x as u32, y as u32) >= 128 } };
     let mut y = 0i32;
     while y < h as i32 {
         let mut x = 0i32;

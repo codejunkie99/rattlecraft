@@ -122,11 +122,7 @@ impl Tri {
         let w = 1.0 / (m[6] * px + m[7] * py + m[8]);
         let (sx, sy) = ((m[0] * px + m[1] * py + m[2]) * w, (m[3] * px + m[4] * py + m[5]) * w);
         let d = |a: f64, s: f64, k: usize| ((a - s * m[6 + k]) * w) as f32;
-        (
-            [(sx - origin.0) as f32, (sy - origin.1) as f32],
-            [d(m[0], sx, 0), d(m[3], sy, 0)],
-            [d(m[1], sx, 1), d(m[4], sy, 1)],
-        )
+        ([(sx - origin.0) as f32, (sy - origin.1) as f32], [d(m[0], sx, 0), d(m[3], sy, 0)], [d(m[1], sx, 1), d(m[4], sy, 1)])
     }
 }
 
@@ -138,11 +134,7 @@ impl Warp for Mesh {
         // The filter reads up to two pixels around a position, and more where the image
         // becomes smaller. The margin contains one output pixel in addition.
         let near = src.expand(2);
-        self.tris
-            .par_iter()
-            .filter(|t| !t.src.expand(1).intersect(&near).is_empty())
-            .map(|t| t.dst)
-            .reduce(|| IRect::EMPTY, |a, b| a.union(&b))
+        self.tris.par_iter().filter(|t| !t.src.expand(1).intersect(&near).is_empty()).map(|t| t.dst).reduce(|| IRect::EMPTY, |a, b| a.union(&b))
     }
 
     fn render<T: Texture>(&self, tex: &T, region: IRect) -> Image<T::Px> {

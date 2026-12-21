@@ -228,15 +228,7 @@ impl Clipper {
         }
         let blocks = |i: u32| {
             let n = &self.n[i as usize];
-            n.alive
-                && i != ia
-                && i != b
-                && i != ic
-                && n.p != pa
-                && n.p != pb
-                && n.p != pc
-                && in_triangle(pa, pb, pc, n.p)
-                && self.corner(i) <= 0.0
+            n.alive && i != ia && i != b && i != ic && n.p != pa && n.p != pb && n.p != pc && in_triangle(pa, pb, pc, n.p) && self.corner(i) <= 0.0
         };
         if let Some(g) = &self.grid {
             let (x0, x1) = (pa[0].min(pb[0]).min(pc[0]), pa[0].max(pb[0]).max(pc[0]));
@@ -684,7 +676,8 @@ pub fn clean_regions(contours: &[Vec<P2>], rule: FillRule) -> Result<Vec<Region>
             }
             // `w` is the winding number on the side of the ray: right of an edge that goes up,
             // or above a horizontal edge.
-            let (ray_side, other_side) = ((w, parity), if horizontal { (w - sum, parity ^ odd) } else { (w + if b.1 > a.1 { sum } else { -sum }, parity ^ odd) });
+            let (ray_side, other_side) =
+                ((w, parity), if horizontal { (w - sum, parity ^ odd) } else { (w + if b.1 > a.1 { sum } else { -sum }, parity ^ odd) });
             let (r, o) = (inside(ray_side.0, ray_side.1), inside(other_side.0, other_side.1));
             if r == o {
                 return None;
@@ -989,9 +982,8 @@ mod tests {
         use crate::studio5::outline::fill_polygons;
         let mut seed = 11;
         for k in 0..40 {
-            let contours: Vec<Vec<P2>> = (0..3)
-                .map(|_| (0..(4 + k % 9)).map(|_| [rng(&mut seed) * 60.0 + 2.0, rng(&mut seed) * 60.0 + 2.0]).collect())
-                .collect();
+            let contours: Vec<Vec<P2>> =
+                (0..3).map(|_| (0..(4 + k % 9)).map(|_| [rng(&mut seed) * 60.0 + 2.0, rng(&mut seed) * 60.0 + 2.0]).collect()).collect();
             for rule in [FillRule::NonZero, FillRule::EvenOdd] {
                 let regions = clean_regions(&contours, rule).unwrap();
                 let area: f64 = regions.iter().map(Region::area).sum();

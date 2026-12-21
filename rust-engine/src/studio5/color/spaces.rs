@@ -167,11 +167,7 @@ pub fn xyz_to_lab_white(xyz: Vec3, white: Vec3) -> Vec3 {
 
 pub fn lab_to_xyz_white(lab: Vec3, white: Vec3) -> Vec3 {
     let y = (lab[0] + 16.0) / 116.0;
-    [
-        lab_f_inverse(y + lab[1] / 500.0) * white[0],
-        lab_f_inverse(y) * white[1],
-        lab_f_inverse(y - lab[2] / 200.0) * white[2],
-    ]
+    [lab_f_inverse(y + lab[1] / 500.0) * white[0], lab_f_inverse(y) * white[1], lab_f_inverse(y - lab[2] / 200.0) * white[2]]
 }
 
 pub fn xyz_to_lab(xyz: Vec3) -> Vec3 {
@@ -334,10 +330,8 @@ pub fn planckian_xy(kelvin: f64) -> [f64; 2] {
     let t = if kelvin.is_finite() { kelvin.clamp(1000.0, 25000.0) } else { 6500.0 };
     if t < 4000.0 {
         // Krystek 1985, in the CIE 1960 diagram.
-        let u = (0.860_117_757 + 1.541_182_54e-4 * t + 1.286_412_12e-7 * t * t)
-            / (1.0 + 8.424_202_35e-4 * t + 7.081_451_63e-7 * t * t);
-        let v = (0.317_398_726 + 4.228_062_45e-5 * t + 4.204_816_91e-8 * t * t)
-            / (1.0 - 2.897_418_16e-5 * t + 1.614_560_53e-7 * t * t);
+        let u = (0.860_117_757 + 1.541_182_54e-4 * t + 1.286_412_12e-7 * t * t) / (1.0 + 8.424_202_35e-4 * t + 7.081_451_63e-7 * t * t);
+        let v = (0.317_398_726 + 4.228_062_45e-5 * t + 4.204_816_91e-8 * t * t) / (1.0 - 2.897_418_16e-5 * t + 1.614_560_53e-7 * t * t);
         let d = 2.0 * u - 8.0 * v + 4.0;
         return [3.0 * u / d, 2.0 * v / d];
     }
@@ -353,11 +347,7 @@ pub fn daylight_xy(kelvin: f64) -> [f64; 2] {
     let t = if kelvin.is_finite() { kelvin.clamp(4000.0, 25000.0) } else { 6504.0 };
     let (u, u2) = (1e3 / t, 1e6 / (t * t));
     let u3 = u2 * u;
-    let x = if t <= 7000.0 {
-        -4.6070 * u3 + 2.9678 * u2 + 0.099_11 * u + 0.244_063
-    } else {
-        -2.0064 * u3 + 1.9018 * u2 + 0.247_48 * u + 0.237_040
-    };
+    let x = if t <= 7000.0 { -4.6070 * u3 + 2.9678 * u2 + 0.099_11 * u + 0.244_063 } else { -2.0064 * u3 + 1.9018 * u2 + 0.247_48 * u + 0.237_040 };
     [x, -3.0 * x * x + 2.870 * x - 0.275]
 }
 
@@ -462,12 +452,10 @@ pub fn harmony(base: Vec3, rule: Harmony, angle: f64, perceptual: bool) -> Vec<V
     let c = srgb_to_oklch(base);
     match rule {
         // The same hue: two lighter and two darker colors.
-        Harmony::Monochromatic => out.extend(
-            [(0.5, 0.45), (0.25, 0.8), (-0.25, 0.9), (-0.5, 0.7)].map(|(dl, k)| {
-                let l = if dl > 0.0 { c[0] + (1.0 - c[0]) * dl } else { c[0] * (1.0 + dl) };
-                oklch_to_srgb_in_gamut([l, c[1] * k, c[2]])
-            }),
-        ),
+        Harmony::Monochromatic => out.extend([(0.5, 0.45), (0.25, 0.8), (-0.25, 0.9), (-0.5, 0.7)].map(|(dl, k)| {
+            let l = if dl > 0.0 { c[0] + (1.0 - c[0]) * dl } else { c[0] * (1.0 + dl) };
+            oklch_to_srgb_in_gamut([l, c[1] * k, c[2]])
+        })),
         Harmony::Shades => out.extend([0.8, 0.6, 0.4, 0.2].map(|k| oklch_to_srgb_in_gamut([c[0] * k, c[1] * k, c[2]]))),
         _ => {}
     }
@@ -522,8 +510,7 @@ pub fn delta_e_2000(a: Vec3, b: Vec3) -> f64 {
     };
     let (l_mean, cp_mean) = (0.5 * (a[0] + b[0]), 0.5 * (c1 + c2));
     let cosd = |d: f64| d.to_radians().cos();
-    let t = 1.0 - 0.17 * cosd(h_mean - 30.0) + 0.24 * cosd(2.0 * h_mean) + 0.32 * cosd(3.0 * h_mean + 6.0)
-        - 0.20 * cosd(4.0 * h_mean - 63.0);
+    let t = 1.0 - 0.17 * cosd(h_mean - 30.0) + 0.24 * cosd(2.0 * h_mean) + 0.32 * cosd(3.0 * h_mean + 6.0) - 0.20 * cosd(4.0 * h_mean - 63.0);
     let cp7 = cp_mean.powi(7);
     let rc = 2.0 * (cp7 / (cp7 + P7)).sqrt();
     let l50 = (l_mean - 50.0).powi(2);
@@ -666,9 +653,7 @@ mod tests {
 
     #[test]
     fn light_sources_have_the_published_chromaticity() {
-        let near = |a: [f64; 2], b: [f64; 2], t: f64| {
-            assert!((a[0] - b[0]).abs() < t && (a[1] - b[1]).abs() < t, "{a:?} {b:?}")
-        };
+        let near = |a: [f64; 2], b: [f64; 2], t: f64| assert!((a[0] - b[0]).abs() < t && (a[1] - b[1]).abs() < t, "{a:?} {b:?}");
         near(planckian_xy(2856.0), [0.4476, 0.4074], 5e-4); // illuminant A
         near(planckian_xy(1000.0), [0.6528, 0.3444], 5e-4);
         near(planckian_xy(3999.99), planckian_xy(4000.0), 1e-4);

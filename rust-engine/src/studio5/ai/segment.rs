@@ -527,7 +527,8 @@ fn select_inside_area(model: &ImageModel, fixed: &Fixed, bias: &mut [f32]) -> Ve
         let (a, b) = (sp.regions[i].center, sp.regions[l.to as usize].center);
         (a[0] - b[0]).hypot(a[1] - b[1])
     });
-    let outside: Vec<Sample> = (0..n).filter(|i| fixed.sp[*i] < 0).map(|i| model.sample(i, model.opaque[i].max(0.02) * (-away[i] / spread).exp().max(1e-3))).collect();
+    let outside: Vec<Sample> =
+        (0..n).filter(|i| fixed.sp[*i] < 0).map(|i| model.sample(i, model.opaque[i].max(0.02) * (-away[i] / spread).exp().max(1e-3))).collect();
     let everything: Vec<bool> = (0..n).map(|i| fixed.sp[i] == 0).collect();
     let middle: Vec<bool> = (0..n).map(|i| fixed.sp[i] == 0 && radial(i) < 0.7).collect();
     let mut starts = vec![everything, middle];
@@ -538,7 +539,8 @@ fn select_inside_area(model: &ImageModel, fixed: &Fixed, bias: &mut [f32]) -> Ve
         let (usual, high) = (img::quantile(&mut known, 0.5), img::quantile(&mut known, 0.97));
         let edge: Vec<(usize, f32)> = (0..n).filter(|i| fixed.sp[*i] < 0).map(|i| (i, 0.0)).collect();
         let way = sp.distances(&edge, |i, l| model.step_cost(i, l));
-        let score = |i: usize| ((energy[i] - usual) / (high - usual + 3.0)).clamp(0.0, 3.0) + (way[i] / (6.0 * model.step + 6.0)).min(1.5) + 0.3 * bias[i];
+        let score =
+            |i: usize| ((energy[i] - usual) / (high - usual + 3.0)).clamp(0.0, 3.0) + (way[i] / (6.0 * model.step + 6.0)).min(1.5) + 0.3 * bias[i];
         let mut inner: Vec<f32> = inside.iter().map(|i| score(*i)).collect();
         // At least 5 % and at most 85 % of the regions start as the object.
         let limit = 1.0f32.clamp(img::quantile(&mut inner, 0.15), img::quantile(&mut inner, 0.95));
@@ -573,7 +575,8 @@ fn cut_regions(model: &ImageModel, fixed: &Fixed, bias: &[f32], label: &mut [boo
     let link_cost = |l: &Link| GAMMA * 2.0 * l.length * (-beta * l.contrast / l.length).exp();
     let mut energy = f32::INFINITY;
     for _ in 0..rounds {
-        let samples = |side: bool| -> Vec<Sample> { (0..n).filter(|i| label[*i] == side).map(|i| model.sample(i, model.opaque[i].max(0.02))).collect() };
+        let samples =
+            |side: bool| -> Vec<Sample> { (0..n).filter(|i| label[*i] == side).map(|i| model.sample(i, model.opaque[i].max(0.02))).collect() };
         let (Some(fg), Some(bg)) = (Gmm::fit(&samples(true)), Gmm::fit(&samples(false))) else { break };
         // The energy of each region as the object and as the background.
         let cost: Vec<[f32; 2]> = (0..n)
@@ -809,7 +812,8 @@ fn soft_edges(s: &Surface, label: &[bool]) -> Mask8 {
                     }
                     // Pixels at the border itself can be mixed. They do not count.
                     let room = nx > 1 && ny > 1 && nx + 2 < w as isize && ny + 2 < h as isize;
-                    if room && (label[j - 2] != label[j] || label[j + 2] != label[j] || label[j - 2 * w] != label[j] || label[j + 2 * w] != label[j]) {
+                    if room && (label[j - 2] != label[j] || label[j + 2] != label[j] || label[j - 2 * w] != label[j] || label[j + 2 * w] != label[j])
+                    {
                         continue;
                     }
                     let k = label[j] as usize;
@@ -885,7 +889,8 @@ mod tests {
     fn a_lasso_and_clicks_find_the_same_object() {
         let (s, truth) = object_scene(640, 420, 6.0);
         let model = Arc::new(ImageModel::new(s));
-        let ring = (0..24).map(|i| (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos()).map(|(a, b)| [300.0 + 150.0 * a, 220.0 + 150.0 * b]).collect();
+        let ring =
+            (0..24).map(|i| (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos()).map(|(a, b)| [300.0 + 150.0 * a, 220.0 + 150.0 * b]).collect();
         let lasso = Object::select(model.clone(), vec![Hint::Lasso(ring)]).unwrap();
         assert!(iou(lasso.mask(), &truth) > 0.97, "{}", iou(lasso.mask(), &truth));
         // The object has two colors, so one click on each of them is necessary.

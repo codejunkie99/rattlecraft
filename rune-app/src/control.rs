@@ -293,11 +293,7 @@ mod tests {
         let mut st = AppState::new(true);
         st.add_doc(StudioSession::new_blank("test", 32, 16, Rgba8::white()));
         let (before, steps) = (st.session().composite_rgba().data, st.session().past.len());
-        let out = talk(
-            &mut st,
-            &io,
-            &[json!({"id": 1, "command": "image.adjustments.invert"}), json!({"id": 2, "command": "nothing"}), json!([])],
-        );
+        let out = talk(&mut st, &io, &[json!({"id": 1, "command": "image.adjustments.invert"}), json!({"id": 2, "command": "nothing"}), json!([])]);
         assert_eq!(out[0]["event"], "ready");
         assert_eq!((&out[1]["event"], &out[1]["id"]), (&json!("changed"), &json!(1)));
         let ok: Vec<&Value> = answers(&out).iter().map(|a| &a["ok"]).collect();

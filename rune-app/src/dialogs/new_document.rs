@@ -103,8 +103,10 @@ fn presets(category: usize) -> &'static [Preset] {
 }
 
 /// Name in the list and command of the engine.
-const MODES: [(&str, &str); 4] = [("RGB color", ""), ("CMYK color", "image.mode.cmyk"), ("Lab color", "image.mode.lab"), ("Grayscale", "image.mode.grayscale")];
-const DEPTHS: [(&str, &str); 3] = [("8 bits per channel", ""), ("16 bits per channel", "image.mode.16BitsPerChannel"), ("32 bits per channel", "image.mode.32BitsPerChannel")];
+const MODES: [(&str, &str); 4] =
+    [("RGB color", ""), ("CMYK color", "image.mode.cmyk"), ("Lab color", "image.mode.lab"), ("Grayscale", "image.mode.grayscale")];
+const DEPTHS: [(&str, &str); 3] =
+    [("8 bits per channel", ""), ("16 bits per channel", "image.mode.16BitsPerChannel"), ("32 bits per channel", "image.mode.32BitsPerChannel")];
 const BACKGROUNDS: [&str; 4] = ["Transparent", "White", "Black", "Background color"];
 /// The command that makes an artboard. The area of the engine that has it can have one of two names.
 const ARTBOARD: [&str; 2] = ["layer.artboard.new", commands::ARTBOARD_NEW];
@@ -243,7 +245,8 @@ impl NewDocument {
         let max = MAX_SIDE / self.unit.pixels(self.ppi);
         let step = if self.unit == Unit::Px { 10.0 } else { 0.1 };
         let side = |key: &'static str, label: &str, i: usize| {
-            let n = Num::new(self.size[i] as f32, 10f32.powi(-(self.unit.decimals() as i32)), max.max(1.0) as f32, self.unit.short()).step(step, self.unit.decimals());
+            let n = Num::new(self.size[i] as f32, 10f32.powi(-(self.unit.decimals() as i32)), max.max(1.0) as f32, self.unit.short())
+                .step(step, self.unit.decimals());
             ui.num_field(key, label, n, 92.0, move |st: &mut AppState, v, phase| {
                 if phase != Edit::Begin {
                     st.with_dialog::<NewDocument>(|d, _| (d.size[i], d.preset) = (v as f64, None));
@@ -262,7 +265,17 @@ impl NewDocument {
         };
         let page = |w: f32, h: f32, on: bool| el().size(w, h).radius(1.5).border(1.5, if on { t.text } else { t.text3 });
         let orient = |key: &str, help: &str, w: f32, h: f32, on: bool| {
-            row().key(key.to_string()).role("radio").size(24.0, 24.0).radius(size::R_FIELD).center().fill(if on { t.press } else { rune::Color::TRANSPARENT }).hover(t.hover).hit().help(help.to_string()).child(page(w, h, on))
+            row()
+                .key(key.to_string())
+                .role("radio")
+                .size(24.0, 24.0)
+                .radius(size::R_FIELD)
+                .center()
+                .fill(if on { t.press } else { rune::Color::TRANSPARENT })
+                .hover(t.hover)
+                .hit()
+                .help(help.to_string())
+                .child(page(w, h, on))
         };
         let ppi = Num::new(self.ppi as f32, 1.0, 9600.0, "ppi").step(1.0, 1);
         col()
@@ -285,13 +298,15 @@ impl NewDocument {
                     }))
                     .child(side("new-height", "H", 1)),
             )
-            .child(ui.prop_row(
-                "Orientation",
-                row()
-                    .gap(4.0)
-                    .child(orient("new-portrait", "Portrait", 11.0, 15.0, portrait).on_press(turn(true)))
-                    .child(orient("new-landscape", "Landscape", 15.0, 11.0, !portrait).on_press(turn(false))),
-            ))
+            .child(
+                ui.prop_row(
+                    "Orientation",
+                    row()
+                        .gap(4.0)
+                        .child(orient("new-portrait", "Portrait", 11.0, 15.0, portrait).on_press(turn(true)))
+                        .child(orient("new-landscape", "Landscape", 15.0, 11.0, !portrait).on_press(turn(false))),
+                ),
+            )
             .child(ui.prop_row(
                 "Resolution",
                 ui.num_field("new-ppi", "", ppi, 112.0, |st: &mut AppState, v, phase| {
@@ -305,7 +320,9 @@ impl NewDocument {
             .child(ui.prop_row("Bit depth", ui.select_field("new-depth", DEPTHS[self.depth].0, 136.0)))
             .child(ui.prop_row("Background", ui.select_field("new-background", BACKGROUNDS[self.background], 136.0)))
             .child(if artboard_command().is_some() {
-                ui.switch_row("new-artboard", "Artboard", self.artboard, |st: &mut AppState, on| st.with_dialog::<NewDocument>(|d, _| d.artboard = on))
+                ui.switch_row("new-artboard", "Artboard", self.artboard, |st: &mut AppState, on| {
+                    st.with_dialog::<NewDocument>(|d, _| d.artboard = on)
+                })
             } else {
                 el().size(1.0, 1.0)
             })

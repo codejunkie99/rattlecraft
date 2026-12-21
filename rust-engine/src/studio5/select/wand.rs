@@ -117,14 +117,10 @@ pub fn soft_edges(img: &Surface, on: &[bool]) -> Mask8 {
 /// the edge inside the pixel.
 fn anti_alias(img: &Surface, class: &[u8], level: Option<([u8; 4], u8)>) -> Mask8 {
     let (w, h) = (img.w as usize, img.h as usize);
-    let at = |x: i32, y: i32| -> Option<usize> {
-        (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h).then(|| y as usize * w + x as usize)
-    };
+    let at = |x: i32, y: i32| -> Option<usize> { (x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h).then(|| y as usize * w + x as usize) };
     let selected = |i: usize| class[i] == SELECTED;
     // True if a pixel of the other class is at one of the 8 sides and corners.
-    let at_edge = |x: i32, y: i32, own: bool| {
-        (-1..=1).any(|j| (-1..=1).any(|i| at(x + i, y + j).is_some_and(|n| selected(n) != own)))
-    };
+    let at_edge = |x: i32, y: i32, own: bool| (-1..=1).any(|j| (-1..=1).any(|i| at(x + i, y + j).is_some_and(|n| selected(n) != own)));
     let mut out = Mask8::new(img.w, img.h, 0);
     out.data.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         let above = y.saturating_sub(1) * w;
@@ -316,8 +312,7 @@ fn selected_colors(img: &Surface, sel: &Mask8, tolerance: u8) -> ColorSet {
 pub fn grow(img: &Surface, sel: &Mask8, tolerance: u8, smooth: bool) -> Mask8 {
     let (w, h) = (img.w as usize, img.h as usize);
     let set = selected_colors(img, sel, tolerance);
-    let mut class: Vec<u8> =
-        img.data.par_chunks_exact(4).with_min_len(4096).map(|p| if set.contains(p) { SIMILAR } else { OTHER }).collect();
+    let mut class: Vec<u8> = img.data.par_chunks_exact(4).with_min_len(4096).map(|p| if set.contains(p) { SIMILAR } else { OTHER }).collect();
     let mut seeds = Vec::new();
     for (i, &v) in sel.data.iter().enumerate() {
         if v < 128 {
@@ -325,8 +320,7 @@ pub fn grow(img: &Surface, sel: &Mask8, tolerance: u8, smooth: bool) -> Mask8 {
         }
         let (x, y) = (i % w, i / w);
         // Pixels inside of the selection are not seeds, because their neighbours are selected too.
-        let edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h
-            || [i - 1, i + 1, i - w, i + w].iter().any(|&n| sel.data[n] < 128);
+        let edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h || [i - 1, i + 1, i - w, i + w].iter().any(|&n| sel.data[n] < 128);
         if edge {
             class[i] = SIMILAR;
             seeds.push((x as u32, y as u32));

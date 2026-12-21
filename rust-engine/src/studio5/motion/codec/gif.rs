@@ -77,7 +77,12 @@ impl Encoder {
         }
         if let Some((old, d)) = &mut self.waiting {
             let t = self.options.tolerance;
-            if old.data.par_chunks(4096).zip(s.data.par_chunks(4096)).all(|(a, b)| a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(p, q)| !changed(p, q, t))) {
+            if old
+                .data
+                .par_chunks(4096)
+                .zip(s.data.par_chunks(4096))
+                .all(|(a, b)| a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(p, q)| !changed(p, q, t)))
+            {
                 *d += delay;
                 return Ok(());
             }

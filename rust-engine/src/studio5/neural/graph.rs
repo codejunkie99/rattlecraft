@@ -20,10 +20,38 @@ pub const MAX_CHANNELS: usize = 1 << 16;
 
 /// All layer types of the JSON form.
 pub const LAYER_TYPES: &[&str] = &[
-    "conv2d", "convTranspose2d", "linear", "relu", "leakyRelu", "prelu", "gelu", "sigmoid", "silu", "tanh", "softmax",
-    "clip", "scale", "add", "sub", "mul", "concat", "sliceChannels", "flatten", "pixelShuffle", "pixelUnshuffle",
-    "batchNorm", "layerNorm", "groupNorm", "maxPool", "avgPool", "globalAvgPool", "globalMaxPool", "resize", "pad",
-    "windowAttention", "constant",
+    "conv2d",
+    "convTranspose2d",
+    "linear",
+    "relu",
+    "leakyRelu",
+    "prelu",
+    "gelu",
+    "sigmoid",
+    "silu",
+    "tanh",
+    "softmax",
+    "clip",
+    "scale",
+    "add",
+    "sub",
+    "mul",
+    "concat",
+    "sliceChannels",
+    "flatten",
+    "pixelShuffle",
+    "pixelUnshuffle",
+    "batchNorm",
+    "layerNorm",
+    "groupNorm",
+    "maxPool",
+    "avgPool",
+    "globalAvgPool",
+    "globalMaxPool",
+    "resize",
+    "pad",
+    "windowAttention",
+    "constant",
 ];
 
 /// A named array of weights.
@@ -44,25 +72,55 @@ pub type ValueId = usize;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
-    Conv2d { spec: ConvSpec, weight: ParamId, bias: Option<ParamId> },
-    ConvTranspose2d { spec: ConvTransposeSpec, weight: ParamId, bias: Option<ParamId> },
+    Conv2d {
+        spec: ConvSpec,
+        weight: ParamId,
+        bias: Option<ParamId>,
+    },
+    ConvTranspose2d {
+        spec: ConvTransposeSpec,
+        weight: ParamId,
+        bias: Option<ParamId>,
+    },
     Activation(Activation),
-    Prelu { slope: ParamId },
+    Prelu {
+        slope: ParamId,
+    },
     Softmax,
     Binary(Binary),
     Concat,
-    SliceChannels { start: usize, count: usize },
+    SliceChannels {
+        start: usize,
+        count: usize,
+    },
     Flatten,
     PixelShuffle(usize),
     PixelUnshuffle(usize),
     /// Batch normalization with fixed statistics: a factor and an offset for each channel.
-    ChannelAffine { factor: Vec<f32>, offset: Vec<f32> },
-    LayerNorm { eps: f32, weight: Option<ParamId>, bias: Option<ParamId> },
-    GroupNorm { groups: usize, eps: f32, weight: Option<ParamId>, bias: Option<ParamId> },
+    ChannelAffine {
+        factor: Vec<f32>,
+        offset: Vec<f32>,
+    },
+    LayerNorm {
+        eps: f32,
+        weight: Option<ParamId>,
+        bias: Option<ParamId>,
+    },
+    GroupNorm {
+        groups: usize,
+        eps: f32,
+        weight: Option<ParamId>,
+        bias: Option<ParamId>,
+    },
     Pool(PoolSpec),
-    GlobalPool { average: bool },
+    GlobalPool {
+        average: bool,
+    },
     Resize(ResizeSpec),
-    Pad { padding: Padding, mode: PadMode },
+    Pad {
+        padding: Padding,
+        mode: PadMode,
+    },
     WindowAttention {
         spec: AttentionSpec,
         qkv: ParamId,
@@ -72,7 +130,10 @@ pub enum Op {
         relative_position: Option<ParamId>,
     },
     /// A stored tensor with the shape 1, c, h, w.
-    Constant { value: ParamId, shape: Shape },
+    Constant {
+        value: ParamId,
+        shape: Shape,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -533,12 +594,9 @@ impl Op {
         match self {
             Op::Conv2d { spec, weight, bias } => conv2d(first()?, data(*weight), optional(*bias), spec),
             Op::ConvTranspose2d { spec, weight, bias } => conv_transpose2d(first()?, data(*weight), optional(*bias), spec),
-            Op::Activation(_)
-            | Op::Prelu { .. }
-            | Op::Softmax
-            | Op::ChannelAffine { .. }
-            | Op::LayerNorm { .. }
-            | Op::GroupNorm { .. } => self.run_in_place(first()?.clone(), None, params),
+            Op::Activation(_) | Op::Prelu { .. } | Op::Softmax | Op::ChannelAffine { .. } | Op::LayerNorm { .. } | Op::GroupNorm { .. } => {
+                self.run_in_place(first()?.clone(), None, params)
+            }
             Op::Binary(op) => match *inputs {
                 [a, b] => layers::binary(a, b, *op),
                 _ => Err("The layer needs two inputs".into()),
@@ -575,9 +633,7 @@ impl Op {
             Op::Softmax => layers::softmax(input),
             Op::ChannelAffine { factor, offset } => layers::channel_affine(input, factor, offset),
             Op::LayerNorm { eps, weight, bias } => layers::layer_norm(input, *eps, weight.map(data), bias.map(data)),
-            Op::GroupNorm { groups, eps, weight, bias } => {
-                layers::group_norm(input, *groups, *eps, weight.map(data), bias.map(data))?
-            }
+            Op::GroupNorm { groups, eps, weight, bias } => layers::group_norm(input, *groups, *eps, weight.map(data), bias.map(data))?,
             Op::Binary(op) => layers::binary_in_place(input, second.ok_or("The layer needs two inputs")?, *op)?,
             _ => return Err("The layer cannot run in place".into()),
         })
@@ -700,9 +756,11 @@ impl Loader<'_> {
     fn need_dims<const N: usize>(&mut self, a: &mut Attributes, key: &'static str) -> Result<(ParamId, [usize; N]), String> {
         let id = self.need(a, key)?;
         let p = &self.params[id];
-        let dims: [usize; N] = p.shape.as_slice().try_into().map_err(|_| {
-            format!("The tensor \"{}\" has {} dimensions, but the layer needs {N}", p.name, p.shape.len())
-        })?;
+        let dims: [usize; N] = p
+            .shape
+            .as_slice()
+            .try_into()
+            .map_err(|_| format!("The tensor \"{}\" has {} dimensions, but the layer needs {N}", p.name, p.shape.len()))?;
         if dims.iter().any(|&d| d == 0 || d > MAX_CHANNELS) {
             return Err(format!("The tensor \"{}\" has the unsupported shape {:?}", p.name, p.shape));
         }
@@ -825,21 +883,14 @@ fn read_op(name: &str, a: &mut Attributes, w: &mut Loader) -> Result<Op, String>
             Op::ChannelAffine { factor, offset }
         }
         "layerNorm" => Op::LayerNorm { eps: a.float("eps", 1e-6)?, weight: w.find(a, "weight")?, bias: w.find(a, "bias")? },
-        "groupNorm" => Op::GroupNorm {
-            groups: a.count("groups", None)?,
-            eps: a.float("eps", 1e-5)?,
-            weight: w.find(a, "weight")?,
-            bias: w.find(a, "bias")?,
-        },
+        "groupNorm" => {
+            Op::GroupNorm { groups: a.count("groups", None)?, eps: a.float("eps", 1e-5)?, weight: w.find(a, "weight")?, bias: w.find(a, "bias")? }
+        }
         "maxPool" | "avgPool" => {
             let kernel = a.pair("kernel", 2)?;
             let stride = if a.get("stride").is_some() { a.pair("stride", 1)? } else { kernel };
             let padding = a.padding("padding", None)?;
-            let kind = if name == "maxPool" {
-                PoolKind::Max
-            } else {
-                PoolKind::Average { count_padding: a.flag("countPadding", true)? }
-            };
+            let kind = if name == "maxPool" { PoolKind::Max } else { PoolKind::Average { count_padding: a.flag("countPadding", true)? } };
             check_pair("kernel", kernel)?;
             check_pair("stride", stride)?;
             Op::Pool(PoolSpec { kind, kernel, stride, padding })
@@ -866,11 +917,7 @@ fn read_op(name: &str, a: &mut Attributes, w: &mut Loader) -> Result<Op, String>
         }
         "pad" => Op::Pad { padding: a.padding("padding", None)?, mode: a.pad_mode("mode")? },
         "windowAttention" => {
-            let spec = AttentionSpec {
-                window: a.count("window", None)?,
-                shift: a.count("shift", Some(0))?,
-                heads: a.count("heads", Some(1))?,
-            };
+            let spec = AttentionSpec { window: a.count("window", None)?, shift: a.count("shift", Some(0))?, heads: a.count("heads", Some(1))? };
             let (qkv, [rows, channels]) = w.need_dims(a, "qkv")?;
             let (proj, dims) = w.need_dims(a, "proj")?;
             spec.check(channels)?;
@@ -931,9 +978,7 @@ pub(super) mod tests {
     use serde_json::json;
 
     pub fn weights(list: &[(&str, &[usize], &[f32])]) -> Weights {
-        list.iter()
-            .map(|(name, shape, data)| (name.to_string(), Weight { shape: shape.to_vec(), data: Arc::new(data.to_vec()) }))
-            .collect()
+        list.iter().map(|(name, shape, data)| (name.to_string(), Weight { shape: shape.to_vec(), data: Arc::new(data.to_vec()) })).collect()
     }
 
     fn run(graph: &Graph, input: &Tensor) -> Result<Tensor, String> {

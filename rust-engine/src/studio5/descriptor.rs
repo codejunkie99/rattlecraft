@@ -571,10 +571,7 @@ mod tests {
             .with("cls", Item::Class("n".into(), "Lyr ".into()))
             .with("warp", Item::Bool(false))
             .with("path", Item::Path(b"txtu".to_vec()))
-            .with(
-                "meshPoints",
-                Item::ObjectArray(2, Descriptor::new("rationalPoint").with("Hrzn", Item::UnitList(*b"#Pxl", vec![0.0, 9.0]))),
-            )
+            .with("meshPoints", Item::ObjectArray(2, Descriptor::new("rationalPoint").with("Hrzn", Item::UnitList(*b"#Pxl", vec![0.0, 9.0]))))
             .with(
                 "ref",
                 Item::Reference(vec![
@@ -617,10 +614,8 @@ mod tests {
         data.extend_from_slice(&3u32.to_be_bytes());
         data.extend_from_slice(b"\0\0\0\x04Scl doub\x3f\xf0\0\0\0\0\0\0");
         data.extend_from_slice(b"\0\0\0\0DrShGlbO");
-        let shadow = Descriptor::new("DrSh")
-            .with("enab", Item::Bool(true))
-            .with("future", Item::Text("x".into()))
-            .with("blur", Item::Unit(*b"#Pxl", 5.0));
+        let shadow =
+            Descriptor::new("DrSh").with("enab", Item::Bool(true)).with("future", Item::Text("x".into())).with("blur", Item::Unit(*b"#Pxl", 5.0));
         shadow.write(&mut data);
         data.extend_from_slice(b"\0\0\0\0listVlLs\0\0\0\x02");
         for v in [1, 2] {
@@ -635,9 +630,7 @@ mod tests {
                 .with(
                     "DrSh",
                     Item::Descriptor(
-                        Descriptor::new("DrSh")
-                            .with("blur", Item::Unit(*b"#Pxl", blur))
-                            .with("Md  ", Item::Enum("BlnM".into(), "Mltp".into())),
+                        Descriptor::new("DrSh").with("blur", Item::Unit(*b"#Pxl", blur)).with("Md  ", Item::Enum("BlnM".into(), "Mltp".into())),
                     ),
                 )
                 .with("list", Item::List(list.iter().map(|v| Item::Int(*v)).collect()))

@@ -60,8 +60,7 @@ pub const COMMANDS: &[CommandSpec] = &[
 ];
 
 /// File types that the engine opens. The dialog shows them.
-const FILES: &[&str] =
-    &["psd", "psb", "rcraft", "png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif", "tga", "svg", "ora", "exr", "hdr", "pdf"];
+const FILES: &[&str] = &["psd", "psb", "rcraft", "png", "jpg", "jpeg", "tif", "tiff", "webp", "bmp", "gif", "tga", "svg", "ora", "exr", "hdr", "pdf"];
 
 const INDEX: ParamSpec = ParamSpec::int("index", "Filter", Unit::None, 0, filters::MAX_FILTERS as i32 - 1, 0);
 const OPACITY: ParamSpec = ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0);
@@ -386,10 +385,7 @@ fn set_transform(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
                 perspective: false,
             };
             let to = Placement {
-                center: [
-                    if p.has("x") { to.center[0] } else { now.center[0] },
-                    if p.has("y") { to.center[1] } else { now.center[1] },
-                ],
+                center: [if p.has("x") { to.center[0] } else { now.center[0] }, if p.has("y") { to.center[1] } else { now.center[1] }],
                 ..to
             };
             let q = contents::placed_quad(w, h, &to);

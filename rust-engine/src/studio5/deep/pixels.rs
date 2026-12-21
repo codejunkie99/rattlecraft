@@ -233,7 +233,13 @@ impl DeepBuffer {
             return Err(format!("The size {}x{} is not valid. Each side can have 1 to {limit} pixels.", self.w, self.h));
         }
         if self.rgba.len() != self.w as usize * self.h as usize * 4 {
-            return Err(format!("The buffer has {} values, but {}x{} pixels need {}", self.rgba.len(), self.w, self.h, self.w as usize * self.h as usize * 4));
+            return Err(format!(
+                "The buffer has {} values, but {}x{} pixels need {}",
+                self.rgba.len(),
+                self.w,
+                self.h,
+                self.w as usize * self.h as usize * 4
+            ));
         }
         Ok(())
     }

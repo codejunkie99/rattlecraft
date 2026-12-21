@@ -345,13 +345,12 @@ impl<'a> Look<'a> {
             1.0
         };
         let master = master_curve(p, o.raw);
-        let light = p.exposure != 0.0 || locals.any(|a| a.exposure) || peak > 1.0 || (p.vignette_amount > 0.0 && p.vignette_style == VignetteStyle::HighlightPriority);
-        let tone = master.is_some()
-            || p.contrast != 0.0
-            || locals.any(|a| a.contrast)
-            || p.blacks < 0.0
-            || locals.any(|a| a.blacks)
-            || (light && !o.hdr);
+        let light = p.exposure != 0.0
+            || locals.any(|a| a.exposure)
+            || peak > 1.0
+            || (p.vignette_amount > 0.0 && p.vignette_style == VignetteStyle::HighlightPriority);
+        let tone =
+            master.is_some() || p.contrast != 0.0 || locals.any(|a| a.contrast) || p.blacks < 0.0 || locals.any(|a| a.blacks) || (light && !o.hdr);
         Self {
             zones: Zones::new(zones, peak.log2()),
             local_zones,
@@ -369,7 +368,12 @@ impl<'a> Look<'a> {
     }
 
     fn needs_maps(&self) -> bool {
-        self.zones.active || self.local_zones || self.p.clarity != 0.0 || self.p.texture != 0.0 || self.locals.any(|a| a.clarity) || self.locals.any(|a| a.texture)
+        self.zones.active
+            || self.local_zones
+            || self.p.clarity != 0.0
+            || self.p.texture != 0.0
+            || self.locals.any(|a| a.clarity)
+            || self.locals.any(|a| a.texture)
     }
 
     /// The change of the light by the vignette in stops.
@@ -603,7 +607,8 @@ fn grain(w: usize, h: usize, size: f32, roughness: f32, seed: u32, scale: f32) -
     let white = |salt: u32| {
         Plane::from_fn(w, h, |x, y| {
             // An integer hash of the position gives the same grain on each computer.
-            let mut v = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_add(salt).wrapping_mul(0xC2B2_AE3D);
+            let mut v =
+                (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77) ^ seed.wrapping_add(salt).wrapping_mul(0xC2B2_AE3D);
             v = (v ^ (v >> 15)).wrapping_mul(0x2C1B_3C6D);
             v = (v ^ (v >> 12)).wrapping_mul(0x297A_2D39);
             v ^= v >> 15;

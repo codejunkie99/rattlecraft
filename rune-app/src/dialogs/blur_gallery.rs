@@ -89,7 +89,16 @@ pub fn open(st: &mut AppState) {
             turn: 15.0,
             path: [at(0.35, 0.6), at(0.65, 0.4)],
         };
-        let mut d = BlurGallery { drag: DragSize::new(src.long_side()), src, start: v.clone(), v, undo: Vec::new(), selected: 0, held: None, live: Live::default() };
+        let mut d = BlurGallery {
+            drag: DragSize::new(src.long_side()),
+            src,
+            start: v.clone(),
+            v,
+            undo: Vec::new(),
+            selected: 0,
+            held: None,
+            live: Live::default(),
+        };
         d.refresh(st, Edit::End);
         Ok(d)
     });
@@ -299,7 +308,13 @@ impl BlurGallery {
                 (Part::Ring(2), on(-v.size[0], 0.0)),
                 (Part::Ring(3), on(0.0, -v.size[1])),
             ],
-            TILT => vec![(Part::Center, v.center), (Part::Band(0), on(0.0, v.band[0])), (Part::Band(1), on(0.0, v.band[1])), (Part::Band(2), on(0.0, -v.band[0])), (Part::Band(3), on(0.0, -v.band[1]))],
+            TILT => vec![
+                (Part::Center, v.center),
+                (Part::Band(0), on(0.0, v.band[0])),
+                (Part::Band(1), on(0.0, v.band[1])),
+                (Part::Band(2), on(0.0, -v.band[0])),
+                (Part::Band(3), on(0.0, -v.band[1])),
+            ],
             _ => vec![(Part::End(0), v.path[0]), (Part::End(1), v.path[1])],
         }
     }
@@ -404,7 +419,9 @@ impl Dialog for BlurGallery {
                 .child(self.angle_slider(ui)),
             TILT => body.child(self.blur_slider(ui)).child(self.angle_slider(ui)),
             PATH => body.child(ui.paragraph("Drag the two ends of the line. Its length and direction give the movement.", INNER)),
-            _ => body.child(self.slider(ui, "blur-turn", "Blur angle", Num::new(v.turn, 0.0, 180.0, "°"), 15.0, |d, x| d.v.turn = x)).child(self.angle_slider(ui)),
+            _ => body
+                .child(self.slider(ui, "blur-turn", "Blur angle", Num::new(v.turn, 0.0, 180.0, "°"), 15.0, |d, x| d.v.turn = x))
+                .child(self.angle_slider(ui)),
         };
         col().w(INNER).child(modes).child(ui.gap(12.0)).child(ui.section(MODES[v.mode.min(4)])).child(body).child(ui.gap(16.0))
     }
@@ -421,7 +438,8 @@ impl Dialog for BlurGallery {
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
-        let undo = ws::small_btn(ui, "blur-undo", &icons::UNDO, "Undo the last change", !self.undo.is_empty(), |st| with(st, |d, st| d.step_back(st)));
+        let undo =
+            ws::small_btn(ui, "blur-undo", &icons::UNDO, "Undo the last change", !self.undo.is_empty(), |st| with(st, |d, st| d.step_back(st)));
         let reset = ws::small_btn(ui, "blur-reset", &icons::RESET, "Reset all values", self.v != self.start, |st| {
             with(st, |d, st| {
                 d.remember();
@@ -470,7 +488,10 @@ impl Dialog for BlurGallery {
                 self.v.pins.push(Pin { at: e.doc, blur });
                 part = Some(Part::Pin(self.v.pins.len() - 1));
                 self.refresh(st, Edit::End);
-            } else if part.is_none() && self.v.mode == PATH && distance_to_segment(e.at, e.xf.to_stage(self.v.path[0]), e.xf.to_stage(self.v.path[1])) > 12.0 {
+            } else if part.is_none()
+                && self.v.mode == PATH
+                && distance_to_segment(e.at, e.xf.to_stage(self.v.path[0]), e.xf.to_stage(self.v.path[1])) > 12.0
+            {
                 // A drag on a free place draws a new line.
                 self.v.path = [e.doc, e.doc];
                 part = Some(Part::End(1));
@@ -578,7 +599,19 @@ mod tests {
     fn drag(st: &mut AppState, from: [f32; 2], to: [f32; 2]) {
         let xf = st.xform();
         for (doc, phase, moved) in [(from, Phase::Down, false), (to, Phase::Move, from != to), (to, Phase::Up, from != to)] {
-            let e = StageInput { doc, at: xf.to_stage(doc), last: from, start: from, start_at: xf.to_stage(from), phase, moved, cancelled: false, pen: Default::default(), time: rune::time::Instant::now(), xf };
+            let e = StageInput {
+                doc,
+                at: xf.to_stage(doc),
+                last: from,
+                start: from,
+                start_at: xf.to_stage(from),
+                phase,
+                moved,
+                cancelled: false,
+                pen: Default::default(),
+                time: rune::time::Instant::now(),
+                xf,
+            };
             with(st, |d, st| assert!(d.stage_input(st, &e)));
         }
     }

@@ -16,8 +16,7 @@ pub struct Folder(PathBuf);
 
 impl Folder {
     pub fn new(name: &str) -> Self {
-        let path =
-            Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path.canonicalize().unwrap())
@@ -25,11 +24,7 @@ impl Folder {
 
     /// The path of a file or folder as text for an argument or a JSON value.
     pub fn at(&self, name: &str) -> String {
-        name.split('/')
-            .fold(self.0.clone(), |p, part| p.join(part))
-            .to_str()
-            .unwrap()
-            .to_string()
+        name.split('/').fold(self.0.clone(), |p, part| p.join(part)).to_str().unwrap().to_string()
     }
 
     pub fn path(&self) -> &Path {
@@ -75,13 +70,7 @@ pub fn cli(args: &[impl AsRef<OsStr>]) -> Output {
 
 /// Runs the program with a text on stdin.
 pub fn cli_with_input(args: &[&str], input: &str) -> Output {
-    let mut child = program()
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = program().args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let input = input.to_string();
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -124,43 +113,25 @@ impl Server {
         let home = base.folder("home");
         let mut command = program();
         command
-            .args([
-                "mcp",
-                "--headless",
-                "--automation-read-root",
-                &base.folder("read"),
-            ])
+            .args(["mcp", "--headless", "--automation-read-root", &base.folder("read")])
             .args(["--automation-write-root", &base.folder("write")])
             .current_dir(base.folder("work"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
-        for name in [
-            "HOME",
-            "USERPROFILE",
-            "TMPDIR",
-            "TMP",
-            "TEMP",
-            "XDG_CONFIG_HOME",
-            "XDG_CACHE_HOME",
-            "APPDATA",
-        ] {
+        for name in ["HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "APPDATA"] {
             command.env(name, &home);
         }
         let mut child = command.spawn().unwrap();
         let input = child.stdin.take();
         let output = BufReader::new(child.stdout.take().unwrap());
-        Self {
-            child,
-            input,
-            output,
-            next: 0,
-        }
+        Self { child, input, output, next: 0 }
     }
 
     /// Starts the server and completes the handshake.
     pub fn ready(base: &Folder, version: &str) -> Self {
         let mut server = Self::start(base);
-        let answer = server.request("initialize", json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
+        let answer =
+            server.request("initialize", json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}));
         assert_eq!(answer["result"]["protocolVersion"], version, "{answer}");
         server.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
         server
@@ -184,9 +155,7 @@ impl Server {
     pub fn request(&mut self, method: &str, params: Value) -> Value {
         self.next += 1;
         let id = self.next;
-        self.send(
-            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string(),
-        );
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string());
         loop {
             let answer = self.receive();
             // A notification has no id.

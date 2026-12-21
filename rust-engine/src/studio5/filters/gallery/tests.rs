@@ -96,7 +96,10 @@ fn texture_map() -> Surface {
 #[test]
 fn the_list_has_all_filters_with_correct_ids() {
     let count = |c: &str| FILTERS.iter().filter(|f| f.category == c).count();
-    assert_eq!((count("Artistic"), count("Brush Strokes"), count("Distort"), count("Sketch"), count("Texture"), count("Looks")), (15, 8, 3, 14, 6, 20));
+    assert_eq!(
+        (count("Artistic"), count("Brush Strokes"), count("Distort"), count("Sketch"), count("Texture"), count("Looks")),
+        (15, 8, 3, 14, 6, 20)
+    );
     let ids: HashSet<&str> = FILTERS.iter().map(|f| f.id).collect();
     assert_eq!(ids.len(), FILTERS.len(), "each id appears one time");
     for f in FILTERS {
@@ -234,7 +237,13 @@ fn hidden_colors_have_no_influence() {
 #[test]
 fn wrong_input_gives_an_error() {
     let s = photo(8, 8);
-    for id in ["filter.texture.texturizer", "filter.distort.glass", "filter.artistic.roughPastels", "filter.artistic.underpainting", "filter.sketch.conteCrayon"] {
+    for id in [
+        "filter.texture.texturizer",
+        "filter.distort.glass",
+        "filter.artistic.roughPastels",
+        "filter.artistic.underpainting",
+        "filter.sketch.conteCrayon",
+    ] {
         let f = find(id);
         let v = Values::from_json(f.params, &json!({"texture": "Loaded"})).unwrap();
         let e = (f.run)(&s, &v, &FilterContext::default()).unwrap_err();
@@ -252,7 +261,9 @@ fn wrong_input_gives_an_error() {
 fn the_seed_changes_the_noise_only() {
     let s = photo(80, 60);
     let with = |id: &str, seed: u32| run_with(id, &s, json!({}), &FilterContext { seed, ..Default::default() }).data;
-    for id in ["filter.texture.grain", "filter.artistic.dryBrush", "filter.texture.stainedGlass", "filter.plugin.filmGrain", "filter.sketch.reticulation"] {
+    for id in
+        ["filter.texture.grain", "filter.artistic.dryBrush", "filter.texture.stainedGlass", "filter.plugin.filmGrain", "filter.sketch.reticulation"]
+    {
         assert!(with(id, 1) == with(id, 1) && with(id, 1) != with(id, 2), "{id}");
     }
     assert!(with("filter.plugin.duotone", 1) == with("filter.plugin.duotone", 2));
@@ -294,7 +305,11 @@ fn pixel_art_uses_only_palette_colors_in_square_cells() {
     }
     // The mean tone of a dithered gray area is the tone of the source.
     let gray = flat(256, 256, Rgba8::new(100, 100, 100, 255));
-    let out = run("filter.plugin.pixelArt", &gray, json!({"palette": "Grayscale", "colors": 2, "cellSize": 1, "dither": "Floyd-Steinberg", "ditherStrength": 100}));
+    let out = run(
+        "filter.plugin.pixelArt",
+        &gray,
+        json!({"palette": "Grayscale", "colors": 2, "cellSize": 1, "dither": "Floyd-Steinberg", "ditherStrength": 100}),
+    );
     let mean = out.data.chunks_exact(4).map(|p| p[0] as f64).sum::<f64>() / 65536.0;
     assert!((mean - 100.0).abs() < 2.0, "{mean}");
 }
@@ -366,7 +381,8 @@ fn halation_puts_red_light_around_a_lamp() {
 
 #[test]
 fn infrared_makes_plants_bright_and_the_sky_dark() {
-    let tone = |c: [u8; 3]| run("filter.plugin.infrared", &flat(9, 9, Rgba8::new(c[0], c[1], c[2], 255)), json!({"glow": 0, "grain": 0})).data[0] as i32;
+    let tone =
+        |c: [u8; 3]| run("filter.plugin.infrared", &flat(9, 9, Rgba8::new(c[0], c[1], c[2], 255)), json!({"glow": 0, "grain": 0})).data[0] as i32;
     let (plant, gray, sky) = (tone([70, 130, 50]), tone([105, 105, 105]), tone([80, 110, 190]));
     assert!(plant > gray + 40 && sky < gray - 20, "{plant} {gray} {sky}");
 }
@@ -390,7 +406,8 @@ fn ink_filters_use_the_foreground_and_background_colors() {
 #[test]
 fn ascii_art_shows_the_tone_with_characters() {
     let light = |c: u8| {
-        let out = run("filter.plugin.asciiArt", &flat(90, 90, Rgba8::new(c, c, c, 255)), json!({"colors": "Foreground and Background", "contrast": 0}));
+        let out =
+            run("filter.plugin.asciiArt", &flat(90, 90, Rgba8::new(c, c, c, 255)), json!({"colors": "Foreground and Background", "contrast": 0}));
         // The text is black on white, so the ink is the missing light.
         out.data.chunks_exact(4).map(|p| 255.0 - p[0] as f64).sum::<f64>() / 8100.0
     };

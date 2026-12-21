@@ -216,7 +216,9 @@ pub fn crops(model: &ImageModel, sal: &Saliency, ratio: Option<f32>, count: usiz
             }
         }
     }
-    let area = |x0: usize, y0: usize, x1: usize, y1: usize| -> [f64; 3] { std::array::from_fn(|k| sums[y1 * (w + 1) + x1][k] + sums[y0 * (w + 1) + x0][k] - sums[y0 * (w + 1) + x1][k] - sums[y1 * (w + 1) + x0][k]) };
+    let area = |x0: usize, y0: usize, x1: usize, y1: usize| -> [f64; 3] {
+        std::array::from_fn(|k| sums[y1 * (w + 1) + x1][k] + sums[y0 * (w + 1) + x0][k] - sums[y0 * (w + 1) + x1][k] - sums[y1 * (w + 1) + x0][k])
+    };
     let total = area(0, 0, w, h)[0];
     if total < 1e-6 || w < 8 || h < 8 {
         return Vec::new();
@@ -254,7 +256,12 @@ pub fn crops(model: &ImageModel, sal: &Saliency, ratio: Option<f32>, count: usiz
                     let size = (cw * ch) as f32 / (w * h) as f32;
                     let score = kept.powi(3) * (0.6 + 0.4 * place) * (1.0 - cut).powi(2) * (1.0 - 0.35 * size);
                     let k = [fw / w as f32, fh / h as f32];
-                    let rect = [(x0 as f32 * k[0]) as u32, (y0 as f32 * k[1]) as u32, ((cw as f32 * k[0]) as u32).max(1), ((ch as f32 * k[1]) as u32).max(1)];
+                    let rect = [
+                        (x0 as f32 * k[0]) as u32,
+                        (y0 as f32 * k[1]) as u32,
+                        ((cw as f32 * k[0]) as u32).max(1),
+                        ((ch as f32 * k[1]) as u32).max(1),
+                    ];
                     out.push((Crop { rect, score }, [x0, y0, x1, y1]));
                 }
             }
@@ -302,7 +309,15 @@ mod tests {
 
     #[test]
     fn fusion_opens_shadows_and_keeps_a_good_exposure() {
-        let dark = compose(160, 120, |x, y| [10.0 + 20.0 * clouds(x, y, 10.0, 1), 12.0, 14.0], |_, _| [140.0, 130.0, 120.0], &coverage(160, 120, |x, _| x - 90.0), 0.0, 1);
+        let dark = compose(
+            160,
+            120,
+            |x, y| [10.0 + 20.0 * clouds(x, y, 10.0, 1), 12.0, 14.0],
+            |_, _| [140.0, 130.0, 120.0],
+            &coverage(160, 120, |x, _| x - 90.0),
+            0.0,
+            1,
+        );
         let out = fuse_exposures(&dark, 1.0, &Progress::default().whole()).unwrap();
         assert!(luma(&out).at(30, 60) > 1.4 * luma(&dark).at(30, 60));
         assert!((luma(&out).at(140, 60) - luma(&dark).at(140, 60)).abs() < 35.0);
@@ -314,7 +329,15 @@ mod tests {
     fn the_sky_above_a_horizon_is_found() {
         let (w, h) = (420, 280);
         let land = coverage(w, h, |x, y| y - 150.0 - 30.0 * (x * 0.03).sin());
-        let s = compose(w, h, |_, y| [110.0 + y * 0.3, 160.0 + y * 0.2, 235.0], |x, y| [60.0 + 80.0 * clouds(x, y, 14.0, 2), 90.0 + 40.0 * clouds(x, y, 9.0, 5), 40.0], &land, 3.0, 4);
+        let s = compose(
+            w,
+            h,
+            |_, y| [110.0 + y * 0.3, 160.0 + y * 0.2, 235.0],
+            |x, y| [60.0 + 80.0 * clouds(x, y, 14.0, 2), 90.0 + 40.0 * clouds(x, y, 9.0, 5), 40.0],
+            &land,
+            3.0,
+            4,
+        );
         let o = sky(&Arc::new(ImageModel::new(s))).unwrap();
         let truth = land.map(|v| 1.0 - v);
         assert!(iou(o.mask(), &truth) > 0.97, "{}", iou(o.mask(), &truth));

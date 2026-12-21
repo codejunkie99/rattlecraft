@@ -116,11 +116,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 /// Moves `t` so that 0.5 is at the midpoint `mid`.
 fn with_midpoint(t: f32, mid: f32) -> f32 {
     let m = mid.clamp(0.0, 1.0);
-    if t <= m {
-        if m <= f32::EPSILON { 0.5 } else { 0.5 * t / m }
-    } else {
-        0.5 + 0.5 * (t - m) / (1.0 - m).max(f32::EPSILON)
-    }
+    if t <= m { if m <= f32::EPSILON { 0.5 } else { 0.5 * t / m } } else { 0.5 + 0.5 * (t - m) / (1.0 - m).max(f32::EPSILON) }
 }
 
 /// Finds the two stops around `t` and the weight of the second one.
@@ -227,8 +223,12 @@ impl Gradient {
     /// A gradient with evenly spaced opaque colors.
     pub fn even(name: impl Into<String>, colors: &[[u8; 3]]) -> Self {
         let last = colors.len().saturating_sub(1).max(1) as f32;
-        let colors = colors.iter().enumerate().map(|(i, c)| Stop { pos: i as f32 / last, mid: 0.5, value: StopColor::Fixed(SwatchColor::from_rgb8(*c)) });
-        Self { name: name.into(), kind: Kind::Solid { smoothness: 1.0, colors: colors.collect(), opacity: vec![Stop { pos: 0.0, mid: 0.5, value: 1.0 }] } }
+        let colors =
+            colors.iter().enumerate().map(|(i, c)| Stop { pos: i as f32 / last, mid: 0.5, value: StopColor::Fixed(SwatchColor::from_rgb8(*c)) });
+        Self {
+            name: name.into(),
+            kind: Kind::Solid { smoothness: 1.0, colors: colors.collect(), opacity: vec![Stop { pos: 0.0, mid: 0.5, value: 1.0 }] },
+        }
     }
 
     pub fn from_preset(p: &GradientPreset) -> Self {
@@ -385,7 +385,11 @@ impl Gradient {
     /// An SVG file with the gradient as a definition and a rectangle that shows it.
     pub fn svg(&self, tools: &ToolColors) -> String {
         let mut out = String::from("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"64\" viewBox=\"0 0 512 64\">\n");
-        let _ = writeln!(out, "  <title>{}</title>\n  <defs>\n    <linearGradient id=\"gradient\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">", super::xml::escape_text(&self.name));
+        let _ = writeln!(
+            out,
+            "  <title>{}</title>\n  <defs>\n    <linearGradient id=\"gradient\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"0\">",
+            super::xml::escape_text(&self.name)
+        );
         for (p, c) in self.stops(tools) {
             let [r, g, b, a] = c.map(unit_to_u8);
             let color = format!("#{r:02x}{g:02x}{b:02x}");
@@ -490,7 +494,9 @@ fn read_color(d: &Descriptor) -> Option<SwatchColor> {
             (Some(r), Some(g), Some(b)) => SwatchColor::Rgb([r, g, b].map(|v| (v / 255.0).clamp(0.0, 1.0))),
             _ => SwatchColor::Rgb([n("redFloat")?, n("greenFloat")?, n("blueFloat")?].map(|v| v.clamp(0.0, 1.0))),
         },
-        "HSBC" => SwatchColor::Hsb([(n("H   ")? / 360.0).rem_euclid(1.0), (n("Strt")? / 100.0).clamp(0.0, 1.0), (n("Brgh")? / 100.0).clamp(0.0, 1.0)]),
+        "HSBC" => {
+            SwatchColor::Hsb([(n("H   ")? / 360.0).rem_euclid(1.0), (n("Strt")? / 100.0).clamp(0.0, 1.0), (n("Brgh")? / 100.0).clamp(0.0, 1.0)])
+        }
         "CMYC" => SwatchColor::Cmyk([n("Cyn ")?, n("Mgnt")?, n("Ylw ")?, n("Blck")?].map(|v| (v / 100.0).clamp(0.0, 1.0))),
         "LbCl" => SwatchColor::Lab([n("Lmnc")?.clamp(0.0, 100.0), n("A   ")?.clamp(-128.0, 127.0), n("B   ")?.clamp(-128.0, 127.0)]),
         "Grsc" => SwatchColor::Gray(1.0 - (n("Gry ")? / 100.0).clamp(0.0, 1.0)),
@@ -503,7 +509,9 @@ fn write_color(c: &SwatchColor) -> Descriptor {
     let d = |v: f32| Item::Double(v as f64);
     match *c {
         SwatchColor::Rgb([r, g, b]) => Descriptor::new("RGBC").with("Rd  ", d(r * 255.0)).with("Grn ", d(g * 255.0)).with("Bl  ", d(b * 255.0)),
-        SwatchColor::Hsb([h, s, b]) => Descriptor::new("HSBC").with("H   ", Item::Unit(*b"#Ang", h as f64 * 360.0)).with("Strt", d(s * 100.0)).with("Brgh", d(b * 100.0)),
+        SwatchColor::Hsb([h, s, b]) => {
+            Descriptor::new("HSBC").with("H   ", Item::Unit(*b"#Ang", h as f64 * 360.0)).with("Strt", d(s * 100.0)).with("Brgh", d(b * 100.0))
+        }
         SwatchColor::Cmyk([c, m, y, k]) => {
             Descriptor::new("CMYC").with("Cyn ", d(c * 100.0)).with("Mgnt", d(m * 100.0)).with("Ylw ", d(y * 100.0)).with("Blck", d(k * 100.0))
         }
@@ -583,7 +591,9 @@ pub fn from_descriptor(d: &Descriptor) -> Option<Gradient> {
 
 pub fn to_descriptor(g: &Gradient) -> Descriptor {
     let base = |form: &str| Descriptor::new("Grdn").with("Nm  ", Item::Text(g.name.clone())).with("GrdF", Item::Enum("GrdF".into(), form.into()));
-    let place = |d: Descriptor, pos: f32, mid: f32| d.with("Lctn", Item::Int((pos * 4096.0).round() as i32)).with("Mdpn", Item::Int((mid * 100.0).round() as i32));
+    let place = |d: Descriptor, pos: f32, mid: f32| {
+        d.with("Lctn", Item::Int((pos * 4096.0).round() as i32)).with("Mdpn", Item::Int((mid * 100.0).round() as i32))
+    };
     let solid = |smoothness: f32, colors: &[Stop<StopColor>], opacity: &[Stop<f32>]| {
         let clrs = colors.iter().map(|s| {
             let (kind, d) = match &s.value {
@@ -598,7 +608,9 @@ pub fn to_descriptor(g: &Gradient) -> Descriptor {
         if let [only] = op.as_slice() {
             op = vec![Stop { pos: 0.0, ..only.clone() }, Stop { pos: 1.0, ..only.clone() }];
         }
-        let trns = op.iter().map(|s| Item::Descriptor(place(Descriptor::new("TrnS").with("Opct", Item::Unit(*b"#Prc", s.value as f64 * 100.0)), s.pos, s.mid)));
+        let trns = op
+            .iter()
+            .map(|s| Item::Descriptor(place(Descriptor::new("TrnS").with("Opct", Item::Unit(*b"#Prc", s.value as f64 * 100.0)), s.pos, s.mid)));
         base("CstS")
             .with("Intr", Item::Double(smoothness as f64 * 4096.0))
             .with("Clrs", Item::List(clrs.collect()))
@@ -608,7 +620,8 @@ pub fn to_descriptor(g: &Gradient) -> Descriptor {
         Kind::Solid { smoothness, colors, opacity } => solid(*smoothness, colors, opacity),
         Kind::Segments { .. } => {
             let stops = g.stops(&ToolColors::default());
-            let colors: Vec<_> = stops.iter().map(|(p, c)| Stop { pos: *p, mid: 0.5, value: StopColor::Fixed(SwatchColor::Rgb([c[0], c[1], c[2]])) }).collect();
+            let colors: Vec<_> =
+                stops.iter().map(|(p, c)| Stop { pos: *p, mid: 0.5, value: StopColor::Fixed(SwatchColor::Rgb([c[0], c[1], c[2]])) }).collect();
             let opacity: Vec<_> = stops.iter().map(|(p, c)| Stop { pos: *p, mid: 0.5, value: c[3] }).collect();
             solid(1.0, &colors, &opacity)
         }
@@ -750,7 +763,8 @@ pub fn read_ggr(bytes: &[u8]) -> Result<Gradient, String> {
     let mut segments: Vec<Segment> = Vec::new();
     for _ in 0..count {
         let line = lines.next().ok_or("The GGR file ends too early")?;
-        let v: Vec<f32> = line.split_whitespace().map(str::parse).collect::<Result<_, _>>().map_err(|_| "The GGR file has a value that is not a number")?;
+        let v: Vec<f32> =
+            line.split_whitespace().map(str::parse).collect::<Result<_, _>>().map_err(|_| "The GGR file has a value that is not a number")?;
         if v.len() < 11 || v.iter().any(|v| !v.is_finite()) {
             return Err("The GGR file has a segment that is not complete".into());
         }
@@ -793,7 +807,15 @@ pub fn write_ggr(g: &Gradient) -> String {
             made = stops
                 .windows(2)
                 .filter(|w| w[1].0 > w[0].0)
-                .map(|w| Segment { left: w[0].0, mid: (w[0].0 + w[1].0) / 2.0, right: w[1].0, colors: [w[0].1, w[1].1], blend: 0, space: 0, ends: [0, 0] })
+                .map(|w| Segment {
+                    left: w[0].0,
+                    mid: (w[0].0 + w[1].0) / 2.0,
+                    right: w[1].0,
+                    colors: [w[0].1, w[1].1],
+                    blend: 0,
+                    space: 0,
+                    ends: [0, 0],
+                })
                 .collect::<Vec<_>>();
             &made
         }
@@ -924,7 +946,8 @@ mod tests {
 
     #[test]
     fn gimp_blend_functions_follow_the_specification() {
-        let file = |blend: u8, space: u8| format!("GIMP Gradient\nName: A \"b\" <c>\n1\n0.000000 0.250000 1.000000 0 0 0 1 1 1 1 1 {blend} {space} 0 0\n");
+        let file =
+            |blend: u8, space: u8| format!("GIMP Gradient\nName: A \"b\" <c>\n1\n0.000000 0.250000 1.000000 0 0 0 1 1 1 1 1 {blend} {space} 0 0\n");
         let tools = ToolColors::default();
         let at = |blend, t| read(file(blend, 0).as_bytes()).unwrap().entries[0].1.color_at(t, &tools)[0];
         assert!((at(0, 0.25) - 0.5).abs() < 1e-5 && (at(0, 0.625) - 0.75).abs() < 1e-5);

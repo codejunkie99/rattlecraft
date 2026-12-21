@@ -8,13 +8,13 @@
 use serde_json::{Value, json};
 
 use super::matrix::{Mat3, Pt};
-use crate::studio5::params::Params;
 use super::resample::{Method, Options};
 use super::warp::{Window, transform_surface};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer};
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
+use crate::studio5::params::Params;
 
 /// One photo on a scan.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -244,11 +244,8 @@ pub(super) fn command(session: &mut StudioSession, p: &Params, o: Options) -> Re
         return Err("No photo was found. Change `tolerance` or `minSize`".into());
     }
     let images = photos.iter().map(|q| extract(&flat, q, inset, &o)).collect::<Result<Vec<_>, _>>()?;
-    let mut list: Vec<Value> = photos
-        .iter()
-        .zip(&images)
-        .map(|(q, s)| json!({"x": q.center.0, "y": q.center.1, "width": s.w, "height": s.h, "angle": q.angle}))
-        .collect();
+    let mut list: Vec<Value> =
+        photos.iter().zip(&images).map(|(q, s)| json!({"x": q.center.0, "y": q.center.1, "width": s.w, "height": s.h, "angle": q.angle})).collect();
     if output == "files" {
         for (i, s) in images.into_iter().enumerate() {
             let mut d = Document::new(s.w, s.h, Rgba8::transparent());

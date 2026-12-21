@@ -95,7 +95,11 @@ impl Target {
         match self {
             // A pixel that keeps its alpha also keeps its color when the filter has none.
             Target::Layer if keep_alpha => {
-                if old[3] == 0 || new[3] == 0 { old } else { [new[0], new[1], new[2], old[3]] }
+                if old[3] == 0 || new[3] == 0 {
+                    old
+                } else {
+                    [new[0], new[1], new[2], old[3]]
+                }
             }
             Target::Layer => new,
             Target::Channel(c) => {
@@ -483,11 +487,8 @@ pub struct Job<'a> {
 /// The document area with selected pixels.
 fn mask_bounds(m: &Mask8) -> Area {
     let w = m.w as usize;
-    let rows: Vec<Option<(usize, usize)>> = m
-        .data
-        .par_chunks(w)
-        .map(|r| Some((r.iter().position(|v| *v > 0)?, r.iter().rposition(|v| *v > 0)?)))
-        .collect();
+    let rows: Vec<Option<(usize, usize)>> =
+        m.data.par_chunks(w).map(|r| Some((r.iter().position(|v| *v > 0)?, r.iter().rposition(|v| *v > 0)?))).collect();
     let mut a = Area { x0: 0, y0: 0, x1: 0, y1: 0 };
     for (y, r) in rows.iter().enumerate() {
         if let Some((x0, x1)) = r {
@@ -525,7 +526,13 @@ impl<'a> Job<'a> {
         };
         let traits = spec.traits();
         let texture = loads_texture(spec, &values);
-        let known = |k: &str| own(k) || RUNNER_KEYS.contains(&k) || (texture && TEXTURE_KEYS.contains(&k)) || traits.lists.contains(&k) || traits.aliases.iter().any(|a| a.old == k);
+        let known = |k: &str| {
+            own(k)
+                || RUNNER_KEYS.contains(&k)
+                || (texture && TEXTURE_KEYS.contains(&k))
+                || traits.lists.contains(&k)
+                || traits.aliases.iter().any(|a| a.old == k)
+        };
         let ignored = params.as_object().into_iter().flatten().map(|(k, _)| k.clone()).filter(|k| !known(k)).collect();
 
         let doc = &session.doc;
@@ -568,9 +575,7 @@ impl<'a> Job<'a> {
             MapRequest::Selection => selection.as_ref().map_or(MapData::None, |s| MapData::Mask(s.0.clone())),
             MapRequest::Transparency => MapData::Transparency,
             MapRequest::LayerMask => MapData::Mask(layer_mask(session, layer)),
-            MapRequest::AlphaChannel(i) => {
-                MapData::Mask(Cow::Borrowed(&session.alpha_channels[alpha_index(session, &i.to_string())?].mask))
-            }
+            MapRequest::AlphaChannel(i) => MapData::Mask(Cow::Borrowed(&session.alpha_channels[alpha_index(session, &i.to_string())?].mask)),
             MapRequest::Layer(id) => map_layer(session, id)?.map_or(MapData::None, |s| MapData::Layer(Cow::Borrowed(s))),
         };
         Ok(Job {
@@ -703,12 +708,8 @@ impl<'a> Job<'a> {
         // pixels at the edge of its image.
         let low = |side: usize, own: i64, grown: i64| if repeat[side] || t.fills { grown } else { grown.min(own - 1) };
         let high = |side: usize, own: i64, grown: i64| if repeat[side] || t.fills { grown } else { grown.max(own + 1) };
-        let limits = Area {
-            x0: low(0, layer.x0, wide.x0),
-            y0: low(1, layer.y0, wide.y0),
-            x1: high(2, layer.x1, wide.x1),
-            y1: high(3, layer.y1, wide.y1),
-        };
+        let limits =
+            Area { x0: low(0, layer.x0, wide.x0), y0: low(1, layer.y0, wide.y0), x1: high(2, layer.x1, wide.x1), y1: high(3, layer.y1, wide.y1) };
         let input = match (t.scope, selected, (t.reach)(values)) {
             (Scope::Selection, Some(s), _) => grid.area(s),
             (_, _, Reach::Pixels(m)) => effect.grow(m as i64 + 1).and(limits),
@@ -762,9 +763,7 @@ impl<'a> Job<'a> {
         let target = self.options.target;
         // The part of the filter result that belongs to `effect`. Pixels outside the image of
         // the filter (a selection that is larger than the layer) stay as they are.
-        let place = |out: Vec<u8>, full: bool| -> Vec<u8> {
-            if full { out } else { crop::<u8, 4>(&out, w as usize, input.x0, input.y0, effect) }
-        };
+        let place = |out: Vec<u8>, full: bool| -> Vec<u8> { if full { out } else { crop::<u8, 4>(&out, w as usize, input.x0, input.y0, effect) } };
         if let (Some(deep), Some(run), 1.0, Target::Layer) = (&self.deep, self.spec.run_deep(), k, target) {
             // `layer` is the position in the grid: a preview can start at any document pixel.
             let src = if input == layer {
@@ -996,7 +995,8 @@ impl Output {
             session.v5.filters.fade = fade;
             return Err(e);
         }
-        let after = if self.target.in_layer() { fingerprint(&session.doc.layers[idx].pixels.data) } else { read_target(session, self.target)?.fingerprint() };
+        let after =
+            if self.target.in_layer() { fingerprint(&session.doc.layers[idx].pixels.data) } else { read_target(session, self.target)?.fingerprint() };
         let state = &mut session.v5.filters;
         state.last = Some(LastFilter { id: self.spec.id, params: params.clone() });
         state.fade = Some(Fade {
@@ -1054,7 +1054,13 @@ impl Output {
 
     /// `px` and `deep` are the new pixels of the changed area. When this area is the complete
     /// layer and has full weight, they become the layer without a copy.
-    fn commit_layer(&self, session: &mut StudioSession, idx: usize, (px, deep): (Vec<u8>, Option<Vec<f32>>), old_deep: Option<&DeepBuffer>) -> Result<(), String> {
+    fn commit_layer(
+        &self,
+        session: &mut StudioSession,
+        idx: usize,
+        (px, deep): (Vec<u8>, Option<Vec<f32>>),
+        old_deep: Option<&DeepBuffer>,
+    ) -> Result<(), String> {
         let (b, old, e) = (self.bounds, self.old_bounds, self.effect);
         let same = b == old;
         // For the same size, `edit_active` applies the selection.
@@ -1066,11 +1072,7 @@ impl Output {
             if e == b && weight.is_none() && !compare {
                 return Ok(surface(b.w(), b.h(), px));
             }
-            let mut new = if same {
-                s.clone_surface()
-            } else {
-                surface(b.w(), b.h(), crop::<u8, 4>(&s.data, s.w as usize, old.x0, old.y0, b))
-            };
+            let mut new = if same { s.clone_surface() } else { surface(b.w(), b.h(), crop::<u8, 4>(&s.data, s.w as usize, old.x0, old.y0, b)) };
             if compare {
                 was = new.data.clone();
             }
@@ -1333,7 +1335,8 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
             let mixed = if mode == BlendMode::Normal || new[3] == 0 || old[3] == 0 {
                 new
             } else {
-                let c = blend_rgba8(mode, Rgba8::new(old[0], old[1], old[2], 255), Rgba8::new(new[0], new[1], new[2], 255), 255, px as u32, py as u32);
+                let c =
+                    blend_rgba8(mode, Rgba8::new(old[0], old[1], old[2], 255), Rgba8::new(new[0], new[1], new[2], 255), 255, px as u32, py as u32);
                 blend(old, [c.r, c.g, c.b, new[3]], weight(px, py))
             };
             line[i..i + 4].copy_from_slice(&blend(old, mixed, k));
@@ -1379,5 +1382,7 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
         deep::store(session, info.layer, d)?;
     }
     session.v5.filters.fade = None;
-    Ok(json!({"ok": true, "step": info.label, "layerId": info.layer, "filter": info.label, "opacity": opacity, "mode": crate::studio5::blend::name(mode), "target": info.target.name(), "area": area.json()}))
+    Ok(
+        json!({"ok": true, "step": info.label, "layerId": info.layer, "filter": info.label, "opacity": opacity, "mode": crate::studio5::blend::name(mode), "target": info.target.name(), "area": area.json()}),
+    )
 }

@@ -246,7 +246,10 @@ mod tests {
         assert_eq!(a.steps.len(), 4);
         assert!(!a.steps[0].enabled && a.steps[1].dialog && a.steps[3].id() == "image.trim");
         // A new list from an import of the first version replaces everything.
-        s.action_sets = vec![NamedAction { name: "New".into(), steps: vec![RecordedAction { id: "actions.step.stop".into(), params: json!({"message": "m"}), enabled: true }] }];
+        s.action_sets = vec![NamedAction {
+            name: "New".into(),
+            steps: vec![RecordedAction { id: "actions.step.stop".into(), params: json!({"message": "m"}), enabled: true }],
+        }];
         s.active_action_idx = 0;
         pull(&mut s);
         let st = &s.v5.automate;

@@ -307,7 +307,19 @@ fn play(st: &mut AppState, points: &[[f32; 2]], mut frame: impl FnMut(&AppState)
         }
         let at = xf.to_stage(doc);
         g.moved |= crate::geometry::distance(at, start_at) > 3.0;
-        let e = StageInput { doc, at, last: g.last, start, start_at, phase, moved: g.moved, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+        let e = StageInput {
+            doc,
+            at,
+            last: g.last,
+            start,
+            start_at,
+            phase,
+            moved: g.moved,
+            cancelled: false,
+            pen: Pen::default(),
+            time: Instant::now(),
+            xf,
+        };
         g.last = doc;
         input_for(st, tool, &e);
         frame(st);
@@ -595,7 +607,8 @@ mod tests {
 
     #[test]
     fn shift_and_alt_change_the_form_of_a_shape() {
-        for (keys, want) in [(Mods::default(), (100, 100, 60, 30)), (SHIFT, (100, 100, 60, 60)), (ALT, (40, 70, 120, 60)), (BOTH, (40, 40, 120, 120))] {
+        for (keys, want) in [(Mods::default(), (100, 100, 60, 30)), (SHIFT, (100, 100, 60, 60)), (ALT, (40, 70, 120, 60)), (BOTH, (40, 40, 120, 120))]
+        {
             let s = in_window(state(Tool::Rectangle), Mods::default(), keys, [100.0, 100.0], [160.0, 130.0]);
             let l = s.active_layer().unwrap();
             assert_eq!((l.shape.x, l.shape.y, l.shape.w, l.shape.h), want, "{keys:?}");
@@ -720,7 +733,19 @@ mod tests {
         let at = xf.to_stage(doc);
         s.tools.keys = Keys::new(Mods::default(), 2);
         for phase in [Phase::Down, Phase::Up] {
-            let e = StageInput { doc, at, last: doc, start: doc, start_at: at, phase, moved: false, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+            let e = StageInput {
+                doc,
+                at,
+                last: doc,
+                start: doc,
+                start_at: at,
+                phase,
+                moved: false,
+                cancelled: false,
+                pen: Pen::default(),
+                time: Instant::now(),
+                xf,
+            };
             let mut d = s.dialog.take().unwrap();
             assert!(d.stage_input(&mut s, &e));
             s.dialog = Some(d);

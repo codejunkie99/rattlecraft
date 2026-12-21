@@ -148,10 +148,7 @@ pub const RAIL_GAPS: &[Group] = &[Group::Crop, Group::Heal, Group::Pen, Group::S
 impl Tool {
     /// Tools that paint with a round tip. They show the tip under the pointer.
     pub fn has_tip(self) -> bool {
-        matches!(
-            self.group(),
-            Group::Heal | Group::Paint | Group::Stamp | Group::HistoryPaint | Group::Focus | Group::Tone
-        ) && self != Tool::Patch
+        matches!(self.group(), Group::Heal | Group::Paint | Group::Stamp | Group::HistoryPaint | Group::Focus | Group::Tone) && self != Tool::Patch
             || matches!(self, Tool::Eraser | Tool::BackgroundEraser | Tool::QuickSelect)
     }
 

@@ -99,7 +99,12 @@ pub enum MaskShape {
     /// The complete image.
     All,
     /// Full strength before the start line and no effect after the end line.
-    Linear { x0: f32, y0: f32, x1: f32, y1: f32 },
+    Linear {
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+    },
     /// An ellipse. `rx` is a part of the width and `ry` is a part of the height.
     Radial {
         x: f32,
@@ -111,7 +116,9 @@ pub enum MaskShape {
         #[serde(default = "half")]
         feather: f32,
     },
-    Brush { strokes: Vec<BrushStroke> },
+    Brush {
+        strokes: Vec<BrushStroke>,
+    },
     /// Pixels that are similar to one of the sRGB colors.
     ColorRange {
         colors: Vec<[u8; 3]>,

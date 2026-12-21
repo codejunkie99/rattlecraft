@@ -160,7 +160,8 @@ pub fn lens_correction(session: &mut StudioSession, params: &Value) -> Result<Va
     list("caRed", &mut lens.ca_red)?;
     list("caBlue", &mut lens.ca_blue)?;
     if let Some(s) = q.str("projection")? {
-        lens.projection = serde_json::from_value(json!(s)).map_err(|_| "`projection` must be rectilinear, equidistant, equisolid or stereographic")?;
+        lens.projection =
+            serde_json::from_value(json!(s)).map_err(|_| "`projection` must be rectilinear, equidistant, equisolid or stereographic")?;
     }
     lens.focal = q.f32("focal", lens.focal as f32, 0.1..=50.0)? as f64;
     lens.validate()?;

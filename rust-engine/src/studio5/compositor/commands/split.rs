@@ -69,22 +69,12 @@ fn parts(st: &LayerStyle) -> Vec<Part> {
         let place = if x.style == BevelStyle::InnerBevel { Place::Clipped } else { Place::Above };
         // The shape of a Stroke Emboss is the stroke, so the style must have a stroke that the
         // compositor draws. With this opacity, its color is not visible.
-        let strokes: Vec<Stroke> = if x.style == BevelStyle::StrokeEmboss {
-            st.strokes.iter().map(|q| Stroke { opacity: 1e-6, ..q.clone() }).collect()
-        } else {
-            Vec::new()
-        };
-        for (name, blend, opacity, light) in [
-            ("Highlights", x.highlight_blend, x.highlight_opacity, 1.0),
-            ("Shadows", x.shadow_blend, x.shadow_opacity, 0.0),
-        ] {
-            let one = Bevel {
-                highlight_blend: Normal,
-                shadow_blend: Normal,
-                highlight_opacity: light,
-                shadow_opacity: 1.0 - light,
-                ..x.clone()
-            };
+        let strokes: Vec<Stroke> =
+            if x.style == BevelStyle::StrokeEmboss { st.strokes.iter().map(|q| Stroke { opacity: 1e-6, ..q.clone() }).collect() } else { Vec::new() };
+        for (name, blend, opacity, light) in
+            [("Highlights", x.highlight_blend, x.highlight_opacity, 1.0), ("Shadows", x.shadow_blend, x.shadow_opacity, 0.0)]
+        {
+            let one = Bevel { highlight_blend: Normal, shadow_blend: Normal, highlight_opacity: light, shadow_opacity: 1.0 - light, ..x.clone() };
             add(name, blend, opacity, place, &|o| {
                 o.bevel = Some(one.clone());
                 o.strokes = strokes.clone();
@@ -123,13 +113,7 @@ fn split(s: &mut StudioSession, id: u32, st: LayerStyle, o: BlendOptions, list: 
     (ghost.flags.visible, ghost.flags.clipped) = (true, false);
     let mut doc = s.doc.clone_doc();
     doc.layers = vec![ghost];
-    let options = BlendOptions {
-        knockout: Knockout::None,
-        channels: [true; 3],
-        blend_interior_as_group: false,
-        stroke_overprint: true,
-        ..o.clone()
-    };
+    let options = BlendOptions { knockout: Knockout::None, channels: [true; 3], blend_interior_as_group: false, stroke_overprint: true, ..o.clone() };
     s.v5.compositor.options.insert(ghost_id, options);
     let draw = |s: &mut StudioSession, style: LayerStyle| {
         s.v5.compositor.styles.insert(ghost_id, style);

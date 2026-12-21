@@ -112,11 +112,8 @@ fn settings(s: &StudioSession) -> String {
 /// Areas that store settings of the application in the project file. Undo keeps these settings,
 /// so the test compares only the data that undo restores. In all other areas each difference
 /// counts, so the test finds an area that forgets to restore something.
-const AREAS_WITH_SETTINGS: [(&str, &str); 3] = [
-    ("layout", "rulers, grid, measurement log and guide presets"),
-    ("print", "page setup and output options"),
-    ("stylus", "paint symmetry"),
-];
+const AREAS_WITH_SETTINGS: [(&str, &str); 3] =
+    [("layout", "rulers, grid, measurement log and guide presets"), ("print", "page setup and output options"), ("stylus", "paint symmetry")];
 
 fn differs(a: &Snapshot, s: &StudioSession) -> bool {
     let area_differs = |name: &str| {

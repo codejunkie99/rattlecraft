@@ -39,8 +39,14 @@ pub enum Mode {
     Warp,
 }
 
-const MODES: [(Mode, &str); 6] =
-    [(Mode::Scale, "Scale"), (Mode::Rotate, "Rotate"), (Mode::Skew, "Skew"), (Mode::Distort, "Distort"), (Mode::Perspective, "Perspective"), (Mode::Warp, "Warp")];
+const MODES: [(Mode, &str); 6] = [
+    (Mode::Scale, "Scale"),
+    (Mode::Rotate, "Rotate"),
+    (Mode::Skew, "Skew"),
+    (Mode::Distort, "Distort"),
+    (Mode::Perspective, "Perspective"),
+    (Mode::Warp, "Warp"),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -220,7 +226,17 @@ impl M3 {
     fn inverse(&self) -> Option<M3> {
         let m = &self.0;
         let c = |a: usize, b: usize, c: usize, d: usize| m[a] * m[d] - m[b] * m[c];
-        let adj = [c(4, 5, 7, 8), -c(1, 2, 7, 8), c(1, 2, 4, 5), -c(3, 5, 6, 8), c(0, 2, 6, 8), -c(0, 2, 3, 5), c(3, 4, 6, 7), -c(0, 1, 6, 7), c(0, 1, 3, 4)];
+        let adj = [
+            c(4, 5, 7, 8),
+            -c(1, 2, 7, 8),
+            c(1, 2, 4, 5),
+            -c(3, 5, 6, 8),
+            c(0, 2, 6, 8),
+            -c(0, 2, 3, 5),
+            c(3, 4, 6, 7),
+            -c(0, 1, 6, 7),
+            c(0, 1, 3, 4),
+        ];
         let det = m[0] * adj[0] + m[1] * adj[3] + m[2] * adj[6];
         (det.abs() > 1e-12).then(|| M3(adj.map(|v| v / det)))
     }
@@ -346,12 +362,7 @@ fn taps(v: f32, method: Method) -> ([i32; 4], [f32; 4]) {
         // Catmull-Rom.
         Method::Bicubic => (
             [i - 1, i, i + 1, i + 2],
-            [
-                ((-0.5 * t + 1.0) * t - 0.5) * t,
-                (1.5 * t - 2.5) * t * t + 1.0,
-                ((-1.5 * t + 2.0) * t + 0.5) * t,
-                (0.5 * t - 0.5) * t * t,
-            ],
+            [((-0.5 * t + 1.0) * t - 0.5) * t, (1.5 * t - 2.5) * t * t + 1.0, ((-1.5 * t + 2.0) * t + 0.5) * t, (0.5 * t - 0.5) * t * t],
         ),
     }
 }
@@ -579,7 +590,8 @@ impl FreeTransform {
 
     /// A warp patch moves together with its quad.
     fn follow(&self, from: &Shape4, quad: Quad, pivot: P) -> Shape4 {
-        let map = M3::rect_to_quad(self.src, &from.quad).and_then(|m| m.inverse()).zip(M3::rect_to_quad(self.src, &quad)).map(|(back, m)| m.after(&back));
+        let map =
+            M3::rect_to_quad(self.src, &from.quad).and_then(|m| m.inverse()).zip(M3::rect_to_quad(self.src, &quad)).map(|(back, m)| m.after(&back));
         Shape4 { quad, pivot, patch: from.patch.map(|p| map.map_or(p, |m| p.map(|c| m.point(c)))) }
     }
 
@@ -703,7 +715,9 @@ impl FreeTransform {
         }
         // The new content can be larger than the canvas. It stays, up to one canvas size on each side.
         let points: Vec<P> = self.now.quad.iter().copied().chain(self.now.patch.iter().flatten().copied()).collect();
-        let b = Rect::around(&points)?.intersect(&Rect::new(-w as f32, -h as f32, 3.0 * w as f32, 3.0 * h as f32)).unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let b = Rect::around(&points)?
+            .intersect(&Rect::new(-w as f32, -h as f32, 3.0 * w as f32, 3.0 * h as f32))
+            .unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
         let (x0, y0) = ((b.x.floor() as i32 - 1).min(0), (b.y.floor() as i32 - 1).min(0));
         let (x1, y1) = ((b.right().ceil() as i32 + 1).max(w), (b.bottom().ceil() as i32 + 1).max(h));
         // Content that is inside the canvas gets a layer with the size of the canvas.
@@ -852,12 +866,16 @@ impl Dialog for FreeTransform {
             .num("tf-w", "W", percent(p.w), "1000.0%", |st, v, phase| change(st, phase, |d| d.set_size(Some(v / 100.0), None)))
             .toggle("tf-link", &icons::LINK, "Keep the proportions", self.link, |st, on| change(st, Edit::End, |d| d.link = on))
             .num("tf-h", "H", percent(p.h), "1000.0%", |st, v, phase| change(st, phase, |d| d.set_size(None, Some(v / 100.0))))
-            .num("tf-angle", "Angle", Num::new(p.angle, -180.0, 180.0, "°").step(1.0, 1), "+180.0°", |st, v, phase| change(st, phase, |d| d.set_parts(|p| p.angle = v)))
+            .num("tf-angle", "Angle", Num::new(p.angle, -180.0, 180.0, "°").step(1.0, 1), "+180.0°", |st, v, phase| {
+                change(st, phase, |d| d.set_parts(|p| p.angle = v))
+            })
             .icon_button("tf-flip-h", &icons::SYMMETRY, "Flip horizontal", Look::Idle, |st| change(st, Edit::End, |d| d.flip(true)))
             .icon_button("tf-flip-v", &icons::DISTRIBUTE_V, "Flip vertical", Look::Idle, |st| change(st, Edit::End, |d| d.flip(false)))
             .num("tf-x", "X", place(self.now.pivot[0]), "10000.0 px", |st, v, phase| change(st, phase, |d| d.move_by([v - d.now.pivot[0], 0.0])))
             .num("tf-y", "Y", place(self.now.pivot[1]), "10000.0 px", |st, v, phase| change(st, phase, |d| d.move_by([0.0, v - d.now.pivot[1]])))
-            .num("tf-skew", "Skew", Num::new(p.skew, -85.0, 85.0, "°").step(1.0, 1), "+85.0°", |st, v, phase| change(st, phase, |d| d.set_parts(|p| p.skew = v)));
+            .num("tf-skew", "Skew", Num::new(p.skew, -85.0, 85.0, "°").step(1.0, 1), "+85.0°", |st, v, phase| {
+                change(st, phase, |d| d.set_parts(|p| p.skew = v))
+            });
         if self.saved.selection.is_none() {
             bar = bar.choice("tf-method", "Quality", &METHODS.map(|m| m.1), self.method, |st, i| change(st, Edit::End, |d| d.method = i));
         }
@@ -999,7 +1017,9 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
     vec![
         ("transform", |s| begin(s, Mode::Scale, |_| {})),
         ("transform_rotated", |s| begin(s, Mode::Rotate, |d| d.set_parts(|p| (p.angle, p.w) = (18.0, 1.2)))),
-        ("transform_perspective", |s| begin(s, Mode::Perspective, |d| (d.now.quad[0][0], d.now.quad[1][0]) = (d.now.quad[0][0] + 30.0, d.now.quad[1][0] - 30.0))),
+        ("transform_perspective", |s| {
+            begin(s, Mode::Perspective, |d| (d.now.quad[0][0], d.now.quad[1][0]) = (d.now.quad[0][0] + 30.0, d.now.quad[1][0] - 30.0))
+        }),
         ("transform_warp", |s| {
             begin(s, Mode::Warp, |d| {
                 if let Some(p) = &mut d.now.patch {
@@ -1077,7 +1097,10 @@ mod tests {
         assert!(s.confirm_dialog());
         // The new edge is smooth, so it can be one pixel wider on each side.
         let b = bounds(&s);
-        assert!((b.x - 30.0).abs() <= 1.0 && (b.y - 40.0).abs() <= 1.0 && (b.right() - 110.0).abs() <= 1.0 && (b.bottom() - 80.0).abs() <= 1.0, "{b:?}");
+        assert!(
+            (b.x - 30.0).abs() <= 1.0 && (b.y - 40.0).abs() <= 1.0 && (b.right() - 110.0).abs() <= 1.0 && (b.bottom() - 80.0).abs() <= 1.0,
+            "{b:?}"
+        );
         assert_eq!(s.session().past.len(), steps + 1);
         s.cmd("edit.undo");
         assert_eq!(pixels(&s), before);
@@ -1135,7 +1158,9 @@ mod tests {
 
     #[test]
     fn distort_perspective_and_warp_move_their_points() {
-        for (mode, from, to) in [(Mode::Distort, [30.0, 40.0], [20.0, 25.0]), (Mode::Perspective, [30.0, 40.0], [40.0, 40.0]), (Mode::Warp, [30.0, 40.0], [15.0, 20.0])] {
+        for (mode, from, to) in
+            [(Mode::Distort, [30.0, 40.0], [20.0, 25.0]), (Mode::Perspective, [30.0, 40.0], [40.0, 40.0]), (Mode::Warp, [30.0, 40.0], [15.0, 20.0])]
+        {
             let mut s = state();
             let before = pixels(&s);
             open(&mut s);

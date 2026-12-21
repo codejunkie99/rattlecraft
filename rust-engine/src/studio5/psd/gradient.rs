@@ -111,11 +111,7 @@ pub fn stops_from(d: &Descriptor) -> Vec<GradientStop> {
         let ends = |v: &[[f32; 3]]| [v[0], v[v.len() - 1]];
         let (c, o) = (ends(&c), ends(&o));
         for i in 0..if c[0] == c[1] && o[0] == o[1] { 1 } else { 2 } {
-            out.push(GradientStop {
-                pos,
-                color: c[i].map(|v| v.round().clamp(0.0, 255.0) as u8),
-                opacity: o[i][0].clamp(0.0, 1.0),
-            });
+            out.push(GradientStop { pos, color: c[i].map(|v| v.round().clamp(0.0, 255.0) as u8), opacity: o[i][0].clamp(0.0, 1.0) });
         }
     }
     out
@@ -145,9 +141,8 @@ fn at(list: &[(f32, [f32; 3])], pos: f32) -> [f32; 3] {
 }
 
 pub fn stops_to(stops: &[GradientStop], name: &str) -> Descriptor {
-    let place = |d: Descriptor, s: &GradientStop| {
-        d.with("Lctn", Item::Int((s.pos.clamp(0.0, 1.0) * SCALE).round() as i32)).with("Mdpn", Item::Int(50))
-    };
+    let place =
+        |d: Descriptor, s: &GradientStop| d.with("Lctn", Item::Int((s.pos.clamp(0.0, 1.0) * SCALE).round() as i32)).with("Mdpn", Item::Int(50));
     let colors = stops
         .iter()
         .map(|s| {
@@ -241,10 +236,7 @@ mod tests {
         let d = Descriptor::new("Grdn")
             .with(
                 "Clrs",
-                Item::List(vec![
-                    stop(4096, 25, "Clr ", color::to_descriptor([200, 100, 0])),
-                    stop(0, 50, "Clr ", color::to_descriptor([0, 0, 0])),
-                ]),
+                Item::List(vec![stop(4096, 25, "Clr ", color::to_descriptor([200, 100, 0])), stop(0, 50, "Clr ", color::to_descriptor([0, 0, 0]))]),
             )
             .with(
                 "Trns",

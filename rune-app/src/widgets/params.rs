@@ -171,7 +171,14 @@ pub fn height(specs: &[ParamSpec], w: f32) -> f32 {
 }
 
 /// All controls of a list of parameters. Parameters with the label "Group: name" are behind a choice of the group.
-pub fn controls(ui: &Ui, prefix: &str, specs: &[ParamSpec], values: &Value, w: f32, set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static) -> El {
+pub fn controls(
+    ui: &Ui,
+    prefix: &str,
+    specs: &[ParamSpec],
+    values: &Value,
+    w: f32,
+    set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static,
+) -> El {
     let mut out = col().w(w).gap(GAP);
     for s in specs.iter().filter(|s| split_label(s.label).0.is_none()) {
         out = out.child(control(ui, prefix, s, values, w, set.clone()));
@@ -209,7 +216,14 @@ pub fn group_choice(ui: &Ui, prefix: &str, names: &[&str], now: usize, w: f32) -
 }
 
 /// One control.
-pub fn control(ui: &Ui, prefix: &str, spec: &ParamSpec, values: &Value, w: f32, set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static) -> El {
+pub fn control(
+    ui: &Ui,
+    prefix: &str,
+    spec: &ParamSpec,
+    values: &Value,
+    w: f32,
+    set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static,
+) -> El {
     let key = spec.key;
     let id = format!("{prefix}-{key}");
     let name = split_label(spec.label).1;
@@ -254,11 +268,13 @@ pub fn control(ui: &Ui, prefix: &str, spec: &ParamSpec, values: &Value, w: f32, 
             let field = text_field(ui, &id, &now, hint, field_w, move |st, v| once(st, key, json!(v), &typed));
             let mut line = row().w(w).h(size::BUTTON_H).gap(8.0).items_center().child(field);
             if !save {
-                line = line.child(ui.btn(format!("{id}-browse"), "Browse…", Button::Secondary).w(BROWSE_W).on_press(move |st: &mut AppState, tx: &mut Tx| {
-                    let set = picked.clone();
-                    st.pick_file(move |st, path| once(st, key, json!(path.display().to_string()), &set));
-                    st.flush(tx);
-                }));
+                line = line.child(ui.btn(format!("{id}-browse"), "Browse…", Button::Secondary).w(BROWSE_W).on_press(
+                    move |st: &mut AppState, tx: &mut Tx| {
+                        let set = picked.clone();
+                        st.pick_file(move |st, path| once(st, key, json!(path.display().to_string()), &set));
+                        st.flush(tx);
+                    },
+                ));
             }
             stacked(ui, &name, w, line)
         }
@@ -277,9 +293,12 @@ pub fn choice(ui: &Ui, id: &str, name: &str, options: &[&str], now: usize, w: f3
         ChoiceForm::Segments { beside: true, w: side } => ui.prop_row(name, ui.segmented(id, &refs, now, side, pick)),
         ChoiceForm::Segments { .. } => stacked(ui, name, w, ui.segmented(id, &refs, now, w, pick)),
         // The list opens below its field and moves the rest down, so the row has no fixed height.
-        ChoiceForm::List { beside: true, w: side } => {
-            row().w(w).py(4.0).justify_between().child(row().h(size::FIELD_H).items_center().child(ui.label2(name))).child(ui.select_inline(id, &labels, Some(now), side, pick))
-        }
+        ChoiceForm::List { beside: true, w: side } => row()
+            .w(w)
+            .py(4.0)
+            .justify_between()
+            .child(row().h(size::FIELD_H).items_center().child(ui.label2(name)))
+            .child(ui.select_inline(id, &labels, Some(now), side, pick)),
         ChoiceForm::List { .. } => stacked(ui, name, w, ui.select_inline(id, &labels, Some(now), w, pick)),
     }
 }
@@ -287,7 +306,11 @@ pub fn choice(ui: &Ui, id: &str, name: &str, options: &[&str], now: usize, w: f3
 /// A name and a color field. A press opens the color picker.
 pub fn color_row(ui: &Ui, id: &str, name: &str, now: Rgba8, set: impl Fn(&mut AppState, Rgba8, Edit) + Clone + 'static) -> El {
     let title = name.to_string();
-    let field = row().gap(8.0).items_center().child(ui.hint(format!("#{:02X}{:02X}{:02X}", now.r, now.g, now.b))).child(ui.swatch(format!("{id}-swatch"), color_of(now), 24.0));
+    let field = row().gap(8.0).items_center().child(ui.hint(format!("#{:02X}{:02X}{:02X}", now.r, now.g, now.b))).child(ui.swatch(
+        format!("{id}-swatch"),
+        color_of(now),
+        24.0,
+    ));
     row()
         .key(id.to_string())
         .role("button")
@@ -311,7 +334,12 @@ pub fn text_field(ui: &Ui, id: &str, now: &str, empty: &str, w: f32, set: impl F
     let t = ui.t;
     if ui.is_typing(id) {
         return el().w(w).child(
-            TextInput::new(&ui.s.controls.typing_edit.0).placeholder(empty).on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0).build(ui.kit).w(w).key("typing-input"),
+            TextInput::new(&ui.s.controls.typing_edit.0)
+                .placeholder(empty)
+                .on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0)
+                .build(ui.kit)
+                .w(w)
+                .key("typing-input"),
         );
     }
     let (shown, color) = if now.is_empty() { (empty.to_string(), t.text3) } else { (measure::fit_middle(now, w - 18.0, 12.0, 450.0), t.text) };

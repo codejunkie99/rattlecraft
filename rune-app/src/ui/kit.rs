@@ -2,9 +2,9 @@
 //!
 //! Only functions of the framework that the application already used before are used here. See `docs/UI_DESIGN.md`.
 
+use rune::time::Instant;
 use std::cell::RefCell;
 use std::rc::Rc;
-use rune::time::Instant;
 
 use rune::{Color, Cursor, Drag, El, Icon, Phase, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, WheelEvent, col, el, icon, row, text};
 use rune_kit::{Kit, TextInput};
@@ -221,7 +221,14 @@ impl<'a> Ui<'a> {
             Look::On => (t.press, t.text),
             Look::Disabled => (Color::TRANSPARENT, alpha(t.text3, 0.45)),
         };
-        let b = row().key(key.into()).role("button").size(side, side).radius(if side < 26.0 { size::R_FIELD } else { size::R_BUTTON }).center().fill(fill).help(name.to_string());
+        let b = row()
+            .key(key.into())
+            .role("button")
+            .size(side, side)
+            .radius(if side < 26.0 { size::R_FIELD } else { size::R_BUTTON })
+            .center()
+            .fill(fill)
+            .help(name.to_string());
         let b = if look == Look::Disabled { b } else { motion::button(b.hover(if look == Look::On { t.press } else { t.hover }).hit()) };
         b.child(icon(ic, glyph).color(color))
     }
@@ -247,13 +254,7 @@ impl<'a> Ui<'a> {
             Button::Secondary => (t.control, t.control_hover, t.text),
             Button::Quiet => (Color::TRANSPARENT, t.hover, t.text2),
         };
-        let b = row()
-            .key(key.into())
-            .role("button")
-            .h(size::BUTTON_H)
-            .w((measure::med(label) + 24.0).ceil())
-            .radius(size::R_BUTTON)
-            .center();
+        let b = row().key(key.into()).role("button").h(size::BUTTON_H).w((measure::med(label) + 24.0).ceil()).radius(size::R_BUTTON).center();
         let b = match look {
             Look::Disabled => b.fill(alpha(fill, 0.45)),
             Look::On => motion::button(b.fill(t.press).hover(t.press).hit()),
@@ -280,9 +281,7 @@ impl<'a> Ui<'a> {
             .center()
             .hover(t.hover)
             .hit();
-        motion::button(b)
-            .child(icon(ic, 16.0).color(t.text2))
-            .child(text(label.to_string()).font(TY).color(t.text))
+        motion::button(b).child(icon(ic, 16.0).color(t.text2)).child(text(label.to_string()).font(TY).color(t.text))
     }
 
     // ---- Switches and choices ----
@@ -341,7 +340,13 @@ impl<'a> Ui<'a> {
     }
 
     /// The same as [`Ui::segmented`] with icons. The names are tooltips.
-    pub fn segmented_icons(&self, key: &str, options: &[(&'static Icon, &str)], current: usize, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+    pub fn segmented_icons(
+        &self,
+        key: &str,
+        options: &[(&'static Icon, &str)],
+        current: usize,
+        pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+    ) -> El {
         let mut out = row().key(key.to_string()).role("radiogroup").gap(2.0).items_center();
         for (i, (ic, name)) in options.iter().enumerate() {
             let pick = pick.clone();
@@ -421,7 +426,13 @@ impl<'a> Ui<'a> {
                 }
             })
             .on_wheel(move |st: &mut AppState, ev: WheelEvent, _| {
-                let steps = if ev.dy < 0.0 { 1.0 } else if ev.dy > 0.0 { -1.0 } else { return false };
+                let steps = if ev.dy < 0.0 {
+                    1.0
+                } else if ev.dy > 0.0 {
+                    -1.0
+                } else {
+                    return false;
+                };
                 apply_once(&wheel_set, st, n.value, n.nudged(steps));
                 true
             });
@@ -444,7 +455,16 @@ impl<'a> Ui<'a> {
     }
 
     /// A slider with a color strip as its track, for example hue or temperature.
-    pub fn slider_on(&self, key: &str, name: &str, n: Num, default: f32, w: f32, strip: &Pixels, set: impl Fn(&mut AppState, f32, Edit) + Clone + 'static) -> El {
+    pub fn slider_on(
+        &self,
+        key: &str,
+        name: &str,
+        n: Num,
+        default: f32,
+        w: f32,
+        strip: &Pixels,
+        set: impl Fn(&mut AppState, f32, Edit) + Clone + 'static,
+    ) -> El {
         self.slider_with(key, name, n, default, w, Some(strip), set)
     }
 
@@ -465,10 +485,9 @@ impl<'a> Ui<'a> {
         let x = |p: f32| KNOB * 0.5 + travel * p;
         let p = n.position();
         let track = match strip {
-            Some(px) => el()
-                .w(w)
-                .h(KNOB)
-                .child(el().absolute(0.0, 2.0).size(w, 6.0).radius(3.0).clip_rounded(3.0).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))),
+            Some(px) => el().w(w).h(KNOB).child(
+                el().absolute(0.0, 2.0).size(w, 6.0).radius(3.0).clip_rounded(3.0).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill)),
+            ),
             None => {
                 let (from, to) = if n.signed { (x(p.min(n.position_of(0.0))), x(p.max(n.position_of(0.0)))) } else { (0.0, x(p)) };
                 el().w(w)
@@ -478,7 +497,11 @@ impl<'a> Ui<'a> {
             }
         };
         let track = track.child(
-            el().absolute(x(p) - KNOB * 0.5, 0.0).size(KNOB, KNOB).radius(KNOB * 0.5).fill(t.knob).border(1.0, rgba(0, 0, 0, 0.28)).shadow(1.0, 2.0, rgba(0, 0, 0, 0.35)),
+            el().absolute(x(p) - KNOB * 0.5, 0.0).size(KNOB, KNOB).radius(KNOB * 0.5).fill(t.knob).border(1.0, rgba(0, 0, 0, 0.28)).shadow(
+                1.0,
+                2.0,
+                rgba(0, 0, 0, 0.35),
+            ),
         );
 
         let (drag_set, name_set, type_set) = (set.clone(), set.clone(), set);
@@ -582,7 +605,14 @@ impl<'a> Ui<'a> {
         self.s.controls.open_select.as_deref() == Some(key)
     }
 
-    fn option_rows(&self, key: &str, options: &[String], current: Option<usize>, w: f32, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+    fn option_rows(
+        &self,
+        key: &str,
+        options: &[String],
+        current: Option<usize>,
+        w: f32,
+        pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+    ) -> El {
         let mut list = col().w(w);
         for (i, name) in options.iter().enumerate() {
             // An empty name is a separator.
@@ -620,7 +650,15 @@ impl<'a> Ui<'a> {
 
     /// A select field with its list as a popover. `at` is the position of the field in the window, so use it only in areas
     /// that do not scroll.
-    pub fn select_at(&self, key: &str, options: &[String], current: Option<usize>, at: [f32; 2], w: f32, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+    pub fn select_at(
+        &self,
+        key: &str,
+        options: &[String],
+        current: Option<usize>,
+        at: [f32; 2],
+        w: f32,
+        pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+    ) -> El {
         let value = current.and_then(|i| options.get(i)).map_or("", String::as_str);
         if self.is_open(key) {
             let list_w = options.iter().map(|o| measure::ty(o) + 52.0).fold(w, f32::max).min(320.0).ceil();
@@ -635,7 +673,14 @@ impl<'a> Ui<'a> {
     }
 
     /// A select field that opens its list below itself and moves the content down. Use it in areas that scroll.
-    pub fn select_inline(&self, key: &str, options: &[String], current: Option<usize>, w: f32, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+    pub fn select_inline(
+        &self,
+        key: &str,
+        options: &[String],
+        current: Option<usize>,
+        w: f32,
+        pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+    ) -> El {
         let value = current.and_then(|i| options.get(i)).map_or("", String::as_str);
         // The space around the list always exists, so that it can open and close. The list exists only while it is open.
         let mut fold = motion::fold(col().key(format!("{key}-fold")).w(w), self.is_open(key));
@@ -720,11 +765,7 @@ impl<'a> Ui<'a> {
 
     /// A picture in a frame, for thumbnails.
     pub fn thumb(&self, px: &Pixels, w: f32, h: f32) -> El {
-        el().size(w, h)
-            .radius(3.0)
-            .clip_rounded(3.0)
-            .border(1.0, self.t.line_strong)
-            .child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
+        el().size(w, h).radius(3.0).clip_rounded(3.0).border(1.0, self.t.line_strong).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
     }
 
     pub fn swatch(&self, key: impl Into<String>, c: Color, side: f32) -> El {

@@ -183,7 +183,9 @@ pub fn restore_autosave(s: &mut StudioSession, params: &Value) -> Result<Value, 
         s.v5.project.recovery_file = own;
         Ok(())
     })?;
-    Ok(json!({"ok": true, "path": path.display().to_string(), "w": s.doc.w, "h": s.doc.h, "layers": s.doc.layers.len(), "warnings": *s.v5.project.open_warnings}))
+    Ok(
+        json!({"ok": true, "path": path.display().to_string(), "w": s.doc.w, "h": s.doc.h, "layers": s.doc.layers.len(), "warnings": *s.v5.project.open_warnings}),
+    )
 }
 
 pub fn list(s: &StudioSession) -> Value {

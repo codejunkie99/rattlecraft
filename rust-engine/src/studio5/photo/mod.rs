@@ -35,8 +35,18 @@ const fn cmd(id: &'static str, label: &'static str, menu: &'static str, descript
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    cmd("photo.autoSettings", "Camera Raw: Find Automatic Settings", "Filter", "Finds white balance and tone settings for the active layer without a change of the pixels"),
-    cmd("filter.lensCorrection", "Lens Correction…", "Filter", "Corrects distortion, vignetting, color fringes and perspective with a lens profile or single values"),
+    cmd(
+        "photo.autoSettings",
+        "Camera Raw: Find Automatic Settings",
+        "Filter",
+        "Finds white balance and tone settings for the active layer without a change of the pixels",
+    ),
+    cmd(
+        "filter.lensCorrection",
+        "Lens Correction…",
+        "Filter",
+        "Corrects distortion, vignetting, color fringes and perspective with a lens profile or single values",
+    ),
     cmd("photo.lensProfiles", "Lens Profiles", "Filter", "Lists, adds, removes, imports and exports lens profiles"),
     cmd("edit.autoAlignLayers", "Auto-Align Layers…", "Edit", "Moves and transforms layers so that the same content is at the same place"),
     cmd("edit.autoBlendLayers", "Auto-Blend Layers…", "Edit", "Adds layer masks that join a panorama or a focus stack"),
@@ -107,10 +117,8 @@ const ALIGN: &[ParamSpec] = &[
     ParamSpec::float("focal", "Focal Length (35 mm, 0 = Automatic)", Unit::None, 0.0, 3000.0, 0.0),
 ];
 
-const BLEND: &[ParamSpec] = &[
-    ParamSpec::choice("mode", "Mode", &["auto", "panorama", "stack"], 0),
-    ParamSpec::bool("seamless", "Seamless Tones and Colors", true),
-];
+const BLEND: &[ParamSpec] =
+    &[ParamSpec::choice("mode", "Mode", &["auto", "panorama", "stack"], 0), ParamSpec::bool("seamless", "Seamless Tones and Colors", true)];
 
 pub struct Module;
 

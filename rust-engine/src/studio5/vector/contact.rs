@@ -69,7 +69,11 @@ pub fn solve_monotone(c: &[f64; 4], value: f64) -> f64 {
         if f == 0.0 {
             break;
         }
-        if (f > 0.0) == up { hi = t } else { lo = t }
+        if (f > 0.0) == up {
+            hi = t
+        } else {
+            lo = t
+        }
         let mut next = t - f / (3.0 * slope(c, t));
         if !(next > lo && next < hi) {
             next = (lo + hi) * 0.5;
@@ -208,7 +212,15 @@ pub fn contact(a: (&Cubic, bool, Slope), b: (&Cubic, bool, Slope), tolerance: f6
     let mut found: Vec<(f64, f64)> = Vec::new();
     // The last known sign of the gap, with its position. A sign inside the noise is not known.
     let mut last: Option<(bool, f64)> = None;
-    let sign = |g: f64| if g > noise { Some(true) } else if g < -noise { Some(false) } else { None };
+    let sign = |g: f64| {
+        if g > noise {
+            Some(true)
+        } else if g < -noise {
+            Some(false)
+        } else {
+            None
+        }
+    };
     let mut stack = vec![(sample(lo), sample(hi))];
     let mut budget = 20_000;
     while let Some((p, q)) = stack.pop() {
@@ -287,7 +299,11 @@ fn refine(p: &Sample, q: &Sample, sample: &dyn Fn(f64) -> Sample) -> Sample {
         if g == 0.0 {
             break;
         }
-        if (g > 0.0) == up { hi = u } else { lo = u }
+        if (g > 0.0) == up {
+            hi = u
+        } else {
+            lo = u
+        }
         let mut next = u - g / (s.a.1 - s.b.1);
         if !(next > lo && next < hi) {
             next = (lo + hi) * 0.5;
@@ -329,7 +345,11 @@ fn opposite(a: (&Cubic, bool, Slope), b: (&Cubic, bool, Slope)) -> Option<(f64, 
         if s.0 == 0.0 {
             break;
         }
-        if s.0 > 0.0 { hi = u } else { lo = u }
+        if s.0 > 0.0 {
+            hi = u
+        } else {
+            lo = u
+        }
         let mut next = u - s.0 / s.1;
         if !(next > lo && next < hi) {
             next = (lo + hi) * 0.5;

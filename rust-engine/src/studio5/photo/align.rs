@@ -253,11 +253,7 @@ pub fn matches(a: &[Feature], b: &[Feature], ratio: f32) -> Vec<(usize, usize)> 
             .collect()
     };
     let (ab, ba) = rayon::join(|| best(a, b), || best(b, a));
-    ab.iter()
-        .enumerate()
-        .filter(|(i, (j, d1, d2))| ba[*j].0 == *i && (*d1 as f32) < ratio * ratio * *d2 as f32)
-        .map(|(i, (j, ..))| (i, *j))
-        .collect()
+    ab.iter().enumerate().filter(|(i, (j, d1, d2))| ba[*j].0 == *i && (*d1 as f32) < ratio * ratio * *d2 as f32).map(|(i, (j, ..))| (i, *j)).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,7 +340,11 @@ pub fn fit(model: Model, p: &[Pair]) -> Option<Mat3> {
         }
     }
     let v = solve(e.jtj, e.jtr)?;
-    let m = Mat3::translation(bx, by).mul(&Mat3::diag(sb, sb, 1.0)).mul(&model.matrix(&v)).mul(&Mat3::diag(1.0 / sa, 1.0 / sa, 1.0)).mul(&Mat3::translation(-ax, -ay));
+    let m = Mat3::translation(bx, by)
+        .mul(&Mat3::diag(sb, sb, 1.0))
+        .mul(&model.matrix(&v))
+        .mul(&Mat3::diag(1.0 / sa, 1.0 / sa, 1.0))
+        .mul(&Mat3::translation(-ax, -ay));
     (m.is_finite() && m.0[8].abs() > 1e-9).then(|| m.normalized())
 }
 
@@ -444,7 +444,10 @@ fn plausible(m: &Mat3, p: &[Pair]) -> bool {
 /// Returns the model and the correlation, -1 to 1.
 pub fn align_direct(reference: &Plane, img: &Plane, model: Model, start: &Mat3) -> Option<(Mat3, f64)> {
     let mut levels = vec![(gaussian(reference, 0.8), gaussian(img, 0.8))];
-    while levels.len() < 6 && levels[levels.len() - 1].0.w.min(levels[levels.len() - 1].0.h) > 64 && levels[levels.len() - 1].1.w.min(levels[levels.len() - 1].1.h) > 64 {
+    while levels.len() < 6
+        && levels[levels.len() - 1].0.w.min(levels[levels.len() - 1].0.h) > 64
+        && levels[levels.len() - 1].1.w.min(levels[levels.len() - 1].1.h) > 64
+    {
         let l = &levels[levels.len() - 1];
         let next = (pyr_down(&l.0), pyr_down(&l.1));
         levels.push(next);
@@ -552,12 +555,28 @@ fn ecc_level(r: &Plane, img: &Plane, step: Model, full: Model, start: &Mat3, rou
             // The size of a step is its effect at the image border.
             let place = match step {
                 Model::Translation => 1.0,
-                Model::Similarity => if a < 2 { w.max(h) as f64 } else { 1.0 },
-                _ => if a >= 6 { (w * w.max(h)) as f64 } else if a == 2 || a == 5 { 1.0 } else { w.max(h) as f64 },
+                Model::Similarity => {
+                    if a < 2 {
+                        w.max(h) as f64
+                    } else {
+                        1.0
+                    }
+                }
+                _ => {
+                    if a >= 6 {
+                        (w * w.max(h)) as f64
+                    } else if a == 2 || a == 5 {
+                        1.0
+                    } else {
+                        w.max(h) as f64
+                    }
+                }
             };
             moved = moved.max(d.abs() * place);
         }
-        let next = if step == full { full.matrix(&v) } else {
+        let next = if step == full {
+            full.matrix(&v)
+        } else {
             // Keep the perspective part of the start model.
             let mut q = step.matrix(&v).0;
             q[6] = m.0[6];

@@ -24,7 +24,12 @@ const fn cmd(id: &'static str, label: &'static str, menu: &'static str, descript
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    cmd("ai.selectObject", "Select Object", "Select", "Select the object in a rectangle, a lasso or at clicks (GrabCut: color models and a graph cut)"),
+    cmd(
+        "ai.selectObject",
+        "Select Object",
+        "Select",
+        "Select the object in a rectangle, a lasso or at clicks (GrabCut: color models and a graph cut)",
+    ),
     cmd("ai.refineObject", "Correct Object Selection", "Select", "Add a part to the last selected object, or remove a part, with clicks or a stroke"),
     cmd("ai.refineHair", "Refine Hair…", "Select", "Find soft opacity at the border of the selection (closed-form matting)"),
     cmd("ai.removeBackground", "Remove Background", "Layer", "Hide the background with a layer mask (saliency, graph cut and closed-form matting)"),
@@ -39,11 +44,21 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.deblur", "Reduce Blur…", "Filter", "Reverse a soft lens or a straight motion (Richardson-Lucy with total variation)"),
     cmd("ai.autoTone", "Auto Tone (Exposure Fusion)…", "Image", "Open shadows and keep highlights (exposure fusion with Laplacian pyramids)"),
     cmd("ai.autoCrop", "Suggest Crop", "Image", "Select the best crop: saliency and composition rules"),
-    cmd("ai.similarRegions", "Select Similar Regions…", "Select", "Extend the selection to all regions with the same colors (color model on superpixels)"),
+    cmd(
+        "ai.similarRegions",
+        "Select Similar Regions…",
+        "Select",
+        "Extend the selection to all regions with the same colors (color model on superpixels)",
+    ),
     cmd("ai.colorize", "Colorize…", "Filter", "Color a gray image from color hints (weighted least squares on the lightness)"),
     cmd("ai.reduceJpegArtifacts", "Reduce JPEG Artifacts…", "Filter", "Reduce blocks and ringing (shifted block transforms)"),
     cmd("ai.palette", "Dominant Colors", "Image", "List the main colors of the image with names (k-means)"),
-    cmd("ai.fillTransparent", "Fill Transparent Areas", "Edit", "Fill the transparent parts of the canvas, for example after a rotation (patch synthesis)"),
+    cmd(
+        "ai.fillTransparent",
+        "Fill Transparent Areas",
+        "Edit",
+        "Fill the transparent parts of the canvas, for example after a rotation (patch synthesis)",
+    ),
 ];
 
 pub const OVERRIDES: &[&str] = &["edit.contentAwareFill", "image.ai.generativeExpand", "image.ai.autoSubject", "image.ai.denoise"];
@@ -65,57 +80,97 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "ai.selectObject" => const { &[RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
         "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT] },
-        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "image.ai.autoSubject" => {
+            const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] }
+        }
         "ai.refineHair" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 1.0, 100.0, 10.0), MASK_OUTPUT, ALL_LAYERS] },
-        "ai.removeBackground" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0), ParamSpec::bool("decontaminate", "Remove Background Color", true)] },
-        "edit.contentAwareFill" => const { &[
-            ParamSpec::choice("sampling", "Sampling Area", &["auto", "rectangular", "custom"], 0),
-            ParamSpec::int("margin", "Rectangle Margin", Unit::Pixels, 8, 4000, 200),
-            COLOR,
-            ROTATION,
-            SCALE,
-            MIRROR,
-            FILL_OUTPUT,
-            FILL_ALL,
-        ] },
+        "ai.removeBackground" => {
+            const {
+                &[
+                    ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0),
+                    ParamSpec::bool("decontaminate", "Remove Background Color", true),
+                ]
+            }
+        }
+        "edit.contentAwareFill" => {
+            const {
+                &[
+                    ParamSpec::choice("sampling", "Sampling Area", &["auto", "rectangular", "custom"], 0),
+                    ParamSpec::int("margin", "Rectangle Margin", Unit::Pixels, 8, 4000, 200),
+                    COLOR,
+                    ROTATION,
+                    SCALE,
+                    MIRROR,
+                    FILL_OUTPUT,
+                    FILL_ALL,
+                ]
+            }
+        }
         "ai.removeStroke" => const { &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 12.0), COLOR, FILL_OUTPUT, FILL_ALL] },
         "ai.removeObject" => const { &[ParamSpec::int("grow", "Grow Selection", Unit::Pixels, 0, 100, 4), COLOR, MIRROR, FILL_OUTPUT, FILL_ALL] },
         "ai.fillTransparent" => const { &[COLOR, MIRROR] },
-        "image.ai.generativeExpand" => const { &[
-            ParamSpec::int("pad_pct", "Expand All Sides", Unit::Percent, 1, 100, 20),
-            ParamSpec::int("left", "Left", Unit::Pixels, 0, 8000, 0),
-            ParamSpec::int("top", "Top", Unit::Pixels, 0, 8000, 0),
-            ParamSpec::int("right", "Right", Unit::Pixels, 0, 8000, 0),
-            ParamSpec::int("bottom", "Bottom", Unit::Pixels, 0, 8000, 0),
-            COLOR,
-            MIRROR,
-        ] },
-        "image.ai.denoise" => const { &[
-            ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 36),
-            ParamSpec::choice("method", "Method", &["nonLocalMeans", "wavelet"], 0),
-            ParamSpec::int("color", "Color Noise", Unit::Percent, 0, 100, 50),
-            ParamSpec::int("detail", "Keep Details", Unit::Percent, 0, 100, 10),
-        ] },
-        "ai.autoStraighten" => const { &[ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0), ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0)] },
+        "image.ai.generativeExpand" => {
+            const {
+                &[
+                    ParamSpec::int("pad_pct", "Expand All Sides", Unit::Percent, 1, 100, 20),
+                    ParamSpec::int("left", "Left", Unit::Pixels, 0, 8000, 0),
+                    ParamSpec::int("top", "Top", Unit::Pixels, 0, 8000, 0),
+                    ParamSpec::int("right", "Right", Unit::Pixels, 0, 8000, 0),
+                    ParamSpec::int("bottom", "Bottom", Unit::Pixels, 0, 8000, 0),
+                    COLOR,
+                    MIRROR,
+                ]
+            }
+        }
+        "image.ai.denoise" => {
+            const {
+                &[
+                    ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 36),
+                    ParamSpec::choice("method", "Method", &["nonLocalMeans", "wavelet"], 0),
+                    ParamSpec::int("color", "Color Noise", Unit::Percent, 0, 100, 50),
+                    ParamSpec::int("detail", "Keep Details", Unit::Percent, 0, 100, 10),
+                ]
+            }
+        }
+        "ai.autoStraighten" => {
+            const {
+                &[
+                    ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0),
+                    ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0),
+                ]
+            }
+        }
         "ai.dehaze" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 80)] },
         "ai.lowLight" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 70)] },
-        "ai.autoWhiteBalance" => const { &[ParamSpec::choice("method", "Method", ESTIMATORS, 0), ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] },
-        "ai.colorTransfer" => const { &[
-            ParamSpec::file("path", "Reference Image", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"], false),
-            ParamSpec::choice("method", "Method", &["optimalTransport", "statistics"], 0),
-            ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100),
-        ] },
+        "ai.autoWhiteBalance" => {
+            const { &[ParamSpec::choice("method", "Method", ESTIMATORS, 0), ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] }
+        }
+        "ai.colorTransfer" => {
+            const {
+                &[
+                    ParamSpec::file("path", "Reference Image", &["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"], false),
+                    ParamSpec::choice("method", "Method", &["optimalTransport", "statistics"], 0),
+                    ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100),
+                ]
+            }
+        }
         "ai.selectSky" => const { &[COMBINE, MASK_OUTPUT, ALL_LAYERS] },
-        "ai.deblur" => const { &[
-            ParamSpec::choice("kind", "Kind of Blur", &["gaussian", "motion"], 0),
-            ParamSpec::float("radius", "Lens Radius (Standard Deviation)", Unit::Pixels, 0.3, 10.0, 1.5),
-            ParamSpec::float("length", "Motion Length", Unit::Pixels, 1.0, 100.0, 10.0),
-            ParamSpec::float("angle", "Motion Angle", Unit::Degrees, -180.0, 180.0, 0.0),
-            ParamSpec::int("rounds", "Rounds", Unit::None, 1, 200, 20),
-            ParamSpec::int("smooth", "Noise Control", Unit::Percent, 0, 100, 20),
-        ] },
+        "ai.deblur" => {
+            const {
+                &[
+                    ParamSpec::choice("kind", "Kind of Blur", &["gaussian", "motion"], 0),
+                    ParamSpec::float("radius", "Lens Radius (Standard Deviation)", Unit::Pixels, 0.3, 10.0, 1.5),
+                    ParamSpec::float("length", "Motion Length", Unit::Pixels, 1.0, 100.0, 10.0),
+                    ParamSpec::float("angle", "Motion Angle", Unit::Degrees, -180.0, 180.0, 0.0),
+                    ParamSpec::int("rounds", "Rounds", Unit::None, 1, 200, 20),
+                    ParamSpec::int("smooth", "Noise Control", Unit::Percent, 0, 100, 20),
+                ]
+            }
+        }
         "ai.autoTone" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 60)] },
-        "ai.autoCrop" => const { &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)] },
+        "ai.autoCrop" => {
+            const { &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)] }
+        }
         "ai.similarRegions" => const { &[ParamSpec::int("tolerance", "Tolerance", Unit::Percent, 0, 100, 25), MASK_OUTPUT, ALL_LAYERS] },
         "ai.colorize" => const { &[RADIUS, ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] },
         "ai.reduceJpegArtifacts" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 50)] },
@@ -194,7 +249,10 @@ fn points(p: &Params, key: &str) -> Result<Option<Vec<([f32; 2], bool)>>, String
         if let Some(a) = v.as_array().filter(|a| a.len() == 2 || a.len() == 3) {
             let add = match a.get(2) {
                 None => true,
-                Some(v) => v.as_bool().or_else(|| v.as_f64().map(|n| n > 0.0)).ok_or_else(|| format!("The third value of a point in `{key}` must be true or false"))?,
+                Some(v) => v
+                    .as_bool()
+                    .or_else(|| v.as_f64().map(|n| n > 0.0))
+                    .ok_or_else(|| format!("The third value of a point in `{key}` must be true or false"))?,
             };
             return Ok(([number(&a[0], key)?, number(&a[1], key)?], add));
         }
@@ -628,7 +686,9 @@ fn run_fill(s: &mut StudioSession, job: FillJob) -> Result<Value, String> {
         layer.pixels = px;
     }
     s.dirty = true;
-    Ok(json!({"pixels": count, "bounds": area_json(area), "output": (["current", "newLayer", "duplicate"][job.output]), "layer": s.doc.layers[s.active_layer_idx()].id}))
+    Ok(
+        json!({"pixels": count, "bounds": area_json(area), "output": (["current", "newLayer", "duplicate"][job.output]), "layer": s.doc.layers[s.active_layer_idx()].id}),
+    )
 }
 
 /// Inserts a layer above another one and makes it active.
@@ -822,7 +882,9 @@ fn reduce_noise(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         found = noise;
         Ok(new)
     })?;
-    Ok(json!({"strength": strength, "noiseLuminance": round3(found.luminance), "noiseColor": round3(found.color), "method": if method == Method::Wavelet { "wavelet" } else { "nonLocalMeans" }}))
+    Ok(
+        json!({"strength": strength, "noiseLuminance": round3(found.luminance), "noiseColor": round3(found.color), "method": if method == Method::Wavelet { "wavelet" } else { "nonLocalMeans" }}),
+    )
 }
 
 fn auto_straighten(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -831,7 +893,8 @@ fn auto_straighten(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let image = layer_on_canvas(s)?;
     let t = tone::tilt(&image, limit).ok_or("The image has no clear horizontal or vertical line")?;
     let crop = tone::level_crop(s.doc.w, s.doc.h, t.degrees);
-    let mut out = json!({"degrees": round3(-t.degrees), "tilt": round3(t.degrees), "confidence": round3(t.confidence), "lines": t.lines, "crop": crop});
+    let mut out =
+        json!({"degrees": round3(-t.degrees), "tilt": round3(t.degrees), "confidence": round3(t.confidence), "lines": t.lines, "crop": crop});
     if t.degrees.abs() < 0.02 {
         out["changed"] = json!(false);
         return Ok(out);
@@ -936,7 +999,10 @@ fn similar_regions(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
 fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
     let strength = p.u32("strength", 100, 0..=100)?;
-    let list = p.array("scribbles")?.filter(|l| !l.is_empty()).ok_or("Missing `scribbles`: a list such as [{\"color\": \"#aa5533\", \"points\": [[10, 20], [30, 40]]}]")?;
+    let list = p
+        .array("scribbles")?
+        .filter(|l| !l.is_empty())
+        .ok_or("Missing `scribbles`: a list such as [{\"color\": \"#aa5533\", \"points\": [[10, 20], [30, 40]]}]")?;
     if list.len() > 10_000 {
         return Err("`scribbles` has too many strokes".into());
     }
@@ -996,7 +1062,9 @@ fn deblur(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         sharp = [detail(old), detail(&new)];
         Ok(new)
     })?;
-    Ok(json!({"kind": if motion { "motion" } else { "gaussian" }, "rounds": rounds, "detailBefore": round3(sharp[0]), "detailAfter": round3(sharp[1])}))
+    Ok(
+        json!({"kind": if motion { "motion" } else { "gaussian" }, "rounds": rounds, "detailBefore": round3(sharp[0]), "detailAfter": round3(sharp[1])}),
+    )
 }
 
 fn auto_tone(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -1019,7 +1087,13 @@ fn auto_crop(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let image = s.composite_output();
     let model = model_of(s, image);
     let list = scene::crops(&model, &subject::saliency(&model), ratio, 4);
-    let c = list.get(k).ok_or_else(|| if list.is_empty() { "Nothing stands out in the image, so there is no crop to suggest".to_string() } else { format!("`candidate` must be below {}", list.len()) })?;
+    let c = list.get(k).ok_or_else(|| {
+        if list.is_empty() {
+            "Nothing stands out in the image, so there is no crop to suggest".to_string()
+        } else {
+            format!("`candidate` must be below {}", list.len())
+        }
+    })?;
     let [x, y, w, h] = c.rect;
     let mut mask = Mask8::new(s.doc.w, s.doc.h, 0);
     for yy in y..(y + h).min(s.doc.h) {
@@ -1031,7 +1105,9 @@ fn auto_crop(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     s.doc.has_selection = true;
     s.doc.selection = mask;
     s.dirty = true;
-    Ok(json!({"crop": c.rect, "score": round3(c.score), "suggestions": list.iter().map(|c| json!({"crop": c.rect, "score": round3(c.score)})).collect::<Vec<_>>()}))
+    Ok(
+        json!({"crop": c.rect, "score": round3(c.score), "suggestions": list.iter().map(|c| json!({"crop": c.rect, "score": round3(c.score)})).collect::<Vec<_>>()}),
+    )
 }
 
 fn palette(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -1086,7 +1162,11 @@ mod tests {
         assert_eq!(s.doc.selection.data, first);
         run(&mut s, "ai.selectObject", json!({"rect": [90, 40, 130, 140], "output": "layerMask"}));
         assert!(s.doc.layers[0].has_mask);
-        run(&mut s, "ai.selectObject", json!({"points": [{"x": 150, "y": 90}, {"x": 150, "y": 135}, {"x": 10, "y": 10, "add": false}], "output": "channel"}));
+        run(
+            &mut s,
+            "ai.selectObject",
+            json!({"points": [{"x": 150, "y": 90}, {"x": 150, "y": 135}, {"x": 10, "y": 10, "add": false}], "output": "channel"}),
+        );
         assert_eq!(s.alpha_channels.len(), 1);
         fails(&mut s, "ai.selectObject", json!({"rect": [1, 2, 3]}), "rect");
         fails(&mut s, "ai.selectObject", json!({"rect": [900, 900, 5, 5]}), "outside");
@@ -1255,7 +1335,11 @@ mod tests {
     fn noise_reduction_follows_the_selection_and_the_locks() {
         let mut s = StudioSession::new_blank("t", 100, 80, Rgba8::white());
         let mut rng = Rng(9);
-        s.doc.layers[0].pixels.data.chunks_exact_mut(4).for_each(|p| (0..3).for_each(|c| p[c] = (120.0 + 12.0 * rng.normal()).clamp(0.0, 255.0) as u8));
+        s.doc.layers[0]
+            .pixels
+            .data
+            .chunks_exact_mut(4)
+            .for_each(|p| (0..3).for_each(|c| p[c] = (120.0 + 12.0 * rng.normal()).clamp(0.0, 255.0) as u8));
         let old = s.doc.layers[0].pixels.clone_surface();
         run(&mut s, "select.rect", json!({"x": 0, "y": 0, "w": 50, "h": 80}));
         let out = run(&mut s, "image.ai.denoise", json!({"strength": 60}));

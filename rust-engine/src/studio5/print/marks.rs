@@ -163,18 +163,9 @@ impl Marks<'_> {
             ]
             .map(Paint::Process)
             .to_vec(),
-            Bars::Rgb => [
-                [0, 255, 255],
-                [255, 0, 255],
-                [255, 255, 0],
-                [0, 0, 0],
-                [255, 0, 0],
-                [0, 255, 0],
-                [0, 0, 255],
-                [128, 128, 128],
-            ]
-            .map(Paint::Color)
-            .to_vec(),
+            Bars::Rgb => [[0, 255, 255], [255, 0, 255], [255, 255, 0], [0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 128, 128]]
+                .map(Paint::Color)
+                .to_vec(),
             Bars::Gray => Vec::new(),
         };
         for (x, colors) in [(trim.x - mid, tints), (trim.right() + mid, patches)] {

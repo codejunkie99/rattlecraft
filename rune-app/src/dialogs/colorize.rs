@@ -113,29 +113,44 @@ impl Dialog for Colorize {
         let next = row()
             .gap(8.0)
             .items_center()
-            .child(ui.swatch("co-next", fill(self.color), 20.0).role("button").help("Press to change the color of the next hint").hit().on_press(|st: &mut AppState| edit_color(st, None)))
+            .child(
+                ui.swatch("co-next", fill(self.color), 20.0)
+                    .role("button")
+                    .help("Press to change the color of the next hint")
+                    .hit()
+                    .on_press(|st: &mut AppState| edit_color(st, None)),
+            )
             .child(ui.label(format!("#{}", hex(self.color))));
         let mut out = col()
             .w(w)
             .child(ui.paragraph("Press the picture to set a color. Drag a hint to move it. The lightness of the picture stays.", w))
             .child(ui.gap(8.0))
             .child(row().w(w).h(32.0).items_center().justify_between().child(ui.label2("Next color")).child(next))
-            .child(ui.slider("co-radius", "Hint size", Num::new(self.radius, 1.0, 200.0, "px").curve(2.0), 6.0, w, |st, v, phase| change(st, phase, |d| d.radius = v)))
+            .child(ui.slider("co-radius", "Hint size", Num::new(self.radius, 1.0, 200.0, "px").curve(2.0), 6.0, w, |st, v, phase| {
+                change(st, phase, |d| d.radius = v)
+            }))
             .child(ui.slider("co-strength", "Strength", Num::percent(self.strength), 100.0, w, |st, v, phase| change(st, phase, |d| d.strength = v)));
         // The newest hints are at the top.
         for (i, h) in self.hints.iter().enumerate().rev().take(ROWS) {
             let name = row()
                 .gap(8.0)
                 .items_center()
-                .child(ui.swatch(format!("co-hint-{i}"), fill(h.color), 16.0).role("button").help("Press to change the color of this hint").hit().on_press(move |st: &mut AppState| edit_color(st, Some(i))))
+                .child(
+                    ui.swatch(format!("co-hint-{i}"), fill(h.color), 16.0)
+                        .role("button")
+                        .help("Press to change the color of this hint")
+                        .hit()
+                        .on_press(move |st: &mut AppState| edit_color(st, Some(i))),
+                )
                 .child(ui.label(format!("Hint {}", i + 1)));
-            let remove = ui.icon_btn_sm(format!("co-remove-{i}"), &icons::TRASH, "Remove this hint", Look::Idle).on_press(move |st: &mut AppState| {
-                change(st, Edit::End, |d| {
-                    if i < d.hints.len() {
-                        d.hints.remove(i);
-                    }
+            let remove =
+                ui.icon_btn_sm(format!("co-remove-{i}"), &icons::TRASH, "Remove this hint", Look::Idle).on_press(move |st: &mut AppState| {
+                    change(st, Edit::End, |d| {
+                        if i < d.hints.len() {
+                            d.hints.remove(i);
+                        }
+                    });
                 });
-            });
             out = out.child(row().w(w).h(26.0).items_center().justify_between().child(name).child(remove));
         }
         if self.hints.is_empty() {
@@ -148,7 +163,8 @@ impl Dialog for Colorize {
 
     fn footer(&self, ui: &Ui) -> Option<El> {
         (!self.hints.is_empty()).then(|| {
-            ui.icon_btn("co-clear", &icons::RESET, "Remove all hints", Look::Idle).on_press(|st: &mut AppState| change(st, Edit::End, |d| d.hints.clear()))
+            ui.icon_btn("co-clear", &icons::RESET, "Remove all hints", Look::Idle)
+                .on_press(|st: &mut AppState| change(st, Edit::End, |d| d.hints.clear()))
         })
     }
 
@@ -251,7 +267,19 @@ mod tests {
         for phase in [Phase::Down, Phase::Up] {
             let xf = st.xform();
             let stage = xf.to_stage(at);
-            let e = StageInput { doc: at, at: stage, last: at, start: at, start_at: stage, phase, moved: false, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+            let e = StageInput {
+                doc: at,
+                at: stage,
+                last: at,
+                start: at,
+                start_at: stage,
+                phase,
+                moved: false,
+                cancelled: false,
+                pen: Pen::default(),
+                time: Instant::now(),
+                xf,
+            };
             let mut used = false;
             st.with_dialog::<Colorize>(|d, st| used = d.stage_input(st, &e));
             assert!(used);

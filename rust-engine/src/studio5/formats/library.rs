@@ -232,22 +232,40 @@ tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmok
 
 /// Groups as `name: color name=hex, ...`.
 const NAMED: &[(&str, &str)] = &[
-    ("Skin", "Porcelain=fbe8dc, Ivory=f8dcc8, Shell=f5d0b5, Rose Beige=efc3a4, Sand=e8b48f, Warm Beige=e0a67e, Peach=dc9d76, Honey=d08f64, \
+    (
+        "Skin",
+        "Porcelain=fbe8dc, Ivory=f8dcc8, Shell=f5d0b5, Rose Beige=efc3a4, Sand=e8b48f, Warm Beige=e0a67e, Peach=dc9d76, Honey=d08f64, \
 Golden=c98452, Almond=bd7a4c, Caramel=b06d40, Amber=a3623a, Chestnut=935533, Bronze=86492b, Cocoa=754026, Walnut=653622, Mocha=562d1d, \
-Espresso=472418, Umber=3a1d14, Ebony=2d1711"),
-    ("Metal", "Gold=d4af37, Bright Gold=f3d26b, White Gold=e9e1c5, Rose Gold=c98d7e, Silver=c0c4c8, Polished Silver=e6e9ec, Platinum=d9d8d4, \
-Steel=8a939b, Dark Steel=4c555d, Iron=5e5a57, Aluminum=b8bdc1, Titanium=8b8782, Copper=b87333, Brass=b5a042, Bronze=9c6b34, Chrome=dbe3ea"),
-    ("Pastel", "Blush=fbd5d9, Rose=f7c1cc, Coral=fbc4b4, Apricot=fdd5b1, Peach=fde2c8, Butter=fdf0b5, Lemon=fbf7c5, Lime=e6f5bf, Pistachio=d3efc0, \
+Espresso=472418, Umber=3a1d14, Ebony=2d1711",
+    ),
+    (
+        "Metal",
+        "Gold=d4af37, Bright Gold=f3d26b, White Gold=e9e1c5, Rose Gold=c98d7e, Silver=c0c4c8, Polished Silver=e6e9ec, Platinum=d9d8d4, \
+Steel=8a939b, Dark Steel=4c555d, Iron=5e5a57, Aluminum=b8bdc1, Titanium=8b8782, Copper=b87333, Brass=b5a042, Bronze=9c6b34, Chrome=dbe3ea",
+    ),
+    (
+        "Pastel",
+        "Blush=fbd5d9, Rose=f7c1cc, Coral=fbc4b4, Apricot=fdd5b1, Peach=fde2c8, Butter=fdf0b5, Lemon=fbf7c5, Lime=e6f5bf, Pistachio=d3efc0, \
 Mint=c3edd0, Seafoam=c1eedd, Aqua=c0ecec, Ice=cdeef8, Sky=c2e2fa, Powder=c5d6f7, Periwinkle=cbccf8, Lavender=d9caf7, Lilac=e6cbf4, Orchid=f0cbee, \
-Pink=f9cbe3, Cream=fbf3e4, Linen=f1e7da, Pearl=eceaf0, Cloud=e4e9ee"),
-    ("Accessible: Okabe-Ito", "Black=000000, Orange=e69f00, Sky Blue=56b4e9, Bluish Green=009e73, Yellow=f0e442, Blue=0072b2, Vermilion=d55e00, \
-Reddish Purple=cc79a7"),
+Pink=f9cbe3, Cream=fbf3e4, Linen=f1e7da, Pearl=eceaf0, Cloud=e4e9ee",
+    ),
+    (
+        "Accessible: Okabe-Ito",
+        "Black=000000, Orange=e69f00, Sky Blue=56b4e9, Bluish Green=009e73, Yellow=f0e442, Blue=0072b2, Vermilion=d55e00, \
+Reddish Purple=cc79a7",
+    ),
     ("Accessible: Tol bright", "Blue=4477aa, Cyan=66ccee, Green=228833, Yellow=ccbb44, Red=ee6677, Purple=aa3377, Grey=bbbbbb"),
     ("Accessible: Tol vibrant", "Orange=ee7733, Blue=0077bb, Cyan=33bbee, Magenta=ee3377, Red=cc3311, Teal=009988, Grey=bbbbbb"),
-    ("Accessible: Tol muted", "Rose=cc6677, Indigo=332288, Sand=ddcc77, Green=117733, Cyan=88ccee, Wine=882255, Teal=44aa99, Olive=999933, \
-Purple=aa4499, Pale Grey=dddddd"),
-    ("Accessible: contrast 4.5 on white", "Red=c81e1e, Orange=b43403, Amber=8e4b10, Green=046c4e, Teal=036672, Blue=1a56db, Indigo=5145cd, \
-Purple=7e3af2, Pink=bf125d, Gray=4b5563"),
+    (
+        "Accessible: Tol muted",
+        "Rose=cc6677, Indigo=332288, Sand=ddcc77, Green=117733, Cyan=88ccee, Wine=882255, Teal=44aa99, Olive=999933, \
+Purple=aa4499, Pale Grey=dddddd",
+    ),
+    (
+        "Accessible: contrast 4.5 on white",
+        "Red=c81e1e, Orange=b43403, Amber=8e4b10, Green=046c4e, Teal=036672, Blue=1a56db, Indigo=5145cd, \
+Purple=7e3af2, Pink=bf125d, Gray=4b5563",
+    ),
 ];
 
 fn parse_hex(s: &str) -> [u8; 3] {
@@ -296,27 +314,54 @@ fn swatch_groups() -> Vec<Group<Swatch>> {
 
 /// Groups of gradients as `name=hex hex ...`.
 const GRADIENTS: &[(&str, &str)] = &[
-    ("Sky", "Sunrise=2b1055 7597de fbc2a0 ffecd2, Clear Noon=1c6dd0 6fb7f2 d8f0ff, Golden Hour=3b1f4a a8455a f28f5b ffd98a, Blue Hour=0b1530 1f3b73 5b7fb8 c7a9c9, \
-Storm=1d242d 47535f 8a97a3 c4ccd3, Night=02030a 0a1130 1f2a5c, Polar Light=04121f 0b5a56 3fd08a b7f7c4, Overcast=8f9ba6 bcc6cd e4e9ec"),
-    ("Warm", "Ember=1a0503 7a1207 e0480d ffc15a, Lava=130000 8c0000 ff3c00 ffd200, Peach Cream=ff9a8b ff6a88 ff99ac, Terracotta=5a2415 b5533c e6a57e, \
-Honey=7a4100 d98e04 ffe28a, Autumn=4a1d0f 9b3d12 d98324 f2cf66, Rose=5b0e2d c2385f f7a8b8, Apricot=f6a96c fbd1a2 fff1df"),
-    ("Cool", "Deep Sea=001219 005f73 0a9396 94d2bd, Glacier=0f3b5f 4f9fc6 c9ecf7 ffffff, Mint=0b6e4f 48c9a0 d5f7e8, Violet Ice=2d1e6b 6f63d9 c5c6ff, \
-Steel Blue=16222f 3f5d78 9fb7cc, Lagoon=023e58 0ead9f 9ff3d5, Midnight=0a0a23 28286b 5c5cb8, Frost=dfeaf3 f4f9fc ffffff"),
-    ("Nature", "Forest=0b1f10 1f5130 5d9a57 cbe5a0, Meadow=2f6b1f 8fc13e f3f1a2, Desert=6b3f1f c98d4b f3dbab, Moss=1c2411 55652c a7b86a, \
-Coral Reef=023047 219ebc ffb4a2 ff6f61, Lavender Field=2f1b4e 7a56b0 cdb4ee, Clay=3d231a 8c5a43 d7b49a, Savanna=3a2a0c 9c7a21 e9cf73"),
-    ("Metal", "Gold=6b4a0f d4af37 fff3b8 b8860b 7a5512, Silver=6f767c d9dee2 ffffff a9b1b8 7c848b, Copper=4f2412 b87333 ffd3b0 9a5427 5e2c15, \
+    (
+        "Sky",
+        "Sunrise=2b1055 7597de fbc2a0 ffecd2, Clear Noon=1c6dd0 6fb7f2 d8f0ff, Golden Hour=3b1f4a a8455a f28f5b ffd98a, Blue Hour=0b1530 1f3b73 5b7fb8 c7a9c9, \
+Storm=1d242d 47535f 8a97a3 c4ccd3, Night=02030a 0a1130 1f2a5c, Polar Light=04121f 0b5a56 3fd08a b7f7c4, Overcast=8f9ba6 bcc6cd e4e9ec",
+    ),
+    (
+        "Warm",
+        "Ember=1a0503 7a1207 e0480d ffc15a, Lava=130000 8c0000 ff3c00 ffd200, Peach Cream=ff9a8b ff6a88 ff99ac, Terracotta=5a2415 b5533c e6a57e, \
+Honey=7a4100 d98e04 ffe28a, Autumn=4a1d0f 9b3d12 d98324 f2cf66, Rose=5b0e2d c2385f f7a8b8, Apricot=f6a96c fbd1a2 fff1df",
+    ),
+    (
+        "Cool",
+        "Deep Sea=001219 005f73 0a9396 94d2bd, Glacier=0f3b5f 4f9fc6 c9ecf7 ffffff, Mint=0b6e4f 48c9a0 d5f7e8, Violet Ice=2d1e6b 6f63d9 c5c6ff, \
+Steel Blue=16222f 3f5d78 9fb7cc, Lagoon=023e58 0ead9f 9ff3d5, Midnight=0a0a23 28286b 5c5cb8, Frost=dfeaf3 f4f9fc ffffff",
+    ),
+    (
+        "Nature",
+        "Forest=0b1f10 1f5130 5d9a57 cbe5a0, Meadow=2f6b1f 8fc13e f3f1a2, Desert=6b3f1f c98d4b f3dbab, Moss=1c2411 55652c a7b86a, \
+Coral Reef=023047 219ebc ffb4a2 ff6f61, Lavender Field=2f1b4e 7a56b0 cdb4ee, Clay=3d231a 8c5a43 d7b49a, Savanna=3a2a0c 9c7a21 e9cf73",
+    ),
+    (
+        "Metal",
+        "Gold=6b4a0f d4af37 fff3b8 b8860b 7a5512, Silver=6f767c d9dee2 ffffff a9b1b8 7c848b, Copper=4f2412 b87333 ffd3b0 9a5427 5e2c15, \
 Rose Gold=7d4a41 dba798 ffe7df c08474 8a5248, Chrome=20262c 9fb0bf ffffff 45525e c9d6e0, Brass=544610 b5a042 f7efb0 948023 5c4d13, \
-Gunmetal=15191d 4c555d 8d98a2 353c43"),
-    ("Pastel", "Cotton Candy=fbc2eb a6c1ee, Sherbet=ffd3a5 fd9ec0, Soft Mint=d4fc79 c1f0dc, Baby Blue=e0f3ff c5d6f7, Lilac=e8d5f9 fbd9ec, \
-Vanilla=fff6e0 fbe0c3, Unicorn=fbd5d9 fdf0b5 c3edd0 c2e2fa d9caf7"),
-    ("Neon", "Cyber=0d0221 b1006e ff2ec4 00f0ff, Laser=ff0080 7928ca 00d4ff, Acid=0a0f00 9dff00 f4ff8a, Synthwave=1a0638 7b1fa2 ff4f9a ffb84d, \
-Ultraviolet=12002f 5b00ff e14dff, Electric=000428 004e92 00e5ff"),
-    ("Tone maps", "Sepia=1c0f07 6e4a2c c9a77a fbf0dc, Cyanotype=0a1a2f 1d4e89 a9c9e8 f7fbff, Selenium=120d14 5a4c5f b9aebb faf7fa, \
-Teal and Orange=04242c 1c6470 d98c5f ffe2c2, Bleach=101214 5e6468 b9bcb8 fbfaf4, Red and Blue=0b1a5e 8c1f5a ff5a45 ffe9d6"),
-    ("Data", "Viridis=440154 482878 3e4989 31688e 26828e 1f9e89 35b779 6ece58 b5de2b fde725, \
+Gunmetal=15191d 4c555d 8d98a2 353c43",
+    ),
+    (
+        "Pastel",
+        "Cotton Candy=fbc2eb a6c1ee, Sherbet=ffd3a5 fd9ec0, Soft Mint=d4fc79 c1f0dc, Baby Blue=e0f3ff c5d6f7, Lilac=e8d5f9 fbd9ec, \
+Vanilla=fff6e0 fbe0c3, Unicorn=fbd5d9 fdf0b5 c3edd0 c2e2fa d9caf7",
+    ),
+    (
+        "Neon",
+        "Cyber=0d0221 b1006e ff2ec4 00f0ff, Laser=ff0080 7928ca 00d4ff, Acid=0a0f00 9dff00 f4ff8a, Synthwave=1a0638 7b1fa2 ff4f9a ffb84d, \
+Ultraviolet=12002f 5b00ff e14dff, Electric=000428 004e92 00e5ff",
+    ),
+    (
+        "Tone maps",
+        "Sepia=1c0f07 6e4a2c c9a77a fbf0dc, Cyanotype=0a1a2f 1d4e89 a9c9e8 f7fbff, Selenium=120d14 5a4c5f b9aebb faf7fa, \
+Teal and Orange=04242c 1c6470 d98c5f ffe2c2, Bleach=101214 5e6468 b9bcb8 fbfaf4, Red and Blue=0b1a5e 8c1f5a ff5a45 ffe9d6",
+    ),
+    (
+        "Data",
+        "Viridis=440154 482878 3e4989 31688e 26828e 1f9e89 35b779 6ece58 b5de2b fde725, \
 Magma=000004 180f3d 440f76 721f81 9e2f7f cd4071 f1605d fd9668 feca8d fcfdbf, Inferno=000004 1b0c41 4a0c6b 781c6d a52c60 cf4446 ed6925 fb9b06 f7d13d fcffa4, \
 Plasma=0d0887 46039f 7201a8 9c179e bd3786 d8576b ed7953 fb9f3a fdca26 f0f921, Cividis=00224e 123570 3b496c 575d6d 707173 8a8678 a59c74 c3b369 e1cc55 fee838, \
-Blue-White-Red=2166ac 92c5de f7f7f7 f4a582 b2182b, Purple-White-Green=762a83 c2a5cf f7f7f7 a6dba0 1b7837, Spectrum=ff0000 ffff00 00ff00 00ffff 0000ff ff00ff ff0000"),
+Blue-White-Red=2166ac 92c5de f7f7f7 f4a582 b2182b, Purple-White-Green=762a83 c2a5cf f7f7f7 a6dba0 1b7837, Spectrum=ff0000 ffff00 00ff00 00ffff 0000ff ff00ff ff0000",
+    ),
 ];
 
 fn gradient_groups() -> Vec<Group<Gradient>> {
@@ -357,7 +402,13 @@ mod tests {
     #[test]
     fn the_built_in_library_has_enough_presets_and_keeps_the_old_index_values() {
         let l = Library::built_in();
-        assert!(l.swatches.len() >= 200 && l.gradients.len() >= 60 && l.patterns.len() >= 40, "{} {} {}", l.swatches.len(), l.gradients.len(), l.patterns.len());
+        assert!(
+            l.swatches.len() >= 200 && l.gradients.len() >= 60 && l.patterns.len() >= 40,
+            "{} {} {}",
+            l.swatches.len(),
+            l.gradients.len(),
+            l.patterns.len()
+        );
         let web = &l.swatches.groups[l.swatches.group_index("Web").unwrap()];
         assert_eq!(web.items.len(), 141);
         for (i, (name, c)) in crate::formats_pro::default_swatches().iter().enumerate() {
@@ -393,7 +444,8 @@ mod tests {
     #[test]
     fn items_move_between_groups() {
         let s = |n: &str| Swatch::new(n, SwatchColor::Gray(0.5));
-        let mut shelf = Shelf { groups: vec![Group { name: "A".into(), items: vec![s("1"), s("2")] }, Group { name: "B".into(), items: vec![s("3")] }] };
+        let mut shelf =
+            Shelf { groups: vec![Group { name: "A".into(), items: vec![s("1"), s("2")] }, Group { name: "B".into(), items: vec![s("3")] }] };
         let names = |x: &Shelf<Swatch>| x.groups.iter().map(|g| g.items.iter().map(|i| i.name.clone()).collect::<String>()).collect::<Vec<_>>();
         shelf.relocate(0, Some("B"), 5).unwrap();
         assert_eq!(names(&shelf), ["2", "31"]);

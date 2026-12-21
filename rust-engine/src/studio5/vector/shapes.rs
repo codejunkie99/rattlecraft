@@ -11,17 +11,59 @@ use super::stroke::{Cap, StrokeStyle, outline};
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Shape {
     /// `radii`: top left, top right, bottom right, bottom left.
-    Rectangle { x: f64, y: f64, w: f64, h: f64, radii: [f64; 4] },
-    Ellipse { x: f64, y: f64, w: f64, h: f64 },
-    Triangle { x: f64, y: f64, w: f64, h: f64, radius: f64 },
+    Rectangle {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        radii: [f64; 4],
+    },
+    Ellipse {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    },
+    Triangle {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        radius: f64,
+    },
     /// A regular polygon, or a star when `ratio` is below 1. `ratio` is the inner radius
     /// divided by the outer radius.
-    Polygon { cx: f64, cy: f64, radius: f64, sides: u32, rotation: f64, ratio: f64, corner_radius: f64, smooth_indents: bool },
+    Polygon {
+        cx: f64,
+        cy: f64,
+        radius: f64,
+        sides: u32,
+        rotation: f64,
+        ratio: f64,
+        corner_radius: f64,
+        smooth_indents: bool,
+    },
     /// `arrow_start` and `arrow_end` are the arrowhead lengths as factors of the width.
-    Line { x0: f64, y0: f64, x1: f64, y1: f64, width: f64, arrow_start: f64, arrow_end: f64 },
+    Line {
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        width: f64,
+        arrow_start: f64,
+        arrow_end: f64,
+    },
     /// A shape of the library, stretched into a box.
-    Custom { name: String, x: f64, y: f64, w: f64, h: f64 },
-    Path { path: Path },
+    Custom {
+        name: String,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    },
+    Path {
+        path: Path,
+    },
 }
 
 impl Shape {
@@ -30,7 +72,13 @@ impl Shape {
             Shape::Rectangle { .. } => "rectangle",
             Shape::Ellipse { .. } => "ellipse",
             Shape::Triangle { .. } => "triangle",
-            Shape::Polygon { ratio, .. } => if *ratio < 1.0 { "star" } else { "polygon" },
+            Shape::Polygon { ratio, .. } => {
+                if *ratio < 1.0 {
+                    "star"
+                } else {
+                    "polygon"
+                }
+            }
             Shape::Line { .. } => "line",
             Shape::Custom { .. } => "custom",
             Shape::Path { .. } => "path",
@@ -41,9 +89,7 @@ impl Shape {
         let p = match self {
             Shape::Rectangle { x, y, w, h, radii } => rounded_rect(*x, *y, *w, *h, *radii),
             Shape::Ellipse { x, y, w, h } => Path::ellipse(pt(x + w * 0.5, y + h * 0.5), w * 0.5, h * 0.5),
-            Shape::Triangle { x, y, w, h, radius } => {
-                round_corners(&[pt(x + w * 0.5, *y), pt(x + w, y + h), pt(*x, y + h)], |_| *radius).into()
-            }
+            Shape::Triangle { x, y, w, h, radius } => round_corners(&[pt(x + w * 0.5, *y), pt(x + w, y + h), pt(*x, y + h)], |_| *radius).into(),
             Shape::Polygon { cx, cy, radius, sides, rotation, ratio, corner_radius, smooth_indents } => {
                 let n = (*sides).clamp(3, 1000) as usize;
                 let star = *ratio < 1.0;
@@ -167,7 +213,11 @@ pub fn round_corners(points: &[Pt], radius: impl Fn(usize) -> f64) -> Subpath {
             let sum = reach[i].0 + reach[k].0;
             if sum > side {
                 // Neighbour arcs share the side in proportion to their sizes.
-                d = d.min(if reach[i].0.is_finite() && sum.is_finite() && reach[i].0 < 1e30 { side * reach[i].0 / sum } else { (side - reach[k].0.min(side * 0.5)).max(0.0) });
+                d = d.min(if reach[i].0.is_finite() && sum.is_finite() && reach[i].0 < 1e30 {
+                    side * reach[i].0 / sum
+                } else {
+                    (side - reach[k].0.min(side * 0.5)).max(0.0)
+                });
             }
         }
         d
@@ -239,7 +289,14 @@ mod tests {
     #[test]
     fn polygons_and_stars() {
         let shape = |sides, ratio, corner_radius, smooth_indents| Shape::Polygon {
-            cx: 50.0, cy: 50.0, radius: 40.0, sides, rotation: 0.0, ratio, corner_radius, smooth_indents,
+            cx: 50.0,
+            cy: 50.0,
+            radius: 40.0,
+            sides,
+            rotation: 0.0,
+            ratio,
+            corner_radius,
+            smooth_indents,
         };
         let hexagon = shape(6, 1.0, 0.0, false).path().unwrap();
         assert_eq!(hexagon.anchor_count(), 6);

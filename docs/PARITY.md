@@ -39,7 +39,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
-| Bit depth | [8, 16 and 32 bits](https://getartcraft.com/apps/photocraft) | `image.mode.*`, `image.deep.*`, [deep.md](studio5/deep.md) | partial: selections, smart objects, plug-ins and neural models use 8 bits for each channel |
+| Bit depth | [8, 16 and 32 bits](https://getartcraft.com/apps/photocraft) | `image.mode.*`, `image.deep.*`, [deep.md](studio5/deep.md) | partial: selections, plug-ins and neural models use 8 bits for each channel |
 | Color modes | [RGB, CMYK, Lab and Grayscale](https://getartcraft.com/apps/photocraft) | `image.mode.*`, also duotone, indexed color, bitmap and multichannel, [deep.md](studio5/deep.md) | complete |
 | ICC color management | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, `rune-app/src/display.rs`, [color.md](studio5/color.md) | partial: the stage uses the monitor profile (automatic on Linux and macOS, or an ICC file), but Windows needs the file, and a second monitor uses the same profile |
 | Soft proofing | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, with gamut warning, [color.md](studio5/color.md) | complete |
@@ -50,7 +50,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 |---|---|---|---|
 | Layers and masks | [Yes](https://getartcraft.com/apps/photocraft) | `layer.*`, `layer.layerMask.*`, [compositor.md](studio5/compositor.md) | complete |
 | Adjustment layers | [16](https://getartcraft.com/apps/photocraft) | 16 types, `layer.adjustment.*`, [adjust.md](studio5/adjust.md) | complete |
-| Layer styles | [Full set](https://getartcraft.com/apps/photocraft) | 10 kinds of effects, `layer.layerStyle.*`, [compositor.md](studio5/compositor.md) | partial: no command makes layers from a style |
+| Layer styles | [Full set](https://getartcraft.com/apps/photocraft) | 10 kinds of effects, `layer.layerStyle.*`, [compositor.md](studio5/compositor.md) | complete |
 | Smart objects | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartObjects.*`, [smart.md](studio5/smart.md) | partial: 16-bit and 32-bit documents keep their depth, but stack modes and Convert to Layers with a scale use 8 bits |
 | Smart filters | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartFilters.*`, [smart.md](studio5/smart.md) | partial: some filters work with 8 bits in 16-bit and 32-bit documents (`warnings` names them). The Blur Gallery and Liquify windows refuse a smart object |
 
@@ -81,7 +81,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
-| PSD and PSB | [Yes](https://getartcraft.com/apps/photocraft) | `file.open`, `file.export.exportPsd`, `file.psdInfo`, [psd.md](studio5/psd.md) | partial: the document does not read the fonts and paragraphs of type layers or the contents of smart objects. The file keeps them |
+| PSD and PSB | [Yes](https://getartcraft.com/apps/photocraft) | `file.open`, `file.export.exportPsd`, `file.psdInfo`, [psd.md](studio5/psd.md) | partial: type layers, smart objects, artboards, shapes, adjustments and styles can change. The file keeps vertical text, text on a path, slices, smart filters and warps with a grid, but the document cannot change them |
 | Round trip of real PSD files | [134 of 135 files byte for byte](https://getartcraft.com/apps/photocraft) | `file.psdVerify` compares a file with its new copy | partial: no result with a collection of real Adobe files. A test with real files is in preparation |
 
 ### Drawing and systems
@@ -110,8 +110,8 @@ not have them.
 
 | Function | RattleCraft | Known gaps |
 |---|---|---|
-| 3D layers | 34 commands, a renderer with materials, light, shadows and depth of field, texture painting, UV unwrap, saved cameras, GLB and OBJ files, `studio5/scene3d/`, [scene3d.md](studio5/scene3d.md) | No path tracer, no handles for the pointer |
-| Timeline | 50 commands, frame animation, video layers, keyframes, sound, GIF, APNG, WebP and AVI files, `studio5/motion/`, [motion.md](studio5/motion.md) | MP4, WebM and ProRes need the program ffmpeg |
+| 3D layers | 34 commands, a renderer with materials, light, shadows and depth of field, texture painting, UV unwrap, saved cameras, GLB and OBJ files, `studio5/scene3d/`, [scene3d.md](studio5/scene3d.md) | No path tracer, no camera keyframes, no baked maps |
+| Timeline | 50 commands, frame animation, video layers, keyframes, sound, GIF, APNG, WebP, AVI and MP4 files, `studio5/motion/`, [motion.md](studio5/motion.md) | An MP4 file from the own H.264 encoder has no sound. WebM and ProRes need the program ffmpeg |
 | Printing | 9 commands, page setup, tiles, picture package, separations, PDF files, IPP printers, `studio5/print/`, [print.md](studio5/print.md) | No direct printing on Windows. Text and shapes are pixels in the PDF file |
 | Plug-ins | `plugin.*`, packages for shaders, panels and other programs, `studio5/shader/plugins.rs`, [shader.md](studio5/shader.md) | The window saves installed plug-ins and shader presets, but `rattlecraft-cli` does not. A plug-in that starts a program has no sandbox. No Photoshop plug-ins |
 | Shader virtual machine | A language for filters that runs on the CPU, 26 examples in `examples/plugins/`, `studio5/shader/`, [shader.md](studio5/shader.md) | It uses the 8-bit pixels of a layer |

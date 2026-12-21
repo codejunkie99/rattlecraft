@@ -112,16 +112,14 @@ pub fn reduce_noise(rgb: &mut [Plane; 3], s: &NoiseSettings, scale: f32, local: 
     if s.color > 0.0 {
         rayon::join(|| reduce_color(r, &lum, s, scale), || reduce_color(b, &lum, s, scale));
     }
-    r.data.par_chunks_mut(w).zip(g.data.par_chunks_mut(w)).zip(b.data.par_chunks_mut(w)).zip(lum.data.par_chunks(w)).for_each(
-        |(((r, g), b), l)| {
-            for (((r, g), b), l) in r.iter_mut().zip(g).zip(b).zip(l) {
-                let sg = l - (*r + *b) * 0.25;
-                let (sr, sb) = ((sg + *r).max(0.0), (sg + *b).max(0.0));
-                let sg = sg.max(0.0);
-                (*r, *g, *b) = (sr * sr, sg * sg, sb * sb);
-            }
-        },
-    );
+    r.data.par_chunks_mut(w).zip(g.data.par_chunks_mut(w)).zip(b.data.par_chunks_mut(w)).zip(lum.data.par_chunks(w)).for_each(|(((r, g), b), l)| {
+        for (((r, g), b), l) in r.iter_mut().zip(g).zip(b).zip(l) {
+            let sg = l - (*r + *b) * 0.25;
+            let (sr, sb) = ((sg + *r).max(0.0), (sg + *b).max(0.0));
+            let sg = sg.max(0.0);
+            (*r, *g, *b) = (sr * sr, sg * sg, sb * sb);
+        }
+    });
 }
 
 fn reduce_luminance(lum: &mut Plane, s: &NoiseSettings, scale: f32, local: Option<&Plane>) {
@@ -295,7 +293,8 @@ mod tests {
         };
         let clean = [0.9f32, 1.0, 1.1].map(|k| Plane::from_fn(w, h, |x, y| (base(x, y) * k).powi(2)));
         let mut rng = Rng::new(seed);
-        let noisy = clean.clone().map(|p| Plane { w, h, data: p.data.iter().map(|v| (v.sqrt() + rng.normal() as f32 * sigma).max(0.0).powi(2)).collect() });
+        let noisy =
+            clean.clone().map(|p| Plane { w, h, data: p.data.iter().map(|v| (v.sqrt() + rng.normal() as f32 * sigma).max(0.0).powi(2)).collect() });
         (clean, noisy)
     }
 

@@ -98,7 +98,11 @@ impl Node {
                     line(out, tabs + 1);
                     out.push(b'/');
                     out.put(key.as_bytes());
-                    if matches!(value, Node::Dict(_)) { line(out, tabs + 1) } else { out.push(b' ') }
+                    if matches!(value, Node::Dict(_)) {
+                        line(out, tabs + 1)
+                    } else {
+                        out.push(b' ')
+                    }
                     value.write(out, tabs + 1);
                 }
                 line(out, tabs);
@@ -108,10 +112,18 @@ impl Node {
                 let lines = l.iter().any(|v| matches!(v, Node::Dict(_)));
                 out.push(b'[');
                 for v in l {
-                    if lines { line(out, tabs) } else { out.push(b' ') }
+                    if lines {
+                        line(out, tabs)
+                    } else {
+                        out.push(b' ')
+                    }
                     v.write(out, tabs);
                 }
-                if lines { line(out, tabs) } else { out.push(b' ') }
+                if lines {
+                    line(out, tabs)
+                } else {
+                    out.push(b' ')
+                }
                 out.push(b']');
             }
             Node::Number(s) => out.put(s.as_bytes()),
@@ -413,10 +425,8 @@ pub fn read(data: &[u8]) -> Option<TextModel> {
     let raw = raw.strip_suffix('\r').unwrap_or(&raw);
     let names = fonts(&root);
     let base = normal(&root, "StyleSheetSet", "TheNormalStyleSheet", "StyleSheetData");
-    let styles: Vec<(usize, CharStyle)> = runs(&root, "StyleRun", &["StyleSheet", "StyleSheetData"])
-        .into_iter()
-        .map(|(n, s)| (n, char_style(&merge(base, s), &names)))
-        .collect();
+    let styles: Vec<(usize, CharStyle)> =
+        runs(&root, "StyleRun", &["StyleSheet", "StyleSheetData"]).into_iter().map(|(n, s)| (n, char_style(&merge(base, s), &names))).collect();
     let normal_paragraph = normal(&root, "ParagraphSheetSet", "TheNormalParagraphSheet", "Properties");
     let sheets: Vec<(usize, ParagraphStyle)> = runs(&root, "ParagraphRun", &["ParagraphSheet", "Properties"])
         .into_iter()
@@ -564,7 +574,15 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
             (d, Vec::new(), parse(TEMPLATE).ok_or("the type template is damaged")?)
         }
     };
-    let text: String = m.text.chars().map(|c| match c { '\n' => '\r', '\u{2028}' => '\u{3}', c => c }).collect();
+    let text: String = m
+        .text
+        .chars()
+        .map(|c| match c {
+            '\n' => '\r',
+            '\u{2028}' => '\u{3}',
+            c => c,
+        })
+        .collect();
     let mut names = fonts(&root);
     let old_styles: Vec<Node> = root.at(&["EngineDict", "StyleRun", "RunArray"]).map_or(Vec::new(), |r| r.list().to_vec());
     let old_sheets: Vec<Node> = root.at(&["EngineDict", "ParagraphRun", "RunArray"]).map_or(Vec::new(), |r| r.list().to_vec());
@@ -637,7 +655,9 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
     }
     let set: Vec<Node> = names
         .iter()
-        .map(|n| Node::Dict(vec![("Name".into(), encode(n)), ("Script".into(), count(0)), ("FontType".into(), count(0)), ("Synthetic".into(), count(0))]))
+        .map(|n| {
+            Node::Dict(vec![("Name".into(), encode(n)), ("Script".into(), count(0)), ("FontType".into(), count(0)), ("Synthetic".into(), count(0))])
+        })
         .collect();
     for key in ["ResourceDict", "DocumentResources"] {
         if let Some(n) = root.at_mut(&[key]) {

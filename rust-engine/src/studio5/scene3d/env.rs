@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::studio5::once::once;
 use super::brdf::hammersley;
 use super::math::{Vec2, Vec3, smoothstep, vec2, vec3};
 use super::texture::{HdrImage, MapSource, floor};
+use crate::studio5::once::once;
 
 pub const STUDIOS: &[&str] = &["softbox", "strips", "white", "window", "warmCool"];
 
@@ -23,12 +23,26 @@ pub const STUDIOS: &[&str] = &["softbox", "strips", "white", "window", "warmCool
 pub enum EnvKind {
     None,
     /// The same linear color from all directions.
-    Color { color: Vec3 },
-    Gradient { top: Vec3, horizon: Vec3, bottom: Vec3 },
+    Color {
+        color: Vec3,
+    },
+    Gradient {
+        top: Vec3,
+        horizon: Vec3,
+        bottom: Vec3,
+    },
     /// Lamps of a photo studio. `preset` is an index in [`STUDIOS`].
-    Studio { preset: usize },
+    Studio {
+        preset: usize,
+    },
     /// A clear sky. Angles are in degrees. `haze` goes from 0 to 1.
-    Sky { elevation: f32, azimuth: f32, haze: f32, sun: f32, ground: Vec3 },
+    Sky {
+        elevation: f32,
+        azimuth: f32,
+        haze: f32,
+        sun: f32,
+        ground: Vec3,
+    },
     /// An equirectangular panorama. `hdr` is the id of a panorama of the scene.
     Image {
         #[serde(default)]
@@ -174,7 +188,9 @@ impl OctMap {
     }
 
     fn half(&self) -> OctMap {
-        OctMap::from_fn(self.n / 2, |x, y| (self.texel(x * 2, y * 2) + self.texel(x * 2 + 1, y * 2) + self.texel(x * 2, y * 2 + 1) + self.texel(x * 2 + 1, y * 2 + 1)) * 0.25)
+        OctMap::from_fn(self.n / 2, |x, y| {
+            (self.texel(x * 2, y * 2) + self.texel(x * 2 + 1, y * 2) + self.texel(x * 2, y * 2 + 1) + self.texel(x * 2 + 1, y * 2 + 1)) * 0.25
+        })
     }
 }
 
@@ -467,13 +483,20 @@ fn studio(preset: usize) -> EnvMap {
             [0.13, 0.115, 0.1],
             [0.16, 0.15, 0.14],
             // A window with two times two panes.
-            [(-68.0, 32.0), (-46.0, 32.0), (-68.0, 5.0), (-46.0, 5.0)].map(|(a, e)| lamp(a, e, 0.165, 0.21, 0.05, [9.0, 10.5, 12.5])).into_iter().collect(),
+            [(-68.0, 32.0), (-46.0, 32.0), (-68.0, 5.0), (-46.0, 5.0)]
+                .map(|(a, e)| lamp(a, e, 0.165, 0.21, 0.05, [9.0, 10.5, 12.5]))
+                .into_iter()
+                .collect(),
         ),
         4 => (
             [0.05, 0.04, 0.06],
             [0.1, 0.09, 0.12],
             [0.09, 0.09, 0.13],
-            vec![lamp(-60.0, 30.0, 0.55, 0.7, 0.3, [9.0, 4.3, 1.7]), lamp(65.0, 25.0, 0.55, 0.8, 0.3, [1.3, 3.2, 8.5]), lamp(180.0, 50.0, 0.7, 0.25, 0.3, [3.0, 3.0, 3.2])],
+            vec![
+                lamp(-60.0, 30.0, 0.55, 0.7, 0.3, [9.0, 4.3, 1.7]),
+                lamp(65.0, 25.0, 0.55, 0.8, 0.3, [1.3, 3.2, 8.5]),
+                lamp(180.0, 50.0, 0.7, 0.25, 0.3, [3.0, 3.0, 3.2]),
+            ],
         ),
         _ => (
             g(0.12),

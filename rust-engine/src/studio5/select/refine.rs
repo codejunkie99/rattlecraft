@@ -313,7 +313,12 @@ pub fn select_and_mask(s: &mut StudioSession, p: &Params) -> Result<Value, Strin
     let base = s.doc.layers.get(active).map(|l| String::from_utf8_lossy(&l.name).into_owned()).unwrap_or_default();
     let name = name.map_or_else(|| format!("{base} copy"), str::to_string);
     if output != 3 {
-        colors.data.par_chunks_exact_mut(4).with_min_len(4096).zip(m.data.par_iter().with_min_len(4096)).for_each(|(c, &a)| c[3] = mask::mul(c[3], a));
+        colors
+            .data
+            .par_chunks_exact_mut(4)
+            .with_min_len(4096)
+            .zip(m.data.par_iter().with_min_len(4096))
+            .for_each(|(c, &a)| c[3] = mask::mul(c[3], a));
     }
     if output == 4 {
         let path = path.map(std::path::PathBuf::from).unwrap_or_else(|| s.io.default_output("cutout.png"));

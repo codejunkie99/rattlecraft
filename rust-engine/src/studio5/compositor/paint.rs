@@ -32,10 +32,7 @@ pub fn working(c: [u8; 3], linear: bool) -> [f32; 3] {
 /// A number from 0 to 1 that depends only on the position and the seed.
 #[inline]
 pub fn noise(x: i32, y: i32, seed: u32) -> f32 {
-    let mut h = (x as u32)
-        .wrapping_mul(0x9E37_79B1)
-        .wrapping_add((y as u32).wrapping_mul(0x85EB_CA77))
-        .wrapping_add(seed.wrapping_mul(0xC2B2_AE3D));
+    let mut h = (x as u32).wrapping_mul(0x9E37_79B1).wrapping_add((y as u32).wrapping_mul(0x85EB_CA77)).wrapping_add(seed.wrapping_mul(0xC2B2_AE3D));
     h = (h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D);
     h = (h ^ (h >> 12)).wrapping_mul(0x297A_2D39);
     h ^= h >> 15;
@@ -50,12 +47,8 @@ const CURVE_STEPS: usize = 1024;
 
 impl Curve {
     pub fn new(c: &Contour) -> Option<Curve> {
-        let mut points: Vec<(f32, f32)> = c
-            .0
-            .iter()
-            .filter(|p| p.0.is_finite() && p.1.is_finite())
-            .map(|p| (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0)))
-            .collect();
+        let mut points: Vec<(f32, f32)> =
+            c.0.iter().filter(|p| p.0.is_finite() && p.1.is_finite()).map(|p| (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0))).collect();
         points.sort_by(|a, b| a.0.total_cmp(&b.0));
         if points.is_empty() || points.iter().all(|p| (p.0 - p.1).abs() < 1e-6) && points[0].0 == 0.0 && points[points.len() - 1].0 == 1.0 {
             return None;
@@ -265,12 +258,7 @@ impl PatternPaint {
                 let u0 = u.floor();
                 let (fx, fy) = (u - u0, v - v0);
                 let mut s = [0.0f32; 4];
-                for (dx, dy, w) in [
-                    (0, 0, (1.0 - fx) * (1.0 - fy)),
-                    (1, 0, fx * (1.0 - fy)),
-                    (0, 1, (1.0 - fx) * fy),
-                    (1, 1, fx * fy),
-                ] {
+                for (dx, dy, w) in [(0, 0, (1.0 - fx) * (1.0 - fy)), (1, 0, fx * (1.0 - fy)), (0, 1, (1.0 - fx) * fy), (1, 1, fx * fy)] {
                     let p = self.texel(u0 as i32 + dx, v0 as i32 + dy);
                     let al = p[3] as f32 * w / 255.0;
                     s[0] += p[0] as f32 / 255.0 * al;
@@ -347,7 +335,12 @@ pub enum Paint {
     Gradient(GradientPaint),
     Pattern(PatternPaint),
     /// A fill layer of the base format, with the formula of the base format.
-    Base { fill: FillSpec, w: i32, h: i32, linear: bool },
+    Base {
+        fill: FillSpec,
+        w: i32,
+        h: i32,
+        linear: bool,
+    },
     /// A gradient layer of the retouch area. The flag selects linear light.
     Live(Box<LiveGradient>, bool),
     /// A pattern without pixels: the pattern is not in the library.
@@ -399,9 +392,7 @@ impl Paint {
 /// first version, so old files keep their exact colors.
 pub fn base_fill_pixel(fill: FillSpec, x: i32, y: i32, w: i32, h: i32) -> Rgba8 {
     let (x, y, w, h) = (x as i64, y as i64, w as i64, h as i64);
-    let mix = |a: Rgba8, b: Rgba8, t: u8| {
-        Rgba8::new(lerp_u8(a.r, b.r, t), lerp_u8(a.g, b.g, t), lerp_u8(a.b, b.b, t), lerp_u8(a.a, b.a, t))
-    };
+    let mix = |a: Rgba8, b: Rgba8, t: u8| Rgba8::new(lerp_u8(a.r, b.r, t), lerp_u8(a.g, b.g, t), lerp_u8(a.b, b.b, t), lerp_u8(a.a, b.a, t));
     match fill {
         FillSpec::Solid { color } => color,
         FillSpec::LinearGradient { start, end, angle_deg } => {

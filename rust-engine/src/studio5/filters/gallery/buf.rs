@@ -469,12 +469,7 @@ fn spline_taps(n: usize, f: usize) -> Vec<(isize, [f32; 4])> {
             let i = u.floor();
             let t = u - i;
             let s = 1.0 - t;
-            let w = [
-                s * s * s / 6.0,
-                (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0,
-                (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0,
-                t * t * t / 6.0,
-            ];
+            let w = [s * s * s / 6.0, (3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0, (3.0 * s * s * s - 6.0 * s * s + 4.0) / 6.0, t * t * t / 6.0];
             (i as isize - 1, w)
         })
         .collect()

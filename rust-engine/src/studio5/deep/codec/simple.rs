@@ -163,7 +163,11 @@ pub fn decode_hdr(b: &[u8]) -> Result<Image, String> {
     let mut out = vec![0.0f32; w * h * 4];
     out.par_chunks_exact_mut(w * 4).enumerate().for_each(|(y, row)| {
         for (x, o) in row.chunks_exact_mut(4).enumerate() {
-            let (line, pos) = if rows { (if a == "-Y" { y } else { h - 1 - y }, if c == "+X" { x } else { w - 1 - x }) } else { (if a == "+X" { x } else { w - 1 - x }, if c == "-Y" { y } else { h - 1 - y }) };
+            let (line, pos) = if rows {
+                (if a == "-Y" { y } else { h - 1 - y }, if c == "+X" { x } else { w - 1 - x })
+            } else {
+                (if a == "+X" { x } else { w - 1 - x }, if c == "-Y" { y } else { h - 1 - y })
+            };
             let mut v = rgbe_to_float(data[line * len + pos]);
             if xyz {
                 let [x, y, z] = v;

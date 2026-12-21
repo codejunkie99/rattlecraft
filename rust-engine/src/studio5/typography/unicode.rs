@@ -124,9 +124,7 @@ pub fn bidi_class(c: char) -> Bidi {
 
 /// The mirrored form of a character for right-to-left text.
 pub fn mirrored(c: char) -> Option<char> {
-    static MAP: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
-        pairs(data::MIRROR).flat_map(|(a, b)| [(a, b), (b, a)]).collect()
-    });
+    static MAP: LazyLock<HashMap<char, char>> = LazyLock::new(|| pairs(data::MIRROR).flat_map(|(a, b)| [(a, b), (b, a)]).collect());
     MAP.get(&c).copied()
 }
 
@@ -577,8 +575,8 @@ fn word_class(c: char) -> WordClass {
         '\n' | '\r' | '\u{B}' | '\u{C}' | '\u{85}' | '\u{2028}' | '\u{2029}' => NewLine,
         '\'' | '.' | '\u{2018}' | '\u{2019}' | '\u{2024}' | '\u{FE52}' | '\u{FF07}' | '\u{FF0E}' => MidBoth,
         ':' | '\u{B7}' | '\u{387}' | '\u{55F}' | '\u{5F4}' | '\u{2027}' | '\u{FE13}' | '\u{FE55}' | '\u{FF1A}' => MidLetter,
-        ',' | ';' | '\u{37E}' | '\u{589}' | '\u{60C}' | '\u{60D}' | '\u{66C}' | '\u{7F8}' | '\u{2044}' | '\u{FE10}' | '\u{FE14}'
-        | '\u{FE50}' | '\u{FE54}' | '\u{FF0C}' | '\u{FF1B}' => MidNumber,
+        ',' | ';' | '\u{37E}' | '\u{589}' | '\u{60C}' | '\u{60D}' | '\u{66C}' | '\u{7F8}' | '\u{2044}' | '\u{FE10}' | '\u{FE14}' | '\u{FE50}'
+        | '\u{FE54}' | '\u{FF0C}' | '\u{FF1B}' => MidNumber,
         '_' | '\u{202F}' | '\u{203F}' | '\u{2040}' | '\u{2054}' | '\u{FF3F}' => Joiner,
         _ if c.is_whitespace() => Space,
         _ if is_mark(c) || matches!(category(c), Category::Format) => Extend,
@@ -665,11 +663,7 @@ pub fn next_word(text: &[char], at: usize) -> usize {
     if at == end {
         return (at + 1).min(text.len());
     }
-    word_boundaries(&text[start..end])
-        .into_iter()
-        .map(|b| b + start)
-        .find(|&b| b > at && (b == end || is_word_start(text[b])))
-        .unwrap_or(end)
+    word_boundaries(&text[start..end]).into_iter().map(|b| b + start).find(|&b| b > at && (b == end || is_word_start(text[b]))).unwrap_or(end)
 }
 
 /// The start of the word before `at`, or the end of the line of text before.
@@ -713,8 +707,21 @@ mod tests {
         assert_eq!(bidi_class('\u{2067}'), Bidi::RLI);
         assert_eq!(bidi_class('\u{10FFFF}'), Bidi::BN);
         assert_eq!(bidi_class('\u{1E800}'), Bidi::R);
-        for (c, s) in [('a', "Latn"), ('λ', "Grek"), ('Я', "Cyrl"), ('א', "Hebr"), ('ش', "Arab"), ('漢', "Hani"), ('ひ', "Hira"),
-            ('カ', "Kana"), ('한', "Hang"), ('9', "Zyyy"), ('\u{301}', "Zinh"), ('\u{20000}', "Hani"), ('\u{E0100}', "Zinh")] {
+        for (c, s) in [
+            ('a', "Latn"),
+            ('λ', "Grek"),
+            ('Я', "Cyrl"),
+            ('א', "Hebr"),
+            ('ش', "Arab"),
+            ('漢', "Hani"),
+            ('ひ', "Hira"),
+            ('カ', "Kana"),
+            ('한', "Hang"),
+            ('9', "Zyyy"),
+            ('\u{301}', "Zinh"),
+            ('\u{20000}', "Hani"),
+            ('\u{E0100}', "Zinh"),
+        ] {
             assert_eq!(script(c).code(), s, "{c:?}");
         }
         assert_eq!(Script::LATIN.label(), "Latin");

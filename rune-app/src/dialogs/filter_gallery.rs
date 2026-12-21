@@ -226,7 +226,10 @@ impl FilterGallery {
                 let ratio = self.sample.w as f32 / self.sample.h.max(1) as f32;
                 // The picture covers the tile. The rest is cut.
                 let (w, h) = if ratio > TILE / TILE_H { (TILE_H * ratio, TILE_H) } else { (TILE, TILE / ratio.max(0.01)) };
-                let picture = el().absolute((TILE - w) * 0.5, (TILE_H - h) * 0.5).size(w, h).child(el().w_full().h_full().pixels_fit(&self.tile(f), rune::SurfaceFit::Fill));
+                let picture = el()
+                    .absolute((TILE - w) * 0.5, (TILE_H - h) * 0.5)
+                    .size(w, h)
+                    .child(el().w_full().h_full().pixels_fit(&self.tile(f), rune::SurfaceFit::Fill));
                 r = r.child(
                     col()
                         .key(format!("gallery-{}", f.id))
@@ -237,12 +240,12 @@ impl FilterGallery {
                         .hit()
                         .on_press(move |st: &mut AppState| with(st, |d, st| d.choose(st, f.id)))
                         .child(
-                            el().size(TILE, TILE_H)
-                                .radius(size::R_FIELD)
-                                .clip_rounded(size::R_FIELD)
-                                .fill(t.control)
-                                .child(picture)
-                                .child(el().absolute(0.0, 0.0).size(TILE, TILE_H).radius(size::R_FIELD).border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.line })),
+                            el().size(TILE, TILE_H).radius(size::R_FIELD).clip_rounded(size::R_FIELD).fill(t.control).child(picture).child(
+                                el().absolute(0.0, 0.0)
+                                    .size(TILE, TILE_H)
+                                    .radius(size::R_FIELD)
+                                    .border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.line }),
+                            ),
                         )
                         .child(text(measure::fit(f.label, TILE, 11.0, 450.0)).font(TY_SMALL).color(if on { t.text } else { t.text2 })),
                 );
@@ -278,23 +281,31 @@ impl FilterGallery {
                     });
                 })
                 .child(
-                    ui.icon_btn_sm(format!("gallery-eye-{i}"), if e.visible { &icons::EYE } else { &icons::EYE_OFF }, if e.visible { "Hide the effect" } else { "Show the effect" }, Look::Idle).on_press(
-                        move |st: &mut AppState| {
-                            with(st, |d, st| {
-                                if let Some(e) = d.stack.entries.get_mut(i) {
-                                    e.visible ^= true;
-                                }
-                                d.refresh(st, Edit::End);
-                            });
-                        },
-                    ),
+                    ui.icon_btn_sm(
+                        format!("gallery-eye-{i}"),
+                        if e.visible { &icons::EYE } else { &icons::EYE_OFF },
+                        if e.visible { "Hide the effect" } else { "Show the effect" },
+                        Look::Idle,
+                    )
+                    .on_press(move |st: &mut AppState| {
+                        with(st, |d, st| {
+                            if let Some(e) = d.stack.entries.get_mut(i) {
+                                e.visible ^= true;
+                            }
+                            d.refresh(st, Edit::End);
+                        });
+                    }),
                 )
                 .child(text(measure::fit(name, INNER - 120.0, 12.0, 450.0)).font(TY).color(if e.visible { t.text } else { t.text3 }))
                 .child(ui.spacer());
             if on {
                 line = line
-                    .child(ws::small_btn(ui, "gallery-up", &icons::CHEVRON_UP, "Move the effect up", i + 1 < n, |st| with(st, |d, st| d.shift(st, true))))
-                    .child(ws::small_btn(ui, "gallery-down", &icons::CHEVRON_DOWN, "Move the effect down", i > 0, |st| with(st, |d, st| d.shift(st, false))));
+                    .child(ws::small_btn(ui, "gallery-up", &icons::CHEVRON_UP, "Move the effect up", i + 1 < n, |st| {
+                        with(st, |d, st| d.shift(st, true))
+                    }))
+                    .child(ws::small_btn(ui, "gallery-down", &icons::CHEVRON_DOWN, "Move the effect down", i > 0, |st| {
+                        with(st, |d, st| d.shift(st, false))
+                    }));
             }
             out = out.child(line);
         }
@@ -324,7 +335,9 @@ impl FilterGallery {
             out = match p.kind {
                 ParamKind::Int { min, max, default } => out.child(number(min as f32, max as f32, default as f32, true)),
                 ParamKind::Float { min, max, default } => out.child(number(min, max, default, false)),
-                ParamKind::Bool { default } => out.child(ui.switch_row(id, name, v.as_bool().unwrap_or(default), move |st, on| with(st, |d, st| d.set(st, key, json!(on), Edit::End)))),
+                ParamKind::Bool { default } => out.child(
+                    ui.switch_row(id, name, v.as_bool().unwrap_or(default), move |st, on| with(st, |d, st| d.set(st, key, json!(on), Edit::End))),
+                ),
                 ParamKind::Choice { options, default } => {
                     let names: Vec<String> = options.iter().map(|o| words(o)).collect();
                     let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -360,20 +373,16 @@ impl Dialog for FilterGallery {
             .child(self.tiles(ui))
             .child(ws::divider(ui))
             .child(
-                row()
-                    .w(INNER)
-                    .h(28.0)
-                    .items_center()
-                    .justify_between()
-                    .child(ui.section("Effects").w(120.0))
-                    .child(
-                        row()
-                            .gap(2.0)
-                            .child(ws::small_btn(ui, "gallery-add", &icons::PLUS, "Add an effect", !self.stack.entries.is_empty(), |st| with(st, |d, st| d.add(st))))
-                            .child(ws::small_btn(ui, "gallery-remove", &icons::TRASH, "Remove the selected effect", self.entry().is_some(), |st| {
-                                with(st, |d, st| d.remove(st, d.selected));
-                            })),
-                    ),
+                row().w(INNER).h(28.0).items_center().justify_between().child(ui.section("Effects").w(120.0)).child(
+                    row()
+                        .gap(2.0)
+                        .child(ws::small_btn(ui, "gallery-add", &icons::PLUS, "Add an effect", !self.stack.entries.is_empty(), |st| {
+                            with(st, |d, st| d.add(st))
+                        }))
+                        .child(ws::small_btn(ui, "gallery-remove", &icons::TRASH, "Remove the selected effect", self.entry().is_some(), |st| {
+                            with(st, |d, st| d.remove(st, d.selected));
+                        })),
+                ),
             );
         match self.entry() {
             Some(e) => {
@@ -386,14 +395,19 @@ impl Dialog for FilterGallery {
     }
 
     fn bar(&self, _ui: &Ui, bar: Bar) -> El {
-        bar.title(&icons::STYLES, "Filter Gallery").sep().note("Select a filter, then change its values. The effects run from the bottom to the top.").finish()
+        bar.title(&icons::STYLES, "Filter Gallery")
+            .sep()
+            .note("Select a filter, then change its values. The effects run from the bottom to the top.")
+            .finish()
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
         let comparing = ui.s.view.compare.is_some();
-        Some(ui.icon_btn("gallery-compare", &icons::COMPARE, "Show before and after side by side", Look::on(comparing)).on_press(move |st: &mut AppState| {
-            st.view.compare = if comparing { None } else { Some(0.5) };
-        }))
+        Some(ui.icon_btn("gallery-compare", &icons::COMPARE, "Show before and after side by side", Look::on(comparing)).on_press(
+            move |st: &mut AppState| {
+                st.view.compare = if comparing { None } else { Some(0.5) };
+            },
+        ))
     }
 
     fn can_confirm(&self, _st: &AppState) -> bool {

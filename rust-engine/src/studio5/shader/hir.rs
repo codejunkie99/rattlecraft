@@ -182,10 +182,21 @@ pub enum ExprKind {
     /// One of several equal parts of a value: an array element, a matrix column or a component.
     Index(Box<Expr>, Box<Expr>),
     Select(Box<[Expr; 3]>),
-    Sample { image: Image, nearest: bool, pos: Box<Expr>, span: Span },
+    Sample {
+        image: Image,
+        nearest: bool,
+        pos: Box<Expr>,
+        span: Span,
+    },
     /// The size in pixels of an image.
     ImageSize(Image, Span),
-    Convolve { kernel: u16, axis: Axis, image: Image, pos: Box<Expr>, span: Span },
+    Convolve {
+        kernel: u16,
+        axis: Axis,
+        image: Image,
+        pos: Box<Expr>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -244,8 +255,20 @@ pub enum Stmt {
     /// Starts the life of a variable. Without a value, all components are 0.
     Declare(u16, Option<Expr>),
     Assign(Place, Expr),
-    If { cond: Expr, then: Vec<Stmt>, els: Vec<Stmt>, writes: Vec<u16> },
-    Loop { init: Vec<Stmt>, cond: Option<Expr>, step: Vec<Stmt>, body: Vec<Stmt>, writes: Vec<u16>, span: Span },
+    If {
+        cond: Expr,
+        then: Vec<Stmt>,
+        els: Vec<Stmt>,
+        writes: Vec<u16>,
+    },
+    Loop {
+        init: Vec<Stmt>,
+        cond: Option<Expr>,
+        step: Vec<Stmt>,
+        body: Vec<Stmt>,
+        writes: Vec<u16>,
+        span: Span,
+    },
     Break,
     Continue,
     Return(Expr),
@@ -311,8 +334,7 @@ pub enum Edge {
     Transparent,
 }
 
-pub const EDGES: &[(&str, Edge)] =
-    &[("clamp", Edge::Clamp), ("wrap", Edge::Wrap), ("mirror", Edge::Mirror), ("transparent", Edge::Transparent)];
+pub const EDGES: &[(&str, Edge)] = &[("clamp", Edge::Clamp), ("wrap", Edge::Wrap), ("mirror", Edge::Mirror), ("transparent", Edge::Transparent)];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
@@ -323,9 +345,16 @@ pub struct Texture {
 
 #[derive(Clone, Debug)]
 pub enum KernelShape {
-    Table { w: usize, h: usize, weights: Vec<Expr> },
+    Table {
+        w: usize,
+        h: usize,
+        weights: Vec<Expr>,
+    },
     /// The weight at each position. A kernel with one axis has one radius.
-    Formula { radius: Vec<Expr>, weight: Expr },
+    Formula {
+        radius: Vec<Expr>,
+        weight: Expr,
+    },
 }
 
 #[derive(Clone, Debug)]

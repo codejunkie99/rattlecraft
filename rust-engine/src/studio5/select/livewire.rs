@@ -594,7 +594,13 @@ mod tests {
         let mut s = Surface::blank(100, 60);
         for y in 0..60 {
             for x in 0..100 {
-                let v = if x < 40 { 100 } else if x < 50 { 130 } else { 255 };
+                let v = if x < 40 {
+                    100
+                } else if x < 50 {
+                    130
+                } else {
+                    255
+                };
                 s.set_pixel(x, y, Rgba8::new(v, v, v, 255));
             }
         }

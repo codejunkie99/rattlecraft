@@ -24,20 +24,8 @@ pub enum StackMode {
 }
 
 /// `none` is the first name, for commands that switch the mode off.
-pub const NAMES: &[&str] = &[
-    "none",
-    "entropy",
-    "kurtosis",
-    "maximum",
-    "mean",
-    "median",
-    "minimum",
-    "range",
-    "skewness",
-    "standardDeviation",
-    "summation",
-    "variance",
-];
+pub const NAMES: &[&str] =
+    &["none", "entropy", "kurtosis", "maximum", "mean", "median", "minimum", "range", "skewness", "standardDeviation", "summation", "variance"];
 
 impl StackMode {
     const ALL: [StackMode; 11] = [

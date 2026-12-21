@@ -213,8 +213,7 @@ fn steps(unit: LengthUnit) -> Vec<Step> {
         LengthUnit::Px => decimal_steps(0, 9).collect(),
         LengthUnit::In => {
             // Rulers in inches use halves, quarters and eighths.
-            let mut out: Vec<Step> =
-                (0..=6).rev().map(|k| Step { size: 1.0 / (1u32 << k) as f64, decimals: k, ways: HALVES }).collect();
+            let mut out: Vec<Step> = (0..=6).rev().map(|k| Step { size: 1.0 / (1u32 << k) as f64, decimals: k, ways: HALVES }).collect();
             out.extend(fixed(&[(2.0, 0, HALVES), (5.0, 0, FIVE_INCH)]));
             out.extend(decimal_steps(1, 8));
             out
@@ -340,50 +339,82 @@ pub fn axis_scale(doc: &Document, vertical: bool) -> Scale {
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "view.rulerSettings", label: "Units & Rulers…", menu: "View", shortcut: None, description: "Set the ruler unit and the point with the ruler value 0" },
-    CommandSpec { id: "view.rulerTicks", label: "Ruler Ticks", menu: "View", shortcut: None, description: "Calculate the ticks and labels of a ruler for a zoom and a range" },
-    CommandSpec { id: "view.gridSettings", label: "Grid Settings…", menu: "View", shortcut: None, description: "Set the grid spacing, subdivisions, offset, color and line style" },
-    CommandSpec { id: "view.pixelGrid", label: "Pixel Grid…", menu: "View", shortcut: None, description: "Show or hide the pixel grid, and set its color and smallest zoom" },
+    CommandSpec {
+        id: "view.rulerSettings",
+        label: "Units & Rulers…",
+        menu: "View",
+        shortcut: None,
+        description: "Set the ruler unit and the point with the ruler value 0",
+    },
+    CommandSpec {
+        id: "view.rulerTicks",
+        label: "Ruler Ticks",
+        menu: "View",
+        shortcut: None,
+        description: "Calculate the ticks and labels of a ruler for a zoom and a range",
+    },
+    CommandSpec {
+        id: "view.gridSettings",
+        label: "Grid Settings…",
+        menu: "View",
+        shortcut: None,
+        description: "Set the grid spacing, subdivisions, offset, color and line style",
+    },
+    CommandSpec {
+        id: "view.pixelGrid",
+        label: "Pixel Grid…",
+        menu: "View",
+        shortcut: None,
+        description: "Show or hide the pixel grid, and set its color and smallest zoom",
+    },
 ];
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
-        "view.rulerSettings" => const {
-            &[
-                ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
-                ParamSpec::float("originX", "Origin X", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
-                ParamSpec::float("originY", "Origin Y", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
-            ]
-        },
-        "view.rulerTicks" => const {
-            &[
-                ParamSpec::choice("axis", "Ruler", AXES, 0),
-                ParamSpec::float("start", "Start", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
-                ParamSpec::float("length", "Length on screen", Unit::None, 1.0, MAX_LENGTH as f32, 1000.0),
-                ParamSpec::float("zoom", "Zoom", Unit::None, 0.001, 1000.0, 1.0),
-                ParamSpec::float("minTick", "Smallest tick distance", Unit::None, 1.0, 1000.0, 5.0),
-                ParamSpec::float("charWidth", "Character width", Unit::None, 0.0, 1000.0, 6.0),
-            ]
-        },
-        "view.gridSettings" => const {
-            &[
-                ParamSpec::float("spacing", "Gridline every", Unit::None, 0.01, 100_000.0, 128.0),
-                ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
-                ParamSpec::int("subdivisions", "Subdivisions", Unit::None, 1, 100, 4),
-                ParamSpec::float("spacingY", "Horizontal gridline every (0 = same)", Unit::None, 0.0, 100_000.0, 0.0),
-                ParamSpec::float("offsetX", "Offset X", Unit::None, -100_000.0, 100_000.0, 0.0),
-                ParamSpec::float("offsetY", "Offset Y", Unit::None, -100_000.0, 100_000.0, 0.0),
-                ParamSpec::color("color", "Color", [128, 128, 128]),
-                ParamSpec::choice("style", "Style", GRID_STYLES, 0),
-            ]
-        },
-        "view.pixelGrid" => const {
-            &[
-                ParamSpec::bool("visible", "Show pixel grid", true),
-                ParamSpec::float("minZoom", "Smallest zoom", Unit::Percent, 100.0, 6400.0, 500.0),
-                ParamSpec::color("color", "Color", [160, 160, 160]),
-            ]
-        },
+        "view.rulerSettings" => {
+            const {
+                &[
+                    ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
+                    ParamSpec::float("originX", "Origin X", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
+                    ParamSpec::float("originY", "Origin Y", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
+                ]
+            }
+        }
+        "view.rulerTicks" => {
+            const {
+                &[
+                    ParamSpec::choice("axis", "Ruler", AXES, 0),
+                    ParamSpec::float("start", "Start", Unit::Pixels, -1_000_000.0, 1_000_000.0, 0.0),
+                    ParamSpec::float("length", "Length on screen", Unit::None, 1.0, MAX_LENGTH as f32, 1000.0),
+                    ParamSpec::float("zoom", "Zoom", Unit::None, 0.001, 1000.0, 1.0),
+                    ParamSpec::float("minTick", "Smallest tick distance", Unit::None, 1.0, 1000.0, 5.0),
+                    ParamSpec::float("charWidth", "Character width", Unit::None, 0.0, 1000.0, 6.0),
+                ]
+            }
+        }
+        "view.gridSettings" => {
+            const {
+                &[
+                    ParamSpec::float("spacing", "Gridline every", Unit::None, 0.01, 100_000.0, 128.0),
+                    ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
+                    ParamSpec::int("subdivisions", "Subdivisions", Unit::None, 1, 100, 4),
+                    ParamSpec::float("spacingY", "Horizontal gridline every (0 = same)", Unit::None, 0.0, 100_000.0, 0.0),
+                    ParamSpec::float("offsetX", "Offset X", Unit::None, -100_000.0, 100_000.0, 0.0),
+                    ParamSpec::float("offsetY", "Offset Y", Unit::None, -100_000.0, 100_000.0, 0.0),
+                    ParamSpec::color("color", "Color", [128, 128, 128]),
+                    ParamSpec::choice("style", "Style", GRID_STYLES, 0),
+                ]
+            }
+        }
+        "view.pixelGrid" => {
+            const {
+                &[
+                    ParamSpec::bool("visible", "Show pixel grid", true),
+                    ParamSpec::float("minZoom", "Smallest zoom", Unit::Percent, 100.0, 6400.0, 500.0),
+                    ParamSpec::color("color", "Color", [160, 160, 160]),
+                ]
+            }
+        }
         _ => &[],
     }
 }
@@ -428,10 +459,8 @@ fn ruler_ticks_command(session: &StudioSession, p: Params) -> Result<Value, Stri
     };
     let origin = if horizontal { r.origin_x } else { r.origin_y };
     let ticks = ruler_ticks(r.unit, axis_scale(&session.doc, horizontal), origin, &view, &style);
-    let list: Vec<Value> = ticks
-        .iter()
-        .map(|t| json!({"screen": neat(t.screen), "position": neat(t.doc), "level": t.level, "label": t.label}))
-        .collect();
+    let list: Vec<Value> =
+        ticks.iter().map(|t| json!({"screen": neat(t.screen), "position": neat(t.doc), "level": t.level, "label": t.label})).collect();
     Ok(json!({"ok": true, "unit": r.unit.name(), "count": list.len(), "ticks": list}))
 }
 
@@ -478,15 +507,8 @@ mod tests {
     use super::*;
     use crate::studio5::layout::testkit::*;
 
-    const UNITS: [LengthUnit; 7] = [
-        LengthUnit::Px,
-        LengthUnit::In,
-        LengthUnit::Cm,
-        LengthUnit::Mm,
-        LengthUnit::Pt,
-        LengthUnit::Pc,
-        LengthUnit::Percent,
-    ];
+    const UNITS: [LengthUnit; 7] =
+        [LengthUnit::Px, LengthUnit::In, LengthUnit::Cm, LengthUnit::Mm, LengthUnit::Pt, LengthUnit::Pc, LengthUnit::Percent];
 
     fn labels(ticks: &[Tick]) -> Vec<&str> {
         ticks.iter().filter_map(|t| t.label.as_deref()).collect()

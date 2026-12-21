@@ -35,18 +35,8 @@ pub struct Window {
 
 impl Window {
     /// Starts the program and waits for the first event of its channel.
-    pub fn start(
-        program: &str,
-        read: &Path,
-        write: &Path,
-        limit: Duration,
-    ) -> Result<Self, String> {
-        let roots = [
-            OsStr::new("--read-root"),
-            read.as_os_str(),
-            OsStr::new("--write-root"),
-            write.as_os_str(),
-        ];
+    pub fn start(program: &str, read: &Path, write: &Path, limit: Duration) -> Result<Self, String> {
+        let roots = [OsStr::new("--read-root"), read.as_os_str(), OsStr::new("--write-root"), write.as_os_str()];
         let mut child = Command::new(program)
             .arg("--control")
             .args(roots)
@@ -75,20 +65,10 @@ impl Window {
                 }
             });
         }
-        let window = Self {
-            child,
-            input,
-            answers,
-            last_id: 0,
-            changes: 0,
-            limit,
-        };
+        let window = Self { child, input, answers, last_id: 0, changes: 0, limit };
         let end = Instant::now() + START;
         loop {
-            match window
-                .answers
-                .recv_timeout(end.saturating_duration_since(Instant::now()))
-            {
+            match window.answers.recv_timeout(end.saturating_duration_since(Instant::now())) {
                 Ok(value) if value["event"] == "ready" => return Ok(window),
                 Ok(_) => {}
                 Err(RecvTimeoutError::Timeout) => {
@@ -110,19 +90,10 @@ impl Window {
 }
 
 impl Remote for Window {
-    fn call(
-        &mut self,
-        name: &str,
-        params: &Value,
-        cancelled: &AtomicBool,
-        progress: &mut dyn FnMut(usize, usize, &str),
-    ) -> Result<Output, Failure> {
+    fn call(&mut self, name: &str, params: &Value, cancelled: &AtomicBool, progress: &mut dyn FnMut(usize, usize, &str)) -> Result<Output, Failure> {
         self.last_id += 1;
         let id = self.last_id;
-        if self
-            .send(&json!({"id": id, "command": name, "params": params}))
-            .is_err()
-        {
+        if self.send(&json!({"id": id, "command": name, "params": params})).is_err() {
             self.input = None;
             return Err(Failure::new("The window is closed"));
         }
@@ -133,17 +104,11 @@ impl Remote for Window {
             }
             // A short time, because the client can cancel the request.
             let rest = end.saturating_duration_since(Instant::now());
-            let value = match self
-                .answers
-                .recv_timeout(rest.min(Duration::from_millis(100)))
-            {
+            let value = match self.answers.recv_timeout(rest.min(Duration::from_millis(100))) {
                 Ok(value) => value,
                 Err(RecvTimeoutError::Timeout) if !rest.is_zero() => continue,
                 Err(RecvTimeoutError::Timeout) => {
-                    let text = format!(
-                        "The window gave no answer in {} seconds",
-                        self.limit.as_secs()
-                    );
+                    let text = format!("The window gave no answer in {} seconds", self.limit.as_secs());
                     return Err(Failure::new(text));
                 }
                 Err(RecvTimeoutError::Disconnected) => {
@@ -160,11 +125,7 @@ impl Remote for Window {
             }
             if value["event"] == "progress" {
                 let number = |key: &str| value[key].as_u64().unwrap_or(0) as usize;
-                progress(
-                    number("done"),
-                    number("total"),
-                    value["text"].as_str().unwrap_or_default(),
-                );
+                progress(number("done"), number("total"), value["text"].as_str().unwrap_or_default());
                 end = Instant::now() + self.limit;
             } else if value["event"].is_null() {
                 return read_answer(&value);
@@ -180,27 +141,17 @@ impl Remote for Window {
 fn read_answer(value: &Value) -> Result<Output, Failure> {
     if value["ok"] != true {
         let problem = &value["error"];
-        let message = problem["message"]
-            .as_str()
-            .unwrap_or("The window gave an error without a text");
-        return Err(Failure {
-            message: message.to_string(),
-            schema: problem.get("schema").cloned(),
-            internal: problem["code"] == "internal",
-        });
+        let message = problem["message"].as_str().unwrap_or("The window gave an error without a text");
+        return Err(Failure { message: message.to_string(), schema: problem.get("schema").cloned(), internal: problem["code"] == "internal" });
     }
     let structured = value["result"].clone();
     let mut content = Vec::new();
     if let Some(png) = value["png"].as_str() {
-        let bytes = preview::from_base64(png)
-            .ok_or_else(|| Failure::new("The picture of the window is not valid"))?;
+        let bytes = preview::from_base64(png).ok_or_else(|| Failure::new("The picture of the window is not valid"))?;
         content.push(Content::Png(bytes));
     }
     content.push(Content::Text(structured.to_string()));
-    Ok(Output {
-        content,
-        structured,
-    })
+    Ok(Output { content, structured })
 }
 
 /// The window ends with the server.

@@ -246,11 +246,12 @@ mod tests {
     fn run(brush: &mut RoundBrush, path: &[Sample]) -> Vec<Dab> {
         let mut out = Vec::new();
         for s in path {
-            brush.feed(*s, CLIP, &mut |d| {
-                out.push(d);
-                Ok(())
-            })
-            .unwrap();
+            brush
+                .feed(*s, CLIP, &mut |d| {
+                    out.push(d);
+                    Ok(())
+                })
+                .unwrap();
         }
         out
     }

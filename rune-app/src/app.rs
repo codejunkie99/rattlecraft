@@ -82,7 +82,17 @@ pub struct ViewOptions {
 
 impl Default for ViewOptions {
     fn default() -> Self {
-        Self { rulers: false, grid: false, guides: true, snap: true, selection_edges: true, task_bar: true, pixel_grid: true, compare: None, clean: false }
+        Self {
+            rulers: false,
+            grid: false,
+            guides: true,
+            snap: true,
+            selection_edges: true,
+            task_bar: true,
+            pixel_grid: true,
+            compare: None,
+            clean: false,
+        }
     }
 }
 
@@ -176,7 +186,11 @@ struct OpenEdit {
 impl AppState {
     pub fn new(headless: bool) -> Self {
         let mut s = Self {
-            docs: vec![DocTab::new(if headless { StudioSession::new_showcase_doc() } else { StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent()) })],
+            docs: vec![DocTab::new(if headless {
+                StudioSession::new_showcase_doc()
+            } else {
+                StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent())
+            })],
             active: 0,
             home: !headless,
             palette: Palette::default(),

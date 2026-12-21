@@ -238,7 +238,8 @@ mod tests {
     #[test]
     fn a_shape_with_a_stroke_survives_write_and_read() {
         let file = super::super::model::File::parse(&super::super::bytes::Blob::from(super::super::tests::file("layers.psd"))).unwrap();
-        let style = StrokeStyle { width: 4.0, cap: Cap::Round, join: Join::Bevel, align: Align::Outside, dashes: vec![8.0, 4.0], ..Default::default() };
+        let style =
+            StrokeStyle { width: 4.0, cap: Cap::Round, join: Join::Bevel, align: Align::Outside, dashes: vec![8.0, 4.0], ..Default::default() };
         let stroke = Some(ShapeStroke { style: StrokeStyle { miter_limit: 4.0, ..style }, paint: Paint::solid([1, 2, 3, 255]) });
         let shape = Shape::Rectangle { x: 10.0, y: 12.0, w: 40.0, h: 20.0, radii: [1.0, 2.0, 3.0, 4.0] };
         let l = ShapeLayer { offset: (6, 8), ..ShapeLayer::new(shape, Paint::solid([200, 100, 50, 255]), stroke) };

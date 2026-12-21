@@ -32,7 +32,11 @@ pub fn stroke_preview(brush: &Brush, w: u32, h: u32, color: Rgba8, background: R
             let x = margin + (w as f32 - 2.0 * margin) * t;
             let y = h as f32 * (0.5 - 0.2 * (t * std::f32::consts::TAU).sin());
             let lean = 35.0 * (t * 3.0).cos();
-            PenSample { tilt_x: Some(lean), tilt_y: Some(-25.0), ..PenSample::pen(x, y, (t * std::f32::consts::PI).sin().max(0.03).powf(0.8), 7.0 * i as f64) }
+            PenSample {
+                tilt_x: Some(lean),
+                tilt_y: Some(-25.0),
+                ..PenSample::pen(x, y, (t * std::f32::consts::PI).sin().max(0.03).powf(0.8), 7.0 * i as f64)
+            }
         })
         .collect();
     let unit = |c: Rgba8| [c.r, c.g, c.b].map(|v| v as f32 / 255.0);

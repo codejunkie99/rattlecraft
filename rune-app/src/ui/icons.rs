@@ -4,12 +4,22 @@ use rune::Icon;
 
 macro_rules! p {
     ($d:literal) => {
-        concat!("<path d=\"", $d, "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
+        concat!(
+            "<path d=\"",
+            $d,
+            "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+        )
     };
 }
 macro_rules! dashed {
     ($d:literal, $a:literal) => {
-        concat!("<path d=\"", $d, "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"", $a, "\"/>")
+        concat!(
+            "<path d=\"",
+            $d,
+            "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"",
+            $a,
+            "\"/>"
+        )
     };
 }
 macro_rules! solid {
@@ -30,7 +40,16 @@ macro_rules! dot {
 macro_rules! rect {
     ($x:literal, $y:literal, $w:literal, $h:literal, $r:literal) => {
         concat!(
-            "<rect x=\"", $x, "\" y=\"", $y, "\" width=\"", $w, "\" height=\"", $h, "\" rx=\"", $r,
+            "<rect x=\"",
+            $x,
+            "\" y=\"",
+            $y,
+            "\" width=\"",
+            $w,
+            "\" height=\"",
+            $h,
+            "\" rx=\"",
+            $r,
             "\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"/>"
         )
     };

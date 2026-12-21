@@ -88,7 +88,13 @@ fn bitmap(b: &[u8]) -> Result<Surface, String> {
             };
             let c = c.unwrap_or(&[0; 3]);
             let hidden = mask.is_some_and(|m| m[y * mask_line + x / 8] >> (7 - x % 8) & 1 == 1);
-            let a = if alpha { row[x * 4 + 3] } else if hidden { 0 } else { 255 };
+            let a = if alpha {
+                row[x * 4 + 3]
+            } else if hidden {
+                0
+            } else {
+                255
+            };
             out.extend([c[2], c[1], c[0], a]);
         }
     }

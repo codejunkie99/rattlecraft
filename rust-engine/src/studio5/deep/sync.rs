@@ -206,7 +206,8 @@ impl Version {
         if conv.space == Space::Rgb {
             let buffer = quantized(buffer, conv.depth);
             let copy = buffer.to_surface(t);
-            let exact = conv.depth == BitDepth::U8 || buffer.rgba.par_chunks(1 << 16).zip(copy.data.par_chunks(1 << 16)).all(|(d, c)| is_exact(d, c, t));
+            let exact =
+                conv.depth == BitDepth::U8 || buffer.rgba.par_chunks(1 << 16).zip(copy.data.par_chunks(1 << 16)).all(|(d, c)| is_exact(d, c, t));
             return Ok(Self { copy: Arc::new(copy), deep: (!exact).then_some(buffer), native: None, depth: conv.depth });
         }
         let image = buffer.to_surface(t);
@@ -220,7 +221,9 @@ impl Version {
             return fresh(buffer);
         }
         let at: Vec<u32> = match &v.deep {
-            Some(d) => (0..image.data.len() as u32 / 4).into_par_iter().filter(|&i| px(&d.rgba, i as usize) != px(&buffer.rgba, i as usize)).collect(),
+            Some(d) => {
+                (0..image.data.len() as u32 / 4).into_par_iter().filter(|&i| px(&d.rgba, i as usize) != px(&buffer.rgba, i as usize)).collect()
+            }
             None => differences(&v.copy, &image),
         };
         let values = gather(&at, |i| px(&buffer.rgba, i));
@@ -328,7 +331,13 @@ impl Version {
                     None => px(&copy.data, i)[..3] == [round8(new[0]), round8(new[1]), round8(new[2])],
                 }
             };
-            fn put<T: Copy + Send + Sync>(codes: &mut Arc<Vec<T>>, all: &mut Arc<Vec<T>>, n: usize, at: &[u32], same_color: impl Fn(usize) -> bool + Sync) {
+            fn put<T: Copy + Send + Sync>(
+                codes: &mut Arc<Vec<T>>,
+                all: &mut Arc<Vec<T>>,
+                n: usize,
+                at: &[u32],
+                same_color: impl Fn(usize) -> bool + Sync,
+            ) {
                 let old = all.as_ref();
                 Arc::make_mut(codes).par_chunks_mut(n << 12).enumerate().for_each(|(part, c)| {
                     for (j, c) in c.chunks_exact_mut(n).enumerate() {
@@ -1010,7 +1019,10 @@ mod tests {
                         let (ox, oy) = from(x, y);
                         assert_eq!(now.get(x as i64, y as i64), d.get(ox, oy), "{space:?} {w}x{h} at {x},{y}");
                         if let (Some(a), Some(b)) = (&native, &codes)
-                            && ox >= 0 && oy >= 0 && ox < W as i64 && oy < H as i64
+                            && ox >= 0
+                            && oy >= 0
+                            && ox < W as i64
+                            && oy < H as i64
                         {
                             let at = |n: &NativeBuffer, x: usize, y: usize| match &n.samples {
                                 Samples::U16(v) => v[(y * n.w as usize + x) * 5..][..5].to_vec(),
@@ -1118,7 +1130,12 @@ mod tests {
             let mut s = session(depth);
             s.color_mode = ColorMode::Cmyk;
             // A separation that the ink formula never makes: black and all three inks.
-            let ink = Planes { w: W as usize, h: H as usize, n: 5, data: (0..W * H).flat_map(|i| [0.6, 0.5, 0.4 + (i % 90) as f32 / 255.0, 0.2, 1.0]).collect() };
+            let ink = Planes {
+                w: W as usize,
+                h: H as usize,
+                n: 5,
+                data: (0..W * H).flat_map(|i| [0.6, 0.5, 0.4 + (i % 90) as f32 / 255.0, 0.2, 1.0]).collect(),
+            };
             let native = NativeBuffer::from_planes(&ink, Space::Cmyk, depth);
             store_native(&mut s, 1, native.clone()).unwrap();
             assert_eq!(resolve_native(&s, 1).unwrap(), native);

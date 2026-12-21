@@ -91,19 +91,17 @@ impl FileColor {
     /// `None` for a color space without a formula, for example a color book.
     pub fn to_rgb(&self) -> Option<[u8; 3]> {
         let v = self.values.map(|v| v as f32 / 65535.0);
-        Some(match self.space {
-            0 => [v[0], v[1], v[2]],
-            1 => hsb_to_rgb(v[0], v[1], v[2]),
-            2 => cmyk_to_srgb(v.map(|v| 1.0 - v)),
-            7 => lab_to_srgb([
-                self.values[0] as f32 / 100.0,
-                self.values[1] as i16 as f32 / 100.0,
-                self.values[2] as i16 as f32 / 100.0,
-            ]),
-            8 => [self.values[0] as f32 / 10000.0; 3],
-            _ => return None,
-        }
-        .map(to_u8))
+        Some(
+            match self.space {
+                0 => [v[0], v[1], v[2]],
+                1 => hsb_to_rgb(v[0], v[1], v[2]),
+                2 => cmyk_to_srgb(v.map(|v| 1.0 - v)),
+                7 => lab_to_srgb([self.values[0] as f32 / 100.0, self.values[1] as i16 as f32 / 100.0, self.values[2] as i16 as f32 / 100.0]),
+                8 => [self.values[0] as f32 / 10000.0; 3],
+                _ => return None,
+            }
+            .map(to_u8),
+        )
     }
 }
 
@@ -221,20 +219,13 @@ impl Space {
                             let [r, g, b] = match mode {
                                 Mode::Rgb => [at(0, i), at(1, i), at(2, i)],
                                 Mode::Bitmap | Mode::Gray | Mode::Duotone => [at(0, i); 3],
-                                Mode::Indexed => {
-                                    self.palette.get(at(0, i) as usize).copied().unwrap_or([at(0, i); 3])
-                                }
+                                Mode::Indexed => self.palette.get(at(0, i) as usize).copied().unwrap_or([at(0, i); 3]),
                                 Mode::Cmyk => {
                                     let ink = Cmyk8 { c: 255 - at(0, i), m: 255 - at(1, i), y: 255 - at(2, i), k: 255 - at(3, i) };
                                     let (r, g, b) = crate::rt_core::color::cmyk_to_rgb(ink);
                                     [r, g, b]
                                 }
-                                Mode::Lab => lab_to_srgb([
-                                    at(0, i) as f32 / 2.55,
-                                    at(1, i) as f32 - 128.0,
-                                    at(2, i) as f32 - 128.0,
-                                ])
-                                .map(to_u8),
+                                Mode::Lab => lab_to_srgb([at(0, i) as f32 / 2.55, at(1, i) as f32 - 128.0, at(2, i) as f32 - 128.0]).map(to_u8),
                                 Mode::Multichannel => self.mix(|c| at(c, i) as f32 / 255.0, planes.len()).map(to_u8),
                             };
                             let a = (mode != Mode::Indexed || Some(at(0, i)) != self.transparent) as u8 * 255;
@@ -370,11 +361,7 @@ impl Encoder<'_> {
     /// An 8-bit pixel with the values of a deep buffer.
     pub fn deepen(&self, px: [u8; 4]) -> [f32; 4] {
         let v = px.map(|v| v as f32 / 255.0);
-        if self.depth == 32 {
-            [srgb_to_linear(v[0]), srgb_to_linear(v[1]), srgb_to_linear(v[2]), v[3]]
-        } else {
-            v
-        }
+        if self.depth == 32 { [srgb_to_linear(v[0]), srgb_to_linear(v[1]), srgb_to_linear(v[2]), v[3]] } else { v }
     }
 
     /// The 8-bit copy of a pixel of a deep buffer.
@@ -498,9 +485,8 @@ mod tests {
 
     #[test]
     fn descriptor_colors_have_each_class() {
-        let d = |class: &str, items: &[(&str, f64)]| {
-            from_descriptor(&items.iter().fold(Descriptor::new(class), |d, (k, v)| d.with(k, Item::Double(*v))))
-        };
+        let d =
+            |class: &str, items: &[(&str, f64)]| from_descriptor(&items.iter().fold(Descriptor::new(class), |d, (k, v)| d.with(k, Item::Double(*v))));
         assert_eq!(d("RGBC", &[("Rd  ", 1.0), ("Grn ", 2.0), ("Bl  ", 3.4)]), Some([1, 2, 3]));
         assert_eq!(d("HSBC", &[("H   ", 240.0), ("Strt", 100.0), ("Brgh", 50.0)]), Some([0, 0, 128]));
         assert_eq!(d("CMYC", &[("Cyn ", 0.0), ("Mgnt", 100.0), ("Ylw ", 100.0), ("Blck", 0.0)]), Some([255, 0, 0]));
@@ -523,8 +509,7 @@ mod tests {
                     let b = if gray { i } else { 255 - i / 2 };
                     rgba.extend_from_slice(&[i, g, b, 255 - i]);
                 }
-                let mut planes: Vec<Option<Vec<u8>>> =
-                    enc.planes(Source { rgba: &rgba, deep: None }).unwrap().into_iter().map(Some).collect();
+                let mut planes: Vec<Option<Vec<u8>>> = enc.planes(Source { rgba: &rgba, deep: None }).unwrap().into_iter().map(Some).collect();
                 let alpha = planes.pop().unwrap().unwrap();
                 let space = Space { mode: Some(mode), ..Default::default() };
                 let back = space.to_pixels(&planes, Some(&alpha), 256, 256, depth);

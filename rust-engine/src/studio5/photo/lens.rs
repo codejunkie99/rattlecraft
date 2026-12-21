@@ -91,10 +91,7 @@ impl LensProfile {
         let [k1, k2, k3] = self.distortion;
         let k = 1.0 + r2 * (k1 + r2 * (k2 + r2 * k3));
         let [p1, p2] = self.tangential;
-        (
-            x * k + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x),
-            y * k + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y,
-        )
+        (x * k + 2.0 * p1 * x * y + p2 * (r2 + 2.0 * x * x), y * k + p1 * (r2 + 2.0 * y * y) + 2.0 * p2 * x * y)
     }
 
     /// From a perspective image to the projection of the lens.

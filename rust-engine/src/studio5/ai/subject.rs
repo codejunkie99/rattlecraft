@@ -341,7 +341,8 @@ fn drafts_of(model: &Arc<ImageModel>, sal: &Saliency, value: &[f32], scale: f32)
     let sp = model.superpixels();
     let n = sp.len();
     let limit = otsu(value).clamp(0.15, 0.7);
-    let mut starts: Vec<(Vec<bool>, f32)> = [limit, limit * 0.6, 0.5 * (1.0 + limit)].iter().map(|t| (value.iter().map(|v| v > t).collect(), *t)).collect();
+    let mut starts: Vec<(Vec<bool>, f32)> =
+        [limit, limit * 0.6, 0.5 * (1.0 + limit)].iter().map(|t| (value.iter().map(|v| v > t).collect(), *t)).collect();
     let parts = components(model, &starts[0].0);
     let total: f32 = parts.iter().map(|p| p.1).sum();
     if parts.len() > 1 {
@@ -476,7 +477,14 @@ fn score(model: &ImageModel, sal: &Saliency, value: &[f32], scale: f32, label: &
     let contact = (edge / all_edge.max(1.0) / 0.5).min(1.0);
     let quality = border_quality(model, label);
     let clear = 1.0 - (back / area);
-    (contrast.powf(0.7) * (0.35 + 0.65 * quality) * size * (0.6 + 0.4 * middle) * (1.0 - 0.7 * contact) * (0.55 + 0.45 * captured) * (0.4 + 0.6 * clear)).clamp(0.0, 1.0)
+    (contrast.powf(0.7)
+        * (0.35 + 0.65 * quality)
+        * size
+        * (0.6 + 0.4 * middle)
+        * (1.0 - 0.7 * contact)
+        * (0.55 + 0.45 * captured)
+        * (0.4 + 0.6 * clear))
+        .clamp(0.0, 1.0)
 }
 
 /// How clearly the colors of an object differ from the other parts, 0 to 1. In pure noise all

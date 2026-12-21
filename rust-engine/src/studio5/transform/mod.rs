@@ -45,7 +45,12 @@ const fn command(id: &'static str, label: &'static str, menu: &'static str, desc
 pub const COMMANDS: &[CommandSpec] = &[
     command("edit.transform.again", "Transform Again", "Edit", "Applies the last free transform again"),
     command("edit.transform.againCopy", "Transform Again with Copy", "Edit", "Applies the last free transform to a copy"),
-    command("edit.contentAwareScale", "Content-Aware Scale…", "Edit", "Changes the size of a pixel layer and keeps its details. An alpha channel can protect pixels"),
+    command(
+        "edit.contentAwareScale",
+        "Content-Aware Scale…",
+        "Edit",
+        "Changes the size of a pixel layer and keeps its details. An alpha channel can protect pixels",
+    ),
     command("edit.transform.scale", "Scale…", "Edit", "Changes the width and the height of the target"),
     command("edit.transform.rotate", "Rotate…", "Edit", "Turns the target by an angle"),
     command("edit.transform.skew", "Skew…", "Edit", "Skews the target horizontally and vertically"),
@@ -56,7 +61,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("edit.transform.rotate90CCW", "Rotate 90° Counter Clockwise", "Edit", "Turns the target by 90 degrees counterclockwise"),
     command("edit.transform.flipHorizontal", "Flip Horizontal", "Edit", "Mirrors the target from left to right"),
     command("edit.transform.flipVertical", "Flip Vertical", "Edit", "Mirrors the target from top to bottom"),
-    command("edit.transform.toggleMaskLink", "Link or Unlink Masks", "Layer", "Links the masks of the active layer to its pixels, or removes the link"),
+    command(
+        "edit.transform.toggleMaskLink",
+        "Link or Unlink Masks",
+        "Layer",
+        "Links the masks of the active layer to its pixels, or removes the link",
+    ),
     command("image.imageRotation.arbitrary", "Arbitrary…", "Image", "Turns the image by an angle"),
     command("image.cropToSelection", "Crop to Selection Bounds", "Image", "Crops the canvas to the box around the selection"),
     command("image.perspectiveCrop", "Perspective Crop…", "Image", "Crops to four corners and removes the perspective"),
@@ -197,14 +207,8 @@ const TRIM: &[ParamSpec] = &[
 ];
 const ARBITRARY: &[ParamSpec] =
     &[degrees("angle", "Angle", 360.0), ParamSpec::bool("crop", "Remove empty corners", false), FILL, FILL_COLOR, METHOD, LINEAR];
-const STRAIGHTEN: &[ParamSpec] = &[
-    px("x1", "Start X"),
-    px("y1", "Start Y"),
-    px("x2", "End X"),
-    px("y2", "End Y"),
-    ParamSpec::bool("crop", "Remove empty corners", true),
-    METHOD,
-];
+const STRAIGHTEN: &[ParamSpec] =
+    &[px("x1", "Start X"), px("y1", "Start Y"), px("x2", "End X"), px("y2", "End Y"), ParamSpec::bool("crop", "Remove empty corners", true), METHOD];
 const PERSPECTIVE_CROP: &[ParamSpec] = &[
     ParamSpec::int("width", "Width (0 = automatic)", Unit::Pixels, 0, 16384, 0),
     ParamSpec::int("height", "Height (0 = automatic)", Unit::Pixels, 0, 16384, 0),
@@ -309,10 +313,8 @@ impl AreaState for State {
             layer_matrices.insert(id, OwnMatrix { matrix, x: side(x)?, y: side(y)?, w: length(w)?, h: length(h)? });
         }
         let ids = v["unlinkedMasks"].as_array().filter(|l| l.len() <= MAX_ENTRIES).ok_or_else(|| bad("mask links"))?;
-        let unlinked_masks: BTreeSet<u32> = ids
-            .iter()
-            .map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok()).ok_or_else(|| bad("layer id")))
-            .collect::<Result<_, _>>()?;
+        let unlinked_masks: BTreeSet<u32> =
+            ids.iter().map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok()).ok_or_else(|| bad("layer id"))).collect::<Result<_, _>>()?;
         (self.exact_ppi, self.layer_matrices, self.unlinked_masks) = (exact_ppi, layer_matrices, unlinked_masks);
         Ok(())
     }
@@ -560,7 +562,13 @@ fn canvas_size(session: &mut StudioSession, p: &Params) -> Result<Value, String>
     let side = |key: &str, old: u32| -> Result<u32, String> {
         let v = p.f32(key, 0.0, -100_000.0..=100_000.0)? as f64;
         let v = to_pixels(v, unit, ppi, old)?;
-        let n = if relative { old as f64 + v } else if v == 0.0 { old as f64 } else { v };
+        let n = if relative {
+            old as f64 + v
+        } else if v == 0.0 {
+            old as f64
+        } else {
+            v
+        };
         if n < 0.5 { Err(format!("`{key}` gives a canvas without pixels")) } else { Ok(n.round().min(1e9) as u32) }
     };
     let (w, h) = (side("width", ow)?, side("height", oh)?);
@@ -721,9 +729,7 @@ fn transform_command(session: &mut StudioSession, id: &str, p: &Params) -> Resul
         }
         "edit.transform.scale" => ("Scale", Mat3::scale(factor("scaleX")? as f64, factor("scaleY")? as f64).about(cx, cy)),
         "edit.transform.rotate" => ("Rotate", Mat3::rotate_deg(angle("angle", 360.0)? as f64).about(cx, cy)),
-        "edit.transform.skew" => {
-            ("Skew", Mat3::skew_deg(angle("horizontal", 89.0)? as f64, angle("vertical", 89.0)? as f64).about(cx, cy))
-        }
+        "edit.transform.skew" => ("Skew", Mat3::skew_deg(angle("horizontal", 89.0)? as f64, angle("vertical", 89.0)? as f64).about(cx, cy)),
         "edit.transform.distort" => {
             let q = match corners(p)? {
                 Some(q) => q,

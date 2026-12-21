@@ -120,7 +120,12 @@ fn bin(stage: &Stage, clip: &Clip, w: i32, h: i32, pattern: &[[i32; 2]], shadow:
             for t in a..b {
                 let c = inst.mesh.triangles[t as usize].map(|k| v[k as usize]);
                 let (fw, fh) = (w as f32, h as f32);
-                if c.iter().all(|p| p.x < 0.0) || c.iter().all(|p| p.x > fw * p.w) || c.iter().all(|p| p.y < 0.0) || c.iter().all(|p| p.y > fh * p.w) || c.iter().all(|p| p.w < clip.near) {
+                if c.iter().all(|p| p.x < 0.0)
+                    || c.iter().all(|p| p.x > fw * p.w)
+                    || c.iter().all(|p| p.y < 0.0)
+                    || c.iter().all(|p| p.y > fh * p.w)
+                    || c.iter().all(|p| p.w < clip.near)
+                {
                     continue;
                 }
                 let id = clip.first[i] + t;
@@ -279,7 +284,8 @@ fn walk<const S: usize>(t: &Tri, tx: i32, ty: i32, pattern: &[[i32; 2]; S], mut 
                 let row = (py * TILE) as usize;
                 let zr = t.z0 + (py as f32 - vy) * t.zy;
                 if small {
-                    let offs: [[i32; S]; 3] = std::array::from_fn(|i| std::array::from_fn(|s| (ea[i] * pattern[s][0] as i64 + eb[i] * pattern[s][1] as i64) as i32));
+                    let offs: [[i32; S]; 3] =
+                        std::array::from_fn(|i| std::array::from_fn(|s| (ea[i] * pattern[s][0] as i64 + eb[i] * pattern[s][1] as i64) as i32));
                     let mut e: [i32; 3] = std::array::from_fn(|i| (e0[i] + ea[i] * lx + eb[i] * ly) as i32);
                     let step: [i32; 3] = std::array::from_fn(|i| (ea[i] * 256) as i32);
                     for px in x0..=x1 {
@@ -471,7 +477,21 @@ fn light_view(eye: Vec3, back: Vec3, size: u32, half: Vec2, near: f32, far: f32,
     // `basis` returns two axes at right angles. The third axis needs the correct side.
     let up = if right.cross(up).dot(back) < 0.0 { -up } else { up };
     let proj = if ortho { Mat4::orthographic_reversed(half.x, half.y, near, far) } else { Mat4::perspective_reversed(half.y, half.x / half.y, near) };
-    View { w: size, h: size, eye, right, up, back, ortho, half, near, far, view_proj: proj.mul(&Mat4::view(eye, right, up, back)), distance: 1.0, shift: Vec2::ZERO }
+    View {
+        w: size,
+        h: size,
+        eye,
+        right,
+        up,
+        back,
+        ortho,
+        half,
+        near,
+        far,
+        view_proj: proj.mul(&Mat4::view(eye, right, up, back)),
+        distance: 1.0,
+        shift: Vec2::ZERO,
+    }
 }
 
 /// The size of a map for a soft shadow: the filter keeps its radius, so a softer shadow needs
@@ -536,7 +556,8 @@ struct Shadows {
 
 impl Shadows {
     fn new(stage: &Stage, mode: ShadowMode) -> Shadows {
-        let maps = stage.lamps.iter().map(|l| (mode == ShadowMode::Map && l.shadow && !stage.bounds.is_empty()).then(|| lamp_shadow(stage, l))).collect();
+        let maps =
+            stage.lamps.iter().map(|l| (mode == ShadowMode::Map && l.shadow && !stage.bounds.is_empty()).then(|| lamp_shadow(stage, l))).collect();
         Shadows { mode, maps }
     }
 
@@ -555,7 +576,15 @@ impl Shadows {
                     6 => {
                         let d = p - lamp.pos;
                         let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs());
-                        let k = if x >= y && x >= z { if d.x > 0.0 { 1 } else { 0 } } else if y >= z { if d.y > 0.0 { 3 } else { 2 } } else if d.z > 0.0 { 5 } else { 4 };
+                        let k = if x >= y && x >= z {
+                            if d.x > 0.0 { 1 } else { 0 }
+                        } else if y >= z {
+                            if d.y > 0.0 { 3 } else { 2 }
+                        } else if d.z > 0.0 {
+                            5
+                        } else {
+                            4
+                        };
                         &s.maps[k]
                     }
                     0 => return Vec3::ONE,
@@ -660,7 +689,13 @@ impl Occlusion {
                 // The difference to the nearer neighbor stays on the same surface.
                 let edge = |dx: i32, dy: i32| {
                     let (a, b) = (get(x - dx, y - dy), get(x + dx, y + dy));
-                    if (a - d).abs() < (b - d).abs() { p - at(x - dx, y - dy, a) } else if b < f32::INFINITY { at(x + dx, y + dy, b) - p } else { Vec3::ZERO }
+                    if (a - d).abs() < (b - d).abs() {
+                        p - at(x - dx, y - dy, a)
+                    } else if b < f32::INFINITY {
+                        at(x + dx, y + dy, b) - p
+                    } else {
+                        Vec3::ZERO
+                    }
                 };
                 let (ex, ey) = (edge(1, 0), edge(0, 1));
                 let v = view.to_eye(p);
@@ -670,7 +705,7 @@ impl Occlusion {
                 if reach < 1.5 {
                     return 1.0;
                 }
-                let noise = ((x & 3) * 4 + ((y & 3) ^ (x & 3)) ) as f32 / 16.0;
+                let noise = ((x & 3) * 4 + ((y & 3) ^ (x & 3))) as f32 / 16.0;
                 let shift = (((x & 1) * 2 + (y & 1)) as f32 + 0.5) / 4.0;
                 let mut open = 0.0;
                 const SLICES: i32 = 2;
@@ -807,10 +842,18 @@ pub fn tone_map(c: Vec3, mode: ToneMap) -> Vec3 {
         }
         ToneMap::Aces => {
             let c = c / 0.6;
-            let a = vec3(0.59719 * c.x + 0.35458 * c.y + 0.04823 * c.z, 0.076 * c.x + 0.90834 * c.y + 0.01566 * c.z, 0.0284 * c.x + 0.13383 * c.y + 0.83777 * c.z);
+            let a = vec3(
+                0.59719 * c.x + 0.35458 * c.y + 0.04823 * c.z,
+                0.076 * c.x + 0.90834 * c.y + 0.01566 * c.z,
+                0.0284 * c.x + 0.13383 * c.y + 0.83777 * c.z,
+            );
             let f = |v: f32| (v * (v + 0.024_578_6) - 0.000_090_537) / (v * (0.983_729 * v + 0.432_951) + 0.238_081);
             let a = vec3(f(a.x), f(a.y), f(a.z));
-            vec3(1.60475 * a.x - 0.53108 * a.y - 0.07367 * a.z, -0.10208 * a.x + 1.10813 * a.y - 0.00605 * a.z, -0.00327 * a.x - 0.07276 * a.y + 1.07602 * a.z)
+            vec3(
+                1.60475 * a.x - 0.53108 * a.y - 0.07367 * a.z,
+                -0.10208 * a.x + 1.10813 * a.y - 0.00605 * a.z,
+                -0.00327 * a.x - 0.07276 * a.y + 1.07602 * a.z,
+            )
         }
     }
 }
@@ -1239,7 +1282,8 @@ pub fn render(scene: &Scene, layers: &LayerTextures, w: u32, h: u32) -> Surface 
     let view = View::new(&scene.camera, w.max(1), h.max(1), &stage.bounds);
     let shaded = matches!(set.mode, ViewMode::Shaded | ViewMode::ShadedWireframe);
     let shadows = Shadows::new(&stage, if shaded { set.shadows } else { ShadowMode::Off });
-    let occlusion = (shaded && set.occlusion > 0.0 && !stage.bounds.is_empty()).then(|| Occlusion::new(&stage, &view, stage.bounds.radius() * 2.0 * set.occlusion_radius / 100.0));
+    let occlusion = (shaded && set.occlusion > 0.0 && !stage.bounds.is_empty())
+        .then(|| Occlusion::new(&stage, &view, stage.bounds.radius() * 2.0 * set.occlusion_radius / 100.0));
     let clip = Clip::new(&stage, &view);
     let backdrop = if shaded { scene.environment.backdrop } else { Backdrop::Transparent };
     let r = Renderer { stage, view, clip, shadows, occlusion, set, exposure: set.exposure.exp2(), backdrop };
@@ -1317,7 +1361,8 @@ fn picture<const S: usize>(r: &Renderer, pattern: &[[i32; 2]; S]) -> Surface {
     let dither = r.set.dither && matches!(r.set.mode, ViewMode::Shaded | ViewMode::ShadedWireframe);
     out.data.par_chunks_mut(row * TILE as usize).enumerate().for_each(|(ty, rows)| {
         let n = rows.len() / row;
-        let tiles: Vec<Vec<[f32; 4]>> = (0..opaque.cols).into_par_iter().map(|tx| r.tile(&opaque, &layered, ty * opaque.cols + tx, pattern)).collect();
+        let tiles: Vec<Vec<[f32; 4]>> =
+            (0..opaque.cols).into_par_iter().map(|tx| r.tile(&opaque, &layered, ty * opaque.cols + tx, pattern)).collect();
         for y in 0..n {
             for x in 0..w as usize {
                 let p = &tiles[x / TILE as usize][y * TILE as usize + x % TILE as usize];
@@ -1327,7 +1372,13 @@ fn picture<const S: usize>(r: &Renderer, pattern: &[[i32; 2]; S]) -> Surface {
                 let o = &mut rows[y * row + x * 4..y * row + x * 4 + 4];
                 let gy = y + ty * TILE as usize;
                 // Interleaved gradient noise (Jimenez 2014): a fixed pattern below one step.
-                let d = if dither { let v = 0.067_110_56 * x as f32 + 0.005_837_15 * gy as f32; let v = 52.982_92 * (v - floor(v)); v - floor(v) } else { 0.5 };
+                let d = if dither {
+                    let v = 0.067_110_56 * x as f32 + 0.005_837_15 * gy as f32;
+                    let v = 52.982_92 * (v - floor(v));
+                    v - floor(v)
+                } else {
+                    0.5
+                };
                 for c in 0..3 {
                     o[c] = (e.encode(p[c] / p[3]) * 255.0 + d) as u8;
                 }

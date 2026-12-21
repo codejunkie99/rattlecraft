@@ -11,6 +11,7 @@ pub mod io_policy;
 pub mod mcp;
 pub mod pro_tools;
 pub mod psd;
+#[rustfmt::skip]
 pub mod rt_core;
 pub mod session;
 pub mod studio5;
@@ -220,7 +221,9 @@ mod tests {
 
         // Plugins
         let mut s2 = session::StudioSession::new_blank("plug", 32, 24, rt_core::color::Rgba8::new(90, 120, 180, 255));
-        for cid in ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"] {
+        for cid in
+            ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"]
+        {
             s2.dispatch(cid, &json!({})).unwrap();
         }
         assert!(session::COMMAND_CATALOG.len() >= 178);
@@ -298,12 +301,18 @@ mod tests {
         s.dispatch("layer.new.layer", &json!({})).unwrap();
         s.dispatch("layer.layerStyle.paste", &json!({})).unwrap();
         s.paths.push(pro_tools::VectorPath {
-            name: "TriA".into(), closed: true,
+            name: "TriA".into(),
+            closed: true,
             nodes: vec![pro_tools::BezierNode::corner(4.0, 4.0), pro_tools::BezierNode::corner(40.0, 4.0), pro_tools::BezierNode::corner(20.0, 40.0)],
         });
         s.paths.push(pro_tools::VectorPath {
-            name: "TriB".into(), closed: true,
-            nodes: vec![pro_tools::BezierNode::corner(20.0, 8.0), pro_tools::BezierNode::corner(56.0, 8.0), pro_tools::BezierNode::corner(38.0, 44.0)],
+            name: "TriB".into(),
+            closed: true,
+            nodes: vec![
+                pro_tools::BezierNode::corner(20.0, 8.0),
+                pro_tools::BezierNode::corner(56.0, 8.0),
+                pro_tools::BezierNode::corner(38.0, 44.0),
+            ],
         });
         s.dispatch("layer.vectorMask.fromPath", &json!({})).unwrap();
         s.dispatch("paths.boolean", &json!({"op": "unite"})).unwrap();

@@ -456,8 +456,7 @@ pub fn profile(press: &Press) -> Result<Vec<u8>, String> {
     // Ink to color. Each table curve holds the dot gain, so the table is smooth.
     let to_color = {
         const SAMPLES: usize = 256;
-        let curves: Vec<f32> =
-            (0..4).flat_map(|k| (0..SAMPLES).map(move |i| (k, i))).map(|(k, i)| model.dot(k, i as f64 / 255.0).0 as f32).collect();
+        let curves: Vec<f32> = (0..4).flat_map(|k| (0..SAMPLES).map(move |i| (k, i))).map(|(k, i)| model.dot(k, i as f64 / 255.0).0 as f32).collect();
         // The nominal dot area at each node.
         let nominal: Vec<[f64; 4]> =
             (0..INK_NODES).map(|i| [0, 1, 2, 3].map(|k| nominal_dot(&model, k, i as f64 / (INK_NODES - 1) as f64))).collect();

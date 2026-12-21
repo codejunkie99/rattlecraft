@@ -18,8 +18,8 @@ use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio_pro3::ExtendedLayerStyle;
 use rattlecraft_engine::studio5::compositor::style::{
-    Bevel, BevelStyle, BevelTechnique, BlendRange, Contour, EffectFill, Glow, GlowSource, GradientFill, GradientStop, GradientStyle, LayerStyle, Overlay,
-    PatternFill, Satin, Shadow, Stroke, StrokePosition,
+    Bevel, BevelStyle, BevelTechnique, BlendRange, Contour, EffectFill, Glow, GlowSource, GradientFill, GradientStop, GradientStyle, LayerStyle,
+    Overlay, PatternFill, Satin, Shadow, Stroke, StrokePosition,
 };
 use rune::{Color, Drag, El, LineCap, Phase, Pixels, Shape, SurfaceFit, canvas, col, el, icon, row, text};
 
@@ -472,10 +472,16 @@ fn from_fields(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> LayerStyle {
     }
     if e.outer_glow_on {
         let fill = EffectFill::Color(rgb3(e.outer_glow_color));
-        s.outer_glow = Some(Glow { blend: normal, opacity: frac(e.outer_glow_opacity), size: size_of_blur(e.outer_glow_radius).round(), fill, ..new_glow() });
+        s.outer_glow =
+            Some(Glow { blend: normal, opacity: frac(e.outer_glow_opacity), size: size_of_blur(e.outer_glow_radius).round(), fill, ..new_glow() });
     }
     if e.stroke_on {
-        s.strokes.push(Stroke { size: e.stroke_width as f32, opacity: frac(e.stroke_color.a), fill: EffectFill::Color(rgb3(e.stroke_color)), ..new_stroke() });
+        s.strokes.push(Stroke {
+            size: e.stroke_width as f32,
+            opacity: frac(e.stroke_color.a),
+            fill: EffectFill::Color(rgb3(e.stroke_color)),
+            ..new_stroke()
+        });
     }
     let Some(x) = x else {
         if e.color_overlay_on {
@@ -495,10 +501,17 @@ fn from_fields(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> LayerStyle {
         s.overlays.push(Overlay { opacity: frac(e.color_overlay_opacity), ..new_overlay(EffectFill::Color(rgb3(e.color_overlay_color))) });
     }
     if x.inner_shadow_on {
-        s.inner_shadows.push(Shadow { blend: normal, color: rgb3(x.inner_shadow_color), opacity: frac(x.inner_shadow_opacity), use_global_light: false, ..new_shadow(true) });
+        s.inner_shadows.push(Shadow {
+            blend: normal,
+            color: rgb3(x.inner_shadow_color),
+            opacity: frac(x.inner_shadow_opacity),
+            use_global_light: false,
+            ..new_shadow(true)
+        });
     }
     if x.inner_glow_on {
-        s.inner_glow = Some(Glow { blend: normal, opacity: frac(x.inner_glow_opacity), fill: EffectFill::Color(rgb3(x.inner_glow_color)), ..new_glow() });
+        s.inner_glow =
+            Some(Glow { blend: normal, opacity: frac(x.inner_glow_opacity), fill: EffectFill::Color(rgb3(x.inner_glow_color)), ..new_glow() });
     }
     if x.satin_on {
         s.satin = Some(Satin { opacity: frac(x.satin_opacity), ..new_satin() });
@@ -506,7 +519,10 @@ fn from_fields(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> LayerStyle {
     if x.bevel_on {
         s.bevel = Some(Bevel { depth: frac(x.bevel_depth) * 2.0, size: 3.0, angle_deg: 135.0, use_global_light: false, ..new_bevel() });
     }
-    s.blend_if[0] = BlendRange { this_layer: soft_range(x.blend_if_this_lo, x.blend_if_this_hi), underlying: soft_range(x.blend_if_under_lo, x.blend_if_under_hi) };
+    s.blend_if[0] = BlendRange {
+        this_layer: soft_range(x.blend_if_this_lo, x.blend_if_this_hi),
+        underlying: soft_range(x.blend_if_under_lo, x.blend_if_under_hi),
+    };
     s
 }
 
@@ -592,7 +608,8 @@ fn put_style(s: &mut StudioSession, id: u32, style: LayerStyle) {
     let (effects, ext) = to_fields(&style, s.ext_styles.get(&id).copied().unwrap_or_default());
     l.effects = effects;
     let plain = style.blend_if == [BlendRange::default(); 4];
-    let used = ext.inner_shadow_on || ext.inner_glow_on || ext.satin_on || ext.gradient_overlay_on || ext.pattern_overlay_on || ext.bevel_on || !plain;
+    let used =
+        ext.inner_shadow_on || ext.inner_glow_on || ext.satin_on || ext.gradient_overlay_on || ext.pattern_overlay_on || ext.bevel_on || !plain;
     if used {
         s.ext_styles.insert(id, ext);
     } else {
@@ -873,7 +890,9 @@ fn rows(s: &LayerStyle) -> Vec<(EffectRef, bool)> {
 
 fn effect_list(ui: &Ui, e: &Editing, page: Page) -> El {
     let mut list = col().w(LIST_W).gap(2.0);
-    list = list.child(list_row(ui, "ls-row-blending", "Blending options", page == Page::Blending, None, None).on_press(|st: &mut AppState| go(st, Page::Blending)));
+    list = list.child(
+        list_row(ui, "ls-row-blending", "Blending options", page == Page::Blending, None, None).on_press(|st: &mut AppState| go(st, Page::Blending)),
+    );
     list = list.child(ui.gap(2.0)).child(ui.hr()).child(ui.gap(2.0));
     let rows = rows(&e.work);
     for (i, (at, on)) in rows.iter().copied().enumerate() {
@@ -882,12 +901,13 @@ fn effect_list(ui: &Ui, e: &Editing, page: Page) -> El {
         // The last row of a kind has the button for one more effect of this kind.
         let last = rows.get(i + 1).is_none_or(|n| n.0.name() != at.name());
         let add = (at.repeats() && last && exists(&e.work, at)).then(|| {
-            ui.icon_btn_sm(format!("ls-add-{}", at.key()), &icons::PLUS, &format!("Add another {}", at.name().to_lowercase()), crate::ui::Look::Idle).on_press(move |st: &mut AppState| {
-                let color = rgb3(st.session().foreground);
-                let mut place = at;
-                update(st, Edit::End, |s| place = add_effect(s, at, color, new_pattern()));
-                go(st, Page::Effect(place));
-            })
+            ui.icon_btn_sm(format!("ls-add-{}", at.key()), &icons::PLUS, &format!("Add another {}", at.name().to_lowercase()), crate::ui::Look::Idle)
+                .on_press(move |st: &mut AppState| {
+                    let color = rgb3(st.session().foreground);
+                    let mut place = at;
+                    update(st, Edit::End, |s| place = add_effect(s, at, color, new_pattern()));
+                    go(st, Page::Effect(place));
+                })
         });
         let r = list_row(ui, &format!("ls-row-{}", at.key()), at.name(), selected, Some(check), add);
         // A press on the name of an effect that is off also switches it on.
@@ -944,7 +964,15 @@ fn check_box(ui: &Ui, key: String, on: bool, name: &str) -> El {
         .center()
         .hit()
         .help(format!("{} {}", if on { "Switch off" } else { "Switch on" }, name.to_lowercase()))
-        .child(row().size(16.0, 16.0).center().radius(4.0).fill(if on { t.accent } else { t.control }).border(1.0, if on { t.accent } else { t.line_strong }).child(mark))
+        .child(
+            row()
+                .size(16.0, 16.0)
+                .center()
+                .radius(4.0)
+                .fill(if on { t.accent } else { t.control })
+                .border(1.0, if on { t.accent } else { t.line_strong })
+                .child(mark),
+        )
 }
 
 // ---- Controls ----
@@ -975,7 +1003,9 @@ impl Controls<'_> {
     fn percent(&self, name: &str, value: f32, default: f32, set: Set<f32>) -> El {
         let at = self.at;
         let n = Num::percent((value * 100.0).round());
-        self.ui.slider(&format!("ls-{}", slug(name)), name, n, default * 100.0, COL, move |st: &mut AppState, v, phase| update(st, phase, |s| set(s, at, v / 100.0)))
+        self.ui.slider(&format!("ls-{}", slug(name)), name, n, default * 100.0, COL, move |st: &mut AppState, v, phase| {
+            update(st, phase, |s| set(s, at, v / 100.0))
+        })
     }
 
     fn pixels(&self, name: &str, value: f32, max: f32, default: f32, set: Set<f32>) -> El {
@@ -984,7 +1014,8 @@ impl Controls<'_> {
 
     fn switch(&self, name: &str, on: bool, set: Set<bool>) -> El {
         let at = self.at;
-        el().w(COL).child(self.ui.switch_row(format!("ls-{}", slug(name)), name, on, move |st: &mut AppState, v| update(st, Edit::End, |s| set(s, at, v))))
+        el().w(COL)
+            .child(self.ui.switch_row(format!("ls-{}", slug(name)), name, on, move |st: &mut AppState, v| update(st, Edit::End, |s| set(s, at, v))))
     }
 
     fn mode(&self, name: &str, mode: BlendMode, set: Set<BlendMode>) -> El {
@@ -1001,13 +1032,17 @@ impl Controls<'_> {
     fn choice(&self, name: &str, options: &[&str], current: usize, set: Set<usize>) -> El {
         let at = self.at;
         let names: Vec<String> = options.iter().map(|o| o.to_string()).collect();
-        let field = self.ui.select_inline(&format!("ls-{}", slug(name)), &names, Some(current), COL, move |st: &mut AppState, i| update(st, Edit::End, |s| set(s, at, i)));
+        let field = self.ui.select_inline(&format!("ls-{}", slug(name)), &names, Some(current), COL, move |st: &mut AppState, i| {
+            update(st, Edit::End, |s| set(s, at, i))
+        });
         col().w(COL).gap(4.0).child(self.ui.label2(name)).child(field)
     }
 
     fn segments(&self, name: &str, options: &[&str], current: usize, set: Set<usize>) -> El {
         let at = self.at;
-        let field = self.ui.segmented(&format!("ls-{}", slug(name)), options, current, COL, move |st: &mut AppState, i| update(st, Edit::End, |s| set(s, at, i)));
+        let field = self
+            .ui
+            .segmented(&format!("ls-{}", slug(name)), options, current, COL, move |st: &mut AppState, i| update(st, Edit::End, |s| set(s, at, i)));
         col().w(COL).gap(4.0).child(self.ui.label2(name)).child(field)
     }
 
@@ -1018,14 +1053,20 @@ impl Controls<'_> {
 
     fn contour(&self, name: &str, c: &Contour, set: Set<Vec<(f32, f32)>>) -> El {
         let at = self.at;
-        col().w(RIGHT).gap(6.0).child(self.ui.label2(name)).child(contour_tiles(self.ui, &slug(name), c, move |st, points| update(st, Edit::End, |s| set(s, at, points))))
+        col()
+            .w(RIGHT)
+            .gap(6.0)
+            .child(self.ui.label2(name))
+            .child(contour_tiles(self.ui, &slug(name), c, move |st, points| update(st, Edit::End, |s| set(s, at, points))))
     }
 
     /// The direction of the light: a dial and a field.
     fn angle(&self, value: f32, set: Set<f32>) -> El {
         let at = self.at;
         let ui = self.ui;
-        let field = ui.num_field("ls-angle", "Angle", Num::new(value.round(), -360.0, 360.0, "°"), 112.0, move |st: &mut AppState, v, phase| update(st, phase, |s| set(s, at, v)));
+        let field = ui.num_field("ls-angle", "Angle", Num::new(value.round(), -360.0, 360.0, "°"), 112.0, move |st: &mut AppState, v, phase| {
+            update(st, phase, |s| set(s, at, v))
+        });
         row().w(COL).h(48.0).gap(12.0).items_center().child(dial(ui, value, move |st, v, phase| update(st, phase, |s| set(s, at, v)))).child(field)
     }
 }
@@ -1063,10 +1104,13 @@ fn dial(ui: &Ui, value: f32, set: impl Fn(&mut AppState, f32, Edit) + 'static) -
     let a = value.to_radians();
     let circle: Vec<[f32; 2]> = (0..40).map(|i| i as f32 / 40.0 * std::f32::consts::TAU).map(|a| [c + a.cos() * r, c - a.sin() * r]).collect();
     let end = [c + a.cos() * (r - 5.0), c - a.sin() * (r - 5.0)];
-    let shape = Shape::new()
-        .stroke_with(circle, true, 1.5, LineCap::Round, t.line_strong)
-        .line([c, c], end, 2.0, LineCap::Round, t.text2)
-        .line(end, end, 6.0, LineCap::Round, t.text);
+    let shape = Shape::new().stroke_with(circle, true, 1.5, LineCap::Round, t.line_strong).line([c, c], end, 2.0, LineCap::Round, t.text2).line(
+        end,
+        end,
+        6.0,
+        LineCap::Round,
+        t.text,
+    );
     el().key("ls-dial")
         .role("slider")
         .help("Direction of the light")
@@ -1144,7 +1188,11 @@ fn page_title(ui: &Ui, name: &str, action: Option<El>) -> El {
 fn effect_page(ui: &Ui, e: &Editing, at: EffectRef) -> El {
     if !exists(&e.work, at) {
         let add = ui.btn("ls-switch-on", "Switch on", Button::Secondary).on_press(move |st: &mut AppState| set_effect(st, at, true));
-        return col().w(RIGHT).child(page_title(ui, at.name(), None)).child(ui.empty(&format!("{} is off", at.name()), "Switch the effect on to see its controls.", Some(add)));
+        return col().w(RIGHT).child(page_title(ui, at.name(), None)).child(ui.empty(
+            &format!("{} is off", at.name()),
+            "Switch the effect on to see its controls.",
+            Some(add),
+        ));
     }
     let remove = ui.btn("ls-remove", "Remove", Button::Quiet).on_press(move |st: &mut AppState| {
         update(st, Edit::End, |s| remove_effect(s, at));
@@ -1169,36 +1217,119 @@ fn effect_page(ui: &Ui, e: &Editing, at: EffectRef) -> El {
 fn shadow_page(body: El, c: &Controls, e: Option<&Shadow>, inner: bool) -> El {
     let Some(e) = e else { return body };
     let first = new_shadow(inner);
-    let mode = c.mode("Blend mode", e.blend, |s, at, v| if let Some(e) = shadow_of(s, at) { e.blend = v });
-    let color = c.color("Color", e.color, |s, at, v| if let Some(e) = shadow_of(s, at) { e.color = v });
-    let opacity = c.percent("Opacity", e.opacity, first.opacity, |s, at, v| if let Some(e) = shadow_of(s, at) { e.opacity = v });
-    let angle = c.angle(e.angle_deg, |s, at, v| if let Some(e) = shadow_of(s, at) { (e.angle_deg, e.use_global_light) = (v, false) });
-    let distance = c.pixels("Distance", e.distance, 500.0, first.distance, |s, at, v| if let Some(e) = shadow_of(s, at) { e.distance = v });
-    let spread = c.percent(if inner { "Choke" } else { "Spread" }, e.spread, 0.0, |s, at, v| if let Some(e) = shadow_of(s, at) { e.spread = v });
-    let blur = c.pixels("Size", e.size, 250.0, first.size, |s, at, v| if let Some(e) = shadow_of(s, at) { e.size = v });
-    let noise = c.percent("Noise", e.noise, 0.0, |s, at, v| if let Some(e) = shadow_of(s, at) { e.noise = v });
-    let contour = c.contour("Contour", &e.contour, |s, at, v| if let Some(e) = shadow_of(s, at) { e.contour = Contour(v) });
-    let global = c.switch("Use global light", e.use_global_light, |s, at, v| if let Some(e) = shadow_of(s, at) { e.use_global_light = v });
+    let mode = c.mode("Blend mode", e.blend, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.blend = v
+        }
+    });
+    let color = c.color("Color", e.color, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.color = v
+        }
+    });
+    let opacity = c.percent("Opacity", e.opacity, first.opacity, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.opacity = v
+        }
+    });
+    let angle = c.angle(e.angle_deg, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            (e.angle_deg, e.use_global_light) = (v, false)
+        }
+    });
+    let distance = c.pixels("Distance", e.distance, 500.0, first.distance, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.distance = v
+        }
+    });
+    let spread = c.percent(if inner { "Choke" } else { "Spread" }, e.spread, 0.0, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.spread = v
+        }
+    });
+    let blur = c.pixels("Size", e.size, 250.0, first.size, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.size = v
+        }
+    });
+    let noise = c.percent("Noise", e.noise, 0.0, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.noise = v
+        }
+    });
+    let contour = c.contour("Contour", &e.contour, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.contour = Contour(v)
+        }
+    });
+    let global = c.switch("Use global light", e.use_global_light, |s, at, v| {
+        if let Some(e) = shadow_of(s, at) {
+            e.use_global_light = v
+        }
+    });
     let out = body.child(pair(mode, color)).child(pair(opacity, angle)).child(pair(distance, blur)).child(pair(spread, noise)).child(contour);
     if inner {
         out.child(global)
     } else {
-        out.child(pair(global, c.switch("Layer hides the shadow", e.knocks_out, |s, at, v| if let Some(e) = shadow_of(s, at) { e.knocks_out = v })))
+        out.child(pair(
+            global,
+            c.switch("Layer hides the shadow", e.knocks_out, |s, at, v| {
+                if let Some(e) = shadow_of(s, at) {
+                    e.knocks_out = v
+                }
+            }),
+        ))
     }
 }
 
 fn glow_page(body: El, c: &Controls, e: Option<&Glow>, inner: bool) -> El {
     let Some(e) = e else { return body };
     let first = new_glow();
-    let mode = c.mode("Blend mode", e.blend, |s, at, v| if let Some(e) = glow_of(s, at) { e.blend = v });
-    let opacity = c.percent("Opacity", e.opacity, first.opacity, |s, at, v| if let Some(e) = glow_of(s, at) { e.opacity = v });
-    let noise = c.percent("Noise", e.noise, 0.0, |s, at, v| if let Some(e) = glow_of(s, at) { e.noise = v });
-    let technique = c.segments("Technique", &["Softer", "Precise"], e.precise as usize, |s, at, v| if let Some(e) = glow_of(s, at) { e.precise = v == 1 });
-    let spread = c.percent(if inner { "Choke" } else { "Spread" }, e.spread, 0.0, |s, at, v| if let Some(e) = glow_of(s, at) { e.spread = v });
-    let blur = c.pixels("Size", e.size, 250.0, first.size, |s, at, v| if let Some(e) = glow_of(s, at) { e.size = v });
-    let range = c.percent("Range", e.range, first.range, |s, at, v| if let Some(e) = glow_of(s, at) { e.range = v.max(0.01) });
-    let jitter = c.percent("Jitter", e.jitter, 0.0, |s, at, v| if let Some(e) = glow_of(s, at) { e.jitter = v });
-    let contour = c.contour("Contour", &e.contour, |s, at, v| if let Some(e) = glow_of(s, at) { e.contour = Contour(v) });
+    let mode = c.mode("Blend mode", e.blend, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.blend = v
+        }
+    });
+    let opacity = c.percent("Opacity", e.opacity, first.opacity, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.opacity = v
+        }
+    });
+    let noise = c.percent("Noise", e.noise, 0.0, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.noise = v
+        }
+    });
+    let technique = c.segments("Technique", &["Softer", "Precise"], e.precise as usize, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.precise = v == 1
+        }
+    });
+    let spread = c.percent(if inner { "Choke" } else { "Spread" }, e.spread, 0.0, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.spread = v
+        }
+    });
+    let blur = c.pixels("Size", e.size, 250.0, first.size, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.size = v
+        }
+    });
+    let range = c.percent("Range", e.range, first.range, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.range = v.max(0.01)
+        }
+    });
+    let jitter = c.percent("Jitter", e.jitter, 0.0, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.jitter = v
+        }
+    });
+    let contour = c.contour("Contour", &e.contour, |s, at, v| {
+        if let Some(e) = glow_of(s, at) {
+            e.contour = Contour(v)
+        }
+    });
     let mut out = body.child(pair(mode, opacity)).child(fill_controls(c, &e.fill, &["Color", "Gradient"]));
     if inner {
         let center = e.source == GlowSource::Center;
@@ -1216,7 +1347,8 @@ fn glow_page(body: El, c: &Controls, e: Option<&Glow>, inner: bool) -> El {
 }
 
 fn bevel_page(body: El, c: &Controls, e: Option<&Bevel>) -> El {
-    const STYLES: [BevelStyle; 5] = [BevelStyle::OuterBevel, BevelStyle::InnerBevel, BevelStyle::Emboss, BevelStyle::PillowEmboss, BevelStyle::StrokeEmboss];
+    const STYLES: [BevelStyle; 5] =
+        [BevelStyle::OuterBevel, BevelStyle::InnerBevel, BevelStyle::Emboss, BevelStyle::PillowEmboss, BevelStyle::StrokeEmboss];
     const TECHNIQUES: [BevelTechnique; 3] = [BevelTechnique::Smooth, BevelTechnique::ChiselHard, BevelTechnique::ChiselSoft];
     let Some(e) = e else { return body };
     let style = STYLES.iter().position(|v| *v == e.style).unwrap_or(1);
@@ -1231,20 +1363,76 @@ fn bevel_page(body: El, c: &Controls, e: Option<&Bevel>) -> El {
             e.technique = *v;
         }
     });
-    let depth = c.slider("Depth", Num::new((e.depth * 100.0).round(), 1.0, 1000.0, "%").curve(2.0), 100.0, |s, _, v| if let Some(e) = &mut s.bevel { e.depth = v / 100.0 });
-    let direction = c.segments("Direction", &["Up", "Down"], !e.up as usize, |s, _, v| if let Some(e) = &mut s.bevel { e.up = v == 0 });
-    let blur = c.pixels("Size", e.size, 250.0, 7.0, |s, _, v| if let Some(e) = &mut s.bevel { e.size = v });
-    let soften = c.slider("Soften", Num::new(e.soften.round(), 0.0, 16.0, "px"), 0.0, |s, _, v| if let Some(e) = &mut s.bevel { e.soften = v });
-    let angle = c.angle(e.angle_deg, |s, _, v| if let Some(e) = &mut s.bevel { (e.angle_deg, e.use_global_light) = (v, false) });
-    let altitude = c.slider("Altitude", Num::new(e.altitude_deg.round(), 0.0, 90.0, "°"), 30.0, |s, _, v| if let Some(e) = &mut s.bevel { (e.altitude_deg, e.use_global_light) = (v, false) });
-    let global = c.switch("Use global light", e.use_global_light, |s, _, v| if let Some(e) = &mut s.bevel { e.use_global_light = v });
-    let gloss = c.contour("Gloss contour", &e.gloss, |s, _, v| if let Some(e) = &mut s.bevel { e.gloss = Contour(v) });
-    let light_mode = c.mode("Highlight mode", e.highlight_blend, |s, _, v| if let Some(e) = &mut s.bevel { e.highlight_blend = v });
-    let light_color = c.color("Highlight color", e.highlight_color, |s, _, v| if let Some(e) = &mut s.bevel { e.highlight_color = v });
-    let light = c.percent("Highlight opacity", e.highlight_opacity, 0.5, |s, _, v| if let Some(e) = &mut s.bevel { e.highlight_opacity = v });
-    let dark_mode = c.mode("Shadow mode", e.shadow_blend, |s, _, v| if let Some(e) = &mut s.bevel { e.shadow_blend = v });
-    let dark_color = c.color("Shadow color", e.shadow_color, |s, _, v| if let Some(e) = &mut s.bevel { e.shadow_color = v });
-    let dark = c.percent("Shadow opacity", e.shadow_opacity, 0.5, |s, _, v| if let Some(e) = &mut s.bevel { e.shadow_opacity = v });
+    let depth = c.slider("Depth", Num::new((e.depth * 100.0).round(), 1.0, 1000.0, "%").curve(2.0), 100.0, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.depth = v / 100.0
+        }
+    });
+    let direction = c.segments("Direction", &["Up", "Down"], !e.up as usize, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.up = v == 0
+        }
+    });
+    let blur = c.pixels("Size", e.size, 250.0, 7.0, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.size = v
+        }
+    });
+    let soften = c.slider("Soften", Num::new(e.soften.round(), 0.0, 16.0, "px"), 0.0, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.soften = v
+        }
+    });
+    let angle = c.angle(e.angle_deg, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            (e.angle_deg, e.use_global_light) = (v, false)
+        }
+    });
+    let altitude = c.slider("Altitude", Num::new(e.altitude_deg.round(), 0.0, 90.0, "°"), 30.0, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            (e.altitude_deg, e.use_global_light) = (v, false)
+        }
+    });
+    let global = c.switch("Use global light", e.use_global_light, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.use_global_light = v
+        }
+    });
+    let gloss = c.contour("Gloss contour", &e.gloss, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.gloss = Contour(v)
+        }
+    });
+    let light_mode = c.mode("Highlight mode", e.highlight_blend, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.highlight_blend = v
+        }
+    });
+    let light_color = c.color("Highlight color", e.highlight_color, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.highlight_color = v
+        }
+    });
+    let light = c.percent("Highlight opacity", e.highlight_opacity, 0.5, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.highlight_opacity = v
+        }
+    });
+    let dark_mode = c.mode("Shadow mode", e.shadow_blend, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.shadow_blend = v
+        }
+    });
+    let dark_color = c.color("Shadow color", e.shadow_color, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.shadow_color = v
+        }
+    });
+    let dark = c.percent("Shadow opacity", e.shadow_opacity, 0.5, |s, _, v| {
+        if let Some(e) = &mut s.bevel {
+            e.shadow_opacity = v
+        }
+    });
     body.child(pair(style, technique))
         .child(pair(depth, direction))
         .child(pair(blur, soften))
@@ -1260,45 +1448,105 @@ fn bevel_page(body: El, c: &Controls, e: Option<&Bevel>) -> El {
 
 fn contour_page(ui: &Ui, e: &Editing) -> El {
     let c = Controls { ui, at: EffectRef::Bevel };
-    let out = col().w(RIGHT).gap(12.0).child(page_title(ui, "Contour", None)).child(ui.paragraph("The contour is the profile of the bevel from its edge to its top.", RIGHT));
+    let out = col()
+        .w(RIGHT)
+        .gap(12.0)
+        .child(page_title(ui, "Contour", None))
+        .child(ui.paragraph("The contour is the profile of the bevel from its edge to its top.", RIGHT));
     match &e.work.bevel {
-        Some(b) => out.child(c.contour("Contour", &b.contour, |s, _, v| if let Some(e) = &mut s.bevel { e.contour = Contour(v) })),
+        Some(b) => out.child(c.contour("Contour", &b.contour, |s, _, v| {
+            if let Some(e) = &mut s.bevel {
+                e.contour = Contour(v)
+            }
+        })),
         None => out,
     }
 }
 
 fn satin_page(body: El, c: &Controls, e: Option<&Satin>) -> El {
     let Some(e) = e else { return body };
-    let mode = c.mode("Blend mode", e.blend, |s, _, v| if let Some(e) = &mut s.satin { e.blend = v });
-    let color = c.color("Color", e.color, |s, _, v| if let Some(e) = &mut s.satin { e.color = v });
-    let opacity = c.percent("Opacity", e.opacity, 0.5, |s, _, v| if let Some(e) = &mut s.satin { e.opacity = v });
-    let angle = c.angle(e.angle_deg, |s, _, v| if let Some(e) = &mut s.satin { e.angle_deg = v });
-    let distance = c.pixels("Distance", e.distance, 250.0, 11.0, |s, _, v| if let Some(e) = &mut s.satin { e.distance = v });
-    let blur = c.pixels("Size", e.size, 250.0, 14.0, |s, _, v| if let Some(e) = &mut s.satin { e.size = v });
-    let contour = c.contour("Contour", &e.contour, |s, _, v| if let Some(e) = &mut s.satin { e.contour = Contour(v) });
-    let invert = c.switch("Invert", e.invert, |s, _, v| if let Some(e) = &mut s.satin { e.invert = v });
+    let mode = c.mode("Blend mode", e.blend, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.blend = v
+        }
+    });
+    let color = c.color("Color", e.color, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.color = v
+        }
+    });
+    let opacity = c.percent("Opacity", e.opacity, 0.5, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.opacity = v
+        }
+    });
+    let angle = c.angle(e.angle_deg, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.angle_deg = v
+        }
+    });
+    let distance = c.pixels("Distance", e.distance, 250.0, 11.0, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.distance = v
+        }
+    });
+    let blur = c.pixels("Size", e.size, 250.0, 14.0, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.size = v
+        }
+    });
+    let contour = c.contour("Contour", &e.contour, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.contour = Contour(v)
+        }
+    });
+    let invert = c.switch("Invert", e.invert, |s, _, v| {
+        if let Some(e) = &mut s.satin {
+            e.invert = v
+        }
+    });
     body.child(pair(mode, color)).child(pair(opacity, angle)).child(pair(distance, blur)).child(contour).child(invert)
 }
 
 fn stroke_page(body: El, c: &Controls, e: Option<&Stroke>) -> El {
     const POSITIONS: [StrokePosition; 3] = [StrokePosition::Outside, StrokePosition::Center, StrokePosition::Inside];
     let Some(e) = e else { return body };
-    let width = c.slider("Size", Num::new(e.size.round(), 1.0, 250.0, "px").curve(2.0), 3.0, |s, at, v| if let Some(e) = stroke_of(s, at) { e.size = v });
+    let width = c.slider("Size", Num::new(e.size.round(), 1.0, 250.0, "px").curve(2.0), 3.0, |s, at, v| {
+        if let Some(e) = stroke_of(s, at) {
+            e.size = v
+        }
+    });
     let position = POSITIONS.iter().position(|v| *v == e.position).unwrap_or(0);
     let position = c.segments("Position", &["Outside", "Center", "Inside"], position, |s, at, v| {
         if let (Some(e), Some(v)) = (stroke_of(s, at), POSITIONS.get(v)) {
             e.position = *v;
         }
     });
-    let mode = c.mode("Blend mode", e.blend, |s, at, v| if let Some(e) = stroke_of(s, at) { e.blend = v });
-    let opacity = c.percent("Opacity", e.opacity, 1.0, |s, at, v| if let Some(e) = stroke_of(s, at) { e.opacity = v });
+    let mode = c.mode("Blend mode", e.blend, |s, at, v| {
+        if let Some(e) = stroke_of(s, at) {
+            e.blend = v
+        }
+    });
+    let opacity = c.percent("Opacity", e.opacity, 1.0, |s, at, v| {
+        if let Some(e) = stroke_of(s, at) {
+            e.opacity = v
+        }
+    });
     body.child(pair(width, position)).child(pair(mode, opacity)).child(fill_controls(c, &e.fill, &["Color", "Gradient", "Pattern"]))
 }
 
 fn overlay_page(body: El, c: &Controls, e: Option<&Overlay>) -> El {
     let Some(e) = e else { return body };
-    let mode = c.mode("Blend mode", e.blend, |s, at, v| if let Some(e) = overlay_of(s, at) { e.blend = v });
-    let opacity = c.percent("Opacity", e.opacity, 1.0, |s, at, v| if let Some(e) = overlay_of(s, at) { e.opacity = v });
+    let mode = c.mode("Blend mode", e.blend, |s, at, v| {
+        if let Some(e) = overlay_of(s, at) {
+            e.blend = v
+        }
+    });
+    let opacity = c.percent("Opacity", e.opacity, 1.0, |s, at, v| {
+        if let Some(e) = overlay_of(s, at) {
+            e.opacity = v
+        }
+    });
     body.child(pair(mode, opacity)).child(fill_controls(c, &e.fill, &[]))
 }
 
@@ -1328,7 +1576,11 @@ fn fill_controls(c: &Controls, fill: &EffectFill, kinds: &[&str]) -> El {
         out = out.child(col().w(COL).gap(4.0).child(c.ui.label2("Fill")).child(field));
     }
     match fill {
-        EffectFill::Color(v) => out.child(c.color("Color", *v, |s, at, v| if let Some(f) = fill_of(s, at) { *f = EffectFill::Color(v) })),
+        EffectFill::Color(v) => out.child(c.color("Color", *v, |s, at, v| {
+            if let Some(f) = fill_of(s, at) {
+                *f = EffectFill::Color(v)
+            }
+        })),
         EffectFill::Gradient(g) => gradient_controls(out, c, g),
         EffectFill::Pattern(p) => pattern_controls(out, c, p),
     }
@@ -1354,24 +1606,31 @@ fn gradient_strip(stops: &[GradientStop], reverse: bool, w: u32) -> Pixels {
 }
 
 fn gradient_controls(out: El, c: &Controls, g: &GradientFill) -> El {
-    const STYLES: [GradientStyle; 5] = [GradientStyle::Linear, GradientStyle::Radial, GradientStyle::Angle, GradientStyle::Reflected, GradientStyle::Diamond];
+    const STYLES: [GradientStyle; 5] =
+        [GradientStyle::Linear, GradientStyle::Radial, GradientStyle::Angle, GradientStyle::Reflected, GradientStyle::Diamond];
     let (ui, at, t) = (c.ui, c.at, c.ui.t);
-    let strip = |px: &Pixels, w: f32, h: f32| el().w(w).h(h).radius(3.0).clip_rounded(3.0).border(1.0, t.line_strong).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill));
+    let strip = |px: &Pixels, w: f32, h: f32| {
+        el().w(w).h(h).radius(3.0).clip_rounded(3.0).border(1.0, t.line_strong).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
+    };
 
     // The current gradient with one color field for each stop.
     let mut stops = row().w(RIGHT).gap(8.0).items_center().flex_wrap();
     for (i, stop) in g.stops.iter().enumerate().take(8) {
         let color = stop.color;
         stops = stops.child(
-            ui.swatch(format!("ls-stop-{i}"), rgb(color[0], color[1], color[2]), 24.0).role("button").hit().help(format!("Color at {}%", (stop.pos * 100.0).round())).on_press(move |st: &mut AppState| {
-                color_picker::pick(st, "Gradient color", solid(color), move |st, v, phase| {
-                    update(st, phase, |s| {
-                        if let Some(stop) = gradient_of(s, at).and_then(|g| g.stops.get_mut(i)) {
-                            stop.color = rgb3(v);
-                        }
-                    })
-                });
-            }),
+            ui.swatch(format!("ls-stop-{i}"), rgb(color[0], color[1], color[2]), 24.0)
+                .role("button")
+                .hit()
+                .help(format!("Color at {}%", (stop.pos * 100.0).round()))
+                .on_press(move |st: &mut AppState| {
+                    color_picker::pick(st, "Gradient color", solid(color), move |st, v, phase| {
+                        update(st, phase, |s| {
+                            if let Some(stop) = gradient_of(s, at).and_then(|g| g.stops.get_mut(i)) {
+                                stop.color = rgb3(v);
+                            }
+                        })
+                    });
+                }),
         );
     }
     let current = strip(&gradient_strip(&g.stops, g.reverse, 256), RIGHT, 20.0);
@@ -1379,18 +1638,21 @@ fn gradient_controls(out: El, c: &Controls, g: &GradientFill) -> El {
     // The gradients of the library.
     let mut presets = row().w(RIGHT).gap(8.0).flex_wrap();
     for (i, p) in ui.s.session().gradients.iter().enumerate().take(14) {
-        let list: Vec<GradientStop> = p.stops.iter().map(|(pos, c)| GradientStop { pos: frac(*pos), color: [c[0], c[1], c[2]], opacity: frac(c[3]) }).collect();
+        let list: Vec<GradientStop> =
+            p.stops.iter().map(|(pos, c)| GradientStop { pos: frac(*pos), color: [c[0], c[1], c[2]], opacity: frac(c[3]) }).collect();
         if list.is_empty() {
             continue;
         }
         let px = gradient_strip(&list, false, 64);
-        presets = presets.child(strip(&px, 64.0, 24.0).key(format!("ls-gradient-{i}")).role("button").hit().help(p.name.clone()).on_press(move |st: &mut AppState| {
-            update(st, Edit::End, |s| {
-                if let Some(g) = gradient_of(s, at) {
-                    g.stops = list.clone();
-                }
-            });
-        }));
+        presets = presets.child(strip(&px, 64.0, 24.0).key(format!("ls-gradient-{i}")).role("button").hit().help(p.name.clone()).on_press(
+            move |st: &mut AppState| {
+                update(st, Edit::End, |s| {
+                    if let Some(g) = gradient_of(s, at) {
+                        g.stops = list.clone();
+                    }
+                });
+            },
+        ));
     }
     let style = STYLES.iter().position(|v| *v == g.style).unwrap_or(0);
     let style = c.choice("Gradient style", &["Linear", "Radial", "Angle", "Reflected", "Diamond"], style, |s, at, v| {
@@ -1398,11 +1660,31 @@ fn gradient_controls(out: El, c: &Controls, g: &GradientFill) -> El {
             g.style = *v;
         }
     });
-    let angle = c.angle(g.angle_deg, |s, at, v| if let Some(g) = gradient_of(s, at) { g.angle_deg = v });
-    let scale = c.slider("Scale", Num::new((g.scale * 100.0).round(), 10.0, 150.0, "%"), 100.0, |s, at, v| if let Some(g) = gradient_of(s, at) { g.scale = v / 100.0 });
-    let reverse = c.switch("Reverse", g.reverse, |s, at, v| if let Some(g) = gradient_of(s, at) { g.reverse = v });
-    let align = c.switch("Align with layer", g.align_with_layer, |s, at, v| if let Some(g) = gradient_of(s, at) { g.align_with_layer = v });
-    let dither = c.switch("Dither", g.dither, |s, at, v| if let Some(g) = gradient_of(s, at) { g.dither = v });
+    let angle = c.angle(g.angle_deg, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.angle_deg = v
+        }
+    });
+    let scale = c.slider("Scale", Num::new((g.scale * 100.0).round(), 10.0, 150.0, "%"), 100.0, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.scale = v / 100.0
+        }
+    });
+    let reverse = c.switch("Reverse", g.reverse, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.reverse = v
+        }
+    });
+    let align = c.switch("Align with layer", g.align_with_layer, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.align_with_layer = v
+        }
+    });
+    let dither = c.switch("Dither", g.dither, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.dither = v
+        }
+    });
     out.child(current)
         .child(stops)
         .child(col().w(RIGHT).gap(6.0).child(ui.label2("Library")).child(presets))
@@ -1432,8 +1714,16 @@ fn pattern_controls(out: El, c: &Controls, p: &PatternFill) -> El {
             });
         }));
     }
-    let scale = c.slider("Scale", Num::new((p.scale * 100.0).round(), 1.0, 1000.0, "%").curve(2.0), 100.0, |s, at, v| if let Some(p) = pattern_of(s, at) { p.scale = v / 100.0 });
-    let link = c.switch("Link with layer", p.link_with_layer, |s, at, v| if let Some(p) = pattern_of(s, at) { p.link_with_layer = v });
+    let scale = c.slider("Scale", Num::new((p.scale * 100.0).round(), 1.0, 1000.0, "%").curve(2.0), 100.0, |s, at, v| {
+        if let Some(p) = pattern_of(s, at) {
+            p.scale = v / 100.0
+        }
+    });
+    let link = c.switch("Link with layer", p.link_with_layer, |s, at, v| {
+        if let Some(p) = pattern_of(s, at) {
+            p.link_with_layer = v
+        }
+    });
     let list = if patterns.is_empty() { ui.hint("The library has no pattern. Define one in the Edit menu.") } else { tiles };
     out.child(col().w(RIGHT).gap(6.0).child(ui.label2("Pattern")).child(list)).child(pair(scale, link))
 }
@@ -1463,8 +1753,10 @@ fn blending_page(ui: &Ui, e: &Editing, channel: usize) -> El {
     let channel = channel.min(3);
     channels = row().w(RIGHT).h(28.0).items_center().justify_between().child(text("Blend if").font(TY_MED).color(ui.t.text)).child(channels);
     let r = e.work.blend_if[channel];
-    let reset = (e.work.blend_if != [BlendRange::default(); 4])
-        .then(|| ui.btn("ls-blendif-reset", "Reset ranges", Button::Quiet).on_press(|st: &mut AppState| update(st, Edit::End, |s| s.blend_if = [BlendRange::default(); 4])));
+    let reset = (e.work.blend_if != [BlendRange::default(); 4]).then(|| {
+        ui.btn("ls-blendif-reset", "Reset ranges", Button::Quiet)
+            .on_press(|st: &mut AppState| update(st, Edit::End, |s| s.blend_if = [BlendRange::default(); 4]))
+    });
     let out = col()
         .w(RIGHT)
         .gap(12.0)
@@ -1536,7 +1828,13 @@ fn range_control(ui: &Ui, key: &str, name: &str, channel: usize, r: [u8; 4]) -> 
         let x = x_of(v);
         let side = if i % 2 == 0 { -6.0 } else { 6.0 };
         let color = if i < 2 { t.text2 } else { t.text };
-        shape = shape.stroke_with(vec![[x, top], [x + side, bottom], [x, bottom]], true, 1.5, LineCap::Round, color).line([x, top], [x, bottom], 1.5, LineCap::Round, color);
+        shape = shape.stroke_with(vec![[x, top], [x + side, bottom], [x, bottom]], true, 1.5, LineCap::Round, color).line(
+            [x, top],
+            [x, bottom],
+            1.5,
+            LineCap::Round,
+            color,
+        );
     }
     let bar = el()
         .key(format!("ls-range-{key}"))
@@ -1565,7 +1863,14 @@ fn range_control(ui: &Ui, key: &str, name: &str, channel: usize, r: [u8; 4]) -> 
                 e.grab = None;
             }
         })
-        .child(el().absolute(PAD, 0.0).size(track, BAR).radius(3.0).clip_rounded(3.0).border(1.0, t.line_strong).child(el().w_full().h_full().pixels_fit(&ramp, SurfaceFit::Fill)))
+        .child(
+            el().absolute(PAD, 0.0)
+                .size(track, BAR)
+                .radius(3.0)
+                .clip_rounded(3.0)
+                .border(1.0, t.line_strong)
+                .child(el().w_full().h_full().pixels_fit(&ramp, SurfaceFit::Fill)),
+        )
         .child(canvas(shape).absolute(0.0, 0.0).size(RIGHT, BAR + 16.0).inert());
     let edges = ui.switch_row(format!("ls-soft-{key}"), "Soft edges", soft, move |st: &mut AppState, on| {
         update(st, Edit::End, |s| {
@@ -1583,7 +1888,13 @@ fn range_control(ui: &Ui, key: &str, name: &str, channel: usize, r: [u8; 4]) -> 
         .h(24.0)
         .items_center()
         .justify_between()
-        .child(row().gap(12.0).items_center().child(ui.label2(name)).child(text(format!("{}  to  {}", show(r[0], r[1]), show(r[2], r[3]))).font(TY_SMALL).color(t.text)))
+        .child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(ui.label2(name))
+                .child(text(format!("{}  to  {}", show(r[0], r[1]), show(r[2], r[3]))).font(TY_SMALL).color(t.text)),
+        )
         .child(el().w(116.0).child(edges));
     col().w(RIGHT).gap(4.0).child(head).child(bar)
 }
@@ -1638,7 +1949,15 @@ mod tests {
         let s = st.session();
         let l = st.active_layer().expect("a layer");
         let style = s.v5.compositor.styles.get(&l.id).map(|v| serde_json::to_string(v).expect("text"));
-        format!("{:?} {:?} {:?} {:?} {} {}", l.effects.drop_shadow_opacity, l.effects.stroke_on, s.ext_styles.get(&l.id), style, l.opacity, s.past.len())
+        format!(
+            "{:?} {:?} {:?} {:?} {} {}",
+            l.effects.drop_shadow_opacity,
+            l.effects.stroke_on,
+            s.ext_styles.get(&l.id),
+            style,
+            l.opacity,
+            s.past.len()
+        )
     }
 
     #[test]
@@ -1701,7 +2020,14 @@ mod tests {
     #[test]
     fn a_style_keeps_its_values_in_the_older_fields() {
         let mut style = LayerStyle { enabled: true, ..LayerStyle::default() };
-        for at in [EffectRef::Bevel, EffectRef::Stroke(0), EffectRef::DropShadow(0), EffectRef::ColorOverlay(0), EffectRef::GradientOverlay(0), EffectRef::Satin] {
+        for at in [
+            EffectRef::Bevel,
+            EffectRef::Stroke(0),
+            EffectRef::DropShadow(0),
+            EffectRef::ColorOverlay(0),
+            EffectRef::GradientOverlay(0),
+            EffectRef::Satin,
+        ] {
             add_effect(&mut style, at, [10, 20, 30], new_pattern());
         }
         let (e, x) = to_fields(&style, ExtendedLayerStyle::default());

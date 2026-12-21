@@ -65,12 +65,7 @@ pub fn channel_of(img: &Surface, c: usize) -> Mask8 {
 
 /// The luminosity of an image as a mask. Transparent pixels are black.
 pub fn luminosity(img: &Surface) -> Mask8 {
-    let data = img
-        .data
-        .par_chunks_exact(4)
-        .with_min_len(4096)
-        .map(|p| mask::mul(luma_u8(p[0], p[1], p[2]), p[3]))
-        .collect();
+    let data = img.data.par_chunks_exact(4).with_min_len(4096).map(|p| mask::mul(luma_u8(p[0], p[1], p[2]), p[3])).collect();
     Mask8 { w: img.w, h: img.h, data }
 }
 
@@ -83,9 +78,7 @@ pub fn layer<'a>(s: &'a StudioSession, p: &Params) -> Result<&'a Layer, String> 
     }
     match p.get("layer") {
         None => s.doc.layers.get(s.active_layer_idx()).ok_or_else(|| "The document has no layer".into()),
-        Some(Value::String(name)) if name.is_empty() => {
-            s.doc.layers.get(s.active_layer_idx()).ok_or_else(|| "The document has no layer".into())
-        }
+        Some(Value::String(name)) if name.is_empty() => s.doc.layers.get(s.active_layer_idx()).ok_or_else(|| "The document has no layer".into()),
         Some(Value::String(name)) => {
             s.doc.layers.iter().find(|l| l.name == name.as_bytes()).ok_or_else(|| format!("There is no layer with the name `{name}`"))
         }

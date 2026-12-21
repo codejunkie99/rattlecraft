@@ -43,7 +43,14 @@ pub struct UiCommand {
     checked: Option<fn(&AppState) -> bool>,
 }
 
-const fn ui(id: &'static str, label: &'static str, menu: &'static str, shortcut: Option<&'static str>, description: &'static str, run: fn(&mut AppState)) -> UiCommand {
+const fn ui(
+    id: &'static str,
+    label: &'static str,
+    menu: &'static str,
+    shortcut: Option<&'static str>,
+    description: &'static str,
+    run: fn(&mut AppState),
+) -> UiCommand {
     UiCommand { spec: CommandSpec { id, label, menu, shortcut, description }, run, checked: None }
 }
 
@@ -82,7 +89,15 @@ pub static UI_COMMANDS: &[UiCommand] = &[
     ui("ui.preferences", "Preferences…", "Edit", Some("Cmd+,"), "Change the settings of the application", dialogs::preferences::open),
     switch("ui.rulers", "Rulers", "View", Some("Cmd+R"), "Show rulers at the edges of the stage", |st| st.view.rulers ^= true, |st| st.view.rulers),
     switch("ui.grid", "Grid", "View", Some("Cmd+'"), "Show a grid on the picture", |st| st.view.grid ^= true, |st| st.view.grid),
-    switch("ui.pixelGrid", "Pixel Grid", "View", None, "Show lines between pixels from 800 % on", |st| st.view.pixel_grid ^= true, |st| st.view.pixel_grid),
+    switch(
+        "ui.pixelGrid",
+        "Pixel Grid",
+        "View",
+        None,
+        "Show lines between pixels from 800 % on",
+        |st| st.view.pixel_grid ^= true,
+        |st| st.view.pixel_grid,
+    ),
     switch(
         "ui.selectionEdges",
         "Selection Edges",
@@ -92,7 +107,15 @@ pub static UI_COMMANDS: &[UiCommand] = &[
         |st| st.view.selection_edges ^= true,
         |st| st.view.selection_edges,
     ),
-    switch("ui.taskBar", "Task Bar", "Window", None, "Show the bar with the next useful actions", |st| st.view.task_bar ^= true, |st| st.view.task_bar),
+    switch(
+        "ui.taskBar",
+        "Task Bar",
+        "Window",
+        None,
+        "Show the bar with the next useful actions",
+        |st| st.view.task_bar ^= true,
+        |st| st.view.task_bar,
+    ),
     switch("ui.hidePanels", "Hide Panels", "Window", Some("Tab"), "Show only the picture", |st| st.view.clean ^= true, |st| st.view.clean),
     switch(
         "ui.mirrorView",
@@ -154,7 +177,8 @@ pub fn checked(st: &AppState, id: &str) -> bool {
 /// False if a command cannot have an effect now. Menus show it dimmed.
 pub fn enabled(st: &AppState, id: &str) -> bool {
     if st.home {
-        return matches!(id, "file.new" | "file.open" | "file.openRaw" | "edit.search" | "help.shortcuts" | "ui.preferences" | "ui.about") || id.starts_with("ui.palette");
+        return matches!(id, "file.new" | "file.open" | "file.openRaw" | "edit.search" | "help.shortcuts" | "ui.preferences" | "ui.about")
+            || id.starts_with("ui.palette");
     }
     let s = st.session();
     let selection = s.doc.has_selection;
@@ -163,14 +187,22 @@ pub fn enabled(st: &AppState, id: &str) -> bool {
         "edit.undo" => s.can_undo(),
         "edit.redo" => s.can_redo(),
         "edit.toggleLastState" => s.can_undo() || s.can_redo(),
-        "select.deselect" | "select.grow" | "select.similar" | "select.selectAndMask" | "select.saveToAlpha" | "layer.layerMask.hideSelection" => selection,
+        "select.deselect" | "select.grow" | "select.similar" | "select.selectAndMask" | "select.saveToAlpha" | "layer.layerMask.hideSelection" => {
+            selection
+        }
         "edit.contentAwareFill" => selection,
         "edit.paste" => st.system_clipboard || s.clipboard.is_some(),
         "layer.mergeDown" | "layer.arrange.sendBackward" | "layer.arrange.sendToBack" => s.active_layer_idx() > 0,
         "layer.arrange.bringForward" | "layer.arrange.bringToFront" => s.active_layer_idx() + 1 < s.doc.layers.len(),
         "layer.layerMask.delete" | "layer.layerMask.invert" => layer.is_some_and(|l| l.has_mask),
         "layer.layerStyle.paste" => s.copied_style.is_some(),
-        "paths.delete" | "paths.toggleClosed" | "paths.stroke" | "paths.fill" | "paths.makeSelection" | "layer.vectorMask.fromPath" | "type.onPath" => !s.paths.is_empty(),
+        "paths.delete"
+        | "paths.toggleClosed"
+        | "paths.stroke"
+        | "paths.fill"
+        | "paths.makeSelection"
+        | "layer.vectorMask.fromPath"
+        | "type.onPath" => !s.paths.is_empty(),
         "file.revert" => s.path.is_some(),
         "layer.smartObjects.commitContents" | "layer.smartObjects.cancelContents" => s.v5.smart.edit.is_some(),
         _ if id.starts_with("select.modify") => selection,

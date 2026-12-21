@@ -33,12 +33,7 @@ impl Edges {
     }
 
     pub fn max(self, o: Self) -> Self {
-        Self {
-            top: self.top.max(o.top),
-            right: self.right.max(o.right),
-            bottom: self.bottom.max(o.bottom),
-            left: self.left.max(o.left),
-        }
+        Self { top: self.top.max(o.top), right: self.right.max(o.right), bottom: self.bottom.max(o.bottom), left: self.left.max(o.left) }
     }
 }
 

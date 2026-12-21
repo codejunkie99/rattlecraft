@@ -92,9 +92,7 @@ pub struct Face {
 /// opposite direction.
 pub fn combine(paths: &[(&Path, PathOp)]) -> Result<Path, String> {
     let (operands, groups) = operands(paths.iter().map(|p| p.0));
-    let inside = |flags: &[bool]| {
-        paths.iter().zip(&groups).fold(false, |area, ((_, op), group)| op.apply(area, group.inside(flags)))
-    };
+    let inside = |flags: &[bool]| paths.iter().zip(&groups).fold(false, |area, ((_, op), group)| op.apply(area, group.inside(flags)));
     let contours = attempt(&operands, |a| a.region(&inside))?;
     Ok(to_path(contours))
 }
@@ -350,11 +348,7 @@ impl Arrangement {
                     continue;
                 }
                 place[v] = chain.len() as u32;
-                let free: Vec<usize> = outgoing[first[v] as usize..first[v + 1] as usize]
-                    .iter()
-                    .map(|&s| s as usize)
-                    .filter(|&s| !used[s])
-                    .collect();
+                let free: Vec<usize> = outgoing[first[v] as usize..first[v + 1] as usize].iter().map(|&s| s as usize).filter(|&s| !used[s]).collect();
                 let step = match free[..] {
                     [] => return None,
                     [one] => one,
@@ -424,8 +418,7 @@ impl Arrangement {
             let mut k = i + 1;
             while k < n {
                 let next = sources(steps[k]);
-                let longer: Vec<(u32, f64, f64)> =
-                    run.iter().filter_map(|a| next.iter().find(|b| follows(a, b)).map(|b| (a.0, a.1, b.2))).collect();
+                let longer: Vec<(u32, f64, f64)> = run.iter().filter_map(|a| next.iter().find(|b| follows(a, b)).map(|b| (a.0, a.1, b.2))).collect();
                 if longer.is_empty() {
                     break;
                 }
@@ -676,7 +669,15 @@ fn build_edges(sources: &[Source], pieces: Vec<Piece>, mut nodes: Vec<Node>, tol
                 continue;
             }
             let s = &sources[piece.source as usize];
-            let at = |t: f64| if t == 0.0 { piece.t0 } else if t == 1.0 { piece.t1 } else { piece.t0 + (piece.t1 - piece.t0) * t };
+            let at = |t: f64| {
+                if t == 0.0 {
+                    piece.t0
+                } else if t == 1.0 {
+                    piece.t1
+                } else {
+                    piece.t0 + (piece.t1 - piece.t0) * t
+                }
+            };
             let (pa, pb) = (position(a).p, position(b).p);
             let c = if piece.line { Cubic::line(pa, pb) } else { attach(piece.c.sub(t0, t1), pa, pb) };
             edges.push(Edge { a, b, c, delta: vec![(s.operand, 1)], sources: vec![(piece.source, at(t0), at(t1))] });
@@ -855,7 +856,17 @@ mod tests {
         for i in 0..cr.len() {
             let (x, y, z) = (ca[i], cb[i], cr[i]);
             match &direct {
-                Some(d) => assert!((d[i] - z).abs() < 0.002, "{note} {op:?} pixel {},{}: {} instead of {}\n{}\n{}\n= {}", i % 48, i / 48, z, d[i], a.to_svg(9, false), b.to_svg(9, false), r.to_svg(9, false)),
+                Some(d) => assert!(
+                    (d[i] - z).abs() < 0.002,
+                    "{note} {op:?} pixel {},{}: {} instead of {}\n{}\n{}\n= {}",
+                    i % 48,
+                    i / 48,
+                    z,
+                    d[i],
+                    a.to_svg(9, false),
+                    b.to_svg(9, false),
+                    r.to_svg(9, false)
+                ),
                 None => {
                     // Limits for the covered part of a pixel.
                     let (low, high) = match op {
@@ -1028,7 +1039,16 @@ mod tests {
             // Points on a coarse grid give many shared corners and edges.
             1 => Subpath::polygon((0..n).map(|_| q(true)), true).into(),
             2 => Subpath::new((0..n).map(|_| Anchor::with_handles(q(false), q(false), q(false))).collect(), true).into(),
-            3 => Subpath::new((0..n).map(|_| { let a = q(true); Anchor::smooth(a, q(true)) }).collect(), true).into(),
+            3 => Subpath::new(
+                (0..n)
+                    .map(|_| {
+                        let a = q(true);
+                        Anchor::smooth(a, q(true))
+                    })
+                    .collect(),
+                true,
+            )
+            .into(),
             _ => {
                 let (c, s) = (q(true), q(false));
                 Path::ellipse(c, 6.0 + (s.x / 6.0).floor() * 2.0, 6.0 + (s.y / 6.0).floor() * 2.0)

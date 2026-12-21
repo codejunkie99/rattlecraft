@@ -134,10 +134,14 @@ pub fn read(bytes: &[u8]) -> Result<(Library, Vec<String>), String> {
             step.dialog = dialog && matches!(step.kind, StepKind::Command { .. });
             steps.push(step);
         }
-        let key = (1..=15).contains(&key).then(|| FunctionKey::parse(&format!("{}{}F{key}", if command { "Cmd+" } else { "" }, if shift { "Shift+" } else { "" })).ok()).flatten();
+        let key = (1..=15)
+            .contains(&key)
+            .then(|| FunctionKey::parse(&format!("{}{}F{key}", if command { "Cmd+" } else { "" }, if shift { "Shift+" } else { "" })).ok())
+            .flatten();
         set.actions.push(Action { key, color: if color < 8 { color as u8 } else { 0 }, ..Action::new(name, steps) });
     }
-    let mut notes: Vec<String> = kept.iter().map(|(n, c)| format!("{c} x \"{n}\" has no equal command. The step stays in the action and does not run.")).collect();
+    let mut notes: Vec<String> =
+        kept.iter().map(|(n, c)| format!("{c} x \"{n}\" has no equal command. The step stays in the action and does not run.")).collect();
     if r.at < bytes.len() {
         notes.push(format!("The file has {} more bytes after the last action", bytes.len() - r.at));
     }
@@ -181,7 +185,12 @@ pub fn write(set: &ActionSet) -> Result<(Vec<u8>, Vec<String>), String> {
         for (i, s) in a.steps.iter().enumerate() {
             match event_of(s) {
                 Some(e) => events.push((s, e)),
-                None => notes.push(format!("Action \"{}\", step {} ({}): Photoshop has no equal event, so the file does not have this step", a.name, i + 1, s.id())),
+                None => notes.push(format!(
+                    "Action \"{}\", step {} ({}): Photoshop has no equal event, so the file does not have this step",
+                    a.name,
+                    i + 1,
+                    s.id()
+                )),
             }
         }
         out.extend((events.len() as u32).to_be_bytes());
@@ -242,8 +251,14 @@ const ONE_NUMBER: &[(&str, &str, &str, &str, &[u8; 4], &str)] = &[
     ("filter.distort.pinch", "amount", "Pnch", "Amnt", b"int ", "Pinch"),
 ];
 
-const MODES: &[(&str, &str)] =
-    &[("image.mode.rgb", "RGBM"), ("image.mode.grayscale", "Grys"), ("image.mode.cmyk", "CMYM"), ("image.mode.lab", "LbCM"), ("image.mode.indexed", "IndC"), ("image.mode.bitmap", "BtmM")];
+const MODES: &[(&str, &str)] = &[
+    ("image.mode.rgb", "RGBM"),
+    ("image.mode.grayscale", "Grys"),
+    ("image.mode.cmyk", "CMYM"),
+    ("image.mode.lab", "LbCM"),
+    ("image.mode.indexed", "IndC"),
+    ("image.mode.bitmap", "BtmM"),
+];
 
 /// A number for a command. Many commands take only whole numbers.
 fn whole(n: f64) -> Value {
@@ -284,13 +299,22 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
         return cmd(p.0, json!({p.1: whole(v)}));
     }
     match code {
-        "UnsM" => cmd("filter.sharpen.unsharpMask", json!({"radius": whole(n("Rds ")?.max(1.0)), "amount": whole(n("Amnt")?), "threshold": whole(n("Thsh").unwrap_or(0.0))})),
+        "UnsM" => cmd(
+            "filter.sharpen.unsharpMask",
+            json!({"radius": whole(n("Rds ")?.max(1.0)), "amount": whole(n("Amnt")?), "threshold": whole(n("Thsh").unwrap_or(0.0))}),
+        ),
         "MtnB" => cmd("filter.blur.motionBlur", json!({"angle": whole(n("Angl")?), "distance": whole(n("Dstn")?)})),
         "AdNs" => cmd("filter.noise.addNoise", json!({"amount": whole(n("Nose").or(n("Amnt"))?), "mono": d.bool("Mnch").unwrap_or(false)})),
         "Thrs" => cmd("image.adjustments.threshold", json!({"level": whole(n("Lvl ")?), "direct": true})),
         "Pstr" => cmd("image.adjustments.posterize", json!({"levels": whole(n("Lvls")?), "direct": true})),
-        "BrgC" => cmd("image.adjustments.brightnessContrast", json!({"brightness": whole(n("Brgh").unwrap_or(0.0)), "contrast": whole(n("Cntr").unwrap_or(0.0)), "direct": true})),
-        "vibrance" => cmd("image.adjustments.vibrance", json!({"vibrance": whole(n("vibrance").unwrap_or(0.0)), "saturation": whole(n("Strt").unwrap_or(0.0)), "direct": true})),
+        "BrgC" => cmd(
+            "image.adjustments.brightnessContrast",
+            json!({"brightness": whole(n("Brgh").unwrap_or(0.0)), "contrast": whole(n("Cntr").unwrap_or(0.0)), "direct": true}),
+        ),
+        "vibrance" => cmd(
+            "image.adjustments.vibrance",
+            json!({"vibrance": whole(n("vibrance").unwrap_or(0.0)), "saturation": whole(n("Strt").unwrap_or(0.0)), "direct": true}),
+        ),
         "HStr" => {
             // One adjustment for all colors has an equal command. A list for single colors has not.
             let list = d.list("Adjs")?;
@@ -299,7 +323,10 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
                 return None;
             }
             let v = |key: &str| whole(a.number(key).unwrap_or(0.0));
-            cmd("image.adjustments.hueSaturation", json!({"hue": v("H   "), "saturation": v("Strt"), "lightness": v("Lght"), "colorize": d.bool("Clrz").unwrap_or(false), "direct": true}))
+            cmd(
+                "image.adjustments.hueSaturation",
+                json!({"hue": v("H   "), "saturation": v("Strt"), "lightness": v("Lght"), "colorize": d.bool("Clrz").unwrap_or(false), "direct": true}),
+            )
         }
         "Lvls" => {
             if d.bool("Auto") == Some(true) {
@@ -326,11 +353,18 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
         "ImgS" => {
             let (w, h) = (d.get("Wdth"), d.get("Hght"));
             match (w, h) {
-                (Some(Item::Unit(u, w)), Some(Item::Unit(v, h))) if u == b"#Pxl" && v == b"#Pxl" => cmd("image.imageSize", json!({"width": whole(*w), "height": whole(*h)})),
-                (Some(Item::Unit(u, w)), None) if u == b"#Pxl" => cmd("image.imageSize", json!({"width": whole(*w), "height": {"int": format!("doc.height * {} / doc.width", w.round())}})),
+                (Some(Item::Unit(u, w)), Some(Item::Unit(v, h))) if u == b"#Pxl" && v == b"#Pxl" => {
+                    cmd("image.imageSize", json!({"width": whole(*w), "height": whole(*h)}))
+                }
+                (Some(Item::Unit(u, w)), None) if u == b"#Pxl" => {
+                    cmd("image.imageSize", json!({"width": whole(*w), "height": {"int": format!("doc.height * {} / doc.width", w.round())}}))
+                }
                 (Some(Item::Unit(u, w)), h) if u == b"#Prc" => {
                     let h = h.and_then(|h| if let Item::Unit(_, h) = h { Some(*h) } else { None }).unwrap_or(*w);
-                    cmd("image.imageSize", json!({"width": {"int": format!("doc.width * {w} / 100")}, "height": {"int": format!("doc.height * {h} / 100")}}))
+                    cmd(
+                        "image.imageSize",
+                        json!({"width": {"int": format!("doc.width * {w} / 100")}, "height": {"int": format!("doc.height * {h} / 100")}}),
+                    )
                 }
                 _ => None,
             }
@@ -350,7 +384,10 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
                 Some("Rght" | "Bttm") => 2,
                 _ => 1,
             };
-            cmd("image.canvasSize", json!({"width": side("Wdth", "doc.width")?, "height": side("Hght", "doc.height")?, "ax": at("Hrzn"), "ay": at("Vrtc")}))
+            cmd(
+                "image.canvasSize",
+                json!({"width": side("Wdth", "doc.width")?, "height": side("Hght", "doc.height")?, "ax": at("Hrzn"), "ay": at("Vrtc")}),
+            )
         }
         "Rtte" if target(d).0 == "Dcmn" || d.get("null").is_none() => match n("Angl")?.rem_euclid(360.0).round() as i32 {
             90 => cmd("image.imageRotation.90CW", json!({})),
@@ -408,10 +445,15 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
         "Mk  " if target(d).0 == "Lyr " && d.items.len() == 1 => cmd("layer.new.layer", json!({})),
         "Dplc" if target(d) == ("Lyr ".into(), "Trgt".into()) => cmd("layer.duplicateLayer", json!({})),
         "Dlt " if target(d) == ("Lyr ".into(), "Trgt".into()) => cmd("layer.delete.layer", json!({})),
-        "Stop" => Some(Step::new(StepKind::Stop { message: d.text("Msge").unwrap_or_default().to_string(), allow_continue: d.bool("Cntn").unwrap_or(false) })),
+        "Stop" => Some(Step::new(StepKind::Stop {
+            message: d.text("Msge").unwrap_or_default().to_string(),
+            allow_continue: d.bool("Cntn").unwrap_or(false),
+        })),
         "Ply " => {
             let Some(Item::Reference(r)) = d.get("null") else { return None };
-            let find = |class: &str| r.iter().find_map(|i| if let RefItem::Name { class: c, value, .. } = i { (c.as_str() == class).then(|| value.clone()) } else { None });
+            let find = |class: &str| {
+                r.iter().find_map(|i| if let RefItem::Name { class: c, value, .. } = i { (c.as_str() == class).then(|| value.clone()) } else { None })
+            };
             let mut p = json!({"name": find("Actn")?});
             if let Some(set) = find("ASet") {
                 p["set"] = json!(set);
@@ -467,7 +509,13 @@ fn event_of(s: &Step) -> Option<EventStep> {
     };
     let (id, p) = match &s.kind {
         StepKind::Event(e) => return Some((**e).clone()),
-        StepKind::Stop { message, allow_continue } => return make("Stop", "Stop", Some(Descriptor::new("null").with("Msge", Item::Text(message.clone())).with("Cntn", Item::Bool(*allow_continue)))),
+        StepKind::Stop { message, allow_continue } => {
+            return make(
+                "Stop",
+                "Stop",
+                Some(Descriptor::new("null").with("Msge", Item::Text(message.clone())).with("Cntn", Item::Bool(*allow_continue))),
+            );
+        }
         StepKind::Command { id, params } => (id.as_str(), params),
         _ => return None,
     };
@@ -493,32 +541,69 @@ fn event_of(s: &Step) -> Option<EventStep> {
         return make("CnvM", "Convert Mode", Some(null().with("T   ", Item::Class(String::new(), m.1.into()))));
     }
     match id {
-        "filter.sharpen.unsharpMask" => make("UnsM", "Unsharp Mask", Some(Descriptor::new("UnsM").with("Amnt", Item::Unit(*b"#Prc", n("amount")?)).with("Rds ", px(n("radius")?)).with("Thsh", int("threshold", 0.0)))),
-        "filter.blur.motionBlur" => make("MtnB", "Motion Blur", Some(Descriptor::new("MtnB").with("Angl", int("angle", 0.0)).with("Dstn", px(n("distance")?)))),
+        "filter.sharpen.unsharpMask" => make(
+            "UnsM",
+            "Unsharp Mask",
+            Some(
+                Descriptor::new("UnsM")
+                    .with("Amnt", Item::Unit(*b"#Prc", n("amount")?))
+                    .with("Rds ", px(n("radius")?))
+                    .with("Thsh", int("threshold", 0.0)),
+            ),
+        ),
+        "filter.blur.motionBlur" => {
+            make("MtnB", "Motion Blur", Some(Descriptor::new("MtnB").with("Angl", int("angle", 0.0)).with("Dstn", px(n("distance")?))))
+        }
         "filter.noise.addNoise" => make(
             "AdNs",
             "Add Noise",
-            Some(Descriptor::new("AdNs").with("Dstr", Item::Enum("Dstr".into(), "Unfr".into())).with("Nose", Item::Unit(*b"#Prc", n("amount")?)).with("Mnch", Item::Bool(p.get("mono").and_then(Value::as_bool).unwrap_or(false)))),
+            Some(
+                Descriptor::new("AdNs")
+                    .with("Dstr", Item::Enum("Dstr".into(), "Unfr".into()))
+                    .with("Nose", Item::Unit(*b"#Prc", n("amount")?))
+                    .with("Mnch", Item::Bool(p.get("mono").and_then(Value::as_bool).unwrap_or(false))),
+            ),
         ),
         "image.adjustments.threshold" => make("Thrs", "Threshold", Some(null().with("Lvl ", int("level", 128.0)))),
         "image.adjustments.posterize" => make("Pstr", "Posterize", Some(null().with("Lvls", int("levels", 4.0)))),
-        "image.adjustments.brightnessContrast" => make("BrgC", "Brightness/Contrast", Some(null().with("Brgh", int("brightness", 0.0)).with("Cntr", int("contrast", 0.0)).with("useLegacy", Item::Bool(false)))),
-        "image.adjustments.vibrance" => make("vibrance", "Vibrance", Some(null().with("vibrance", int("vibrance", 0.0)).with("Strt", int("saturation", 0.0)))),
+        "image.adjustments.brightnessContrast" => make(
+            "BrgC",
+            "Brightness/Contrast",
+            Some(null().with("Brgh", int("brightness", 0.0)).with("Cntr", int("contrast", 0.0)).with("useLegacy", Item::Bool(false))),
+        ),
+        "image.adjustments.vibrance" => {
+            make("vibrance", "Vibrance", Some(null().with("vibrance", int("vibrance", 0.0)).with("Strt", int("saturation", 0.0))))
+        }
         "image.adjustments.hueSaturation" => {
             let a = Descriptor::new("Hst2").with("H   ", int("hue", 0.0)).with("Strt", int("saturation", 0.0)).with("Lght", int("lightness", 0.0));
-            make("HStr", "Hue/Saturation", Some(null().with("Clrz", Item::Bool(p.get("colorize").and_then(Value::as_bool).unwrap_or(false))).with("Adjs", Item::List(vec![Item::Descriptor(a)]))))
+            make(
+                "HStr",
+                "Hue/Saturation",
+                Some(
+                    null()
+                        .with("Clrz", Item::Bool(p.get("colorize").and_then(Value::as_bool).unwrap_or(false)))
+                        .with("Adjs", Item::List(vec![Item::Descriptor(a)])),
+                ),
+            )
         }
         "image.autoTone" => make("Lvls", "Levels", Some(null().with("Auto", Item::Bool(true)))),
         "image.adjustments.autoContrast" => make("Lvls", "Levels", Some(null().with("AuCo", Item::Bool(true)))),
         "image.adjustments.levels" => {
             let a = Descriptor::new("LvlA")
-                .with("Chnl", Item::Reference(vec![RefItem::Enum { name: String::new(), class: "Chnl".into(), kind: "Chnl".into(), value: "Cmps".into() }]))
+                .with(
+                    "Chnl",
+                    Item::Reference(vec![RefItem::Enum { name: String::new(), class: "Chnl".into(), kind: "Chnl".into(), value: "Cmps".into() }]),
+                )
                 .with("Inpt", Item::List(vec![int("in_black", 0.0), int("in_white", 255.0)]))
                 .with("Gmm ", Item::Double(n("gamma_x100").unwrap_or(100.0) / 100.0))
                 .with("Otpt", Item::List(vec![int("out_black", 0.0), int("out_white", 255.0)]));
             make("Lvls", "Levels", Some(null().with("Adjs", Item::List(vec![Item::Descriptor(a)]))))
         }
-        "image.imageSize" => make("ImgS", "Image Size", Some(null().with("Wdth", px(n("width")?)).with("Hght", px(n("height")?)).with("Intr", Item::Enum("Intp".into(), "Bcbc".into())))),
+        "image.imageSize" => make(
+            "ImgS",
+            "Image Size",
+            Some(null().with("Wdth", px(n("width")?)).with("Hght", px(n("height")?)).with("Intr", Item::Enum("Intp".into(), "Bcbc".into()))),
+        ),
         "image.canvasSize" => {
             let at = |key: &str, names: [&str; 3]| names[(n(key).unwrap_or(1.0).clamp(0.0, 2.0)) as usize].to_string();
             let d = null()
@@ -529,7 +614,13 @@ fn event_of(s: &Step) -> Option<EventStep> {
             make("CnvS", "Canvas Size", Some(d))
         }
         "image.imageRotation.90CW" | "image.imageRotation.90CCW" | "image.imageRotation.180" => {
-            let angle = if id.ends_with("CCW") { -90.0 } else if id.ends_with("CW") { 90.0 } else { 180.0 };
+            let angle = if id.ends_with("CCW") {
+                -90.0
+            } else if id.ends_with("CW") {
+                90.0
+            } else {
+                180.0
+            };
             make("Rtte", "Rotate", Some(null().with("null", document()).with("Angl", Item::Unit(*b"#Ang", angle))))
         }
         "image.imageRotation.flipHorizontal" | "image.imageRotation.flipVertical" => {
@@ -547,17 +638,40 @@ fn event_of(s: &Step) -> Option<EventStep> {
             let r = Descriptor::new("Rctn").with("Top ", px(y)).with("Left", px(x)).with("Btom", px(y + n("h")?)).with("Rght", px(x + n("w")?));
             make("setd", "Set", Some(null().with("null", selection()).with("T   ", Item::Descriptor(r))))
         }
-        "layer.setOpacity" => make("setd", "Set", Some(null().with("null", layer()).with("T   ", Item::Descriptor(Descriptor::new("Lyr ").with("Opct", Item::Unit(*b"#Prc", (n("opacity")? * 100.0 / 255.0).round())))))),
+        "layer.setOpacity" => {
+            make(
+                "setd",
+                "Set",
+                Some(null().with("null", layer()).with(
+                    "T   ",
+                    Item::Descriptor(Descriptor::new("Lyr ").with("Opct", Item::Unit(*b"#Prc", (n("opacity")? * 100.0 / 255.0).round()))),
+                )),
+            )
+        }
         "layer.setBlendMode" => {
             let mode = crate::rt_core::color::BlendMode::from_u8(n("mode")? as u8);
             let key = long_mode(blend::name(mode))?;
-            make("setd", "Set", Some(null().with("null", layer()).with("T   ", Item::Descriptor(Descriptor::new("Lyr ").with("Md  ", Item::Enum("BlnM".into(), key.into()))))))
+            make(
+                "setd",
+                "Set",
+                Some(
+                    null()
+                        .with("null", layer())
+                        .with("T   ", Item::Descriptor(Descriptor::new("Lyr ").with("Md  ", Item::Enum("BlnM".into(), key.into())))),
+                ),
+            )
         }
-        "layer.new.layer" => make("Mk  ", "Make", Some(null().with("null", Item::Reference(vec![RefItem::Class { name: String::new(), class: "Lyr ".into() }])))),
+        "layer.new.layer" => {
+            make("Mk  ", "Make", Some(null().with("null", Item::Reference(vec![RefItem::Class { name: String::new(), class: "Lyr ".into() }]))))
+        }
         "layer.duplicateLayer" => make("Dplc", "Duplicate", Some(null().with("null", layer()))),
         "layer.delete.layer" => make("Dlt ", "Delete", Some(null().with("null", layer()))),
         ID_PLAY => {
-            let named = |class: &str, value: &Value| RefItem::Name { name: String::new(), class: class.into(), value: value.as_str().unwrap_or_default().into() };
+            let named = |class: &str, value: &Value| RefItem::Name {
+                name: String::new(),
+                class: class.into(),
+                value: value.as_str().unwrap_or_default().into(),
+            };
             let mut r = vec![named("Actn", p.get("name")?)];
             if let Some(set) = p.get("set") {
                 r.push(named("ASet", set));
@@ -586,7 +700,10 @@ mod tests {
             off,
             c("layer.setOpacity", json!({"opacity": 128})),
             c("layer.setBlendMode", json!({"mode": 9})),
-            c("image.adjustments.levels", json!({"in_black": 10, "in_white": 240, "gamma_x100": 120, "out_black": 5, "out_white": 250, "direct": true})),
+            c(
+                "image.adjustments.levels",
+                json!({"in_black": 10, "in_white": 240, "gamma_x100": 120, "out_black": 5, "out_white": 250, "direct": true}),
+            ),
             c("image.canvasSize", json!({"width": 640, "height": 480, "ax": 0, "ay": 2})),
             c("image.imageRotation.90CCW", json!({})),
             c("image.mode.16BitsPerChannel", json!({})),
@@ -614,7 +731,10 @@ mod tests {
 
     #[test]
     fn steps_without_an_event_are_reported() {
-        let steps = vec![Step::command("filter.plugin.ortonGlow", json!({})), Step::command("image.imageSize", json!({"width": {"int": "doc.width / 2"}, "height": 5}))];
+        let steps = vec![
+            Step::command("filter.plugin.ortonGlow", json!({})),
+            Step::command("image.imageSize", json!({"width": {"int": "doc.width / 2"}, "height": 5})),
+        ];
         let (bytes, notes) = write(&ActionSet { name: "S".into(), actions: vec![Action::new("A", steps)] }).unwrap();
         assert_eq!(notes.len(), 2);
         assert_eq!(read(&bytes).unwrap().0.sets[0].actions[0].steps.len(), 0);

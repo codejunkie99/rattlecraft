@@ -23,9 +23,9 @@ pub mod seam;
 pub mod segment;
 pub mod slic;
 pub mod subject;
-pub mod tone;
 #[cfg(test)]
 mod testimg;
+pub mod tone;
 
 use super::params::ParamSpec;
 use super::{Area, AreaState};

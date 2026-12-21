@@ -28,12 +28,7 @@ pub fn run(args: &Args) -> CliResult {
     }
 }
 
-pub fn serve(
-    session: &mut StudioSession,
-    input: impl Read,
-    output: &mut impl Write,
-    limit: usize,
-) -> io::Result<()> {
+pub fn serve(session: &mut StudioSession, input: impl Read, output: &mut impl Write, limit: usize) -> io::Result<()> {
     let mut lines = LineReader::new(input, limit);
     control::send(output, &control::ready(session))?;
     let mut before = document::fingerprint(session);
@@ -76,11 +71,7 @@ mod tests {
         let mut session = StudioSession::new_blank("t", 32, 16, Rgba8::white());
         let mut output = Vec::new();
         serve(&mut session, input.as_bytes(), &mut output, 200).unwrap();
-        String::from_utf8(output)
-            .unwrap()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
+        String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
     #[test]
@@ -92,15 +83,9 @@ mod tests {
             "{\"id\": 3, \"command\": \"undo\"}",
         ));
         assert_eq!(out[0]["event"], "ready");
-        assert_eq!(
-            (&out[1]["event"], &out[1]["id"]),
-            (&json!("changed"), &json!(1))
-        );
+        assert_eq!((&out[1]["event"], &out[1]["id"]), (&json!("changed"), &json!(1)));
         assert_eq!((&out[2]["id"], &out[2]["ok"]), (&json!(1), &json!(true)));
-        assert_eq!(
-            (&out[3]["id"], &out[3]["result"]["width"]),
-            (&json!("b"), &json!(32))
-        );
+        assert_eq!((&out[3]["id"], &out[3]["result"]["width"]), (&json!("b"), &json!(32)));
         assert_eq!(out[4]["event"], "changed");
         assert_eq!((&out[5]["id"], &out[5]["ok"]), (&json!(3), &json!(true)));
         assert_eq!(out.len(), 6);
@@ -113,33 +98,15 @@ mod tests {
             ("{", "invalid_json", Value::Null),
             ("[]", "invalid_request", Value::Null),
             ("{\"id\": 4}", "invalid_request", json!(4)),
-            (
-                "{\"id\": {}, \"command\": \"undo\"}",
-                "invalid_request",
-                Value::Null,
-            ),
-            (
-                "{\"id\": 4, \"command\": \"undo\", \"x\": 1}",
-                "invalid_request",
-                json!(4),
-            ),
+            ("{\"id\": {}, \"command\": \"undo\"}", "invalid_request", Value::Null),
+            ("{\"id\": 4, \"command\": \"undo\", \"x\": 1}", "invalid_request", json!(4)),
             ("{\"id\": 5, \"command\": \"nothing\"}", "failed", json!(5)),
-            (
-                "{\"id\": 6, \"command\": \"undo\", \"params\": {\"steps\": 0}}",
-                "failed",
-                json!(6),
-            ),
+            ("{\"id\": 6, \"command\": \"undo\", \"params\": {\"steps\": 0}}", "failed", json!(6)),
             (long.as_str(), "too_long", Value::Null),
         ] {
-            let out = talk(&format!(
-                "{line}\n{{\"id\": 9, \"command\": \"get_layer_tree\"}}\n"
-            ));
+            let out = talk(&format!("{line}\n{{\"id\": 9, \"command\": \"get_layer_tree\"}}\n"));
             assert_eq!(out.len(), 3, "{line}: {out:?}");
-            assert_eq!(
-                (&out[1]["error"]["code"], &out[1]["id"]),
-                (&json!(code), &id),
-                "{line}"
-            );
+            assert_eq!((&out[1]["error"]["code"], &out[1]["id"]), (&json!(code), &id), "{line}");
             assert_eq!(out[2]["ok"], true, "{line}");
         }
     }

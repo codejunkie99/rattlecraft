@@ -99,7 +99,10 @@ impl Deep {
     /// precision.
     fn store(self, session: &mut StudioSession, mut new: Vec<f32>, selection: bool) -> Result<(), String> {
         let doc = &session.doc;
-        if selection && doc.has_selection && let Some(l) = doc.layers.get(self.index) {
+        if selection
+            && doc.has_selection
+            && let Some(l) = doc.layers.get(self.index)
+        {
             let (ox, oy) = (l.offset_x, l.offset_y);
             let w = self.buffer.w as usize;
             let old = &self.buffer.rgba;
@@ -139,13 +142,17 @@ fn adjust_pixels(session: &mut StudioSession, label: &str, a: &dyn PixelAdjustme
             Some(d) => {
                 let mut rgba = d.buffer.rgba.to_vec();
                 rgba.par_chunks_mut(width).for_each(|row| {
-                    visible(row, |p| p[3] > 0.0, |_, span| {
-                        if d.linear {
-                            return a.apply_row_linear(span);
-                        }
-                        a.apply_row(span);
-                        span.chunks_exact_mut(4).for_each(|p| p[..3].iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0)));
-                    });
+                    visible(
+                        row,
+                        |p| p[3] > 0.0,
+                        |_, span| {
+                            if d.linear {
+                                return a.apply_row_linear(span);
+                            }
+                            a.apply_row(span);
+                            span.chunks_exact_mut(4).for_each(|p| p[..3].iter_mut().for_each(|v| *v = v.clamp(0.0, 1.0)));
+                        },
+                    );
                 });
                 let out = d.bytes(&rgba);
                 result = Some(rgba);
@@ -154,9 +161,13 @@ fn adjust_pixels(session: &mut StudioSession, label: &str, a: &dyn PixelAdjustme
             None => {
                 let mut out = s.clone_surface();
                 out.data.par_chunks_mut(width).enumerate().for_each(|(y, row)| {
-                    visible(row, |p| p[3] > 0, |x, span| {
-                        a.apply_row_u8(span, (ox + x as i32) as u32, (oy + y as i32) as u32);
-                    });
+                    visible(
+                        row,
+                        |p| p[3] > 0,
+                        |x, span| {
+                            a.apply_row_u8(span, (ox + x as i32) as u32, (oy + y as i32) as u32);
+                        },
+                    );
                 });
                 out
             }
@@ -198,7 +209,13 @@ fn adjust_image(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut Fl
     Ok(changed_pixels(session, &old))
 }
 
-fn finish(session: &mut StudioSession, deep: Option<Deep>, result: Option<Vec<f32>>, complete: Option<Surface>, selection: bool) -> Result<(), String> {
+fn finish(
+    session: &mut StudioSession,
+    deep: Option<Deep>,
+    result: Option<Vec<f32>>,
+    complete: Option<Surface>,
+    selection: bool,
+) -> Result<(), String> {
     if let (Some(d), Some(rgba)) = (deep, result) {
         return d.store(session, rgba, selection);
     }
@@ -486,9 +503,11 @@ fn match_color(session: &mut StudioSession, p: Params, n: Numbers) -> Result<Val
     let doc = &session.doc;
     let l = doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
     let (w, ox, oy) = (l.pixels.w.max(1) as usize, l.offset_x, l.offset_y);
-    let keep: Vec<bool> = (0..l.pixels.data.len() / 4).into_par_iter().map(|i| selected(doc, (i % w) as i32 + ox, (i / w) as i32 + oy) >= 128).collect();
+    let keep: Vec<bool> =
+        (0..l.pixels.data.len() / 4).into_par_iter().map(|i| selected(doc, (i % w) as i32 + ox, (i / w) as i32 + oy) >= 128).collect();
     let changed = adjust_image(session, "Match Color", |img| {
-        let own = local::color_stats(img, |i| keep.get(i).copied().unwrap_or(true)).ok_or("The active layer has no visible pixels in the selection")?;
+        let own =
+            local::color_stats(img, |i| keep.get(i).copied().unwrap_or(true)).ok_or("The active layer has no visible pixels in the selection")?;
         // Without a source and without changes, the image stays exactly the same.
         if source.is_some() || neutralize || luminance != 1.0 || intensity != 1.0 {
             local::match_color(img, own, source, luminance, intensity, fade, neutralize);

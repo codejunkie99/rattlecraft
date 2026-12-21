@@ -166,7 +166,8 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             P
         }
         "brush.import" => {
-            const P: &[ParamSpec] = &[ParamSpec::file("path", "File", &["abr", "gbr", "gih", "vbr", "json"], false), ParamSpec::text("group", "Group", "")];
+            const P: &[ParamSpec] =
+                &[ParamSpec::file("path", "File", &["abr", "gbr", "gih", "vbr", "json"], false), ParamSpec::text("group", "Group", "")];
             P
         }
         "brush.export" => {
@@ -230,7 +231,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
             let text = rec.to_json_lines();
             let path = output(session, &p, "pen-recording.jsonl")?;
             let path = session.io.write(path, text.as_bytes())?;
-            Ok(json!({"path": path.display().to_string(), "bytes": text.len(), "strokes": rec.strokes.len(), "samples": rec.strokes.iter().map(|s| s.samples.len()).sum::<usize>()}))
+            Ok(
+                json!({"path": path.display().to_string(), "bytes": text.len(), "strokes": rec.strokes.len(), "samples": rec.strokes.iter().map(|s| s.samples.len()).sum::<usize>()}),
+            )
         }
         "paint.penInfo" => {
             let rec = recording(session, &p)?;
@@ -248,9 +251,12 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
                 total.mean_speed_px_s = if total.duration_ms > 0.0 { total.length_px * 1000.0 / total.duration_ms } else { 0.0 };
                 total.max_interval_ms = each.iter().map(|s| s.max_interval_ms).fold(0.0, f64::max);
                 total.max_speed_px_s = each.iter().map(|s| s.max_speed_px_s).fold(0.0, f64::max);
-                let mean = |f: &dyn Fn(&super::pen::PenStats) -> f64| each.iter().map(|s| f(s) * s.samples as f64).sum::<f64>() / each.iter().map(|s| s.samples).sum::<usize>().max(1) as f64;
+                let mean = |f: &dyn Fn(&super::pen::PenStats) -> f64| {
+                    each.iter().map(|s| f(s) * s.samples as f64).sum::<f64>() / each.iter().map(|s| s.samples).sum::<usize>().max(1) as f64
+                };
                 total.interval_jitter_ms = mean(&|s| s.interval_jitter_ms);
-                total.position_jitter_px = each.iter().any(|s| s.position_jitter_px.is_some()).then(|| mean(&|s| s.position_jitter_px.unwrap_or(0.0)));
+                total.position_jitter_px =
+                    each.iter().any(|s| s.position_jitter_px.is_some()).then(|| mean(&|s| s.position_jitter_px.unwrap_or(0.0)));
             }
             Ok(json!({"total": total, "strokes": strokes}))
         }
@@ -269,7 +275,8 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
         "paint.pressureCurve" => {
             let curve = match p.get("points") {
                 Some(v) => {
-                    let points: Vec<(f32, f32)> = serde_json::from_value(v.clone()).map_err(|e| format!("`points` must be a list of [input, output]: {e}"))?;
+                    let points: Vec<(f32, f32)> =
+                        serde_json::from_value(v.clone()).map_err(|e| format!("`points` must be a list of [input, output]: {e}"))?;
                     PressureCurve::new(p.str_or("name", "custom")?, points)?
                 }
                 None => match p.str("preset")? {
@@ -281,7 +288,13 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
         }
         "paint.calibratePressure" => {
             let rec = recording(session, &p)?;
-            let v: Vec<f32> = rec.strokes.iter().flat_map(|s| &s.samples).filter(|s| !s.hover && s.pointer == PointerType::Pen).filter_map(|s| s.pressure).collect();
+            let v: Vec<f32> = rec
+                .strokes
+                .iter()
+                .flat_map(|s| &s.samples)
+                .filter(|s| !s.hover && s.pointer == PointerType::Pen)
+                .filter_map(|s| s.pressure)
+                .collect();
             let curve = PressureCurve::calibrate(&v)?;
             Ok(set_curve(session, curve))
         }
@@ -323,7 +336,12 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
         "brush.define" => {
             let spacing = p.f32("spacing", 25.0, 1.0..=1000.0)?;
             let image = tip_from_layer(session)?;
-            let b = Brush { size: image.side() as f32, spacing, tip: Tip::Sampled(SampledTip { images: vec![Arc::new(image)], ranks: Vec::new() }), ..Brush::default() };
+            let b = Brush {
+                size: image.side() as f32,
+                spacing,
+                tip: Tip::Sampled(SampledTip { images: vec![Arc::new(image)], ranks: Vec::new() }),
+                ..Brush::default()
+            };
             b.validate()?;
             let name = p.str("name")?.filter(|n| !n.is_empty()).unwrap_or("Sampled Brush").to_string();
             add_brush(session, b, &name, p.str_or("group", "My Brushes")?)
@@ -547,7 +565,11 @@ fn symmetry(params: &Value, old: Symmetry) -> Result<Symmetry, String> {
     let p = Params(params);
     let mut s = old;
     if let Some(m) = p.str("mode")? {
-        s.mode = MODES.iter().find(|x| x.0.eq_ignore_ascii_case(m)).ok_or_else(|| format!("Unknown symmetry `{m}`. The modes are: {}", SYMMETRIES.join(", ")))?.1;
+        s.mode = MODES
+            .iter()
+            .find(|x| x.0.eq_ignore_ascii_case(m))
+            .ok_or_else(|| format!("Unknown symmetry `{m}`. The modes are: {}", SYMMETRIES.join(", ")))?
+            .1;
         let (lo, hi) = s.count_range();
         if !p.has("count") {
             s.count = s.count.clamp(lo, hi);
@@ -612,7 +634,9 @@ fn recording(session: &StudioSession, p: &Params) -> Result<Recording, String> {
 
 fn points(v: &Value) -> Result<Vec<PenSample>, String> {
     let list = match v {
-        Value::String(s) if s.trim_start().starts_with('[') => return points(&serde_json::from_str(s).map_err(|e| format!("Invalid `points`: {e}"))?),
+        Value::String(s) if s.trim_start().starts_with('[') => {
+            return points(&serde_json::from_str(s).map_err(|e| format!("Invalid `points`: {e}"))?);
+        }
         Value::Array(a) => a.iter().map(PenSample::from_json).collect::<Result<Vec<_>, _>>()?,
         Value::String(s) => s
             .split([' ', ';', '\n'])
@@ -648,7 +672,13 @@ fn paint(session: &mut StudioSession, settings: &Value, samples: &[PenSample]) -
     }
     let st = &session.v5.stylus;
     let tool = match p.str("tool")? {
-        None => if samples.first().is_some_and(|s| s.eraser) { Tool::Eraser } else { Tool::Brush },
+        None => {
+            if samples.first().is_some_and(|s| s.eraser) {
+                Tool::Eraser
+            } else {
+                Tool::Brush
+            }
+        }
         Some("brush") => Tool::Brush,
         Some("pencil") => Tool::Pencil,
         Some("eraser") => Tool::Eraser,
@@ -819,7 +849,8 @@ fn export(session: &mut StudioSession, p: &Params, default: &str) -> Result<Valu
         for (g, b) in &list {
             out.group_mut(if g.is_empty() { "Brushes" } else { *g }).brushes.push((*b).clone());
         }
-        let groups: Vec<Value> = out.groups.iter().map(|g| json!({"name": g.name, "brushes": g.brushes.iter().map(|b| json!(**b)).collect::<Vec<_>>()})).collect();
+        let groups: Vec<Value> =
+            out.groups.iter().map(|g| json!({"name": g.name, "brushes": g.brushes.iter().map(|b| json!(**b)).collect::<Vec<_>>()})).collect();
         (serde_json::to_vec(&json!({"rattlecraftBrushes": 1, "groups": groups})).map_err(|e| e.to_string())?, Vec::new())
     } else {
         abr::write(&list)?

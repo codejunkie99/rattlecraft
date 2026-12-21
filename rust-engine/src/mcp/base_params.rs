@@ -8,8 +8,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Value};
 
-static TABLE: LazyLock<Map<String, Value>> =
-    LazyLock::new(|| serde_json::from_str(include_str!("base_params.json")).unwrap_or_default());
+static TABLE: LazyLock<Map<String, Value>> = LazyLock::new(|| serde_json::from_str(include_str!("base_params.json")).unwrap_or_default());
 
 /// The object with `properties` and `required` of a base command. `None` means that the
 /// command has no parameters.
@@ -27,10 +26,7 @@ mod tests {
     fn the_table_describes_base_commands_with_valid_defaults() {
         assert!(TABLE.len() > 90);
         for (id, entry) in TABLE.iter() {
-            assert!(
-                COMMAND_CATALOG.iter().any(|c| c.id == id),
-                "{id} is not a base command"
-            );
+            assert!(COMMAND_CATALOG.iter().any(|c| c.id == id), "{id} is not a base command");
             let properties = entry["properties"].as_object().unwrap();
             assert!(!properties.is_empty(), "{id}");
             let mut unknown = Vec::new();
@@ -42,12 +38,7 @@ mod tests {
                 }
             }
             assert!(unknown.is_empty(), "{id} {unknown:?}");
-            for key in entry
-                .get("required")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
+            for key in entry.get("required").and_then(Value::as_array).into_iter().flatten() {
                 assert!(properties.contains_key(key.as_str().unwrap()), "{id} {key}");
             }
         }

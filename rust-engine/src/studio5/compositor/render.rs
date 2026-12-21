@@ -224,8 +224,7 @@ impl<'a> Renderer<'a> {
     fn prepare(&self, nodes: &[Node], tiles: &[Tile], work: &mut Work) {
         let first: Vec<usize> = tiles.iter().map(|t| self.start(nodes, *t)).collect();
         for (i, n) in nodes.iter().enumerate() {
-            let mine: Vec<Tile> =
-                tiles.iter().zip(&first).filter(|(t, f)| i >= **f && touches(n, **t)).map(|(t, _)| *t).collect();
+            let mine: Vec<Tile> = tiles.iter().zip(&first).filter(|(t, f)| i >= **f && touches(n, **t)).map(|(t, _)| *t).collect();
             if mine.is_empty() {
                 continue;
             }
@@ -772,8 +771,20 @@ fn blend_if(ranges: &[BlendRange; 4], this: &Buf, under: &Buf, hdr: bool) -> Vec
     let ramp = |r: &[u8; 4], v: f32| {
         let v = v * 255.0;
         let [a, b, c, d] = r.map(|v| v as f32);
-        let low = if v >= b { 1.0 } else if v < a || b <= a { 0.0 } else { (v - a) / (b - a) };
-        let high = if v <= c { 1.0 } else if v > d || d <= c { 0.0 } else { (d - v) / (d - c) };
+        let low = if v >= b {
+            1.0
+        } else if v < a || b <= a {
+            0.0
+        } else {
+            (v - a) / (b - a)
+        };
+        let high = if v <= c {
+            1.0
+        } else if v > d || d <= c {
+            0.0
+        } else {
+            (d - v) / (d - c)
+        };
         low * high
     };
     let encode = |v: f32| if hdr { super::buffer::linear_to_srgb(mn(v, 1.0)) } else { v };

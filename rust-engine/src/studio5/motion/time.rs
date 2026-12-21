@@ -168,15 +168,7 @@ impl FrameRate {
             n += 9 * d * tens + if rest > d { d * ((rest - d) / per_minute) } else { 0 };
         }
         let s = n / fps;
-        format!(
-            "{}{:02}:{:02}:{:02}{}{:02}",
-            if frame < 0 { "-" } else { "" },
-            s / 3600,
-            s / 60 % 60,
-            s % 60,
-            if drop { ';' } else { ':' },
-            n % fps
-        )
+        format!("{}{:02}:{:02}:{:02}{}{:02}", if frame < 0 { "-" } else { "" }, s / 3600, s / 60 % 60, s % 60, if drop { ';' } else { ':' }, n % fps)
     }
 
     /// Reads a timecode. Short forms such as `SS:FF` are valid.

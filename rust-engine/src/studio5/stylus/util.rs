@@ -3,8 +3,7 @@
 /// Uniform number in `0..1` from a seed, a dab number and a channel. The value depends only
 /// on the arguments, so a brush that uses more random values does not change the others.
 pub fn hash01(seed: u32, index: u32, channel: u32) -> f32 {
-    let mut z = (((seed as u64) << 32) | index as u64)
-        .wrapping_add((channel as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let mut z = (((seed as u64) << 32) | index as u64).wrapping_add((channel as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^= z >> 31;

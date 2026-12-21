@@ -91,12 +91,7 @@ impl PathData {
                 self.subpaths.push(Subpath { closed: selector == 0, operation, non_zero: r.u16()? == 2, knots: Vec::new() });
             }
             1 | 2 | 4 | 5 => {
-                let knot = Knot {
-                    before: read_point(r)?,
-                    anchor: read_point(r)?,
-                    after: read_point(r)?,
-                    linked: selector == 1 || selector == 4,
-                };
+                let knot = Knot { before: read_point(r)?, anchor: read_point(r)?, after: read_point(r)?, linked: selector == 1 || selector == 4 };
                 if self.subpaths.is_empty() {
                     self.subpaths.push(Subpath { closed: selector < 3, ..Default::default() });
                 }

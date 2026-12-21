@@ -183,13 +183,49 @@ fn decode(bytes: &[u8]) -> Result<Surface, String> {
 const SHAPES: &[&str] = &["rectangle", "ellipse"];
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "layer.frame.new", label: "New Frame…", menu: "Layer", shortcut: None, description: "Add a rectangle or an ellipse for an image. With `path`, the image goes into the frame." },
-    CommandSpec { id: "layer.frame.fromLayer", label: "Frame From Layer", menu: "Layer", shortcut: None, description: "Make a frame from a pixel layer. The pixels of the layer are the image." },
-    CommandSpec { id: "layer.frame.place", label: "Place Image in Frame…", menu: "Layer", shortcut: None, description: "Put an image file into a frame" },
-    CommandSpec { id: "layer.frame.fit", label: "Fit Image in Frame…", menu: "Layer", shortcut: None, description: "Fill the frame, show the complete image, or center the image" },
-    CommandSpec { id: "layer.frame.adjust", label: "Adjust Image in Frame…", menu: "Layer", shortcut: None, description: "Set the scale and the position of the image in the frame" },
+    CommandSpec {
+        id: "layer.frame.new",
+        label: "New Frame…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Add a rectangle or an ellipse for an image. With `path`, the image goes into the frame.",
+    },
+    CommandSpec {
+        id: "layer.frame.fromLayer",
+        label: "Frame From Layer",
+        menu: "Layer",
+        shortcut: None,
+        description: "Make a frame from a pixel layer. The pixels of the layer are the image.",
+    },
+    CommandSpec {
+        id: "layer.frame.place",
+        label: "Place Image in Frame…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Put an image file into a frame",
+    },
+    CommandSpec {
+        id: "layer.frame.fit",
+        label: "Fit Image in Frame…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Fill the frame, show the complete image, or center the image",
+    },
+    CommandSpec {
+        id: "layer.frame.adjust",
+        label: "Adjust Image in Frame…",
+        menu: "Layer",
+        shortcut: None,
+        description: "Set the scale and the position of the image in the frame",
+    },
     CommandSpec { id: "layer.frame.resize", label: "Resize Frame…", menu: "Layer", shortcut: None, description: "Change the size of a frame" },
-    CommandSpec { id: "layer.frame.release", label: "Release Frame", menu: "Layer", shortcut: None, description: "Make a normal pixel layer from a frame" },
+    CommandSpec {
+        id: "layer.frame.release",
+        label: "Release Frame",
+        menu: "Layer",
+        shortcut: None,
+        description: "Make a normal pixel layer from a frame",
+    },
     CommandSpec { id: "layer.frame.list", label: "List Frames", menu: "Layer", shortcut: None, description: "Show all frames" },
 ];
 
@@ -326,7 +362,12 @@ fn new_frame(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let ellipse = choice(p, "shape", SHAPES, 0)? == 1;
     let x = p.i32("x", 0, -1_000_000..=1_000_000)?;
     let y = p.i32("y", 0, -1_000_000..=1_000_000)?;
-    let size = |key: &str, all: u32| Ok::<u32, String>(match p.u32(key, 0, 0..=MAX_DIM)? { 0 => all, v => v });
+    let size = |key: &str, all: u32| {
+        Ok::<u32, String>(match p.u32(key, 0, 0..=MAX_DIM)? {
+            0 => all,
+            v => v,
+        })
+    };
     let (w, h) = (size("width", session.doc.w)?, size("height", session.doc.h)?);
     let name = p.str("name")?.map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Frame").to_string();
     let fit = Fit::from_index(choice(p, "fit", FITS, 0)?);
@@ -395,7 +436,12 @@ fn adjust(session: &mut StudioSession, p: Params) -> Result<Value, String> {
 
 fn resize(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let mut f = required(session, p)?;
-    let size = |key: &str, now: u32| Ok::<u32, String>(match p.u32(key, 0, 0..=MAX_DIM)? { 0 => now, v => v });
+    let size = |key: &str, now: u32| {
+        Ok::<u32, String>(match p.u32(key, 0, 0..=MAX_DIM)? {
+            0 => now,
+            v => v,
+        })
+    };
     (f.w, f.h) = (size("width", f.w)?, size("height", f.h)?);
     if p.bool("refill", true)? {
         f.place(Fit::Fill);

@@ -125,14 +125,7 @@ The program skips files that are not images. With --pattern such a file is an er
         save: false,
         roots: true,
     },
-    Topic {
-        name: "demo",
-        summary: "Write the showcase document",
-        usage: "demo <out>...",
-        details: "",
-        save: true,
-        roots: true,
-    },
+    Topic { name: "demo", summary: "Write the showcase document", usage: "demo <out>...", details: "", save: true, roots: true },
     Topic {
         name: "control",
         summary: "Read JSON requests from stdin and write JSON answers to stdout",
@@ -172,8 +165,7 @@ The window ends with the server. Both folders must exist and must be absolute pa
     },
 ];
 
-const EXIT_CODES: &str =
-    "Exit codes: 0 success, 1 an operation failed, 2 wrong use, 3 an input cannot be read,
+const EXIT_CODES: &str = "Exit codes: 0 success, 1 an operation failed, 2 wrong use, 3 an input cannot be read,
 4 an output cannot be written. Errors go to stderr.";
 
 pub fn general() -> String {

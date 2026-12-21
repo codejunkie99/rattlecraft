@@ -330,7 +330,8 @@ pub fn ask_new(st: &mut AppState, what: &str, name: &str, ext: &'static str, don
     if st.headless {
         return own(st, name, done);
     }
-    let options = FileDialogOptions { title: format!("Export {what}"), directory: start_folder(st), file_name: Some(name.clone()), ..Default::default() };
+    let options =
+        FileDialogOptions { title: format!("Export {what}"), directory: start_folder(st), file_name: Some(name.clone()), ..Default::default() };
     st.ask_system(FileKind::Save, options.filter(what, &[ext]), move |st, picked| match picked {
         Picked::Path(p) if p.extension().is_some() => done(st, p),
         Picked::Path(p) => {
@@ -349,10 +350,18 @@ pub fn ask_new(st: &mut AppState, what: &str, name: &str, ext: &'static str, don
 // ---- The window ----
 
 enum Purpose {
-    Save { ext: &'static str, then: Option<After> },
+    Save {
+        ext: &'static str,
+        then: Option<After>,
+    },
     /// The name of a new file that another function writes.
-    Name { ext: &'static str, done: Option<PathFn> },
-    Open { done: Option<PathFn> },
+    Name {
+        ext: &'static str,
+        done: Option<PathFn>,
+    },
+    Open {
+        done: Option<PathFn>,
+    },
 }
 
 struct Entry {
@@ -581,10 +590,11 @@ impl Dialog for Files {
         let names: Vec<String> = formats().iter().map(|f| format!("{} (.{})", f.name, f.ext)).collect();
         let current = self.format().and_then(|f| formats().iter().position(|g| *g == f));
         if self.saves() {
-            first = first
-                .child(name(336.0))
-                .child(el().size(12.0, 1.0))
-                .child(ui.select_field("save-format", current.map_or("", |i| names[i].as_str()), INNER - LABEL - 348.0));
+            first = first.child(name(336.0)).child(el().size(12.0, 1.0)).child(ui.select_field(
+                "save-format",
+                current.map_or("", |i| names[i].as_str()),
+                INNER - LABEL - 348.0,
+            ));
         } else {
             first = first.child(name(INNER - LABEL));
         }
@@ -724,9 +734,7 @@ impl Dialog for Files {
                 }
                 match write(st, &target) {
                     Some(complete) => {
-                        if complete
-                            && let Some(f) = then.take()
-                        {
+                        if complete && let Some(f) = then.take() {
                             f(st);
                         }
                         true
@@ -750,22 +758,37 @@ pub(super) fn edit_of<D: Dialog>(st: &mut AppState, get: fn(&mut D) -> &mut Text
 }
 
 /// A text field for a folder, with a button that opens the folder dialog of the system.
-pub(super) fn folder_field<D: Dialog>(ui: &Ui, key: &'static str, edit: &TextEdit, placeholder: &str, w: f32, get: fn(&mut D) -> &mut TextEdit) -> El {
-    let choose = ui.icon_btn_sm(format!("{key}-choose"), &icons::FOLDER, "Choose a folder", Look::Idle).on_press(move |st: &mut AppState, tx: &mut Tx| {
-        st.commit_typing();
-        let start = folder_of(&edit_of(st, get).text);
-        st.pick_folder(start, move |st, p| {
-            if st.dialog_ref::<D>().is_some() {
-                *edit_of(st, get) = TextEdit::new(p.display().to_string());
-            }
+pub(super) fn folder_field<D: Dialog>(
+    ui: &Ui,
+    key: &'static str,
+    edit: &TextEdit,
+    placeholder: &str,
+    w: f32,
+    get: fn(&mut D) -> &mut TextEdit,
+) -> El {
+    let choose =
+        ui.icon_btn_sm(format!("{key}-choose"), &icons::FOLDER, "Choose a folder", Look::Idle).on_press(move |st: &mut AppState, tx: &mut Tx| {
+            st.commit_typing();
+            let start = folder_of(&edit_of(st, get).text);
+            st.pick_folder(start, move |st, p| {
+                if st.dialog_ref::<D>().is_some() {
+                    *edit_of(st, get) = TextEdit::new(p.display().to_string());
+                }
+            });
+            st.flush(tx);
         });
-        st.flush(tx);
-    });
     row().w(w).gap(4.0).items_center().child(text_field(ui, key, edit, placeholder, w - 28.0, move |st| edit_of(st, get))).child(choose)
 }
 
 /// A text field with an exact width.
-pub(super) fn text_field(ui: &Ui, key: &str, edit: &TextEdit, placeholder: &str, w: f32, get: impl Fn(&mut AppState) -> &mut TextEdit + 'static) -> El {
+pub(super) fn text_field(
+    ui: &Ui,
+    key: &str,
+    edit: &TextEdit,
+    placeholder: &str,
+    w: f32,
+    get: impl Fn(&mut AppState) -> &mut TextEdit + 'static,
+) -> El {
     el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(ui.kit).key(key.to_string()).w(w))
 }
 
@@ -835,7 +858,13 @@ pub(super) fn select_list(
         }));
     }
     let close = |st: &mut AppState| st.controls.open_select = None;
-    Some(el().key(format!("{key}-layer")).absolute(0.0, 0.0).size(area[0], area[1]).hit().on_press(close).child(ui.card(&format!("{key}-list"), [x, y], [list_w, h], 5.0, rows)))
+    Some(el().key(format!("{key}-layer")).absolute(0.0, 0.0).size(area[0], area[1]).hit().on_press(close).child(ui.card(
+        &format!("{key}-list"),
+        [x, y],
+        [list_w, h],
+        5.0,
+        rows,
+    )))
 }
 
 /// The text of a key, or its name in lower case: "up", "down", "backspace".
@@ -995,9 +1024,12 @@ mod tests {
     #[test]
     fn the_window_that_asks_for_a_file_gives_the_path_to_the_caller() {
         let (mut st, dir) = state("ask");
-        ask(&mut st, Box::new(|st, p| {
-            st.open_file(p);
-        }));
+        ask(
+            &mut st,
+            Box::new(|st, p| {
+                st.open_file(p);
+            }),
+        );
         type_name(&mut st, "missing.png");
         st.confirm_dialog();
         assert!(st.dialog_ref::<Files>().is_some(), "the window stays open for a file that does not exist");

@@ -26,7 +26,9 @@ pub fn length(text: &str, percent: f64, font_size: f64) -> Option<f64> {
     // `e` can start an exponent or the unit `em`.
     let cut = t.char_indices().find(|&(i, c)| {
         let next = t[i + c.len_utf8()..].chars().next();
-        !(c.is_ascii_digit() || matches!(c, '.' | '+' | '-') || (matches!(c, 'e' | 'E') && next.is_some_and(|n| n.is_ascii_digit() || n == '-' || n == '+')))
+        !(c.is_ascii_digit()
+            || matches!(c, '.' | '+' | '-')
+            || (matches!(c, 'e' | 'E') && next.is_some_and(|n| n.is_ascii_digit() || n == '-' || n == '+')))
     });
     let (number, unit) = t.split_at(cut.map_or(t.len(), |c| c.0));
     let scale = match unit.trim().to_ascii_lowercase().as_str() {
@@ -52,7 +54,11 @@ pub fn transform(text: &str) -> Option<Matrix> {
     while !rest.is_empty() && rest != "none" {
         let (name, after) = rest.split_once('(')?;
         let (args, after) = after.split_once(')')?;
-        let v: Vec<f64> = args.split([' ', ',', '\t', '\n', '\r']).filter(|t| !t.is_empty()).map(|t| t.trim_end_matches("px").trim_end_matches("deg").parse::<f64>().ok()).collect::<Option<_>>()?;
+        let v: Vec<f64> = args
+            .split([' ', ',', '\t', '\n', '\r'])
+            .filter(|t| !t.is_empty())
+            .map(|t| t.trim_end_matches("px").trim_end_matches("deg").parse::<f64>().ok())
+            .collect::<Option<_>>()?;
         let next = match (name.trim(), &v[..]) {
             ("matrix", &[a, b, c, d, e, f]) => Matrix::new(a, b, c, d, e, f),
             ("translate", &[x]) => Matrix::translate(x, 0.0),
@@ -113,7 +119,8 @@ pub fn parse_color(text: &str, current: [u8; 4]) -> Option<[u8; 4]> {
                 Some([c(0)?, c(1)?, c(2)?, a])
             }
             "hsl" | "hsla" => {
-                let (h, s, l) = (number(v[0], 360.0)?.rem_euclid(360.0) / 30.0, number(v[1], 1.0)?.clamp(0.0, 1.0), number(v[2], 1.0)?.clamp(0.0, 1.0));
+                let (h, s, l) =
+                    (number(v[0], 360.0)?.rem_euclid(360.0) / 30.0, number(v[1], 1.0)?.clamp(0.0, 1.0), number(v[2], 1.0)?.clamp(0.0, 1.0));
                 let f = |n: f64| {
                     let k = (n + h) % 12.0;
                     ((l - s * l.min(1.0 - l) * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)) * 255.0).round() as u8
@@ -166,7 +173,11 @@ impl Rules {
                 // Skips the complete block, which can contain other blocks.
                 let mut depth = 1;
                 let end = after.char_indices().find(|(_, c)| {
-                    depth += match c { '{' => 1, '}' => -1, _ => 0 };
+                    depth += match c {
+                        '{' => 1,
+                        '}' => -1,
+                        _ => 0,
+                    };
                     depth == 0
                 });
                 rest = end.map_or("", |(i, _)| &after[i + 1..]);
@@ -191,7 +202,9 @@ impl Rules {
         let mut out: HashMap<String, String> = n.attrs.iter().filter(|a| a.0 != "style" && a.0 != "class").cloned().collect();
         let classes: Vec<&str> = n.attr("class").map(|c| c.split_whitespace().collect()).unwrap_or_default();
         for (s, d) in &self.list {
-            let fits = s.tag.as_ref().is_none_or(|t| *t == n.name) && s.id.as_ref().is_none_or(|i| n.attr("id") == Some(i.as_str())) && s.classes.iter().all(|c| classes.contains(&c.as_str()));
+            let fits = s.tag.as_ref().is_none_or(|t| *t == n.name)
+                && s.id.as_ref().is_none_or(|i| n.attr("id") == Some(i.as_str()))
+                && s.classes.iter().all(|c| classes.contains(&c.as_str()));
             if fits {
                 out.extend(d.iter().cloned());
             }
@@ -267,8 +280,15 @@ mod tests {
     fn rule_order() {
         let mut r = Rules::default();
         let mut w = Vec::new();
-        r.add("#a{fill:red} .b{fill:blue;stroke:green} rect{fill:lime} /* x */ g > rect{fill:black} @media print{rect{fill:gray}} rect.b{stroke:pink}", &mut w);
-        let node = Node { name: "rect".into(), attrs: [("id", "a"), ("class", "b c"), ("fill", "white"), ("x", "1")].map(|(a, b)| (a.into(), b.into())).to_vec(), ..Default::default() };
+        r.add(
+            "#a{fill:red} .b{fill:blue;stroke:green} rect{fill:lime} /* x */ g > rect{fill:black} @media print{rect{fill:gray}} rect.b{stroke:pink}",
+            &mut w,
+        );
+        let node = Node {
+            name: "rect".into(),
+            attrs: [("id", "a"), ("class", "b c"), ("fill", "white"), ("x", "1")].map(|(a, b)| (a.into(), b.into())).to_vec(),
+            ..Default::default()
+        };
         let p = r.of(&node);
         assert_eq!((p["fill"].as_str(), p["stroke"].as_str(), p["x"].as_str()), ("red", "pink", "1"));
         assert_eq!(w.len(), 2);

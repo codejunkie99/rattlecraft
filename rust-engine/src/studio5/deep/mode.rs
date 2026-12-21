@@ -400,7 +400,9 @@ fn visit_colors(session: &mut StudioSession, f: &mut dyn FnMut(&mut Rgba8)) {
             _ => {}
         }
         let e = &mut l.effects;
-        [&mut l.shape.fill, &mut l.shape.stroke, &mut e.drop_shadow_color, &mut e.outer_glow_color, &mut e.stroke_color, &mut e.color_overlay_color].into_iter().for_each(&mut *f);
+        [&mut l.shape.fill, &mut l.shape.stroke, &mut e.drop_shadow_color, &mut e.outer_glow_color, &mut e.stroke_color, &mut e.color_overlay_color]
+            .into_iter()
+            .for_each(&mut *f);
     }
     let mut ids: Vec<u32> = session.type_specs.keys().copied().collect();
     ids.sort_unstable();
@@ -673,7 +675,10 @@ fn to_bitmap(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         "halftone" => {
             let cell = ppi as f32 / frequency;
             if cell < 2.0 {
-                return Err(format!("A screen of {frequency} lines per inch needs a resolution of at least {} pixels per inch. The output has {ppi}.", (frequency * 2.0).ceil()));
+                return Err(format!(
+                    "A screen of {frequency} lines per inch needs a resolution of at least {} pixels per inch. The output has {ppi}.",
+                    (frequency * 2.0).ceil()
+                ));
             }
             Screen::Halftone { cell, angle, dot }
         }
@@ -703,7 +708,9 @@ fn to_bitmap(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         let codes = bits.iter().enumerate().flat_map(|(i, b)| [*b, if clear(i) { 0 } else { 255 }]).collect();
         Ok(Pixels::Native(NativeBuffer { w: gray.w as u32, h: gray.h as u32, space: Space::Bitmap, samples: Samples::U8(Arc::new(codes)) }))
     })?;
-    Ok(json!({"mode": "Bitmap", "method": method, "layers": count, "flattened": flatten, "w": session.doc.w, "h": session.doc.h, "ppi": session.doc.ppi}))
+    Ok(
+        json!({"mode": "Bitmap", "method": method, "layers": count, "flattened": flatten, "w": session.doc.w, "h": session.doc.h, "ppi": session.doc.ppi}),
+    )
 }
 
 // ---------------------------------------------------------------------------------------
@@ -779,7 +786,10 @@ fn duotone(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         });
         Ok(Pixels::Native(NativeBuffer::from_planes(&gray, Space::Gray, depth)))
     })?;
-    let list: Vec<Value> = inks.iter().map(|i| json!({"name": i.name, "color": i.color, "curve": i.curve.iter().map(|c| [c.0 * 100.0, c.1 * 100.0]).collect::<Vec<_>>()})).collect();
+    let list: Vec<Value> = inks
+        .iter()
+        .map(|i| json!({"name": i.name, "color": i.color, "curve": i.curve.iter().map(|c| [c.0 * 100.0, c.1 * 100.0]).collect::<Vec<_>>()}))
+        .collect();
     Ok(json!({"mode": "Duotone", "inks": list, "layers": count, "flattened": flatten}))
 }
 

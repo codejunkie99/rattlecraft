@@ -13,7 +13,8 @@ use crate::rt_core::raster::Surface;
 
 /// The smallest value in a square window with radius `r`.
 fn window_min(p: &Plane, r: usize) -> Plane {
-    let rows = |p: &Plane| Plane::from_fn(p.w, p.h, |x, y| p.row(y)[x.saturating_sub(r)..(x + r + 1).min(p.w)].iter().fold(f32::INFINITY, |a, b| a.min(*b)));
+    let rows =
+        |p: &Plane| Plane::from_fn(p.w, p.h, |x, y| p.row(y)[x.saturating_sub(r)..(x + r + 1).min(p.w)].iter().fold(f32::INFINITY, |a, b| a.min(*b)));
     rows(&rows(p).transposed()).transposed()
 }
 
@@ -23,7 +24,8 @@ pub fn dehaze(s: &Surface, strength: f32, step: &Step) -> Result<(Surface, [u8; 
     let (w, h) = (s.w as usize, s.h as usize);
     let rgb = split_rgb(s);
     let r = (w.min(h) / 80).clamp(1, 15);
-    let low = Plane::from_fn(w, h, |x, y| if s.data[(y * w + x) * 4 + 3] < 8 { 255.0 } else { rgb[0].at(x, y).min(rgb[1].at(x, y)).min(rgb[2].at(x, y)) });
+    let low =
+        Plane::from_fn(w, h, |x, y| if s.data[(y * w + x) * 4 + 3] < 8 { 255.0 } else { rgb[0].at(x, y).min(rgb[1].at(x, y)).min(rgb[2].at(x, y)) });
     let dark = window_min(&low, r);
     step.set(0.3)?;
     // The air light is the mean color of the haziest 0.1 % of the pixels.
@@ -102,7 +104,9 @@ pub fn light_color(s: &Surface, e: Estimator) -> [f32; 3] {
     if px.is_empty() {
         return [1.0; 3];
     }
-    let mean = |power: f64, f: &dyn Fn(usize, usize) -> f32| -> [f32; 3] { std::array::from_fn(|c| (px.iter().map(|i| (f(*i, c) as f64).powf(power)).sum::<f64>() / px.len() as f64).powf(1.0 / power) as f32) };
+    let mean = |power: f64, f: &dyn Fn(usize, usize) -> f32| -> [f32; 3] {
+        std::array::from_fn(|c| (px.iter().map(|i| (f(*i, c) as f64).powf(power)).sum::<f64>() / px.len() as f64).powf(1.0 / power) as f32)
+    };
     let value = |i: usize, c: usize| to_linear(s.data[i * 4 + c]);
     let one = |e: Estimator| -> [f32; 3] {
         let v = match e {
@@ -280,7 +284,8 @@ pub fn palette(s: &Surface, count: usize) -> Vec<Swatch> {
     let mean: [f32; 3] = std::array::from_fn(|c| px.iter().map(|p| p[c]).sum::<f32>() / px.len() as f32);
     let mut centers = vec![mean];
     while centers.len() < count {
-        let mut d: Vec<(f32, usize)> = px.iter().enumerate().map(|(i, p)| (centers.iter().map(|c| img::dist2(*p, *c)).fold(f32::INFINITY, f32::min), i)).collect();
+        let mut d: Vec<(f32, usize)> =
+            px.iter().enumerate().map(|(i, p)| (centers.iter().map(|c| img::dist2(*p, *c)).fold(f32::INFINITY, f32::min), i)).collect();
         let k = (d.len() - 1) * 98 / 100;
         let at = *d.select_nth_unstable_by(k, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).1;
         if at.0 < 4.0 {
@@ -383,7 +388,13 @@ pub fn tilt(s: &Surface, limit: f32) -> Option<Tilt> {
             continue;
         }
         let angle = 0.5 * (2.0 * xy).atan2(xx - yy).to_degrees();
-        let off = if kind <= 2 { angle } else if angle > 0.0 { angle - 90.0 } else { angle + 90.0 };
+        let off = if kind <= 2 {
+            angle
+        } else if angle > 0.0 {
+            angle - 90.0
+        } else {
+            angle + 90.0
+        };
         if off.abs() as f32 <= limit {
             // The accuracy of the angle grows with the length.
             lines.push((off as f32, (length * length / (1.0 + thin)) as f32));
@@ -471,7 +482,15 @@ mod tests {
         let (w, h) = (480usize, 320usize);
         let k = tilt.to_radians().tan();
         let ground = coverage(w, h, |x, y| (y - 190.0 - k * (x - 240.0)) * (1.0 + k * k).sqrt().recip());
-        compose(w, h, |x, y| [90.0 + 40.0 * clouds(x, y, 90.0, 3), 140.0, 220.0], |x, y| [60.0 + 60.0 * clouds(x, y, 12.0, 4), 110.0, 50.0], &ground, 3.0, 6)
+        compose(
+            w,
+            h,
+            |x, y| [90.0 + 40.0 * clouds(x, y, 90.0, 3), 140.0, 220.0],
+            |x, y| [60.0 + 60.0 * clouds(x, y, 12.0, 4), 110.0, 50.0],
+            &ground,
+            3.0,
+            6,
+        )
     }
 
     #[test]
@@ -501,7 +520,15 @@ mod tests {
 
     #[test]
     fn haze_is_removed() {
-        let clean = compose(240, 160, |x, y| [30.0 + 150.0 * clouds(x, y, 14.0, 1), 20.0 + 140.0 * clouds(x, y, 18.0, 2), 10.0 + 100.0 * clouds(x, y, 11.0, 3)], |_, _| [0.0; 3], &coverage(240, 160, |x, y| 3.0 - (x % 12.0 - 6.0).hypot(y % 12.0 - 6.0)), 0.0, 1);
+        let clean = compose(
+            240,
+            160,
+            |x, y| [30.0 + 150.0 * clouds(x, y, 14.0, 1), 20.0 + 140.0 * clouds(x, y, 18.0, 2), 10.0 + 100.0 * clouds(x, y, 11.0, 3)],
+            |_, _| [0.0; 3],
+            &coverage(240, 160, |x, y| 3.0 - (x % 12.0 - 6.0).hypot(y % 12.0 - 6.0)),
+            0.0,
+            1,
+        );
         let mut hazy = clean.clone_surface();
         for (i, p) in hazy.data.chunks_exact_mut(4).enumerate() {
             let t = 0.35 + 0.4 * (i / 240) as f32 / 160.0;
@@ -523,7 +550,18 @@ mod tests {
 
     #[test]
     fn a_color_cast_is_measured_and_removed() {
-        let clean = compose(200, 140, |x, y| { let v = 40.0 + 170.0 * clouds(x, y, 20.0, 5); [v, v, v] }, |x, y| [30.0 + 180.0 * clouds(x, y, 9.0, 1), 30.0 + 180.0 * clouds(x, y, 9.0, 7), 30.0 + 180.0 * clouds(x, y, 9.0, 9)], &coverage(200, 140, |x, _| x - 100.0), 0.0, 1);
+        let clean = compose(
+            200,
+            140,
+            |x, y| {
+                let v = 40.0 + 170.0 * clouds(x, y, 20.0, 5);
+                [v, v, v]
+            },
+            |x, y| [30.0 + 180.0 * clouds(x, y, 9.0, 1), 30.0 + 180.0 * clouds(x, y, 9.0, 7), 30.0 + 180.0 * clouds(x, y, 9.0, 9)],
+            &coverage(200, 140, |x, _| x - 100.0),
+            0.0,
+            1,
+        );
         let truth = [1.25f32, 1.0, 0.75];
         let mut cast = clean.clone_surface();
         cast.data.chunks_exact_mut(4).for_each(|p| (0..3).for_each(|c| p[c] = img::from_linear(to_linear(p[c]) * truth[c] * 0.8)));
@@ -557,7 +595,15 @@ mod tests {
 
     #[test]
     fn the_palette_has_the_colors_with_names_and_shares() {
-        let s = compose(100, 100, |_, y| if y < 60.0 { [30.0, 70.0, 210.0] } else { [250.0, 225.0, 40.0] }, |_, _| [220.0, 20.0, 30.0], &coverage(100, 100, |x, _| 9.5 - x), 0.0, 1);
+        let s = compose(
+            100,
+            100,
+            |_, y| if y < 60.0 { [30.0, 70.0, 210.0] } else { [250.0, 225.0, 40.0] },
+            |_, _| [220.0, 20.0, 30.0],
+            &coverage(100, 100, |x, _| 9.5 - x),
+            0.0,
+            1,
+        );
         let p = palette(&s, 3);
         let names: Vec<&str> = p.iter().map(|s| s.name).collect();
         assert_eq!(names, ["blue", "yellow", "red"]);

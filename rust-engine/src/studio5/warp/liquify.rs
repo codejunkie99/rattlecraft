@@ -183,12 +183,7 @@ impl Nodes {
     }
 
     fn expand(&self, n: usize, nx: usize, ny: usize) -> Nodes {
-        Nodes {
-            x0: self.x0.saturating_sub(n),
-            y0: self.y0.saturating_sub(n),
-            x1: (self.x1 + n).min(nx - 1),
-            y1: (self.y1 + n).min(ny - 1),
-        }
+        Nodes { x0: self.x0.saturating_sub(n), y0: self.y0.saturating_sub(n), x1: (self.x1 + n).min(nx - 1), y1: (self.y1 + n).min(ny - 1) }
     }
 
     fn w(&self) -> usize {

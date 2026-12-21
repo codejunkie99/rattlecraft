@@ -26,10 +26,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 /// The largest number of color samplers.
 const MAX_SAMPLERS: usize = 10;
 
-const STATISTICS: &[ParamSpec] = &[
-    ParamSpec::choice("source", "Source", &["document", "layer"], 0),
-    ParamSpec::int("bins", "Histogram bins", Unit::None, 256, 65536, 256),
-];
+const STATISTICS: &[ParamSpec] =
+    &[ParamSpec::choice("source", "Source", &["document", "layer"], 0), ParamSpec::int("bins", "Histogram bins", Unit::None, 256, 65536, 256)];
 const SAMPLE: &[ParamSpec] = &[
     ParamSpec::int("x", "X", Unit::Pixels, 0, 16383, 0),
     ParamSpec::int("y", "Y", Unit::Pixels, 0, 16383, 0),
@@ -90,7 +88,9 @@ fn version_of(session: &StudioSession, layer: Option<u32>) -> Result<Version, St
 fn measure(name: String, mut v: Vec<f32>, bins: usize, curved: bool) -> ChannelStats {
     let n = v.len().max(1) as f64;
     // Blocks of a fixed size keep the sum independent of the number of threads.
-    let sum = |f: &(dyn Fn(f64) -> f64 + Sync)| v.par_chunks(1 << 14).map(|c| c.iter().map(|x| f(*x as f64)).sum::<f64>()).collect::<Vec<_>>().into_iter().sum::<f64>();
+    let sum = |f: &(dyn Fn(f64) -> f64 + Sync)| {
+        v.par_chunks(1 << 14).map(|c| c.iter().map(|x| f(*x as f64)).sum::<f64>()).collect::<Vec<_>>().into_iter().sum::<f64>()
+    };
     let mean = sum(&|x| x) / n;
     let std_dev = (sum(&|x| (x - mean) * (x - mean)) / n).sqrt();
     let histogram = v
@@ -103,10 +103,13 @@ fn measure(name: String, mut v: Vec<f32>, bins: usize, curved: bool) -> ChannelS
             }
             h
         })
-        .reduce(|| vec![0u64; bins], |mut a, b| {
-            a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
-            a
-        });
+        .reduce(
+            || vec![0u64; bins],
+            |mut a, b| {
+                a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+                a
+            },
+        );
     let count = |f: fn(&f32) -> bool| v.par_iter().filter(|x| f(x)).count() as f64 * 100.0 / n;
     let (clipped_low, clipped_high) = (count(|x| *x <= 0.0), count(|x| *x >= 1.0));
     let min = v.par_iter().copied().reduce(|| f32::INFINITY, f32::min);
@@ -214,7 +217,15 @@ pub fn sample_color(session: &StudioSession, layer: Option<u32>, s: Sampler) -> 
     for y in s.y as i64 - half..=s.y as i64 + half {
         for x in s.x as i64 - half..=s.x as i64 + half {
             let (lx, ly) = (x - offset.0, y - offset.1);
-            if x < 0 || y < 0 || x >= session.doc.w as i64 || y >= session.doc.h as i64 || lx < 0 || ly < 0 || lx >= rgba.w as i64 || ly >= rgba.h as i64 {
+            if x < 0
+                || y < 0
+                || x >= session.doc.w as i64
+                || y >= session.doc.h as i64
+                || lx < 0
+                || ly < 0
+                || lx >= rgba.w as i64
+                || ly >= rgba.h as i64
+            {
                 continue;
             }
             count += 1.0;

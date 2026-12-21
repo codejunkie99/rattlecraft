@@ -71,12 +71,7 @@ pub fn rows_of<'a, const N: usize>(planes: &'a mut [Plane; N]) -> Vec<[&'a mut [
 /// Resamples planes to a new image with the size `w` x `h`. `coords(y, xs, ys)` writes the
 /// source positions of one output row. The second result is the part of each pixel that the
 /// source covers.
-pub fn warp<const N: usize>(
-    src: &[&Plane; N],
-    w: usize,
-    h: usize,
-    coords: impl Fn(usize, &mut [f32], &mut [f32]) + Sync,
-) -> ([Plane; N], Plane) {
+pub fn warp<const N: usize>(src: &[&Plane; N], w: usize, h: usize, coords: impl Fn(usize, &mut [f32], &mut [f32]) + Sync) -> ([Plane; N], Plane) {
     let mut out: [Plane; N] = std::array::from_fn(|_| Plane::new(w, h, 0.0));
     let mut cover = Plane::new(w, h, 0.0);
     let (sw, sh) = (src[0].w, src[0].h);

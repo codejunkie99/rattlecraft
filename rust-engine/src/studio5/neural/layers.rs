@@ -10,7 +10,9 @@ use super::tensor::{Shape, Tensor};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Activation {
     Relu,
-    LeakyRelu { slope: f32 },
+    LeakyRelu {
+        slope: f32,
+    },
     /// The exact form with the error function.
     Gelu,
     /// The approximation with the hyperbolic tangent.
@@ -19,9 +21,15 @@ pub enum Activation {
     /// Also known as Swish.
     Silu,
     Tanh,
-    Clip { min: f32, max: f32 },
+    Clip {
+        min: f32,
+        max: f32,
+    },
     /// `value * factor + offset`.
-    Scale { factor: f32, offset: f32 },
+    Scale {
+        factor: f32,
+        offset: f32,
+    },
 }
 
 /// The error function. The absolute error is less than 1.3e-7 (Chebyshev fit from "Numerical
@@ -62,9 +70,7 @@ pub fn activate(t: Tensor, a: Activation) -> Tensor {
         Activation::Relu => map(t, 1, |v| v.max(0.0)),
         Activation::LeakyRelu { slope } => map(t, 1, |v| if v > 0.0 { v } else { v * slope }),
         Activation::Gelu => map(t, 40, |v| (v as f64 * 0.5 * (1.0 + erf(v as f64 * std::f64::consts::FRAC_1_SQRT_2))) as f32),
-        Activation::GeluTanh => {
-            map(t, 40, |v| 0.5 * v * (1.0 + (FRAC_2_PI.sqrt() * (v + 0.044_715 * v * v * v)).tanh()))
-        }
+        Activation::GeluTanh => map(t, 40, |v| 0.5 * v * (1.0 + (FRAC_2_PI.sqrt() * (v + 0.044_715 * v * v * v)).tanh())),
         Activation::Sigmoid => map(t, 20, sigmoid),
         Activation::Silu => map(t, 20, |v| v * sigmoid(v)),
         Activation::Tanh => map(t, 20, f32::tanh),
@@ -152,7 +158,11 @@ pub fn binary(a: &Tensor, b: &Tensor, op: Binary) -> Result<Tensor, String> {
             let (nb, cb, yb) = place(sb, n, c, y);
             let ra = a.row(na, ca, ya);
             let rb = b.row(nb, cb, yb);
-            if ra.len() == 1 { row.fill(ra[0]) } else { row.copy_from_slice(ra) }
+            if ra.len() == 1 {
+                row.fill(ra[0])
+            } else {
+                row.copy_from_slice(ra)
+            }
             combine(row, rb, op);
         }
     });
@@ -374,7 +384,9 @@ pub fn group_norm(t: Tensor, groups: usize, eps: f32, weight: Option<&[f32]>, bi
 pub enum PoolKind {
     Max,
     /// `count_padding` divides by the complete window size also at the edges.
-    Average { count_padding: bool },
+    Average {
+        count_padding: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -399,9 +411,10 @@ impl PoolSpec {
         }
         let p = padded_shape(input, self.padding, PadMode::Zeros)?;
         let size = |total: usize, axis: usize| {
-            total.checked_sub(self.kernel[axis]).map(|r| r / self.stride[axis] + 1).ok_or_else(|| {
-                format!("The window {:?} is larger than the padded input {p}", self.kernel)
-            })
+            total
+                .checked_sub(self.kernel[axis])
+                .map(|r| r / self.stride[axis] + 1)
+                .ok_or_else(|| format!("The window {:?} is larger than the padded input {p}", self.kernel))
         };
         Ok(Shape { h: size(p.h, 0)?, w: size(p.w, 1)?, ..input })
     }
@@ -502,7 +515,9 @@ pub enum ResizeMode {
     Nearest,
     Bilinear,
     /// Cubic convolution. `a` is -0.5 in most image programs and -0.75 in PyTorch.
-    Bicubic { a: f32 },
+    Bicubic {
+        a: f32,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -516,7 +531,8 @@ type Tap = (i64, [f32; 4]);
 
 impl ResizeSpec {
     pub fn output_shape(&self, input: Shape) -> Result<Shape, String> {
-        let size = |r: Ratio, n: usize| r.apply(n).filter(|&v| v > 0).ok_or_else(|| format!("The tensor {input} cannot have the scale {}", r.as_f64()));
+        let size =
+            |r: Ratio, n: usize| r.apply(n).filter(|&v| v > 0).ok_or_else(|| format!("The tensor {input} cannot have the scale {}", r.as_f64()));
         let shape = Shape { h: size(self.scale[0], input.h)?, w: size(self.scale[1], input.w)?, ..input };
         shape.count()?;
         Ok(shape)
@@ -672,15 +688,7 @@ pub fn window_attention(t: &Tensor, spec: &AttentionSpec, w: &AttentionWeights) 
     Ok(out)
 }
 
-fn attend(
-    t: &Tensor,
-    spec: &AttentionSpec,
-    w: &AttentionWeights,
-    n: usize,
-    (y0, y1): (usize, usize),
-    (x0, x1): (usize, usize),
-    out: &mut [f32],
-) {
+fn attend(t: &Tensor, spec: &AttentionSpec, w: &AttentionWeights, n: usize, (y0, y1): (usize, usize), (x0, x1): (usize, usize), out: &mut [f32]) {
     let s = t.shape();
     let (channels, heads, dim) = (s.c, spec.heads, s.c / spec.heads);
     let (rows, columns) = (y1 - y0, x1 - x0);
@@ -929,13 +937,8 @@ mod tests {
             let x = r.tensor(Shape::new(1, c, h, w));
             let (qkv, qkv_bias, proj, proj_bias) = (r.list(3 * c * c), r.list(3 * c), r.list(c * c), r.list(c));
             let table = r.list((2 * window - 1) * (2 * window - 1) * heads);
-            let weights = AttentionWeights {
-                qkv: &qkv,
-                qkv_bias: Some(&qkv_bias),
-                proj: &proj,
-                proj_bias: Some(&proj_bias),
-                relative_position: Some(&table),
-            };
+            let weights =
+                AttentionWeights { qkv: &qkv, qkv_bias: Some(&qkv_bias), proj: &proj, proj_bias: Some(&proj_bias), relative_position: Some(&table) };
             let y = window_attention(&x, &spec, &weights).unwrap();
             assert_close(&y, &reference::attention(&x, &spec, &weights), 1e-5, &format!("{spec:?}"));
         }

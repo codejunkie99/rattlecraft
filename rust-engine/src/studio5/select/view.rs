@@ -41,8 +41,7 @@ pub fn render(view: View, img: &Surface, m: &Mask8, color: Rgba8) -> Surface {
             match view {
                 View::MarchingAnts => {
                     let on = |i: usize| m.data[i] >= 128;
-                    let edge = on(i)
-                        && (x == 0 || y == 0 || x + 1 == w || y + 1 == h || !on(i - 1) || !on(i + 1) || !on(i - w) || !on(i + w));
+                    let edge = on(i) && (x == 0 || y == 0 || x + 1 == w || y + 1 == h || !on(i - 1) || !on(i + 1) || !on(i - w) || !on(i + w));
                     if edge {
                         c.copy_from_slice(&if (x + y) / 4 % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] });
                     }

@@ -392,25 +392,21 @@ impl CameraRaw {
         }));
         out = out
             .child(
-                row()
-                    .w(INNER)
-                    .h(28.0)
-                    .items_center()
-                    .justify_between()
-                    .child(ui.label2("White balance"))
-                    .child(
-                        row()
-                            .gap(4.0)
-                            .child(ui.icon_btn("raw-pick", &icons::EYEDROPPER, "Select a neutral gray in the picture", Look::on(self.picking)).on_press(|st: &mut AppState| {
+                row().w(INNER).h(28.0).items_center().justify_between().child(ui.label2("White balance")).child(
+                    row()
+                        .gap(4.0)
+                        .child(ui.icon_btn("raw-pick", &icons::EYEDROPPER, "Select a neutral gray in the picture", Look::on(self.picking)).on_press(
+                            |st: &mut AppState| {
                                 with(st, |d, _| d.picking ^= true);
-                            }))
-                            .child(ui.btn("raw-white-auto", "Auto", Button::Secondary).on_press(|st: &mut AppState| {
-                                with(st, |d, st| {
-                                    let found = auto::white_balance_sliders(&d.small_frame());
-                                    d.set_white(st, found);
-                                });
-                            })),
-                    ),
+                            },
+                        ))
+                        .child(ui.btn("raw-white-auto", "Auto", Button::Secondary).on_press(|st: &mut AppState| {
+                            with(st, |d, st| {
+                                let found = auto::white_balance_sliders(&d.small_frame());
+                                d.set_white(st, found);
+                            });
+                        })),
+                ),
             )
             .child(self.slide_on(ui, "temperature", "Temperature", Some(&s.temperature)))
             .child(self.slide_on(ui, "tint", "Tint", Some(&s.tint)));
@@ -449,7 +445,13 @@ impl CameraRaw {
         let mut shape = Shape::new();
         for i in 1..4 {
             let k = i as f32 / 4.0;
-            shape = shape.line([k * INNER, 0.0], [k * INNER, CURVE_H], 1.0, LineCap::Butt, t.line).line([0.0, k * CURVE_H], [INNER, k * CURVE_H], 1.0, LineCap::Butt, t.line);
+            shape = shape.line([k * INNER, 0.0], [k * INNER, CURVE_H], 1.0, LineCap::Butt, t.line).line(
+                [0.0, k * CURVE_H],
+                [INNER, k * CURVE_H],
+                1.0,
+                LineCap::Butt,
+                t.line,
+            );
         }
         {
             let h = ui.s.histogram();
@@ -507,23 +509,33 @@ impl CameraRaw {
                 })
             };
             let inner = self.point.is_some_and(|i| i > 0 && i + 1 < points.len());
-            out = out.child(row().w(INNER).h(size::BUTTON_H).gap(8.0).items_center().child(field("raw-in", "Input", 0)).child(field("raw-out", "Output", 1)).child(ui.spacer()).child({
-                let b = ui.icon_btn("raw-point-delete", &icons::TRASH, "Remove the point", Look::enabled(inner));
-                if inner {
-                    b.on_press(|st: &mut AppState| {
-                        with(st, |d, st| {
-                            let mut points = d.points();
-                            if let Some(i) = d.point.take().filter(|i| *i > 0 && i + 1 < points.len()) {
-                                points.remove(i);
-                                d.set_points(&points);
-                                d.refresh(st, Edit::End);
-                            }
-                        });
-                    })
-                } else {
-                    b
-                }
-            }));
+            out = out.child(
+                row()
+                    .w(INNER)
+                    .h(size::BUTTON_H)
+                    .gap(8.0)
+                    .items_center()
+                    .child(field("raw-in", "Input", 0))
+                    .child(field("raw-out", "Output", 1))
+                    .child(ui.spacer())
+                    .child({
+                        let b = ui.icon_btn("raw-point-delete", &icons::TRASH, "Remove the point", Look::enabled(inner));
+                        if inner {
+                            b.on_press(|st: &mut AppState| {
+                                with(st, |d, st| {
+                                    let mut points = d.points();
+                                    if let Some(i) = d.point.take().filter(|i| *i > 0 && i + 1 < points.len()) {
+                                        points.remove(i);
+                                        d.set_points(&points);
+                                        d.refresh(st, Edit::End);
+                                    }
+                                });
+                            })
+                        } else {
+                            b
+                        }
+                    }),
+            );
         }
         if self.channel == 0 {
             out = out
@@ -544,7 +556,8 @@ impl CameraRaw {
         if self.text("profile") == "monochrome" {
             return (0..8).fold(ws::group_body(), |out, i| out.child(self.slide_on(ui, NAMES[3][i], COLORS[i], Some(&s.mix[2][i]))));
         }
-        let head = ws::group_body().child(ui.segmented("raw-mix", &["Hue", "Saturation", "Luminance"], self.mix, INNER, |st, i| with(st, |d, _| d.mix = i)));
+        let head =
+            ws::group_body().child(ui.segmented("raw-mix", &["Hue", "Saturation", "Luminance"], self.mix, INNER, |st, i| with(st, |d, _| d.mix = i)));
         (0..8).fold(head, |out, i| out.child(self.slide_on(ui, NAMES[self.mix][i], COLORS[i], Some(&s.mix[self.mix][i]))))
     }
 
@@ -580,7 +593,12 @@ impl CameraRaw {
                     .size(WHEEL, WHEEL)
                     .hit()
                     .on_drag(set)
-                    .child(el().size(WHEEL, WHEEL).radius(r).clip_rounded(r).child(el().w_full().h_full().pixels_fit(&self.strips().wheel, SurfaceFit::Fill)))
+                    .child(
+                        el().size(WHEEL, WHEEL)
+                            .radius(r)
+                            .clip_rounded(r)
+                            .child(el().w_full().h_full().pixels_fit(&self.strips().wheel, SurfaceFit::Fill)),
+                    )
                     .child(el().absolute(at[0] - 5.0, at[1] - 5.0).size(10.0, 10.0).radius(5.0).fill(t.knob).border(1.0, rgba(0, 0, 0, 0.5))),
             )
             .child(ui.hint(if sat == 0.0 { "Neutral".to_string() } else { format!("{hue:.0}° · {sat:.0}") }))
@@ -600,10 +618,11 @@ impl CameraRaw {
     fn detail(&self, ui: &Ui) -> El {
         let mut out = ws::group_body().child(self.slide(ui, "sharpenAmount", "Sharpening"));
         if self.value("sharpenAmount") != 0.0 {
-            out = out
-                .child(self.slide(ui, "sharpenRadius", "Radius"))
-                .child(self.slide(ui, "sharpenDetail", "Detail"))
-                .child(self.slide(ui, "sharpenMasking", "Masking"));
+            out = out.child(self.slide(ui, "sharpenRadius", "Radius")).child(self.slide(ui, "sharpenDetail", "Detail")).child(self.slide(
+                ui,
+                "sharpenMasking",
+                "Masking",
+            ));
         }
         out = out.child(self.slide(ui, "noiseLuminance", "Noise reduction"));
         if self.value("noiseLuminance") != 0.0 {
@@ -657,8 +676,11 @@ impl CameraRaw {
                 });
                 Pixels::from_rgba(N, 1, data.collect())
             };
-            let mix3 = |a: [u8; 3], b: [u8; 3], k: f32| -> [u8; 3] { std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8) };
-            let through = |a: [u8; 3], b: [u8; 3], c: [u8; 3], k: f32| -> [u8; 3] { if k < 0.5 { mix3(a, b, k * 2.0) } else { mix3(b, c, k * 2.0 - 1.0) } };
+            let mix3 = |a: [u8; 3], b: [u8; 3], k: f32| -> [u8; 3] {
+                std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8)
+            };
+            let through =
+                |a: [u8; 3], b: [u8; 3], c: [u8; 3], k: f32| -> [u8; 3] { if k < 0.5 { mix3(a, b, k * 2.0) } else { mix3(b, c, k * 2.0 - 1.0) } };
             let hsv = |h: f32, s: f32, v: f32| {
                 let c = hsv_to_rgba(h.rem_euclid(360.0), s, v);
                 [c.r, c.g, c.b]
@@ -713,12 +735,16 @@ impl Dialog for CameraRaw {
             let changed = !self.changed(i).is_empty();
             let mut tools = row().gap(4.0).items_center();
             if changed {
-                tools = tools.child(ws::reset_btn(ui, &format!("raw-reset-{i}"), &format!("Reset {}", name.to_lowercase()), move |st| with(st, |d, st| d.reset_section(st, i))));
+                tools = tools.child(ws::reset_btn(ui, &format!("raw-reset-{i}"), &format!("Reset {}", name.to_lowercase()), move |st| {
+                    with(st, |d, st| d.reset_section(st, i))
+                }));
             }
             if i == LIGHT && self.open[i] {
                 tools = tools.child(ui.btn("raw-auto", "Auto", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.auto_light(st))));
             }
-            body = body.child(ui.hr()).child(ws::group_head(ui, &format!("raw-section-{i}"), name, self.open[i], Some(tools), move |st| with(st, |d, _| d.open[i] ^= true)));
+            body = body.child(ui.hr()).child(ws::group_head(ui, &format!("raw-section-{i}"), name, self.open[i], Some(tools), move |st| {
+                with(st, |d, _| d.open[i] ^= true)
+            }));
             if self.open[i] {
                 let content = match i {
                     LIGHT => self.light(ui),
@@ -748,9 +774,17 @@ impl Dialog for CameraRaw {
         let edited = !self.params().is_neutral();
         let reset = ui.icon_btn("raw-reset", &icons::RESET, "Reset all values", Look::enabled(edited));
         let reset = if edited { reset.on_press(|st: &mut AppState| with(st, |d, st| d.set_preset(st, presets::PRESETS[0].name))) } else { reset };
-        Some(row().gap(2.0).items_center().child(ui.icon_btn("raw-compare", &icons::COMPARE, "Show before and after side by side", Look::on(comparing)).on_press(move |st: &mut AppState| {
-            st.view.compare = if comparing { None } else { Some(0.5) };
-        })).child(reset))
+        Some(
+            row()
+                .gap(2.0)
+                .items_center()
+                .child(ui.icon_btn("raw-compare", &icons::COMPARE, "Show before and after side by side", Look::on(comparing)).on_press(
+                    move |st: &mut AppState| {
+                        st.view.compare = if comparing { None } else { Some(0.5) };
+                    },
+                ))
+                .child(reset),
+        )
     }
 
     fn confirm(&mut self, st: &mut AppState) -> bool {
@@ -764,7 +798,9 @@ impl Dialog for CameraRaw {
             st.preview_commit("filter.cameraRaw", &p.to_compact_json()).map(|_| ())
         } else {
             st.preview_cancel();
-            studio5::edit::edit_active(st.session_mut(), "Camera Raw Filter", |s: &Surface| Ok(develop::develop_surface(s, &p, &RenderOptions::default()).0))
+            studio5::edit::edit_active(st.session_mut(), "Camera Raw Filter", |s: &Surface| {
+                Ok(develop::develop_surface(s, &p, &RenderOptions::default()).0)
+            })
         };
         match done {
             Ok(()) => {
@@ -829,7 +865,9 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
                 d.open = std::array::from_fn(|i| i == CURVE || i == GRADING);
                 d.set_points(&[[0.0, 14.0], [70.0, 54.0], [180.0, 206.0], [255.0, 250.0]]);
                 d.point = Some(2);
-                for (k, v) in [("gradeShadowsHue", 215.0), ("gradeShadowsSaturation", 42.0), ("gradeHighlightsHue", 38.0), ("gradeHighlightsSaturation", 34.0)] {
+                for (k, v) in
+                    [("gradeShadowsHue", 215.0), ("gradeShadowsSaturation", 42.0), ("gradeHighlightsHue", 38.0), ("gradeHighlightsSaturation", 34.0)]
+                {
                     d.put(k, json!(v));
                 }
             });
@@ -915,7 +953,17 @@ mod tests {
     fn each_section_knows_its_values_and_can_reset_them() {
         let mut st = ws::picture();
         open(&mut st);
-        for (section, key) in [(LIGHT, "exposure"), (COLOR, "saturation"), (EFFECTS, "grainAmount"), (MIXER, "saturationRed"), (GRADING, "gradeBalance"), (DETAIL, "noiseColor"), (OPTICS, "lensDistortion"), (GEOMETRY, "transformX"), (CURVE, "curveLights")] {
+        for (section, key) in [
+            (LIGHT, "exposure"),
+            (COLOR, "saturation"),
+            (EFFECTS, "grainAmount"),
+            (MIXER, "saturationRed"),
+            (GRADING, "gradeBalance"),
+            (DETAIL, "noiseColor"),
+            (OPTICS, "lensDistortion"),
+            (GEOMETRY, "transformX"),
+            (CURVE, "curveLights"),
+        ] {
             with(&mut st, |d, st| {
                 d.put(key, json!(3.0));
                 assert!((0..9).filter(|s| !d.changed(*s).is_empty()).eq([section]), "{key}");

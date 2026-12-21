@@ -210,7 +210,19 @@ fn the_project_data_comes_back() {
     let motion = &mut s.v5.motion;
     let samples: Vec<f32> = (0..4000).map(|i| (i as f32 * 0.05).sin() * 0.7).collect();
     motion.sounds.insert(90, std::sync::Arc::new(Sound { name: "Tone".into(), rate: 8000, channels: 2, samples: samples.clone() }));
-    let clip = audio::AudioClip { id: 91, name: "Tone".into(), sound: 90, start: 5, offset: 0, duration: SECOND / 4, gain_db: -3.3, pan: 0.1, fade_in: 1, fade_out: 2, mute: false };
+    let clip = audio::AudioClip {
+        id: 91,
+        name: "Tone".into(),
+        sound: 90,
+        start: 5,
+        offset: 0,
+        duration: SECOND / 4,
+        gain_db: -3.3,
+        pan: 0.1,
+        fade_in: 1,
+        fade_out: 2,
+        mute: false,
+    };
     motion.audio.push(clip);
     let chunks = motion.save_chunks();
     let mut back = State::default();

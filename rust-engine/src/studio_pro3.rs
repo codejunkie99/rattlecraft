@@ -55,12 +55,7 @@ fn sample_bilinear(src: &Surface, ux: f32, uy: f32) -> Rgba8 {
         let bot = d as f32 * (1.0 - fx) + e as f32 * fx;
         (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8
     };
-    Rgba8::new(
-        b(p00.r, p10.r, p01.r, p11.r),
-        b(p00.g, p10.g, p01.g, p11.g),
-        b(p00.b, p10.b, p01.b, p11.b),
-        b(p00.a, p10.a, p01.a, p11.a),
-    )
+    Rgba8::new(b(p00.r, p10.r, p01.r, p11.r), b(p00.g, p10.g, p01.g, p11.g), b(p00.b, p10.b, p01.b, p11.b), b(p00.a, p10.a, p01.a, p11.a))
 }
 
 #[inline]
@@ -104,11 +99,11 @@ impl SelectMaskView {
 
 #[derive(Clone, Copy, Debug)]
 pub struct SelectMaskParams {
-    pub smooth: u8,         // 0..=30
-    pub feather: u8,        // 0..=40
-    pub contrast: u8,       // 0..=100
-    pub shift_edge: i8,     // -20..=20
-    pub decontaminate: u8,  // 0..=100
+    pub smooth: u8,        // 0..=30
+    pub feather: u8,       // 0..=40
+    pub contrast: u8,      // 0..=100
+    pub shift_edge: i8,    // -20..=20
+    pub decontaminate: u8, // 0..=100
     pub view: SelectMaskView,
 }
 
@@ -194,11 +189,7 @@ fn blur_mask(mask: &Mask8, radius: u32) -> Mask8 {
 }
 
 pub fn refine_selection_mask(mask: &Mask8, p: SelectMaskParams) -> Mask8 {
-    let mut m = if p.shift_edge != 0 {
-        morph_mask(mask, p.shift_edge as i32)
-    } else {
-        mask.clone_mask()
-    };
+    let mut m = if p.shift_edge != 0 { morph_mask(mask, p.shift_edge as i32) } else { mask.clone_mask() };
     if p.smooth > 0 {
         m = blur_mask(&m, (p.smooth / 3).max(1) as u32);
     }
@@ -280,10 +271,18 @@ pub fn quick_select_stroke(src: &Surface, mask: &mut Mask8, cx: i32, cy: i32, ra
             continue;
         }
         mask.set(x as u32, y as u32, if add { 255 } else { 0 });
-        if x > 0 { stack.push((x - 1, y)); }
-        if x + 1 < w { stack.push((x + 1, y)); }
-        if y > 0 { stack.push((x, y - 1)); }
-        if y + 1 < h { stack.push((x, y + 1)); }
+        if x > 0 {
+            stack.push((x - 1, y));
+        }
+        if x + 1 < w {
+            stack.push((x + 1, y));
+        }
+        if y > 0 {
+            stack.push((x, y - 1));
+        }
+        if y + 1 < h {
+            stack.push((x, y + 1));
+        }
     }
 }
 
@@ -300,7 +299,10 @@ pub fn selection_grow(src: &Surface, mask: &Mask8, tol: u8) -> Mask8 {
         for x in 0..src.w {
             if mask.get(x, y) >= 128 {
                 let p = src.get_pixel(x, y);
-                sr += p.r as u64; sg += p.g as u64; sb += p.b as u64; cnt += 1;
+                sr += p.r as u64;
+                sg += p.g as u64;
+                sb += p.b as u64;
+                cnt += 1;
             }
         }
     }
@@ -341,16 +343,24 @@ pub fn selection_grow(src: &Surface, mask: &Mask8, tol: u8) -> Mask8 {
 }
 
 pub fn selection_similar(src: &Surface, mask: &Mask8, tol: u8) -> Mask8 {
-    let mut sr = 0u64; let mut sg = 0u64; let mut sb = 0u64; let mut cnt = 0u64;
+    let mut sr = 0u64;
+    let mut sg = 0u64;
+    let mut sb = 0u64;
+    let mut cnt = 0u64;
     for y in 0..src.h {
         for x in 0..src.w {
             if mask.get(x, y) >= 128 {
                 let p = src.get_pixel(x, y);
-                sr += p.r as u64; sg += p.g as u64; sb += p.b as u64; cnt += 1;
+                sr += p.r as u64;
+                sg += p.g as u64;
+                sb += p.b as u64;
+                cnt += 1;
             }
         }
     }
-    if cnt == 0 { return mask.clone_mask(); }
+    if cnt == 0 {
+        return mask.clone_mask();
+    }
     let avg = Rgba8::new((sr / cnt) as u8, (sg / cnt) as u8, (sb / cnt) as u8, 255);
     let max_cd = tol.max(8) as f32 * 1.4;
     let mut out = Mask8::new(src.w, src.h, 0);
@@ -508,7 +518,17 @@ pub fn blend_if_factor(luma: u8, lo: u8, hi: u8) -> u8 {
     }
 }
 
-fn apply_extended_style_to_pixel(src_px: Rgba8, bd_px: Rgba8, st: &ExtendedLayerStyle, x: u32, y: u32, w: u32, h: u32, edge_factor: u8, bevel_n: i32) -> (Rgba8, u8) {
+fn apply_extended_style_to_pixel(
+    src_px: Rgba8,
+    bd_px: Rgba8,
+    st: &ExtendedLayerStyle,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    edge_factor: u8,
+    bevel_n: i32,
+) -> (Rgba8, u8) {
     let mut p = src_px;
     if st.gradient_overlay_on {
         let t = ((y as u64 * 255) / h.max(1) as u64).min(255) as u8;
@@ -527,7 +547,12 @@ fn apply_extended_style_to_pixel(src_px: Rgba8, bd_px: Rgba8, st: &ExtendedLayer
     }
     if st.inner_shadow_on && edge_factor > 0 {
         let a = ((edge_factor as u32 * st.inner_shadow_opacity as u32) / 255) as u8;
-        p = Rgba8::new(lerp_u8(p.r, st.inner_shadow_color.r, a), lerp_u8(p.g, st.inner_shadow_color.g, a), lerp_u8(p.b, st.inner_shadow_color.b, a), p.a);
+        p = Rgba8::new(
+            lerp_u8(p.r, st.inner_shadow_color.r, a),
+            lerp_u8(p.g, st.inner_shadow_color.g, a),
+            lerp_u8(p.b, st.inner_shadow_color.b, a),
+            p.a,
+        );
     }
     if st.inner_glow_on && edge_factor > 0 {
         let a = ((edge_factor as u32 * st.inner_glow_opacity as u32) / 255) as u8;
@@ -619,10 +644,9 @@ pub fn render_text_on_path(dst: &mut Surface, text: &str, path: &VectorPath, col
     let chars: Vec<char> = text.chars().collect();
     let step = (size_px * 0.65).max(8.0);
     let mut cursor = ((total - chars.len() as f32 * step) * 0.5).max(8.0);
-    let Ok(font) = fontdue::Font::from_bytes(
-        crate::text_engine::TypeFont::InterSemiBold.font_bytes(),
-        fontdue::FontSettings::default(),
-    ) else { return; };
+    let Ok(font) = fontdue::Font::from_bytes(crate::text_engine::TypeFont::InterSemiBold.font_bytes(), fontdue::FontSettings::default()) else {
+        return;
+    };
     for ch in chars {
         let mut seg = 0usize;
         while seg + 2 < arc.len() && arc[seg + 1] < cursor {
@@ -639,7 +663,9 @@ pub fn render_text_on_path(dst: &mut Surface, text: &str, path: &VectorPath, col
         for gy in 0..metrics.height {
             for gx in 0..metrics.width {
                 let a = bitmap[gy * metrics.width + gx];
-                if a < 8 { continue; }
+                if a < 8 {
+                    continue;
+                }
                 let lx = gx as f32 - metrics.width as f32 * 0.5;
                 let ly = gy as f32 - metrics.height as f32;
                 let wx = (px + lx * ca - ly * sa).round() as i32;
@@ -684,7 +710,11 @@ pub fn combine_paths_mask(w: u32, h: u32, a: &VectorPath, b: &VectorPath, op: Pa
             PathBoolOp::Subtract => va.saturating_sub(vb),
             PathBoolOp::Intersect => va.min(vb),
             PathBoolOp::Exclude => {
-                if (va >= 128) ^ (vb >= 128) { 255 } else { 0 }
+                if (va >= 128) ^ (vb >= 128) {
+                    255
+                } else {
+                    0
+                }
             }
         };
     }
@@ -696,28 +726,29 @@ pub fn export_svg_paths(w: u32, h: u32, paths: &[VectorPath]) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
     );
     for p in paths {
-        if p.nodes.is_empty() { continue; }
+        if p.nodes.is_empty() {
+            continue;
+        }
         let mut d = format!("M {:.1} {:.1}", p.nodes[0].x, p.nodes[0].y);
         for i in 1..p.nodes.len() {
             let a = p.nodes[i - 1];
             let b = p.nodes[i];
-            d.push_str(&format!(
-                " C {:.1} {:.1}, {:.1} {:.1}, {:.1} {:.1}",
-                a.x + a.out_dx, a.y + a.out_dy, b.x + b.in_dx, b.y + b.in_dy, b.x, b.y
-            ));
+            d.push_str(&format!(" C {:.1} {:.1}, {:.1} {:.1}, {:.1} {:.1}", a.x + a.out_dx, a.y + a.out_dy, b.x + b.in_dx, b.y + b.in_dy, b.x, b.y));
         }
         if p.closed && p.nodes.len() > 1 {
             let a = p.nodes[p.nodes.len() - 1];
             let b = p.nodes[0];
             d.push_str(&format!(
                 " C {:.1} {:.1}, {:.1} {:.1}, {:.1} {:.1} Z",
-                a.x + a.out_dx, a.y + a.out_dy, b.x + b.in_dx, b.y + b.in_dy, b.x, b.y
+                a.x + a.out_dx,
+                a.y + a.out_dy,
+                b.x + b.in_dx,
+                b.y + b.in_dy,
+                b.x,
+                b.y
             ));
         }
-        s.push_str(&format!(
-            "  <path id=\"{}\" d=\"{d}\" fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2\"/>\n",
-            p.name.replace('"', "")
-        ));
+        s.push_str(&format!("  <path id=\"{}\" d=\"{d}\" fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2\"/>\n", p.name.replace('"', "")));
     }
     s.push_str("</svg>\n");
     s
@@ -774,8 +805,12 @@ impl WarpCage {
                 let (mut x, mut y) = (u, v);
                 match kind {
                     WarpPreset::Reset => {}
-                    WarpPreset::Arc => { y -= mid_u * 0.14; }
-                    WarpPreset::Flag => { y += (u * std::f32::consts::TAU).sin() * 0.08; }
+                    WarpPreset::Arc => {
+                        y -= mid_u * 0.14;
+                    }
+                    WarpPreset::Flag => {
+                        y += (u * std::f32::consts::TAU).sin() * 0.08;
+                    }
                     WarpPreset::Fish => {
                         let d = (u - 0.5).hypot(v - 0.5);
                         let k = 1.0 + (0.5 - d).max(0.0) * 0.65;
@@ -787,7 +822,9 @@ impl WarpCage {
                         x = 0.5 + (u - 0.5) * k;
                         y = 0.5 + (v - 0.5) * k;
                     }
-                    WarpPreset::Rise => { y += (0.5 - u) * 0.18; }
+                    WarpPreset::Rise => {
+                        y += (0.5 - u) * 0.18;
+                    }
                 }
                 pts[r][c] = (x.clamp(-0.2, 1.2), y.clamp(-0.2, 1.2));
             }
@@ -796,18 +833,8 @@ impl WarpCage {
     }
 
     pub fn eval_forward(&self, u: f32, v: f32) -> (f32, f32) {
-        let bu = [
-            (1.0 - u).powi(3),
-            3.0 * u * (1.0 - u).powi(2),
-            3.0 * u * u * (1.0 - u),
-            u.powi(3),
-        ];
-        let bv = [
-            (1.0 - v).powi(3),
-            3.0 * v * (1.0 - v).powi(2),
-            3.0 * v * v * (1.0 - v),
-            v.powi(3),
-        ];
+        let bu = [(1.0 - u).powi(3), 3.0 * u * (1.0 - u).powi(2), 3.0 * u * u * (1.0 - u), u.powi(3)];
+        let bv = [(1.0 - v).powi(3), 3.0 * v * (1.0 - v).powi(2), 3.0 * v * v * (1.0 - v), v.powi(3)];
         let mut ox = 0.0f32;
         let mut oy = 0.0f32;
         for r in 0..4 {
@@ -882,7 +909,16 @@ pub fn apply_blur_gallery(src: &Surface, mode: BlurGalleryMode, amount: i32, foc
                     let t = (d1.min(d2) / (focus_r_pct.max(10) as f32 / 100.0)).clamp(0.0, 1.0);
                     let a = src.get_pixel(x, y);
                     let b = soft.get_pixel(x, y);
-                    out.set_pixel(x, y, Rgba8::new(lerp_u8(a.r, b.r, (t * 255.0) as u8), lerp_u8(a.g, b.g, (t * 255.0) as u8), lerp_u8(a.b, b.b, (t * 255.0) as u8), a.a));
+                    out.set_pixel(
+                        x,
+                        y,
+                        Rgba8::new(
+                            lerp_u8(a.r, b.r, (t * 255.0) as u8),
+                            lerp_u8(a.g, b.g, (t * 255.0) as u8),
+                            lerp_u8(a.b, b.b, (t * 255.0) as u8),
+                            a.a,
+                        ),
+                    );
                 }
             }
             out
@@ -899,7 +935,16 @@ pub fn apply_blur_gallery(src: &Surface, mode: BlurGalleryMode, amount: i32, foc
                     let t = ((dx * dx + dy * dy).sqrt() - 0.75).clamp(0.0, 1.0);
                     let a = src.get_pixel(x, y);
                     let b = soft.get_pixel(x, y);
-                    out.set_pixel(x, y, Rgba8::new(lerp_u8(a.r, b.r, (t * 255.0) as u8), lerp_u8(a.g, b.g, (t * 255.0) as u8), lerp_u8(a.b, b.b, (t * 255.0) as u8), a.a));
+                    out.set_pixel(
+                        x,
+                        y,
+                        Rgba8::new(
+                            lerp_u8(a.r, b.r, (t * 255.0) as u8),
+                            lerp_u8(a.g, b.g, (t * 255.0) as u8),
+                            lerp_u8(a.b, b.b, (t * 255.0) as u8),
+                            a.a,
+                        ),
+                    );
                 }
             }
             out
@@ -919,7 +964,10 @@ pub fn apply_blur_gallery(src: &Surface, mode: BlurGalleryMode, amount: i32, foc
                         let ang = ((i as f32 / (taps - 1) as f32) - 0.5) * max_ang;
                         let (sn, cs) = ang.sin_cos();
                         let p = sample_bilinear(src, cx + dx * cs - dy * sn, cy + dx * sn + dy * cs);
-                        sr += p.r as u32; sg += p.g as u32; sb += p.b as u32; sa += p.a as u32;
+                        sr += p.r as u32;
+                        sg += p.g as u32;
+                        sb += p.b as u32;
+                        sa += p.a as u32;
                     }
                     out.set_pixel(x, y, Rgba8::new((sr / 9) as u8, (sg / 9) as u8, (sb / 9) as u8, (sa / 9) as u8));
                 }
@@ -937,7 +985,10 @@ pub fn apply_blur_gallery(src: &Surface, mode: BlurGalleryMode, amount: i32, foc
                     for i in 0..7 {
                         let f = ((i as f32 / 6.0) - 0.5) * len;
                         let p = sample_bilinear(src, x as f32 + cs * f, y as f32 + sn * f);
-                        sr += p.r as u32; sg += p.g as u32; sb += p.b as u32; sa += p.a as u32;
+                        sr += p.r as u32;
+                        sg += p.g as u32;
+                        sb += p.b as u32;
+                        sa += p.a as u32;
                     }
                     out.set_pixel(x, y, Rgba8::new((sr / 7) as u8, (sg / 7) as u8, (sb / 7) as u8, (sa / 7) as u8));
                 }
@@ -1017,8 +1068,12 @@ pub fn oil_paint_kuwahara(src: &Surface, radius: u32) -> Surface {
                         let px = (x + dx).clamp(0, w - 1) as u32;
                         let c = src.get_pixel(px, py);
                         let lum = 0.2126 * c.r as f32 + 0.7152 * c.g as f32 + 0.0722 * c.b as f32;
-                        sr += c.r as f32; sg += c.g as f32; sb += c.b as f32;
-                        sl += lum; sl2 += lum * lum; cnt += 1.0;
+                        sr += c.r as f32;
+                        sg += c.g as f32;
+                        sb += c.b as f32;
+                        sl += lum;
+                        sl2 += lum * lum;
+                        cnt += 1.0;
                     }
                 }
                 let mean_l = sl / cnt;
@@ -1057,7 +1112,10 @@ pub fn crystallize_voronoi(src: &Surface, cell_size: u32) -> Surface {
                 for dx in -1..=1 {
                     let (sx, sy) = seed_pt(gx + dx, gy + dy);
                     let d = (x - sx) * (x - sx) + (y - sy) * (y - sy);
-                    if d < bd { bd = d; bp = (sx, sy); }
+                    if d < bd {
+                        bd = d;
+                        bp = (sx, sy);
+                    }
                 }
             }
             out.set_pixel(x as u32, y as u32, src.get_pixel(bp.0 as u32, bp.1 as u32));
@@ -1153,7 +1211,9 @@ impl Lut3D {
         let mut data = Vec::new();
         for line in text.lines() {
             let l = line.trim();
-            if l.is_empty() || l.starts_with('#') { continue; }
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
             if let Some(rest) = l.strip_prefix("TITLE") {
                 title = rest.trim().trim_matches('"').into();
             } else if let Some(rest) = l.strip_prefix("LUT_3D_SIZE") {
@@ -1250,11 +1310,24 @@ pub fn replace_color_shift(src: &Surface, target: Rgba8, fuzz: u8, hue_shift_deg
                 let wt = 1.0 - (d / max_d);
                 // Fast Rodrigues hue rotation matrix in RGB space
                 let (r, g, b) = (p.r as f32, p.g as f32, p.b as f32);
-                let nr = (0.299 + 0.701 * cs + 0.168 * sn) * r + (0.587 - 0.587 * cs + 0.330 * sn) * g + (0.114 - 0.114 * cs - 0.497 * sn) * b + light_shift as f32;
-                let ng = (0.299 - 0.299 * cs - 0.328 * sn) * r + (0.587 + 0.413 * cs + 0.035 * sn) * g + (0.114 - 0.114 * cs + 0.292 * sn) * b + light_shift as f32;
-                let nb = (0.299 - 0.300 * cs + 1.250 * sn) * r + (0.587 - 0.588 * cs - 1.050 * sn) * g + (0.114 + 0.886 * cs - 0.203 * sn) * b + light_shift as f32;
+                let nr = (0.299 + 0.701 * cs + 0.168 * sn) * r
+                    + (0.587 - 0.587 * cs + 0.330 * sn) * g
+                    + (0.114 - 0.114 * cs - 0.497 * sn) * b
+                    + light_shift as f32;
+                let ng = (0.299 - 0.299 * cs - 0.328 * sn) * r
+                    + (0.587 + 0.413 * cs + 0.035 * sn) * g
+                    + (0.114 - 0.114 * cs + 0.292 * sn) * b
+                    + light_shift as f32;
+                let nb = (0.299 - 0.300 * cs + 1.250 * sn) * r
+                    + (0.587 - 0.588 * cs - 1.050 * sn) * g
+                    + (0.114 + 0.886 * cs - 0.203 * sn) * b
+                    + light_shift as f32;
                 let a = (wt * 255.0) as u8;
-                out.set_pixel(x, y, Rgba8::new(lerp_u8(p.r, clamp_u8(nr as i32), a), lerp_u8(p.g, clamp_u8(ng as i32), a), lerp_u8(p.b, clamp_u8(nb as i32), a), p.a));
+                out.set_pixel(
+                    x,
+                    y,
+                    Rgba8::new(lerp_u8(p.r, clamp_u8(nr as i32), a), lerp_u8(p.g, clamp_u8(ng as i32), a), lerp_u8(p.b, clamp_u8(nb as i32), a), p.a),
+                );
             }
         }
     }
@@ -1266,9 +1339,13 @@ pub fn match_color_transfer(src: &Surface, ref_surf: &Surface) -> Surface {
         let n = (s.w as f32 * s.h as f32).max(1.0);
         let mut m = [0.0f32; 3];
         for px in s.data.chunks_exact(4) {
-            m[0] += px[0] as f32; m[1] += px[1] as f32; m[2] += px[2] as f32;
+            m[0] += px[0] as f32;
+            m[1] += px[1] as f32;
+            m[2] += px[2] as f32;
         }
-        m[0] /= n; m[1] /= n; m[2] /= n;
+        m[0] /= n;
+        m[1] /= n;
+        m[2] /= n;
         let mut v = [0.0f32; 3];
         for px in s.data.chunks_exact(4) {
             v[0] += (px[0] as f32 - m[0]).powi(2);
@@ -1290,7 +1367,9 @@ pub fn match_color_transfer(src: &Surface, ref_surf: &Surface) -> Surface {
 
 /// Mertens-style multi-exposure HDR fusion across visible raster layers.
 pub fn hdr_exposure_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
-    if layers.is_empty() { return Surface::blank(w, h); }
+    if layers.is_empty() {
+        return Surface::blank(w, h);
+    }
     let mut out = Surface::new(w, h, Rgba8::black());
     for y in 0..h {
         for x in 0..w {
@@ -1300,7 +1379,10 @@ pub fn hdr_exposure_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
                 let lum = luma_u8(p) as f32 / 255.0;
                 // Gaussian well-exposedness weight favoring midtones
                 let wt = (-((lum - 0.5).powi(2)) / (2.0 * 0.22 * 0.22)).exp() + 0.01;
-                sr += p.r as f32 * wt; sg += p.g as f32 * wt; sb += p.b as f32 * wt; ws += wt;
+                sr += p.r as f32 * wt;
+                sg += p.g as f32 * wt;
+                sb += p.b as f32 * wt;
+                ws += wt;
             }
             out.set_pixel(x, y, Rgba8::new(clamp_u8((sr / ws) as i32), clamp_u8((sg / ws) as i32), clamp_u8((sb / ws) as i32), 255));
         }
@@ -1310,7 +1392,9 @@ pub fn hdr_exposure_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
 
 /// Focus stacking via maximum local gradient magnitude sharpness across layers.
 pub fn focus_stack_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
-    if layers.is_empty() { return Surface::blank(w, h); }
+    if layers.is_empty() {
+        return Surface::blank(w, h);
+    }
     let mut out = Surface::new(w, h, Rgba8::black());
     for y in 0..h {
         for x in 0..w {
@@ -1323,7 +1407,10 @@ pub fn focus_stack_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
                 let nx = l.get_pixel((cx + 1).min(l.w - 1), cy);
                 let ny = l.get_pixel(cx, (cy + 1).min(l.h - 1));
                 let score = (luma_u8(nx) as i32 - luma_u8(c) as i32).abs() + (luma_u8(ny) as i32 - luma_u8(c) as i32).abs();
-                if score > best_s { best_s = score; best_p = c; }
+                if score > best_s {
+                    best_s = score;
+                    best_p = c;
+                }
             }
             out.set_pixel(x, y, best_p);
         }
@@ -1333,7 +1420,9 @@ pub fn focus_stack_merge(layers: &[&Surface], w: u32, h: u32) -> Surface {
 
 /// Horizontal panorama stitch with smooth overlap cross-fade seam blending.
 pub fn panorama_stitch_horizontal(layers: &[&Surface], overlap_pct: u8) -> Surface {
-    if layers.is_empty() { return Surface::blank(64, 64); }
+    if layers.is_empty() {
+        return Surface::blank(64, 64);
+    }
     let h = layers[0].h.max(1);
     let w = layers[0].w.max(1);
     let ov = ((w as u64 * overlap_pct.clamp(5, 45) as u64) / 100) as u32;
@@ -1345,7 +1434,9 @@ pub fn panorama_stitch_horizontal(layers: &[&Surface], overlap_pct: u8) -> Surfa
         for y in 0..h.min(l.h) {
             for x in 0..w.min(l.w) {
                 let dx = ox + x;
-                if dx >= total_w { continue; }
+                if dx >= total_w {
+                    continue;
+                }
                 let p = l.get_pixel(x, y);
                 if i > 0 && x < ov && ov > 0 {
                     let t = ((x * 255) / ov) as u8;
@@ -1442,14 +1533,18 @@ fn read_zip(bytes: &[u8]) -> Result<HashMap<String, Vec<u8>>, String> {
     let mut pos = 0usize;
     while pos + 30 <= bytes.len() {
         let sig = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap());
-        if sig != 0x0403_4b50 { break; }
+        if sig != 0x0403_4b50 {
+            break;
+        }
         let method = u16::from_le_bytes(bytes[pos + 8..pos + 10].try_into().unwrap());
         let comp_len = u32::from_le_bytes(bytes[pos + 18..pos + 22].try_into().unwrap()) as usize;
         let name_len = u16::from_le_bytes(bytes[pos + 26..pos + 28].try_into().unwrap()) as usize;
         let extra_len = u16::from_le_bytes(bytes[pos + 28..pos + 30].try_into().unwrap()) as usize;
         let name_start = pos + 30;
         let data_start = name_start + name_len + extra_len;
-        if data_start + comp_len > bytes.len() { return Err("Truncated ZIP entry".into()); }
+        if data_start + comp_len > bytes.len() {
+            return Err("Truncated ZIP entry".into());
+        }
         let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]).into_owned();
         let slice = &bytes[data_start..data_start + comp_len];
         let raw = if method == 0 {
@@ -1479,10 +1574,7 @@ pub fn export_ora_bytes(doc: &Document) -> Vec<u8> {
 pub fn export_ora_session(session: &crate::session::StudioSession, doc: &Document) -> Vec<u8> {
     let mut owned: Vec<(String, Vec<u8>, bool)> = Vec::new();
     owned.push(("mimetype".into(), b"image/openraster".to_vec(), false));
-    let mut xml = format!(
-        "<?xml version='1.0' encoding='UTF-8'?>\n<image version=\"0.0.3\" w=\"{}\" h=\"{}\">\n  <stack>\n",
-        doc.w, doc.h
-    );
+    let mut xml = format!("<?xml version='1.0' encoding='UTF-8'?>\n<image version=\"0.0.3\" w=\"{}\" h=\"{}\">\n  <stack>\n", doc.w, doc.h);
     for (i, l) in doc.layers.iter().enumerate().rev() {
         let src = format!("data/layer_{i}.png");
         let vis = if l.flags.visible { "visible" } else { "hidden" };
@@ -1656,21 +1748,19 @@ pub fn symmetry_points(mode: SymmetryMode, x: f32, y: f32, w: u32, h: u32) -> Ve
         SymmetryMode::Radial6 | SymmetryMode::Radial8 => {
             let n = if mode == SymmetryMode::Radial6 { 6 } else { 8 };
             let (dx, dy) = (x - cx, y - cy);
-            (0..n).map(|i| {
-                let a = (i as f32 / n as f32) * std::f32::consts::TAU;
-                let (sn, cs) = a.sin_cos();
-                (cx + dx * cs - dy * sn, cy + dx * sn + dy * cs)
-            }).collect()
+            (0..n)
+                .map(|i| {
+                    let a = (i as f32 / n as f32) * std::f32::consts::TAU;
+                    let (sn, cs) = a.sin_cos();
+                    (cx + dx * cs - dy * sn, cy + dx * sn + dy * cs)
+                })
+                .collect()
         }
     }
 }
 
 /// Fast multi-core `rayon` compositor supporting Extended Layer Styles, Blend-If, and Vector Masks.
-pub fn composite_document_fast(
-    doc: &Document,
-    ext_styles: &HashMap<u32, ExtendedLayerStyle>,
-    vector_masks: &HashMap<u32, Mask8>,
-) -> Surface {
+pub fn composite_document_fast(doc: &Document, ext_styles: &HashMap<u32, ExtendedLayerStyle>, vector_masks: &HashMap<u32, Mask8>) -> Surface {
     let w = doc.w as usize;
     let h = doc.h as usize;
     let mut out = Surface::blank(doc.w, doc.h);
@@ -1691,15 +1781,24 @@ pub fn composite_document_fast(
                 out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
                     for x in 0..w {
                         let o = x * 4;
-                        if row[o + 3] == 0 { continue; }
+                        if row[o + 3] == 0 {
+                            continue;
+                        }
                         let mut m = if has_m { layer.mask.get(x as u32, y as u32) as u32 } else { 255 };
-                        if let Some(vm) = vmask { m = (m * vm.get(x as u32, y as u32) as u32) / 255; }
+                        if let Some(vm) = vmask {
+                            m = (m * vm.get(x as u32, y as u32) as u32) / 255;
+                        }
                         let op = (op_base * m + 127) / 255;
-                        if op == 0 { continue; }
+                        if op == 0 {
+                            continue;
+                        }
                         let bd = Rgba8::new(row[o], row[o + 1], row[o + 2], row[o + 3]);
                         let ap = eval_adjustment_pixel(bd, adj);
                         let res = blend_rgba8(blend, bd, ap, op as u8, x as u32, y as u32);
-                        row[o] = res.r; row[o + 1] = res.g; row[o + 2] = res.b; row[o + 3] = res.a;
+                        row[o] = res.r;
+                        row[o + 1] = res.g;
+                        row[o + 2] = res.b;
+                        row[o + 3] = res.a;
                     }
                 });
             }
@@ -1711,9 +1810,13 @@ pub fn composite_document_fast(
                 out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
                     for x in 0..w {
                         let mut m = if has_m { layer.mask.get(x as u32, y as u32) as u32 } else { 255 };
-                        if let Some(vm) = vmask { m = (m * vm.get(x as u32, y as u32) as u32) / 255; }
+                        if let Some(vm) = vmask {
+                            m = (m * vm.get(x as u32, y as u32) as u32) / 255;
+                        }
                         let op = (op_base * m + 127) / 255;
-                        if op == 0 { continue; }
+                        if op == 0 {
+                            continue;
+                        }
                         let fp = match fill {
                             FillSpec::Solid { color } => color,
                             FillSpec::LinearGradient { start, end, angle_deg } => {
@@ -1722,21 +1825,36 @@ pub fn composite_document_fast(
                                 let proj = ((x as i64 - w as i64 / 2) * ca + (y as i64 - h as i64 / 2) * sa) / 10000;
                                 let span = ((w as i64 + h as i64) / 2) + 1;
                                 let t = (((proj + span / 2) * 255) / span).clamp(0, 255) as u8;
-                                Rgba8::new(lerp_u8(start.r, end.r, t), lerp_u8(start.g, end.g, t), lerp_u8(start.b, end.b, t), lerp_u8(start.a, end.a, t))
+                                Rgba8::new(
+                                    lerp_u8(start.r, end.r, t),
+                                    lerp_u8(start.g, end.g, t),
+                                    lerp_u8(start.b, end.b, t),
+                                    lerp_u8(start.a, end.a, t),
+                                )
                             }
                             FillSpec::RadialGradient { inner, outer } => {
-                                let cx = w as i64 / 2; let cy = h as i64 / 2;
-                                let dx = x as i64 - cx; let dy = y as i64 - cy;
+                                let cx = w as i64 / 2;
+                                let cy = h as i64 / 2;
+                                let dx = x as i64 - cx;
+                                let dy = y as i64 - cy;
                                 let d = isqrt_u64((dx * dx + dy * dy) as u64) as i64;
                                 let mr = isqrt_u64((cx * cx + cy * cy + 1) as u64) as i64;
                                 let t = ((d * 255) / mr).clamp(0, 255) as u8;
-                                Rgba8::new(lerp_u8(inner.r, outer.r, t), lerp_u8(inner.g, outer.g, t), lerp_u8(inner.b, outer.b, t), lerp_u8(inner.a, outer.a, t))
+                                Rgba8::new(
+                                    lerp_u8(inner.r, outer.r, t),
+                                    lerp_u8(inner.g, outer.g, t),
+                                    lerp_u8(inner.b, outer.b, t),
+                                    lerp_u8(inner.a, outer.a, t),
+                                )
                             }
                         };
                         let o = x * 4;
                         let bd = Rgba8::new(row[o], row[o + 1], row[o + 2], row[o + 3]);
                         let res = blend_rgba8(blend, bd, fp, op as u8, x as u32, y as u32);
-                        row[o] = res.r; row[o + 1] = res.g; row[o + 2] = res.b; row[o + 3] = res.a;
+                        row[o] = res.r;
+                        row[o + 1] = res.g;
+                        row[o + 2] = res.b;
+                        row[o + 3] = res.a;
                     }
                 });
             }
@@ -1769,7 +1887,9 @@ pub fn composite_document_fast(
                         for yy in 0..bh {
                             for xx in 0..bw {
                                 let a = src.get_pixel(bx0 + xx, by0 + yy).a;
-                                if a > 0 { ab.set_pixel(xx, yy, Rgba8::new(255, 255, 255, a)); }
+                                if a > 0 {
+                                    ab.set_pixel(xx, yy, Rgba8::new(255, 255, 255, a));
+                                }
                             }
                         }
                         let blurred = if rad > 0 { box_blur_once(&ab, (rad as u32) / 2 + 1) } else { ab };
@@ -1779,14 +1899,22 @@ pub fn composite_document_fast(
                         let dy = if fx.drop_shadow_on { fx.drop_shadow_dy as i32 } else { 0 };
                         for yy in 0..bh {
                             let ty = by0 as i32 + yy as i32 + layer.offset_y + dy;
-                            if ty < 0 || ty >= h as i32 { continue; }
+                            if ty < 0 || ty >= h as i32 {
+                                continue;
+                            }
                             for xx in 0..bw {
                                 let tx = bx0 as i32 + xx as i32 + layer.offset_x + dx;
-                                if tx < 0 || tx >= w as i32 { continue; }
+                                if tx < 0 || tx >= w as i32 {
+                                    continue;
+                                }
                                 let ba = blurred.get_pixel(xx, yy).a;
-                                if ba == 0 { continue; }
+                                if ba == 0 {
+                                    continue;
+                                }
                                 let a = ((ba as u32 * sop as u32 * layer.opacity as u32) / (255 * 255)) as u8;
-                                if a == 0 { continue; }
+                                if a == 0 {
+                                    continue;
+                                }
                                 let bd = out.get_pixel(tx as u32, ty as u32);
                                 let sp = Rgba8::new(scol.r, scol.g, scol.b, a);
                                 out.set_pixel(tx as u32, ty as u32, blend_rgba8(BlendMode::Normal, bd, sp, 255, tx as u32, ty as u32));
@@ -1795,7 +1923,9 @@ pub fn composite_document_fast(
                     }
                 }
                 let eff_op = (layer.opacity as u32 * layer.fill_opacity as u32 + 127) / 255;
-                if eff_op == 0 { continue; }
+                if eff_op == 0 {
+                    continue;
+                }
                 let has_m = layer.has_mask && layer.flags.mask_enabled;
                 let ox = layer.offset_x;
                 let oy = layer.offset_y;
@@ -1803,20 +1933,35 @@ pub fn composite_document_fast(
                 let need_edge = ext.map_or(false, |e| e.inner_shadow_on || e.inner_glow_on || e.bevel_on);
                 out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
                     let sy_i = y as i32 - oy;
-                    if sy_i < 0 || sy_i >= src.h as i32 { return; }
+                    if sy_i < 0 || sy_i >= src.h as i32 {
+                        return;
+                    }
                     let sy = sy_i as u32;
                     for x in 0..w {
                         let sx_i = x as i32 - ox;
-                        if sx_i < 0 || sx_i >= src.w as i32 { continue; }
+                        if sx_i < 0 || sx_i >= src.w as i32 {
+                            continue;
+                        }
                         let sx = sx_i as u32;
                         let mut p = src.get_pixel(sx, sy);
-                        if p.a == 0 { continue; }
+                        if p.a == 0 {
+                            continue;
+                        }
                         let mut m = if has_m { layer.mask.get(x as u32, y as u32) as u32 } else { 255 };
-                        if let Some(vm) = vmask { m = (m * vm.get(x as u32, y as u32) as u32) / 255; }
-                        if m == 0 { continue; }
+                        if let Some(vm) = vmask {
+                            m = (m * vm.get(x as u32, y as u32) as u32) / 255;
+                        }
+                        if m == 0 {
+                            continue;
+                        }
                         if fx.effects_enabled && fx.color_overlay_on {
                             let oa = fx.color_overlay_opacity;
-                            p = Rgba8::new(lerp_u8(p.r, fx.color_overlay_color.r, oa), lerp_u8(p.g, fx.color_overlay_color.g, oa), lerp_u8(p.b, fx.color_overlay_color.b, oa), p.a);
+                            p = Rgba8::new(
+                                lerp_u8(p.r, fx.color_overlay_color.r, oa),
+                                lerp_u8(p.g, fx.color_overlay_color.g, oa),
+                                lerp_u8(p.b, fx.color_overlay_color.b, oa),
+                                p.a,
+                            );
                         }
                         let o = x * 4;
                         let bd = Rgba8::new(row[o], row[o + 1], row[o + 2], row[o + 3]);
@@ -1830,15 +1975,23 @@ pub fn composite_document_fast(
                                     let a_d = if sy + 1 < src.h { src.get_pixel(sx, sy + 1).a } else { 0 };
                                     let mn = a_l.min(a_r).min(a_u).min(a_d);
                                     (255u8.saturating_sub(mn), ((a_r as i32 - a_l as i32) + (a_d as i32 - a_u as i32)) / 6)
-                                } else { (0, 0) };
+                                } else {
+                                    (0, 0)
+                                };
                                 let (np, ng) = apply_extended_style_to_pixel(p, bd, es, x as u32, y as u32, w as u32, h as u32, ef, bn);
-                                p = np; gate = ng as u32;
+                                p = np;
+                                gate = ng as u32;
                             }
                         }
                         let op = (eff_op * m * gate) / (255 * 255);
-                        if op == 0 { continue; }
+                        if op == 0 {
+                            continue;
+                        }
                         let res = blend_rgba8(blend, bd, p, op as u8, x as u32, y as u32);
-                        row[o] = res.r; row[o + 1] = res.g; row[o + 2] = res.b; row[o + 3] = res.a;
+                        row[o] = res.r;
+                        row[o + 1] = res.g;
+                        row[o + 2] = res.b;
+                        row[o + 3] = res.a;
                     }
                 });
             }

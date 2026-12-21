@@ -165,7 +165,17 @@ fn a_selection_limits_every_image_command() {
         s.doc.selection = Mask8::new(W, H, 0);
         for y in 0..H {
             for x in 0..W {
-                s.doc.selection.set(x, y, if x < 12 { 255 } else if x < 16 { 128 } else { 0 });
+                s.doc.selection.set(
+                    x,
+                    y,
+                    if x < 12 {
+                        255
+                    } else if x < 16 {
+                        128
+                    } else {
+                        0
+                    },
+                );
             }
         }
         let v = run(&mut s, id, p);
@@ -543,7 +553,9 @@ fn local_commands_change_the_correct_tones() {
         let before = pixels(&s);
         run(&mut s, &format!("{IMAGE}{id}"), p);
         let after = pixels(&s);
-        let side = |p: &[u8], dark: bool| -> Vec<f32> { p.chunks(4).enumerate().filter(|(i, _)| ((i % 64) < 32) == dark).map(|(_, c)| c[0] as f32).collect() };
+        let side = |p: &[u8], dark: bool| -> Vec<f32> {
+            p.chunks(4).enumerate().filter(|(i, _)| ((i % 64) < 32) == dark).map(|(_, c)| c[0] as f32).collect()
+        };
         let stats = |v: Vec<f32>| {
             let m = v.iter().sum::<f32>() / v.len() as f32;
             (m, (v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt())
@@ -580,7 +592,8 @@ fn dehaze_comes_near_the_image_without_haze() {
     }
     let error = |s: &StudioSession| {
         let p = &s.doc.layers[0].pixels;
-        (20..64).flat_map(|y| (0..96).map(move |x| (x, y))).map(|(x, y)| (p.get_pixel(x, y).g as f32 - clean(x, y)[1]).abs()).sum::<f32>() / (44.0 * 96.0)
+        (20..64).flat_map(|y| (0..96).map(move |x| (x, y))).map(|(x, y)| (p.get_pixel(x, y).g as f32 - clean(x, y)[1]).abs()).sum::<f32>()
+            / (44.0 * 96.0)
     };
     let before = error(&s);
     run(&mut s, "image.adjustments.dehaze", json!({"amount": 100}));

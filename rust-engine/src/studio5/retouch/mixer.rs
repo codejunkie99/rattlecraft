@@ -156,7 +156,8 @@ impl Mixer {
 impl DabTool for Mixer {
     fn start(&mut self, target: &mut Target, first: Sample) -> Result<(), String> {
         if !self.dirty {
-            self.tip = if self.wet > 0.0 { self.canvas_paint(target, first.x, first.y) } else { vec![NO_PAINT; ((2 * self.radius + 1) as usize).pow(2)] };
+            self.tip =
+                if self.wet > 0.0 { self.canvas_paint(target, first.x, first.y) } else { vec![NO_PAINT; ((2 * self.radius + 1) as usize).pow(2)] };
         }
         Ok(())
     }
@@ -279,7 +280,8 @@ pub const ART_SPECS: &[ParamSpec] = specs![
     PLANE
 ];
 
-const ART_MODES: [BlendMode; 7] = [BlendMode::Normal, BlendMode::Darken, BlendMode::Lighten, BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity];
+const ART_MODES: [BlendMode; 7] =
+    [BlendMode::Normal, BlendMode::Darken, BlendMode::Lighten, BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity];
 
 struct ArtHistory {
     source: Image,
@@ -391,16 +393,9 @@ impl DabTool for ArtHistory {
 pub fn open_art_history(session: &mut StudioSession, params: &Value) -> Result<Opened, String> {
     let v = read(ART_SPECS, params)?;
     let source = history_image(session)?;
-    let (steps, curl, loose) = [
-        (6, 0.0, 0.1),
-        (12, 0.0, 0.1),
-        (24, 0.0, 0.1),
-        (12, 0.0, 0.6),
-        (24, 0.0, 0.6),
-        (1, 0.0, 0.0),
-        (18, 0.35, 0.2),
-        (18, 0.35, 0.7),
-    ][v.choice("style").min(7)];
+    let (steps, curl, loose) =
+        [(6, 0.0, 0.1), (12, 0.0, 0.1), (24, 0.0, 0.1), (12, 0.0, 0.6), (24, 0.0, 0.6), (1, 0.0, 0.0), (18, 0.35, 0.2), (18, 0.35, 0.7)]
+            [v.choice("style").min(7)];
     let target = Target::open(session, plane(&v))?;
     let tool = ArtHistory {
         source,

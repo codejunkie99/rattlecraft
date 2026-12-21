@@ -425,8 +425,20 @@ fn black_and_white(b: &BlackAndWhite) -> impl Fn([f32; 3]) -> [f32; 3] + Send + 
         let mid = c[0].min(c[1]).max(c[0].max(c[1]).min(c[2]));
         // A color is a gray, plus a part of one primary color (red, green or blue), plus a part
         // of one secondary color (yellow, cyan or magenta).
-        let primary = if c[0] == mx { w[0] } else if c[1] == mx { w[2] } else { w[4] };
-        let secondary = if c[2] == mn { w[1] } else if c[0] == mn { w[3] } else { w[5] };
+        let primary = if c[0] == mx {
+            w[0]
+        } else if c[1] == mx {
+            w[2]
+        } else {
+            w[4]
+        };
+        let secondary = if c[2] == mn {
+            w[1]
+        } else if c[0] == mn {
+            w[3]
+        } else {
+            w[5]
+        };
         let gray = (mn + (mx - mid) * primary + (mid - mn) * secondary).max(0.0).min(1.0);
         match tint {
             Some(t) => set_luma(t, gray),
@@ -467,13 +479,8 @@ fn gradient_map(g: &GradientMap) -> impl Fn([f32; 3]) -> [f32; 3] + Send + Sync 
 
 fn selective_color(s: &SelectiveColor) -> impl Fn([f32; 3]) -> [f32; 3] + Send + Sync + 'static + use<> {
     // Most adjustments change only some of the nine ranges.
-    let active: Vec<(usize, [f32; 4])> = s
-        .ranges
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| **r != [0; 4])
-        .map(|(i, r)| (i, r.map(|v| v as f32 / 100.0)))
-        .collect();
+    let active: Vec<(usize, [f32; 4])> =
+        s.ranges.iter().enumerate().filter(|(_, r)| **r != [0; 4]).map(|(i, r)| (i, r.map(|v| v as f32 / 100.0))).collect();
     let relative = s.method == InkMethod::Relative;
     move |c| {
         let (mx, mn) = (max3(c), min3(c));
@@ -553,8 +560,18 @@ mod tests {
             Adjustment::Vibrance(Vibrance { vibrance: -60, saturation: -20, skin_protection: 60 }),
             Adjustment::HueSaturation(hue),
             Adjustment::HueSaturation(HueSaturation { colorize: true, colorize_hue: 210, colorize_lightness: 12, ..Default::default() }),
-            Adjustment::ColorBalance(ColorBalance { shadows: [-20, 10, 40], midtones: [30, 0, -30], highlights: [10, 5, -60], preserve_luminosity: true }),
-            Adjustment::ColorBalance(ColorBalance { shadows: [-20, 10, 40], midtones: [30, 0, -30], highlights: [90, 5, -60], preserve_luminosity: false }),
+            Adjustment::ColorBalance(ColorBalance {
+                shadows: [-20, 10, 40],
+                midtones: [30, 0, -30],
+                highlights: [10, 5, -60],
+                preserve_luminosity: true,
+            }),
+            Adjustment::ColorBalance(ColorBalance {
+                shadows: [-20, 10, 40],
+                midtones: [30, 0, -30],
+                highlights: [90, 5, -60],
+                preserve_luminosity: false,
+            }),
             Adjustment::BlackAndWhite(BlackAndWhite { tint: true, reds: -40, blues: 250, ..Default::default() }),
             Adjustment::PhotoFilter(PhotoFilter { density: 80, ..Default::default() }),
             Adjustment::ChannelMixer(ChannelMixer { red: [70, 50, -20, 5], monochrome: false, ..Default::default() }),
@@ -741,7 +758,9 @@ mod tests {
         gives(reds, [0.5; 3], [0.5; 3]);
         gives(h(&|h| h.ranges[0].lightness = 50), RED, [1.0, 0.5, 0.5]);
         gives(h(&|h| h.ranges[0].lightness = 50), [0.25; 3], [0.25; 3]);
-        let tint = |hue, saturation, lightness| h(&|h| (h.colorize, h.colorize_hue, h.colorize_saturation, h.colorize_lightness) = (true, hue, saturation, lightness));
+        let tint = |hue, saturation, lightness| {
+            h(&|h| (h.colorize, h.colorize_hue, h.colorize_saturation, h.colorize_lightness) = (true, hue, saturation, lightness))
+        };
         gives(tint(240, 100, 0), [0.5; 3], [0.0, 0.0, 1.0]);
         gives(tint(240, 50, 0), [0.25; 3], [0.125, 0.125, 0.375]);
         gives(tint(360, 100, 100), [0.5; 3], [1.0; 3]);
@@ -759,7 +778,9 @@ mod tests {
 
     #[test]
     fn color_balance_has_known_values() {
-        let c = |shadows, midtones, highlights, preserve_luminosity| Adjustment::ColorBalance(ColorBalance { shadows, midtones, highlights, preserve_luminosity });
+        let c = |shadows, midtones, highlights, preserve_luminosity| {
+            Adjustment::ColorBalance(ColorBalance { shadows, midtones, highlights, preserve_luminosity })
+        };
         // 51 is 0.2 of the range. The weights at 0.5 are 0.25 for shadows, 1 and 0.25.
         gives(c([51, 0, 0], [0; 3], [0; 3], false), [0.5; 3], [0.55, 0.5, 0.5]);
         gives(c([0; 3], [51, 0, -51], [0; 3], false), [0.5; 3], [0.7, 0.5, 0.3]);
@@ -792,7 +813,9 @@ mod tests {
 
     #[test]
     fn photo_filter_and_channel_mixer_have_known_values() {
-        let p = |preserve_luminosity| Adjustment::PhotoFilter(PhotoFilter { filter: CUSTOM.into(), color: [255, 0, 0], density: 50, preserve_luminosity });
+        let p = |preserve_luminosity| {
+            Adjustment::PhotoFilter(PhotoFilter { filter: CUSTOM.into(), color: [255, 0, 0], density: 50, preserve_luminosity })
+        };
         gives(p(false), [1.0; 3], [1.0, 0.5, 0.5]);
         gives(p(true), [0.5; 3], [0.675, 0.425, 0.425]);
         gives(p(true), [1.0; 3], [1.0; 3]);
@@ -901,7 +924,11 @@ mod tests {
             let input: Vec<f32> = colors().iter().flat_map(|c| [c[0] as f32 / 200.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 0.4]).collect();
             for linear in [false, true] {
                 let mut row = input.clone();
-                if linear { p.apply_row_linear(&mut row) } else { p.apply_row(&mut row) }
+                if linear {
+                    p.apply_row_linear(&mut row)
+                } else {
+                    p.apply_row(&mut row)
+                }
                 for (x, y) in input.chunks_exact(4).zip(row.chunks_exact(4)) {
                     let c = [x[0], x[1], x[2]];
                     let want = if linear { p.apply_linear(c) } else { p.apply(c) };
@@ -957,7 +984,9 @@ mod tests {
     #[test]
     fn models_with_bad_values_do_not_panic() {
         let bad = [
-            Adjustment::Levels(Levels { channels: [LevelsChannel { input_black: 255, gamma: f32::NAN, input_white: 0, output_black: -9, output_white: 999 }; 4] }),
+            Adjustment::Levels(Levels {
+                channels: [LevelsChannel { input_black: 255, gamma: f32::NAN, input_white: 0, output_black: -9, output_white: 999 }; 4],
+            }),
             Adjustment::Exposure(Exposure { exposure: f32::INFINITY, offset: f32::NAN, gamma: 0.0 }),
             Adjustment::Posterize(Posterize { levels: 0 }),
             Adjustment::Threshold(Threshold { level: i32::MIN }),
@@ -989,7 +1018,15 @@ mod tests {
         let table = Arc::new(Lut::from_fn("t", 4, |c| c.map(|v| v * 0.77)));
         let a = Adjustment::ColorLookup(ColorLookup { table: Some(table), file: "é.cube".into(), ..Default::default() });
         assert_eq!(Adjustment::from_json(&a.to_json()).unwrap(), a);
-        for bad in ["{}", "[]", "null", r#"{"type":"unknown"}"#, r#"{"type":"levels","channels":[]}"#, r#"{"type":"levels","version":"x"}"#, r#"{"type":"posterize","levels":1}"#] {
+        for bad in [
+            "{}",
+            "[]",
+            "null",
+            r#"{"type":"unknown"}"#,
+            r#"{"type":"levels","channels":[]}"#,
+            r#"{"type":"levels","version":"x"}"#,
+            r#"{"type":"posterize","levels":1}"#,
+        ] {
             assert!(Adjustment::from_json(&serde_json::from_str(bad).unwrap()).is_err(), "{bad}");
         }
     }

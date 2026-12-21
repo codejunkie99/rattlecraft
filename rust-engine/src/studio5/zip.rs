@@ -102,10 +102,7 @@ fn u32_at(d: &[u8], o: usize) -> Option<u32> {
 
 /// True if `name` stays inside the directory where a program unpacks the archive.
 pub fn is_safe_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('/')
-        && !name.contains(['\\', '\0', ':'])
-        && !name.split('/').any(|part| part == "..")
+    !name.is_empty() && !name.starts_with('/') && !name.contains(['\\', '\0', ':']) && !name.split('/').any(|part| part == "..")
 }
 
 /// One entry of the archive directory.
@@ -132,10 +129,8 @@ impl<'a> Archive<'a> {
     pub fn open(data: &'a [u8]) -> Result<Self, String> {
         let bad = || "The ZIP archive is damaged".to_string();
         let tail = data.len().saturating_sub(22 + 65_535);
-        let end = (tail..data.len().saturating_sub(21))
-            .rev()
-            .find(|&i| data[i..].starts_with(b"PK\x05\x06"))
-            .ok_or("The file is not a ZIP archive")?;
+        let end =
+            (tail..data.len().saturating_sub(21)).rev().find(|&i| data[i..].starts_with(b"PK\x05\x06")).ok_or("The file is not a ZIP archive")?;
         let count = u16_at(data, end + 10).ok_or_else(bad)? as usize;
         let mut pos = u32_at(data, end + 16).ok_or_else(bad)? as usize;
         if count == u16::MAX as usize || pos == u32::MAX as usize {
@@ -206,10 +201,7 @@ impl<'a> Archive<'a> {
         if data.get(r.local..r.local.saturating_add(4)) != Some(b"PK\x03\x04") {
             return Err(bad());
         }
-        let body = r.local
-            + 30
-            + u16_at(data, r.local + 26).ok_or_else(bad)? as usize
-            + u16_at(data, r.local + 28).ok_or_else(bad)? as usize;
+        let body = r.local + 30 + u16_at(data, r.local + 26).ok_or_else(bad)? as usize + u16_at(data, r.local + 28).ok_or_else(bad)? as usize;
         let packed = data.get(body..body.saturating_add(r.packed_size)).ok_or_else(bad)?;
         let content = match r.method {
             0 => packed.to_vec(),

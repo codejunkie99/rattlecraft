@@ -320,12 +320,30 @@ fn obj(bytes: &[u8], load: Loader) -> Result<Model, String> {
                 }
                 f.positions.len() as u32 - 1
             });
-            let ui = if c.uv == NO_INDEX { NO_INDEX } else { *mu.entry(c.uv).or_insert_with(|| { f.uvs.push(uvs[c.uv as usize]); f.uvs.len() as u32 - 1 }) };
-            let ni = if c.normal == NO_INDEX { NO_INDEX } else { *mn.entry(c.normal).or_insert_with(|| { f.normals.push(normals[c.normal as usize]); f.normals.len() as u32 - 1 }) };
+            let ui = if c.uv == NO_INDEX {
+                NO_INDEX
+            } else {
+                *mu.entry(c.uv).or_insert_with(|| {
+                    f.uvs.push(uvs[c.uv as usize]);
+                    f.uvs.len() as u32 - 1
+                })
+            };
+            let ni = if c.normal == NO_INDEX {
+                NO_INDEX
+            } else {
+                *mn.entry(c.normal).or_insert_with(|| {
+                    f.normals.push(normals[c.normal as usize]);
+                    f.normals.len() as u32 - 1
+                })
+            };
             f.corners.push(Corner { pos: pi, uv: ui, normal: ni });
         }
         let mesh = f.build(&name, 40.0);
-        let own = mesh.slots.iter().map(|s| mats.iter().position(|m| *m == s.name || (m.is_empty() && s.name == name)).map_or(ids[0], |i| ids[i])).collect();
+        let own = mesh
+            .slots
+            .iter()
+            .map(|s| mats.iter().position(|m| *m == s.name || (m.is_empty() && s.name == name)).map_or(ids[0], |i| ids[i]))
+            .collect();
         if !mesh.triangles.is_empty() {
             scene.add_mesh(name, None, mesh, own);
         }
@@ -340,29 +358,35 @@ fn mtl(bytes: &[u8], file: &str, load: Loader, scene: &mut Scene, out: &mut Hash
     let mut name: Option<String> = None;
     let (mut shiny, mut rough, mut ks, mut kd) = (None, None, Vec3::ZERO, None);
     let mut images: HashMap<String, Option<u32>> = HashMap::new();
-    let mut done = |name: &mut Option<String>, m: &mut Material, shiny: &mut Option<f32>, rough: &mut Option<f32>, ks: &mut Vec3, kd: &mut Option<Vec3>| {
-        if let Some(n) = name.take() {
-            // The Blinn-Phong exponent as a roughness with the same width of the highlight.
-            m.roughness = rough.unwrap_or_else(|| shiny.map_or(0.7, |n: f32| (2.0 / (n.max(0.0) + 2.0)).sqrt().sqrt()));
-            if rough.is_none() && kd.is_some_and(|k: Vec3| k.max_component() < 0.02) && ks.max_component() > 0.4 && m.maps.get(MapSlot::BaseColor).is_none() {
-                // A black surface with a strong colored highlight is a metal.
-                m.base_color = *ks;
-                m.metallic = 1.0;
+    let mut done =
+        |name: &mut Option<String>, m: &mut Material, shiny: &mut Option<f32>, rough: &mut Option<f32>, ks: &mut Vec3, kd: &mut Option<Vec3>| {
+            if let Some(n) = name.take() {
+                // The Blinn-Phong exponent as a roughness with the same width of the highlight.
+                m.roughness = rough.unwrap_or_else(|| shiny.map_or(0.7, |n: f32| (2.0 / (n.max(0.0) + 2.0)).sqrt().sqrt()));
+                if rough.is_none()
+                    && kd.is_some_and(|k: Vec3| k.max_component() < 0.02)
+                    && ks.max_component() > 0.4
+                    && m.maps.get(MapSlot::BaseColor).is_none()
+                {
+                    // A black surface with a strong colored highlight is a metal.
+                    m.base_color = *ks;
+                    m.metallic = 1.0;
+                }
+                m.name = n.clone();
+                m.sanitize();
+                out.insert(n, std::mem::take(m));
             }
-            m.name = n.clone();
-            m.sanitize();
-            out.insert(n, std::mem::take(m));
-        }
-        *m = Material::default();
-        (*shiny, *rough, *ks, *kd) = (None, None, Vec3::ZERO, None);
-    };
+            *m = Material::default();
+            (*shiny, *rough, *ks, *kd) = (None, None, Vec3::ZERO, None);
+        };
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
         let (key, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         let rest = rest.trim();
         let n = numbers(rest.split_whitespace());
         // One number stands for all three channels. MTL colors are sRGB in most programs.
-        let color = || n.first().map(|r| [*r, *n.get(1).unwrap_or(r), *n.get(2).unwrap_or(r)].map(|v| srgb_to_linear(v.clamp(0.0, 1.0)))).map(Vec3::from);
+        let color =
+            || n.first().map(|r| [*r, *n.get(1).unwrap_or(r), *n.get(2).unwrap_or(r)].map(|v| srgb_to_linear(v.clamp(0.0, 1.0)))).map(Vec3::from);
         match key {
             "newmtl" => {
                 done(&mut name, &mut m, &mut shiny, &mut rough, &mut ks, &mut kd);
@@ -509,7 +533,9 @@ fn stl(bytes: &[u8]) -> Result<Model, String> {
         f.push_triangle(c, 0, SMOOTH_BY_ANGLE);
     };
     let count = bytes.get(80..84).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-    let binary = count.is_some_and(|n| n.checked_mul(50).and_then(|n| n.checked_add(84)).is_some_and(|n| n <= bytes.len() && (n == bytes.len() || !bytes.starts_with(b"solid"))));
+    let binary = count.is_some_and(|n| {
+        n.checked_mul(50).and_then(|n| n.checked_add(84)).is_some_and(|n| n <= bytes.len() && (n == bytes.len() || !bytes.starts_with(b"solid")))
+    });
     if binary {
         let n = count.unwrap_or(0);
         if n > MAX_TRIANGLES {
@@ -660,11 +686,19 @@ fn ply(bytes: &[u8]) -> Result<Model, String> {
             }
             ["property", "list", c, k, name] => {
                 let (c, k) = (Num::parse(c).ok_or("The PLY file has an unknown type")?, Num::parse(k).ok_or("The PLY file has an unknown type")?);
-                elements.last_mut().ok_or("The PLY file has a property without an element")?.2.push(Property { name: name.to_string(), list: Some(c), kind: k });
+                elements.last_mut().ok_or("The PLY file has a property without an element")?.2.push(Property {
+                    name: name.to_string(),
+                    list: Some(c),
+                    kind: k,
+                });
             }
             ["property", k, name] => {
                 let k = Num::parse(k).ok_or("The PLY file has an unknown type")?;
-                elements.last_mut().ok_or("The PLY file has a property without an element")?.2.push(Property { name: name.to_string(), list: None, kind: k });
+                elements.last_mut().ok_or("The PLY file has a property without an element")?.2.push(Property {
+                    name: name.to_string(),
+                    list: None,
+                    kind: k,
+                });
             }
             _ => {}
         }
@@ -821,7 +855,11 @@ fn percent_decode(s: &str) -> String {
 fn uri_bytes(uri: &str, load: Loader) -> Result<Vec<u8>, String> {
     if let Some(d) = uri.strip_prefix("data:") {
         let (head, body) = d.split_once(',').ok_or("The glTF file has an invalid data URI")?;
-        return if head.ends_with(";base64") { base64(body).ok_or_else(|| "The glTF file has invalid base64 data".into()) } else { Ok(percent_decode(body).into_bytes()) };
+        return if head.ends_with(";base64") {
+            base64(body).ok_or_else(|| "The glTF file has invalid base64 data".into())
+        } else {
+            Ok(percent_decode(body).into_bytes())
+        };
     }
     if uri.contains("://") {
         return Err(format!("The glTF file needs a file from the network ({uri}). Put the file next to the model."));
@@ -936,7 +974,8 @@ impl Gltf<'_> {
 
 fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
     let (json, mut glb): (&[u8], Option<Vec<u8>>) = if bytes.starts_with(b"glTF") {
-        let word = |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or("The GLB file is not complete");
+        let word =
+            |i: usize| bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize).ok_or("The GLB file is not complete");
         if word(4)? != 2 {
             return Err("The import reads version 2 of the GLB format only".into());
         }
@@ -965,7 +1004,20 @@ fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
     }
     let mut notes = Vec::new();
     for e in json["extensionsRequired"].as_array().into_iter().flatten().filter_map(|e| e.as_str()) {
-        if !matches!(e, "KHR_texture_transform" | "KHR_materials_emissive_strength" | "KHR_materials_unlit" | "KHR_materials_clearcoat" | "KHR_materials_transmission" | "KHR_materials_ior" | "KHR_materials_specular" | "KHR_materials_sheen" | "KHR_materials_volume" | "KHR_lights_punctual" | "KHR_mesh_quantization") {
+        if !matches!(
+            e,
+            "KHR_texture_transform"
+                | "KHR_materials_emissive_strength"
+                | "KHR_materials_unlit"
+                | "KHR_materials_clearcoat"
+                | "KHR_materials_transmission"
+                | "KHR_materials_ior"
+                | "KHR_materials_specular"
+                | "KHR_materials_sheen"
+                | "KHR_materials_volume"
+                | "KHR_lights_punctual"
+                | "KHR_mesh_quantization"
+        ) {
             return Err(format!("The glTF file needs the extension {e}, which the import does not support"));
         }
     }
@@ -1008,7 +1060,9 @@ fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
             own.push(match p["material"].as_u64().and_then(|m| materials.get(m as usize)) {
                 Some(id) => *id,
                 // The default material of the specification is a white metal.
-                None => *fallback.get_or_insert_with(|| scene.add_material(Material { base_color: Vec3::ONE, metallic: 0.0, roughness: 0.6, ..Material::named("Default") })),
+                None => *fallback.get_or_insert_with(|| {
+                    scene.add_material(Material { base_color: Vec3::ONE, metallic: 0.0, roughness: 0.6, ..Material::named("Default") })
+                }),
             });
         }
         if mesh.triangles.is_empty() {
@@ -1068,8 +1122,19 @@ fn gltf(bytes: &[u8], load: Loader) -> Result<Model, String> {
             light_count += 1;
             kind = NodeKind::Light { light: gltf_light(l) };
         }
-        let mut node = super::scene::Node { id: base + i as u32, name, parent: parent.get(&(i as u32)).map(|p| base + p), translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE, visible: true, kind };
-        let nums = |v: &Value, n: usize| -> Option<Vec<f32>> { v.as_array().filter(|a| a.len() == n)?.iter().map(|v| v.as_f64().map(|v| v as f32)).collect() };
+        let mut node = super::scene::Node {
+            id: base + i as u32,
+            name,
+            parent: parent.get(&(i as u32)).map(|p| base + p),
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+            visible: true,
+            kind,
+        };
+        let nums = |v: &Value, n: usize| -> Option<Vec<f32>> {
+            v.as_array().filter(|a| a.len() == n)?.iter().map(|v| v.as_f64().map(|v| v as f32)).collect()
+        };
         if let Some(m) = nums(&n["matrix"], 16) {
             let mut a = [0.0; 16];
             a.copy_from_slice(&m);
@@ -1215,7 +1280,9 @@ impl Gltf<'_> {
     fn accessor_indices(&self, i: usize) -> Result<Vec<u32>, String> {
         // `f32` keeps whole numbers up to 2^24, which is above the limit for vertices.
         let v = self.accessor(i, 1, true)?;
-        v.into_iter().map(|v| if v >= 0.0 && v < MAX_VERTICES as f32 { Ok(v as u32) } else { Err("The glTF file has an invalid index".to_string()) }).collect()
+        v.into_iter()
+            .map(|v| if v >= 0.0 && v < MAX_VERTICES as f32 { Ok(v as u32) } else { Err("The glTF file has an invalid index".to_string()) })
+            .collect()
     }
 }
 
@@ -1242,7 +1309,13 @@ fn gltf_material(g: &Gltf, v: &Value, i: usize, scene: &mut Scene, images: &mut 
     m.occlusion_strength = num(&v["occlusionTexture"]["strength"], 1.0);
     m.unlit = x["KHR_materials_unlit"].is_object();
     m.ior = num(&x["KHR_materials_ior"]["ior"], 1.5);
-    let (coat, spec, trans, sheen, vol) = (&x["KHR_materials_clearcoat"], &x["KHR_materials_specular"], &x["KHR_materials_transmission"], &x["KHR_materials_sheen"], &x["KHR_materials_volume"]);
+    let (coat, spec, trans, sheen, vol) = (
+        &x["KHR_materials_clearcoat"],
+        &x["KHR_materials_specular"],
+        &x["KHR_materials_transmission"],
+        &x["KHR_materials_sheen"],
+        &x["KHR_materials_volume"],
+    );
     m.clearcoat = num(&coat["clearcoatFactor"], 0.0);
     m.clearcoat_roughness = num(&coat["clearcoatRoughnessFactor"], 0.0);
     m.specular = num(&spec["specularFactor"], 1.0);
@@ -1316,7 +1389,10 @@ fn gltf_material(g: &Gltf, v: &Value, i: usize, scene: &mut Scene, images: &mut 
 
 fn gltf_image(g: &Gltf, i: usize) -> Result<Texture, String> {
     let v = g.list("images").get(i).ok_or("The glTF file has a texture without an image")?;
-    let name = v["name"].as_str().or(v["uri"].as_str().filter(|u| !u.starts_with("data:"))).map_or_else(|| format!("Image {}", i + 1), |n| n.chars().take(200).collect());
+    let name = v["name"]
+        .as_str()
+        .or(v["uri"].as_str().filter(|u| !u.starts_with("data:")))
+        .map_or_else(|| format!("Image {}", i + 1), |n| n.chars().take(200).collect());
     let data;
     let bytes: &[u8] = match (v["uri"].as_str(), v["bufferView"].as_u64()) {
         (Some(u), _) => {

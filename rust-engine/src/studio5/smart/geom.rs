@@ -67,22 +67,12 @@ impl PixelRect {
         if o.is_empty() {
             return *self;
         }
-        Self::from_edges(
-            self.x.min(o.x) as i64,
-            self.y.min(o.y) as i64,
-            self.right().max(o.right()),
-            self.bottom().max(o.bottom()),
-        )
+        Self::from_edges(self.x.min(o.x) as i64, self.y.min(o.y) as i64, self.right().max(o.right()), self.bottom().max(o.bottom()))
     }
 
     /// Moves the edges outward: left, top, right, bottom.
     pub fn grow(&self, by: [u32; 4]) -> PixelRect {
-        Self::from_edges(
-            self.x as i64 - by[0] as i64,
-            self.y as i64 - by[1] as i64,
-            self.right() + by[2] as i64,
-            self.bottom() + by[3] as i64,
-        )
+        Self::from_edges(self.x as i64 - by[0] as i64, self.y as i64 - by[1] as i64, self.right() + by[2] as i64, self.bottom() + by[3] as i64)
     }
 }
 
@@ -254,12 +244,7 @@ impl Homography {
         let m = &self.0;
         let w = m[6] * x + m[7] * y + m[8];
         let p = self.apply(x, y)?;
-        Some([
-            (m[0] - p[0] * m[6]) / w,
-            (m[1] - p[0] * m[7]) / w,
-            (m[3] - p[1] * m[6]) / w,
-            (m[4] - p[1] * m[7]) / w,
-        ])
+        Some([(m[0] - p[0] * m[6]) / w, (m[1] - p[0] * m[7]) / w, (m[3] - p[1] * m[6]) / w, (m[4] - p[1] * m[7]) / w])
     }
 
     pub fn inverse(&self) -> Option<Self> {
@@ -269,18 +254,7 @@ impl Homography {
         if !det.is_finite() || det == 0.0 {
             return None;
         }
-        let m = [
-            ca,
-            c * h - b * i,
-            b * f - c * e,
-            cb,
-            a * i - c * g,
-            c * d - a * f,
-            cc,
-            b * g - a * h,
-            a * e - b * d,
-        ]
-        .map(|v| v / det);
+        let m = [ca, c * h - b * i, b * f - c * e, cb, a * i - c * g, c * d - a * f, cc, b * g - a * h, a * e - b * d].map(|v| v / det);
         m.iter().all(|v| v.is_finite()).then_some(Self(m))
     }
 
@@ -428,10 +402,7 @@ pub(super) fn even_stops(n: usize) -> Vec<f64> {
 /// The four cubic Bernstein polynomials and their derivatives.
 fn bernstein(t: f64) -> ([f64; 4], [f64; 4]) {
     let u = 1.0 - t;
-    (
-        [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t],
-        [-3.0 * u * u, 3.0 * u * u - 6.0 * u * t, 6.0 * u * t - 3.0 * t * t, 3.0 * t * t],
-    )
+    ([u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t], [-3.0 * u * u, 3.0 * u * u - 6.0 * u * t, 6.0 * u * t - 3.0 * t * t, 3.0 * t * t])
 }
 
 #[cfg(test)]

@@ -172,8 +172,15 @@ pub fn save(state: &State) -> Vec<Chunk> {
         return Vec::new();
     }
     let mut styles = Styles::default();
-    let mut stored =
-        Stored { version: VERSION, next_id: state.next_id, doc_size: state.doc_size, styles: Vec::new(), frames: None, video: None, audio: Vec::new() };
+    let mut stored = Stored {
+        version: VERSION,
+        next_id: state.next_id,
+        doc_size: state.doc_size,
+        styles: Vec::new(),
+        frames: None,
+        video: None,
+        audio: Vec::new(),
+    };
     match &state.timeline {
         Timeline::None => {}
         Timeline::Frames(a) => {
@@ -400,7 +407,8 @@ pub fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         tiles.push(Arc::new(png::decode(&c.data, image::ImageFormat::Png, MAX_TILE_PIXELS)?));
     }
     let styles = stored.styles.iter().map(|s| StyleState::from_json(s, &tiles).map(Arc::new)).collect::<Result<Vec<_>, _>>()?;
-    let mut next = State { next_id: stored.next_id, doc_size: stored.doc_size, cache: state.cache.clone(), playback: state.playback, ..State::default() };
+    let mut next =
+        State { next_id: stored.next_id, doc_size: stored.doc_size, cache: state.cache.clone(), playback: state.playback, ..State::default() };
     let time = |t: Ticks| if (0..=MAX_TIME).contains(&t) { Ok(t) } else { Err("The timeline data has a time that is not valid".to_string()) };
     for c in chunks {
         let id = |prefix: &str| c.name.strip_prefix(prefix).and_then(|n| n.parse::<u32>().ok());
@@ -430,10 +438,15 @@ pub fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         next.timeline = Timeline::Frames(FrameAnimation { frames, active, plays: f.plays, new_layers_in_all_frames, propagate_first });
     } else if let Some(s) = stored.video {
         let mut v = VideoTimeline::new(s.rate, time(s.duration)?.max(1));
-        if s.start_frame.unsigned_abs() > 1u64 << 40 || s.markers.len() > MAX_MARKERS || !(1..=1000).contains(&s.onion.step) || s.onion.before.max(s.onion.after) > 8 {
+        if s.start_frame.unsigned_abs() > 1u64 << 40
+            || s.markers.len() > MAX_MARKERS
+            || !(1..=1000).contains(&s.onion.step)
+            || s.onion.before.max(s.onion.after) > 8
+        {
             return Err("The timeline data has a value that is not valid".into());
         }
-        (v.drop_frame, v.start_frame, v.plays, v.onion, v.subpixel) = (s.drop_frame && s.rate.supports_drop_frame(), s.start_frame, s.plays, s.onion, s.subpixel);
+        (v.drop_frame, v.start_frame, v.plays, v.onion, v.subpixel) =
+            (s.drop_frame && s.rate.supports_drop_frame(), s.start_frame, s.plays, s.onion, s.subpixel);
         v.work = (time(s.work.0)?, time(s.work.1)?.min(v.duration));
         if v.work.0 >= v.work.1 {
             v.work = (0, v.duration);

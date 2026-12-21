@@ -259,11 +259,7 @@ impl Sidecars {
                 .map(|(&id, v)| (id, SmartObject { transform: Wire::pack(&v.transform), filters: v.filters.clone() }))
                 .collect(),
             paths: Wire::pack(&s.paths),
-            channels: s
-                .alpha_channels
-                .iter()
-                .map(|c| Channel { name: c.name.clone(), visible: c.visible, tint: Wire::pack(&c.tint) })
-                .collect(),
+            channels: s.alpha_channels.iter().map(|c| Channel { name: c.name.clone(), visible: c.visible, tint: Wire::pack(&c.tint) }).collect(),
             slices: Wire::pack(&s.web_slices),
             variables: s.variables.clone(),
             data_sets: s.data_sets.clone(),
@@ -525,31 +521,93 @@ struct EffectsDef {
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "AdjustmentParams", rename_all = "camelCase")]
 enum AdjustmentDef {
-    BrightnessContrast { brightness: i32, contrast: i32 },
-    Levels { in_black: u8, in_white: u8, gamma_x100: u16, out_black: u8, out_white: u8 },
-    Curves { shadows: i16, midtones: i16, highlights: i16, black_pt: u8, white_pt: u8 },
-    Exposure { exposure_x100: i32, offset_x1000: i32, gamma_x100: u16 },
-    Vibrance { vibrance: i32, saturation: i32 },
-    HueSaturation { hue: i32, saturation: i32, lightness: i32, colorize: bool },
-    ColorBalance { shadows_r: i16, shadows_g: i16, shadows_b: i16, mid_r: i16, mid_g: i16, mid_b: i16, hi_r: i16, hi_g: i16, hi_b: i16 },
-    BlackWhite { reds: i16, yellows: i16, greens: i16, cyans: i16, blues: i16, magentas: i16 },
+    BrightnessContrast {
+        brightness: i32,
+        contrast: i32,
+    },
+    Levels {
+        in_black: u8,
+        in_white: u8,
+        gamma_x100: u16,
+        out_black: u8,
+        out_white: u8,
+    },
+    Curves {
+        shadows: i16,
+        midtones: i16,
+        highlights: i16,
+        black_pt: u8,
+        white_pt: u8,
+    },
+    Exposure {
+        exposure_x100: i32,
+        offset_x1000: i32,
+        gamma_x100: u16,
+    },
+    Vibrance {
+        vibrance: i32,
+        saturation: i32,
+    },
+    HueSaturation {
+        hue: i32,
+        saturation: i32,
+        lightness: i32,
+        colorize: bool,
+    },
+    ColorBalance {
+        shadows_r: i16,
+        shadows_g: i16,
+        shadows_b: i16,
+        mid_r: i16,
+        mid_g: i16,
+        mid_b: i16,
+        hi_r: i16,
+        hi_g: i16,
+        hi_b: i16,
+    },
+    BlackWhite {
+        reds: i16,
+        yellows: i16,
+        greens: i16,
+        cyans: i16,
+        blues: i16,
+        magentas: i16,
+    },
     PhotoFilter {
         #[serde(with = "rgba")]
         color: Rgba8,
         density: u8,
     },
-    ChannelMixer { r_pct: i16, g_pct: i16, b_pct: i16, mono: bool },
+    ChannelMixer {
+        r_pct: i16,
+        g_pct: i16,
+        b_pct: i16,
+        mono: bool,
+    },
     Invert,
-    Posterize { levels: u8 },
-    Threshold { level: u8 },
+    Posterize {
+        levels: u8,
+    },
+    Threshold {
+        level: u8,
+    },
     GradientMap {
         #[serde(with = "rgba")]
         dark: Rgba8,
         #[serde(with = "rgba")]
         light: Rgba8,
     },
-    SelectiveColor { cyan: i16, magenta: i16, yellow: i16, black: i16 },
-    ColorLookup { warmth: i16, contrast: i16, fade: u8 },
+    SelectiveColor {
+        cyan: i16,
+        magenta: i16,
+        yellow: i16,
+        black: i16,
+    },
+    ColorLookup {
+        warmth: i16,
+        contrast: i16,
+        fade: u8,
+    },
 }
 
 #[derive(Serialize, Deserialize)]

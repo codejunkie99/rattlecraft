@@ -78,9 +78,18 @@ pub fn decode(bytes: &[u8], wanted: Option<Encoding>) -> Result<(String, Encodin
             if body.len() % 2 != 0 {
                 notes.push("The UTF-16 text has an odd number of bytes. The last byte is lost.".to_string());
             }
-            let units = body.chunks_exact(2).map(|p| if encoding == Encoding::Utf16Le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) });
+            let units = body
+                .chunks_exact(2)
+                .map(|p| if encoding == Encoding::Utf16Le { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) });
             let mut wrong = 0usize;
-            let text: String = char::decode_utf16(units).map(|c| c.unwrap_or_else(|_| { wrong += 1; char::REPLACEMENT_CHARACTER })).collect();
+            let text: String = char::decode_utf16(units)
+                .map(|c| {
+                    c.unwrap_or_else(|_| {
+                        wrong += 1;
+                        char::REPLACEMENT_CHARACTER
+                    })
+                })
+                .collect();
             if wrong > 0 {
                 notes.push(format!("{wrong} characters of the UTF-16 text are not valid"));
             }
@@ -286,7 +295,10 @@ pub fn write(rows: &[Vec<String>], separator: char) -> String {
             if i > 0 {
                 out.push(separator);
             }
-            let quote = cell.contains([separator, '"', '\n', '\r']) || cell.starts_with([' ', '\t']) || cell.ends_with([' ', '\t']) || (row.len() == 1 && cell.is_empty());
+            let quote = cell.contains([separator, '"', '\n', '\r'])
+                || cell.starts_with([' ', '\t'])
+                || cell.ends_with([' ', '\t'])
+                || (row.len() == 1 && cell.is_empty());
             if quote {
                 out.push('"');
                 out.push_str(&cell.replace('"', "\"\""));
@@ -311,7 +323,17 @@ mod tests {
     #[test]
     fn separators_quotes_and_line_ends() {
         let want = vec![vec!["a", "b"], vec!["1", "2"]];
-        for text in ["a,b\n1,2", "a,b\r\n1,2\r\n", "a,b\r1,2\r", "a;b\n1;2\n", "a\tb\n1\t2", "a|b\n1|2", "sep=;\r\na;b\r\n1;2", "\"a\",\"b\"\n\"1\", \"2\" \n", "a,b\n\n1,2\n\n\n"] {
+        for text in [
+            "a,b\n1,2",
+            "a,b\r\n1,2\r\n",
+            "a,b\r1,2\r",
+            "a;b\n1;2\n",
+            "a\tb\n1\t2",
+            "a|b\n1|2",
+            "sep=;\r\na;b\r\n1;2",
+            "\"a\",\"b\"\n\"1\", \"2\" \n",
+            "a,b\n\n1,2\n\n\n",
+        ] {
             assert_eq!(cells(text), want, "{text:?}");
         }
         assert_eq!(cells("n,t\nx,\"a \"\"b\"\", c\r\nd\"\ny,5\" lens"), [["n", "t"], ["x", "a \"b\", c\nd"], ["y", "5\" lens"]]);

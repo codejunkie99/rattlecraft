@@ -250,13 +250,7 @@ impl Span {
         if count == 1 {
             return Self { first, count, head: 1.0, body: 0.0, tail: 0.0 };
         }
-        Self {
-            first,
-            count,
-            head: ((first as f64 + 1.0 - a) * inv) as f32,
-            body: inv as f32,
-            tail: ((b - last as f64) * inv) as f32,
-        }
+        Self { first, count, head: ((first as f64 + 1.0 - a) * inv) as f32, body: inv as f32, tail: ((b - last as f64) * inv) as f32 }
     }
 
     fn weight(&self, i: u32) -> f32 {

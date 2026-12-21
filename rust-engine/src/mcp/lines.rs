@@ -23,10 +23,7 @@ pub struct LineReader<R> {
 
 impl<R: Read> LineReader<R> {
     pub fn new(input: R, limit: usize) -> Self {
-        Self {
-            input: BufReader::with_capacity(64 * 1024, input),
-            limit,
-        }
+        Self { input: BufReader::with_capacity(64 * 1024, input), limit }
     }
 
     /// Reads the next line. The last line can end without a line end.
@@ -61,11 +58,7 @@ impl<R: Read> LineReader<R> {
             let used = part.len() + usize::from(end.is_some());
             self.input.consume(used);
             if end.is_some() {
-                return Ok(if too_long {
-                    Line::TooLong
-                } else {
-                    Line::Text(line)
-                });
+                return Ok(if too_long { Line::TooLong } else { Line::Text(line) });
             }
         }
     }
@@ -105,13 +98,7 @@ mod tests {
     #[test]
     fn lines_have_a_limit_and_the_reader_continues_after_a_long_line() {
         let input = b"ab\n\nabcd\nabcde\nlast";
-        let expected = [
-            text("ab"),
-            text(""),
-            text("abcd"),
-            Line::TooLong,
-            text("last"),
-        ];
+        let expected = [text("ab"), text(""), text("abcd"), Line::TooLong, text("last")];
         assert_eq!(all(&input[..], 4), expected);
         assert_eq!(all(Slow(input), 4), expected);
     }

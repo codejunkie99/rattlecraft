@@ -167,11 +167,7 @@ pub fn shape(src: &Plane) -> Shape {
         for x in 0..w {
             top[x] = col[x].max(col[x + 1]).max(col[x + 2]);
             let v = b[x + 1];
-            cov[x] = if v == top[x] {
-                if v == 0 { 0 } else { u16::MAX }
-            } else {
-                ((v as u32 * 65535 + top[x] as u32 / 2) / top[x] as u32) as u16
-            };
+            cov[x] = if v == top[x] { if v == 0 { 0 } else { u16::MAX } } else { ((v as u32 * 65535 + top[x] as u32 / 2) / top[x] as u32) as u16 };
         }
     });
     Shape { cover, strength }
@@ -268,9 +264,7 @@ pub fn distance(shape: &Shape, outside: bool, out: Rect, limit: f32) -> Field {
                 dy[b * COLS..b * COLS + cw].copy_from_slice(&block[wy * cw..(wy + 1) * cw]);
             }
             envelope(dy, stack);
-            let cover = |x: i32, y: i32| {
-                u16_to_unit(src.row(y)[(x - src.rect.x0) as usize] ^ flip)
-            };
+            let cover = |x: i32, y: i32| u16_to_unit(src.row(y)[(x - src.rect.x0) as usize] ^ flip);
             let x0 = (out.x0 - win.x0) as i32;
             let mut k = 0;
             for x in 0..ow {
@@ -374,11 +368,7 @@ fn last_nearest(u: i64, v: i64, k: i64) -> i64 {
     if k >= full {
         v.max((k.div_euclid(4 * w) + u + v + 1).div_euclid(2))
     } else if k >= -full {
-        if w == 1 {
-            u
-        } else {
-            (k.div_euclid(4 * (w - 1)) + u + v).div_euclid(2).clamp(u, v - 1)
-        }
+        if w == 1 { u } else { (k.div_euclid(4 * (w - 1)) + u + v).div_euclid(2).clamp(u, v - 1) }
     } else {
         ((k.div_euclid(4 * w) + u + v - 1).div_euclid(2)).min(u - 1)
     }
@@ -548,7 +538,15 @@ mod tests {
     #[test]
     fn grow_moves_a_partial_edge_by_the_exact_distance() {
         // The edge is at x = 10.3: pixel 10 has a coverage of 0.3.
-        let edge = |x: i32, _| if x < 10 { 1.0 } else if x == 10 { 0.3 } else { 0.0 };
+        let edge = |x: i32, _| {
+            if x < 10 {
+                1.0
+            } else if x == 10 {
+                0.3
+            } else {
+                0.0
+            }
+        };
         let out = Rect::new(0, 0, 30, 3);
         for d in [0.5f32, 1.0, 3.0, 7.25] {
             let src = plane(out.expand(distance_margin(d) + 1), edge);
@@ -571,7 +569,15 @@ mod tests {
     #[test]
     fn a_transparent_area_has_full_coverage_and_partial_edges() {
         let out = Rect::new(0, 0, 20, 5);
-        let src = plane(out.expand(6), |x, _| if x < 10 { 0.5 } else if x == 10 { 0.2 } else { 0.0 });
+        let src = plane(out.expand(6), |x, _| {
+            if x < 10 {
+                0.5
+            } else if x == 10 {
+                0.2
+            } else {
+                0.0
+            }
+        });
         let s = shape(&src);
         let row = s.cover.row(2);
         let at = |x: i32| u16_to_unit(row[(x - s.cover.rect.x0) as usize]);

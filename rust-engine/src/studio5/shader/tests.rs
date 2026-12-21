@@ -9,8 +9,8 @@ use super::plugins::{Kind, Runtime, pack_shader, read};
 use super::render::*;
 use super::*;
 use crate::io_policy::IoPolicy;
-use crate::rt_core::color::{Rgba8, blend_rgb};
 use crate::rt_core::color::BlendMode;
+use crate::rt_core::color::{Rgba8, blend_rgb};
 use crate::rt_core::raster::Surface;
 use crate::studio_pro4::{run_shader_vm, shader_plugin_presets};
 use crate::studio5::blend::BLEND_MODES;
@@ -28,7 +28,13 @@ fn sample(w: u32, h: u32) -> Surface {
     for y in 0..h {
         for x in 0..w {
             let n = (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(1_597_334_677)).wrapping_mul(3_266_489_917);
-            let a = if n >> 28 == 0 { 0 } else if n >> 28 < 4 { (n >> 8) as u8 } else { 255 };
+            let a = if n >> 28 == 0 {
+                0
+            } else if n >> 28 < 4 {
+                (n >> 8) as u8
+            } else {
+                255
+            };
             s.set_pixel(x, y, Rgba8::new(n as u8, (n >> 8) as u8, (n >> 16) as u8, a));
         }
     }
@@ -161,11 +167,24 @@ fn functions_agree_with_the_standard_library_in_all_three_paths() {
     list.par_iter().for_each(|(code, reference)| {
         for i in 0..values.len() {
             let (a, b, c) = (values[i], values[(i * 3 + 1) % 10], values[(i * 7 + 2) % 10]);
-            let varying = pixel(&format!("vec4 v = srcNearest(coord); float a = v.r; float b = v.g; float c = v.b; color = vec4({code}, a + b + c, 0.0, 1.0);"), [a, b, c, 1.0], &[])[0];
+            let varying = pixel(
+                &format!("vec4 v = srcNearest(coord); float a = v.r; float b = v.g; float c = v.b; color = vec4({code}, a + b + c, 0.0, 1.0);"),
+                [a, b, c, 1.0],
+                &[],
+            )[0];
             let range = "= 0.0 [-100, 100];";
-            let uniform = pixel(&format!("param float a {range} param float b {range} param float c {range} color = vec4({code}, a + b + c, 0.0, 1.0);"), [0.0; 4], &[a, b, c])[0];
-            let constant = pixel(&format!("float a = {a:?}; float b = {b:?}; float c = {c:?}; color = vec4({code}, a + b + c, 0.0, 1.0);"), [0.0; 4], &[])[0];
-            assert_eq!((varying.to_bits(), varying.to_bits()), (uniform.to_bits(), constant.to_bits()), "{code} a={a} b={b} c={c}: {varying} {uniform} {constant}");
+            let uniform = pixel(
+                &format!("param float a {range} param float b {range} param float c {range} color = vec4({code}, a + b + c, 0.0, 1.0);"),
+                [0.0; 4],
+                &[a, b, c],
+            )[0];
+            let constant =
+                pixel(&format!("float a = {a:?}; float b = {b:?}; float c = {c:?}; color = vec4({code}, a + b + c, 0.0, 1.0);"), [0.0; 4], &[])[0];
+            assert_eq!(
+                (varying.to_bits(), varying.to_bits()),
+                (uniform.to_bits(), constant.to_bits()),
+                "{code} a={a} b={b} c={c}: {varying} {uniform} {constant}"
+            );
             let want = reference(a, b, c);
             assert!((varying - want).abs() <= 4.0e-6 * want.abs().max(1.0), "{code} a={a} b={b} c={c}: {varying}, expected {want}");
         }
@@ -174,7 +193,22 @@ fn functions_agree_with_the_standard_library_in_all_three_paths() {
 
 #[test]
 fn undefined_operations_have_finite_results() {
-    for code in ["a / 0.0", "0.0 * a / 0.0", "sqrt(-a)", "log(a - a)", "pow(-a, 0.5)", "exp(a * 1000.0)", "tan(PI * 0.5 * a)", "normalize(vec2(a - a)).x", "mod(a, 0.0)", "a * 1.0e38 * 1.0e38", "float(1 / int(a - a))", "inversesqrt(a - a)", "clamp(a, 1.0, 0.0)", "smoothstep(1.0, 1.0, a)"] {
+    for code in [
+        "a / 0.0",
+        "0.0 * a / 0.0",
+        "sqrt(-a)",
+        "log(a - a)",
+        "pow(-a, 0.5)",
+        "exp(a * 1000.0)",
+        "tan(PI * 0.5 * a)",
+        "normalize(vec2(a - a)).x",
+        "mod(a, 0.0)",
+        "a * 1.0e38 * 1.0e38",
+        "float(1 / int(a - a))",
+        "inversesqrt(a - a)",
+        "clamp(a, 1.0, 0.0)",
+        "smoothstep(1.0, 1.0, a)",
+    ] {
         let v = pixel(&format!("float a = srcNearest(coord).r; color = vec4({code}, 0.0, 0.0, 1.0);"), [1.0; 4], &[])[0];
         assert!(v.is_finite(), "{code}: {v}");
     }
@@ -205,7 +239,8 @@ fn blend_modes_agree_with_the_layers() {
         let shader = shader.ready().unwrap_or_else(|e| panic!("{name}: {e}"));
         for i in 0..200u32 {
             let n = i.wrapping_mul(2_654_435_761).rotate_left(i % 32);
-            let (b, s) = (Rgba8::new(n as u8, (n >> 8) as u8, (n >> 16) as u8, 255), Rgba8::new((n >> 24) as u8, (n >> 5) as u8, (n >> 13) as u8, 255));
+            let (b, s) =
+                (Rgba8::new(n as u8, (n >> 8) as u8, (n >> 16) as u8, 255), Rgba8::new((n >> 24) as u8, (n >> 5) as u8, (n >> 13) as u8, 255));
             let float = |c: Rgba8| [c.r, c.g, c.b, c.a].map(|v| v as f32 / 255.0);
             let mut inputs = Inputs::new(&shader);
             inputs.params = vec![float(b), float(s)];
@@ -221,7 +256,8 @@ fn blend_modes_agree_with_the_layers() {
 #[test]
 fn a_convolution_agrees_with_a_direct_sum() {
     let (w, h) = (23usize, 17usize);
-    let px: Vec<[f32; 4]> = (0..w * h).map(|i| [(i * 37 % 101) as f32 / 100.0, (i * 53 % 97) as f32 / 96.0, (i * 11 % 89) as f32 / 88.0, 1.0]).collect();
+    let px: Vec<[f32; 4]> =
+        (0..w * h).map(|i| [(i * 37 % 101) as f32 / 100.0, (i * 53 % 97) as f32 / 96.0, (i * 11 % 89) as f32 / 88.0, 1.0]).collect();
     let src = FloatImage::from_floats(w, h, px.clone());
     let code = "kernel g(int x)[4] normalized = exp(-float(x * x) / 6.0); pass a { color = convolveX(g); } pass b { color = convolveY(g); }";
     let shader = compile(code).ready().unwrap();
@@ -309,8 +345,66 @@ fn all_examples_run_and_do_not_depend_on_the_thread_count() {
 #[test]
 fn the_compiler_survives_random_texts() {
     let words = [
-        "float", "int", "vec2", "vec3", "vec4", "mat3", "bool", "(", ")", "{", "}", "[", "]", ";", ",", ".", "=", "+", "-", "*", "/", "%", "<", ">", "==", "&&", "?", ":", "if", "else", "for", "while",
-        "return", "pass", "param", "kernel", "texture", "edge", "a", "b", "color", "coord", "uv", "src", "sin", "mix", "1.0", "2", "0", "true", "\"x\"", "#ff0000", "xy", "rgb", "normalized", "é", "//", "/*", "*/", "\n",
+        "float",
+        "int",
+        "vec2",
+        "vec3",
+        "vec4",
+        "mat3",
+        "bool",
+        "(",
+        ")",
+        "{",
+        "}",
+        "[",
+        "]",
+        ";",
+        ",",
+        ".",
+        "=",
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "<",
+        ">",
+        "==",
+        "&&",
+        "?",
+        ":",
+        "if",
+        "else",
+        "for",
+        "while",
+        "return",
+        "pass",
+        "param",
+        "kernel",
+        "texture",
+        "edge",
+        "a",
+        "b",
+        "color",
+        "coord",
+        "uv",
+        "src",
+        "sin",
+        "mix",
+        "1.0",
+        "2",
+        "0",
+        "true",
+        "\"x\"",
+        "#ff0000",
+        "xy",
+        "rgb",
+        "normalized",
+        "é",
+        "//",
+        "/*",
+        "*/",
+        "\n",
     ];
     let bases = [
         "param float r = 4.0 [0, 9] px \"R\"; vec3 c = src(coord).rgb * r; color = vec4(c, 1.0);",
@@ -370,13 +464,20 @@ fn the_compiler_survives_random_texts() {
 fn the_command_runs_with_undo_selection_and_locks() {
     let mut s = session(40, 30);
     let before = pixels(&s);
-    let v = call(&mut s, "filter.shaderPluginRun", json!({"code": "param float a = 1.0 [0, 1]; color.rgb = 1.0 - color.rgb * a;", "params": {"a": 0.5}})).unwrap();
+    let v =
+        call(&mut s, "filter.shaderPluginRun", json!({"code": "param float a = 1.0 [0, 1]; color.rgb = 1.0 - color.rgb * a;", "params": {"a": 0.5}}))
+            .unwrap();
     assert_eq!((v["width"].as_u64(), v["height"].as_u64(), v["parameters"]["a"].as_f64()), (Some(40), Some(30), Some(0.5)), "{v}");
     assert_ne!(pixels(&s), before);
     assert!(s.undo());
     assert_eq!(pixels(&s), before);
     let steps = s.past.len();
-    for p in [json!({"code": "color = nothing;"}), json!({"code": "color.r = 1.0;", "params": {"a": 1}}), json!({"code": "color.r = 1.0;", "time": "x"}), json!({"code": 5})] {
+    for p in [
+        json!({"code": "color = nothing;"}),
+        json!({"code": "color.r = 1.0;", "params": {"a": 1}}),
+        json!({"code": "color.r = 1.0;", "time": "x"}),
+        json!({"code": 5}),
+    ] {
         assert!(call(&mut s, "filter.shaderPluginRun", p).is_err());
     }
     assert_eq!((pixels(&s), s.past.len()), (before.clone(), steps), "a command that fails changes nothing");
@@ -517,7 +618,16 @@ mod programs {
         let command = ["sh".to_string(), "{package}/run.sh".into()];
         let files = [("run.sh".to_string(), script.as_bytes().to_vec())];
         let image = sample(3, 2);
-        let job = Job { id: "test.run", command: &command, files: &files, settings: json!({}), image: &image, limit: Duration::from_millis(limit), cancel, progress: None };
+        let job = Job {
+            id: "test.run",
+            command: &command,
+            files: &files,
+            settings: json!({}),
+            image: &image,
+            limit: Duration::from_millis(limit),
+            cancel,
+            progress: None,
+        };
         run(&IoPolicy::unrestricted(), &job)
     }
 
@@ -570,7 +680,8 @@ mod programs {
 
     #[test]
     fn the_environment_is_clean() {
-        let script = format!("{HELLO}t=$(env | grep -c -e HOME -e USER -e CARGO || true)\nprintf '{{\"type\":\"error\",\"message\":\"count %s\"}}\\n' \"$t\"");
+        let script =
+            format!("{HELLO}t=$(env | grep -c -e HOME -e USER -e CARGO || true)\nprintf '{{\"type\":\"error\",\"message\":\"count %s\"}}\\n' \"$t\"");
         assert!(start(&script, 5000, None).is_err_and(|e| e.contains("count 0")));
     }
 }

@@ -348,12 +348,14 @@ impl TextModel {
     /// The style of the character at `at`, or of the last character.
     pub fn style_at(&self, at: usize) -> &CharStyle {
         let mut end = 0;
-        self.spans.iter().find(|s| {
-            end += s.0;
-            at < end
-        })
-        .or(self.spans.last())
-        .map_or(&self.base, |s| &s.1)
+        self.spans
+            .iter()
+            .find(|s| {
+                end += s.0;
+                at < end
+            })
+            .or(self.spans.last())
+            .map_or(&self.base, |s| &s.1)
     }
 
     /// The range in order and inside the text.

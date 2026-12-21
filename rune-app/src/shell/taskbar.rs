@@ -63,7 +63,9 @@ fn actions(s: &AppState) -> Vec<Action> {
         Some(LayerKind::Adjustment | LayerKind::Fill | LayerKind::Shape) => {
             vec![("tb-properties", &icons::PROPERTIES, "Properties", |st| st.show_panel(Panel::Properties)), transform]
         }
-        Some(LayerKind::SmartObject) => vec![("tb-properties", &icons::PROPERTIES, "Properties", |st| st.show_panel(Panel::Properties)), transform, adjust],
+        Some(LayerKind::SmartObject) => {
+            vec![("tb-properties", &icons::PROPERTIES, "Properties", |st| st.show_panel(Panel::Properties)), transform, adjust]
+        }
         _ => vec![
             ("tb-subject", &icons::SUBJECT, "Select subject", cmd_action("subject")),
             ("tb-cutout", &icons::CUTOUT, "Remove background", cmd_action("cutout")),
@@ -99,11 +101,10 @@ pub fn view(ui: &Ui, a: &Areas) -> Option<El> {
     for (key, ic, name, run) in list {
         out = out.child(ui.action_btn(key, ic, name).on_press(move |st: &mut AppState| run(st)));
     }
-    Some(
-        out.child(ui.vr())
-            .child(ui.icon_btn("tb-hide", &icons::CLOSE, "Hide this bar (Window menu shows it again)", Look::Idle).on_press(|st: &mut AppState| {
-                st.view.task_bar = false;
-                crate::prefs::save(st);
-            })),
-    )
+    Some(out.child(ui.vr()).child(ui.icon_btn("tb-hide", &icons::CLOSE, "Hide this bar (Window menu shows it again)", Look::Idle).on_press(
+        |st: &mut AppState| {
+            st.view.task_bar = false;
+            crate::prefs::save(st);
+        },
+    )))
 }

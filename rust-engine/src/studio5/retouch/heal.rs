@@ -90,7 +90,17 @@ pub fn seamless(area: Bounds, inside: &[bool], dest: &[Px], source: &[Px], o: He
 }
 
 #[allow(clippy::too_many_arguments)]
-fn heal_part(part: &Component, area: Bounds, usable: &[bool], inside: &[bool], dest: &[Px], source: &[Px], o: HealOptions, mixed: bool, out: &mut [Px]) {
+fn heal_part(
+    part: &Component,
+    area: Bounds,
+    usable: &[bool],
+    inside: &[bool],
+    dest: &[Px],
+    source: &[Px],
+    o: HealOptions,
+    mixed: bool,
+    out: &mut [Px],
+) {
     let w = area.w();
     let b = part.bounds;
     let bw = b.w();
@@ -145,7 +155,15 @@ fn heal_part(part: &Component, area: Bounds, usable: &[bool], inside: &[bool], d
 }
 
 /// Paints healed pixels into the layer. `cover` and `healed` cover `area`.
-pub fn paint_result(target: &mut Target, session: &mut StudioSession, area: Bounds, cover: &[f32], healed: &[Px], mode: BlendMode, opacity: f32) -> Result<(), String> {
+pub fn paint_result(
+    target: &mut Target,
+    session: &mut StudioSession,
+    area: Bounds,
+    cover: &[f32],
+    healed: &[Px],
+    mode: BlendMode,
+    opacity: f32,
+) -> Result<(), String> {
     let (before, lock, w) = (target.before.clone(), target.alpha_lock, area.w());
     let mut weight = vec![1.0; area.area()];
     for (j, row) in weight.chunks_mut(w.max(1)).enumerate() {
@@ -183,10 +201,8 @@ fn heal_mode(i: usize) -> BlendMode {
     [Normal, Normal, Multiply, Screen, Darken, Lighten, Color, Luminosity][i.min(7)]
 }
 
-pub const DIFFUSION: [ParamSpec; 2] = [
-    ParamSpec::int("diffusion", "Diffusion", Unit::None, 1, 7, 5),
-    ParamSpec::bool("protectEdges", "Protect Strong Edges", true),
-];
+pub const DIFFUSION: [ParamSpec; 2] =
+    [ParamSpec::int("diffusion", "Diffusion", Unit::None, 1, 7, 5), ParamSpec::bool("protectEdges", "Protect Strong Edges", true)];
 
 pub const HEALING_SPECS: &[ParamSpec] = specs![
     brush_specs(40.0, 80.0, 25.0),
@@ -376,7 +392,15 @@ impl DabTool for Spot {
 
 /// Replaces the pixels in `inside` with pixels that fit to their surroundings. `options` =
 /// `None` copies the pixels without the color correction.
-pub fn heal_spots(dest: &Image, canvas: Bounds, area: Bounds, inside: &[bool], kind: SpotKind, options: Option<HealOptions>, seed: u32) -> Result<Vec<Px>, String> {
+pub fn heal_spots(
+    dest: &Image,
+    canvas: Bounds,
+    area: Bounds,
+    inside: &[bool],
+    kind: SpotKind,
+    options: Option<HealOptions>,
+    seed: u32,
+) -> Result<Vec<Px>, String> {
     let mut out = vec![CLEAR; inside.len()];
     for (n, part) in components(inside, area.w()).into_iter().enumerate() {
         let colors = heal_group(dest, canvas, area, inside, &part, kind, options, seed.wrapping_add(n as u32 * 7919))?;
@@ -388,7 +412,16 @@ pub fn heal_spots(dest: &Image, canvas: Bounds, area: Bounds, inside: &[bool], k
 /// Heals one group of cells. The other cells in `inside` are not a source. The result has one
 /// color for each cell of the group.
 #[allow(clippy::too_many_arguments)]
-pub fn heal_group(dest: &Image, canvas: Bounds, area: Bounds, inside: &[bool], part: &Component, kind: SpotKind, options: Option<HealOptions>, seed: u32) -> Result<Vec<Px>, String> {
+pub fn heal_group(
+    dest: &Image,
+    canvas: Bounds,
+    area: Bounds,
+    inside: &[bool],
+    part: &Component,
+    kind: SpotKind,
+    options: Option<HealOptions>,
+    seed: u32,
+) -> Result<Vec<Px>, String> {
     let win = context(part.bounds.shift(area.x0, area.y0), canvas, 0);
     check_size(win)?;
     let px = dest.read(win);
@@ -443,7 +476,10 @@ fn proximity(win: Bounds, px: &[Px], mine: &[bool], blocked: &[bool]) -> Option<
     let cells: Vec<usize> = (0..mine.len()).filter(|i| mine[*i]).collect();
     let near = |i: usize, r: i32| {
         let (x, y) = (i as i32 % w, i as i32 / w);
-        (-r..=r).flat_map(move |dy| (-r..=r).map(move |dx| (x + dx, y + dy))).filter(move |(u, v)| *u >= 0 && *v >= 0 && *u < w && *v < h).map(move |(u, v)| (v * w + u) as usize)
+        (-r..=r)
+            .flat_map(move |dy| (-r..=r).map(move |dx| (x + dx, y + dy)))
+            .filter(move |(u, v)| *u >= 0 && *v >= 0 && *u < w && *v < h)
+            .map(move |(u, v)| (v * w + u) as usize)
     };
     let mut ring: Vec<usize> = cells.iter().flat_map(|i| near(*i, 2)).filter(|j| !blocked[*j] && px[*j][3] > SEEN).collect();
     ring.sort_unstable();
@@ -792,7 +828,11 @@ pub fn red_eye(session: &mut StudioSession, params: &Value) -> Result<Value, Str
             // The pupil is the red group that is large and near to the point.
             let best = components(&red, w.max(1)).into_iter().filter(|c| c.cells.len() >= 4).min_by(|a, b| {
                 let score = |c: &Component| {
-                    let far = c.cells.iter().map(|i| ((i % w) as f64 + win.x0 as f64 + 0.5 - p.x).hypot((i / w) as f64 + win.y0 as f64 + 0.5 - p.y)).fold(f64::MAX, f64::min);
+                    let far = c
+                        .cells
+                        .iter()
+                        .map(|i| ((i % w) as f64 + win.x0 as f64 + 0.5 - p.x).hypot((i / w) as f64 + win.y0 as f64 + 0.5 - p.y))
+                        .fold(f64::MAX, f64::min);
                     far - (c.cells.len() as f64).sqrt()
                 };
                 score(a).total_cmp(&score(b))
@@ -833,7 +873,11 @@ pub fn red_eye(session: &mut StudioSession, params: &Value) -> Result<Value, Str
             })
             .collect();
         let merged = target.selection().is_none();
-        if merged { paint_plain(&mut target, session, on, &c, &fixed)? } else { paint_result(&mut target, session, on, &c, &fixed, BlendMode::Normal, 1.0)? }
+        if merged {
+            paint_plain(&mut target, session, on, &c, &fixed)?
+        } else {
+            paint_result(&mut target, session, on, &c, &fixed, BlendMode::Normal, 1.0)?
+        }
     }
     let mut out = report(target.commit(session, "Red Eye")?);
     out["eyes"] = eyes.iter().map(|(b, _, n)| json!({"area": b.json(), "pixels": n})).collect();

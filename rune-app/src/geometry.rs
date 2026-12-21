@@ -133,10 +133,8 @@ impl DocView {
         let f = if self.flip { -1.0 } else { 1.0 };
         let z = self.zoom;
         let m = [cos * f * z, -sin * z, sin * f * z, cos * z];
-        let mut t = [
-            stage[0] * 0.5 - (m[0] * self.center[0] + m[1] * self.center[1]),
-            stage[1] * 0.5 - (m[2] * self.center[0] + m[3] * self.center[1]),
-        ];
+        let mut t =
+            [stage[0] * 0.5 - (m[0] * self.center[0] + m[1] * self.center[1]), stage[1] * 0.5 - (m[2] * self.center[0] + m[3] * self.center[1])];
         if self.angle == 0.0 {
             // Whole pixels keep the picture sharp at 100 %.
             t = [t[0].round(), t[1].round()];

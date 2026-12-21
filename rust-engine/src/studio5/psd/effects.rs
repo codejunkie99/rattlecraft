@@ -9,10 +9,10 @@ use super::gradient::{angle, contour_from, contour_to, enumeration, fill_from, f
 use super::pattern::Patterns;
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::LayerEffects;
+use crate::studio_pro3::ExtendedLayerStyle;
 use crate::studio5::blend;
 use crate::studio5::compositor::style::*;
 use crate::studio5::descriptor::{Descriptor, Item};
-use crate::studio_pro3::ExtendedLayerStyle;
 
 /// The global light of the document, in degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -810,10 +810,8 @@ pub fn from_base(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> Option<Lay
             (0, 255) => [0, 0, 255, 255],
             _ => [lo.saturating_sub(16), lo, hi.max(lo), hi.max(lo).saturating_add(16)],
         };
-        style.blend_if[0] = BlendRange {
-            this_layer: range(x.blend_if_this_lo, x.blend_if_this_hi),
-            underlying: range(x.blend_if_under_lo, x.blend_if_under_hi),
-        };
+        style.blend_if[0] =
+            BlendRange { this_layer: range(x.blend_if_this_lo, x.blend_if_this_hi), underlying: range(x.blend_if_under_lo, x.blend_if_under_hi) };
     }
     if e.color_overlay_on {
         style.overlays.push(Overlay {

@@ -30,11 +30,7 @@ impl Key {
     }
 
     pub fn bytes(self, data: &[u8]) -> Self {
-        let blocks: Vec<u64> = if data.len() > BLOCK {
-            data.par_chunks(BLOCK).map(block).collect()
-        } else {
-            vec![block(data)]
-        };
+        let blocks: Vec<u64> = if data.len() > BLOCK { data.par_chunks(BLOCK).map(block).collect() } else { vec![block(data)] };
         blocks.into_iter().fold(self.word(data.len() as u64), Key::word)
     }
 
@@ -84,14 +80,7 @@ pub fn surface_key(s: &Surface) -> u64 {
 pub fn content_uuid(data: u64, counter: u64) -> String {
     let a = Key::new(11).word(data).word(counter).finish();
     let b = Key::new(13).word(counter).word(data).finish();
-    format!(
-        "{:08x}-{:04x}-8{:03x}-{:04x}-{:012x}",
-        a >> 32,
-        (a >> 16) & 0xFFFF,
-        a & 0xFFF,
-        ((b >> 48) & 0x3FFF) | 0x8000,
-        b & 0xFFFF_FFFF_FFFF
-    )
+    format!("{:08x}-{:04x}-8{:03x}-{:04x}-{:012x}", a >> 32, (a >> 16) & 0xFFFF, a & 0xFFF, ((b >> 48) & 0x3FFF) | 0x8000, b & 0xFFFF_FFFF_FFFF)
 }
 
 #[cfg(test)]

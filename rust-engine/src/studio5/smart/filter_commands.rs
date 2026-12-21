@@ -33,11 +33,7 @@ fn blend_of(p: &Params, default: BlendMode) -> Result<BlendMode, String> {
 
 fn index_of(p: &Params, key: &str, stack: &FilterStack) -> Result<usize, String> {
     let i = p.u32(key, 0, 0..=u32::MAX)? as usize;
-    if i < stack.filters.len() {
-        Ok(i)
-    } else {
-        Err(format!("`{key}` is {i}, but the smart object has {} filters", stack.filters.len()))
-    }
+    if i < stack.filters.len() { Ok(i) } else { Err(format!("`{key}` is {i}, but the smart object has {} filters", stack.filters.len())) }
 }
 
 fn read_filter(s: &StudioSession, p: &Params) -> Result<SmartFilter, String> {
@@ -333,15 +329,7 @@ fn replace_mask(s: &mut StudioSession, layer: u32, mask: Mask8, outside: Option<
     change(s, label, layer, None, |st| {
         let o = st.object_mut(layer)?;
         let (linked, enabled, old) = o.filters.mask.as_ref().map_or((true, true, 255), |m| (m.linked, m.enabled, m.outside));
-        o.filters.mask = Some(FilterMask {
-            mask: Arc::new(mask),
-            x: 0,
-            y: 0,
-            quad: o.quad,
-            linked,
-            enabled,
-            outside: outside.unwrap_or(old),
-        });
+        o.filters.mask = Some(FilterMask { mask: Arc::new(mask), x: 0, y: 0, quad: o.quad, linked, enabled, outside: outside.unwrap_or(old) });
         Ok(())
     })
 }
@@ -387,9 +375,7 @@ fn edit_mask(s: &StudioSession, p: &Params, layer: u32) -> Result<(Mask8, u8), S
                 let c = |i: usize| v.get(i).and_then(Value::as_f64).filter(|c| c.abs() <= 1.0e6);
                 points.push((c(0).ok_or(bad)? as f32, c(1).ok_or(bad)? as f32));
             }
-            stroke(&mut mask, &points, radius, hardness, |x, y, old, cover| {
-                mix(old, value, (cover * limit(x, y) as f32 + 0.5) as u32)
-            });
+            stroke(&mut mask, &points, radius, hardness, |x, y, old, cover| mix(old, value, (cover * limit(x, y) as f32 + 0.5) as u32));
         }
         _ => return Err(format!("`operation` must be one of: {}", MASK_OPERATIONS.join(", "))),
     }

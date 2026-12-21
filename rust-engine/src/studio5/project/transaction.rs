@@ -157,11 +157,7 @@ fn is_history_command(id: &str) -> bool {
 }
 
 fn panic_text(payload: &(dyn std::any::Any + Send)) -> &str {
-    payload
-        .downcast_ref::<String>()
-        .map(String::as_str)
-        .or_else(|| payload.downcast_ref::<&str>().copied())
-        .unwrap_or("unknown cause")
+    payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or("unknown cause")
 }
 
 /// Runs `f`. On an error, and also on a panic, the session goes back to `start`. The caller

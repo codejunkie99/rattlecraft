@@ -131,7 +131,10 @@ fn dark_strokes(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         let dark = rgb(dark, |c| c * (1.0 - k).max(0.0));
         let w = white * (0.25 + 0.75 * t) * smoothstep(0.45, 0.80, long.get(x, y));
         let streak = 1.0 - 0.16 * black * smoothstep(0.55, 0.10, long.get(x, y));
-        let light = rgb(light, |c| { let c = c * streak; c + (1.0 - c) * w });
+        let light = rgb(light, |c| {
+            let c = c * streak;
+            c + (1.0 - c) * w
+        });
         mix3(dark, light, m)
     }))
 }
@@ -152,7 +155,10 @@ fn ink_outlines(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         let h = hatch.get(x, y);
         let shadow = dark * 1.05 * (1.0 - smoothstep(0.05, 0.75, t)) * smoothstep(0.75, 0.25, h);
         let high = pale * smoothstep(0.25, 0.95, t) * smoothstep(0.35, 0.80, h);
-        let p = rgb(base.get(x, y), |c| { let c = c * (1.0 - shadow).max(0.0); c + (1.0 - c) * high });
+        let p = rgb(base.get(x, y), |c| {
+            let c = c * (1.0 - shadow).max(0.0);
+            c + (1.0 - c) * high
+        });
         rgb(p, |c| c * (1.0 - line))
     }))
 }

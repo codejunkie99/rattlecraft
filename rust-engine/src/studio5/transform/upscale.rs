@@ -62,10 +62,8 @@ impl<'a, S: Source> Enlarged<'a, S> {
     pub fn full(src: &'a S, k: u32, noise: f32) -> Self {
         let (sw, sh) = src.size();
         let zoom = 1usize << k;
-        let bands: Vec<Vec<[f32; 4]>> = (0..sh.div_ceil(64))
-            .into_par_iter()
-            .map(|b| Self::new(src, b * 64 * zoom, ((b + 1) * 64).min(sh) * zoom, k, noise).px)
-            .collect();
+        let bands: Vec<Vec<[f32; 4]>> =
+            (0..sh.div_ceil(64)).into_par_iter().map(|b| Self::new(src, b * 64 * zoom, ((b + 1) * 64).min(sh) * zoom, k, noise).px).collect();
         Self { base: src, w: sw * zoom, h: sh * zoom, first: 0, px: bands.concat() }
     }
 }

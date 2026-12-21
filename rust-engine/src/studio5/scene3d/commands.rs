@@ -14,7 +14,9 @@ use super::paint::{self, Brush, Painted};
 use super::presets;
 use super::primitives::{self, DEPTH_SHAPES, SHAPES, ShapeSize};
 use super::raster;
-use super::scene::{Camera, Light, LightKind, MAX_LIGHTS, NodeKind, Projection, Scene, ShadowMode, ToneMap, View, ViewMode, light_angles, light_rotation};
+use super::scene::{
+    Camera, Light, LightKind, MAX_LIGHTS, NodeKind, Projection, Scene, ShadowMode, ToneMap, View, ViewMode, light_angles, light_rotation,
+};
 use super::stage::{LayerTextures, Resources, SceneHit, Stage};
 use super::texture::{Channel, HdrImage, MapRef, MapSource, Texture, color_from_srgb8, color_to_srgb8};
 use super::{export, import, unwrap};
@@ -45,7 +47,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("scene3d.setMaterial", "3D Material…", "Layer", "Change the material of an object"),
     cmd("scene3d.applyPreset", "3D Material Preset…", "Layer", "Give an object a material of the library"),
     cmd("scene3d.setTexture", "3D Texture…", "Layer", "Use an image file or a layer of the document as a map of a material"),
-    cmd("scene3d.paint", "Paint on 3D Object", "Layer", "Paint a stroke on the surface that the camera sees: color, roughness, metal, height, light or opacity"),
+    cmd(
+        "scene3d.paint",
+        "Paint on 3D Object",
+        "Layer",
+        "Paint a stroke on the surface that the camera sees: color, roughness, metal, height, light or opacity",
+    ),
     cmd("scene3d.unwrap", "3D UV Unwrap…", "Layer", "Make new UV coordinates for an object, so that a texture or paint has a place for each part"),
     cmd("scene3d.saveCamera", "Save 3D Camera…", "Layer", "Keep the present view of the scene under a name"),
     cmd("scene3d.useCamera", "Use Saved 3D Camera", "Layer", "Go to a saved view"),
@@ -82,167 +89,245 @@ const BACKDROPS: &[&str] = &["transparent", "color", "environment"];
 pub fn params(id: &str) -> &'static [P] {
     match id {
         "scene3d.new" => const { &[P::text("name", "Name", "3D Layer")] },
-        "scene3d.addPrimitive" => const { &[
-            P::choice("shape", "Shape", SHAPES, 1),
-            P::float("width", "Width", Unit::None, 0.001, 1000.0, 2.0),
-            P::float("height", "Height", Unit::None, 0.001, 1000.0, 2.0),
-            P::float("depth", "Depth", Unit::None, 0.001, 1000.0, 2.0),
-            P::float("edge", "Edge radius", Unit::None, 0.0, 100.0, 0.0),
-            P::int("segments", "Segments", Unit::None, 3, 512, 64),
-            P::color("color", "Color", [214, 214, 214]),
-            P::float("metallic", "Metallic", Unit::None, 0.0, 1.0, 0.0),
-            P::float("roughness", "Roughness", Unit::None, 0.0, 1.0, 0.4),
-            LAYER,
-        ] },
-        "scene3d.addText" => const { &[P::text("text", "Text (empty = active type layer)", ""), P::choice("font", "Font", FONTS, 2), BEVELS[0], BEVELS[1], BEVELS[2], BEVELS[3], BEVELS[4], LAYER] },
+        "scene3d.addPrimitive" => {
+            const {
+                &[
+                    P::choice("shape", "Shape", SHAPES, 1),
+                    P::float("width", "Width", Unit::None, 0.001, 1000.0, 2.0),
+                    P::float("height", "Height", Unit::None, 0.001, 1000.0, 2.0),
+                    P::float("depth", "Depth", Unit::None, 0.001, 1000.0, 2.0),
+                    P::float("edge", "Edge radius", Unit::None, 0.0, 100.0, 0.0),
+                    P::int("segments", "Segments", Unit::None, 3, 512, 64),
+                    P::color("color", "Color", [214, 214, 214]),
+                    P::float("metallic", "Metallic", Unit::None, 0.0, 1.0, 0.0),
+                    P::float("roughness", "Roughness", Unit::None, 0.0, 1.0, 0.4),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.addText" => {
+            const {
+                &[
+                    P::text("text", "Text (empty = active type layer)", ""),
+                    P::choice("font", "Font", FONTS, 2),
+                    BEVELS[0],
+                    BEVELS[1],
+                    BEVELS[2],
+                    BEVELS[3],
+                    BEVELS[4],
+                    LAYER,
+                ]
+            }
+        }
         "scene3d.extrudePath" => const { &[BEVELS[0], BEVELS[1], BEVELS[2], BEVELS[3], BEVELS[4], LAYER] },
-        "scene3d.depthMap" => const { &[
-            P::choice("shape", "Shape", DEPTH_SHAPES, 0),
-            P::float("depth", "Height of white", Unit::None, 0.0, 100.0, 0.4),
-            P::int("resolution", "Resolution", Unit::None, 2, 2048, 256),
-            P::bool("invert", "Black is high", false),
-            P::bool("texture", "Use the layer as the color", true),
-        ] },
+        "scene3d.depthMap" => {
+            const {
+                &[
+                    P::choice("shape", "Shape", DEPTH_SHAPES, 0),
+                    P::float("depth", "Height of white", Unit::None, 0.0, 100.0, 0.4),
+                    P::int("resolution", "Resolution", Unit::None, 2, 2048, 256),
+                    P::bool("invert", "Black is high", false),
+                    P::bool("texture", "Use the layer as the color", true),
+                ]
+            }
+        }
         "scene3d.postcard" => const { &[P::float("thickness", "Thickness", Unit::None, 0.0, 1.0, 0.01)] },
-        "scene3d.import" => const { &[
-            P::file("path", "3D model", &["obj", "stl", "ply", "gltf", "glb"], false),
-            P::choice("up", "Up axis", import::UP_AXES, 0),
-            P::bool("fit", "Scale the model to the size of the scene", true),
-            P::bool("newLayer", "Make a new 3D layer", false),
-            LAYER,
-        ] },
+        "scene3d.import" => {
+            const {
+                &[
+                    P::file("path", "3D model", &["obj", "stl", "ply", "gltf", "glb"], false),
+                    P::choice("up", "Up axis", import::UP_AXES, 0),
+                    P::bool("fit", "Scale the model to the size of the scene", true),
+                    P::bool("newLayer", "Make a new 3D layer", false),
+                    LAYER,
+                ]
+            }
+        }
         "scene3d.export" => const { &[P::file("path", "Output file", &["glb", "obj", "stl"], true), LAYER] },
         "scene3d.info" | "scene3d.refresh" => const { &[LAYER] },
-        "scene3d.setNode" => const { &[
-            NODE,
-            P::text("name", "Name", ""),
-            P::float("x", "X", Unit::None, -1e6, 1e6, 0.0),
-            P::float("y", "Y", Unit::None, -1e6, 1e6, 0.0),
-            P::float("z", "Z", Unit::None, -1e6, 1e6, 0.0),
-            P::float("rotateX", "Rotation X", Unit::Degrees, -360.0, 360.0, 0.0),
-            P::float("rotateY", "Rotation Y", Unit::Degrees, -360.0, 360.0, 0.0),
-            P::float("rotateZ", "Rotation Z", Unit::Degrees, -360.0, 360.0, 0.0),
-            P::float("scaleX", "Scale X", Unit::Percent, -1e5, 1e5, 100.0),
-            P::float("scaleY", "Scale Y", Unit::Percent, -1e5, 1e5, 100.0),
-            P::float("scaleZ", "Scale Z", Unit::Percent, -1e5, 1e5, 100.0),
-            P::bool("visible", "Visible", true),
-            LAYER,
-        ] },
+        "scene3d.setNode" => {
+            const {
+                &[
+                    NODE,
+                    P::text("name", "Name", ""),
+                    P::float("x", "X", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("y", "Y", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("z", "Z", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("rotateX", "Rotation X", Unit::Degrees, -360.0, 360.0, 0.0),
+                    P::float("rotateY", "Rotation Y", Unit::Degrees, -360.0, 360.0, 0.0),
+                    P::float("rotateZ", "Rotation Z", Unit::Degrees, -360.0, 360.0, 0.0),
+                    P::float("scaleX", "Scale X", Unit::Percent, -1e5, 1e5, 100.0),
+                    P::float("scaleY", "Scale Y", Unit::Percent, -1e5, 1e5, 100.0),
+                    P::float("scaleZ", "Scale Z", Unit::Percent, -1e5, 1e5, 100.0),
+                    P::bool("visible", "Visible", true),
+                    LAYER,
+                ]
+            }
+        }
         "scene3d.deleteNode" | "scene3d.duplicateNode" => const { &[NODE, LAYER] },
-        "scene3d.setMaterial" => const { &[
-            NODE,
-            P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1),
-            P::color("baseColor", "Base color", [214, 214, 214]),
-            P::float("metallic", "Metallic", Unit::None, 0.0, 1.0, 0.0),
-            P::float("roughness", "Roughness", Unit::None, 0.0, 1.0, 0.5),
-            P::float("opacity", "Opacity", Unit::None, 0.0, 1.0, 1.0),
-            P::float("transmission", "Transmission", Unit::None, 0.0, 1.0, 0.0),
-            P::float("ior", "Index of refraction", Unit::None, 1.0, 3.0, 1.5),
-            P::float("clearcoat", "Clear coat", Unit::None, 0.0, 1.0, 0.0),
-            P::float("clearcoatRoughness", "Clear coat roughness", Unit::None, 0.0, 1.0, 0.03),
-            P::color("emissive", "Emissive color", [0, 0, 0]),
-            P::float("emissiveStrength", "Emissive strength", Unit::None, 0.0, 10_000.0, 1.0),
-            P::bool("doubleSided", "Both sides are visible", false),
-            LAYER,
-        ] },
-        "scene3d.applyPreset" => const { &[NODE, P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1), P::choice("preset", "Material", presets::NAMES, 0), LAYER] },
-        "scene3d.setTexture" => const { &[
-            NODE,
-            P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1),
-            P::choice("map", "Map", MAP_NAMES, 0),
-            P::file("path", "Image file", &["png", "jpg", "jpeg", "webp", "tga", "bmp", "tif"], false),
-            P::int("source", "Layer id for the image (0 = use the file)", Unit::None, 0, i32::MAX, 0),
-            P::float("repeatX", "Repeat X", Unit::None, 0.001, 1000.0, 1.0),
-            P::float("repeatY", "Repeat Y", Unit::None, 0.001, 1000.0, 1.0),
-            P::bool("clear", "Remove the map", false),
-            LAYER,
-        ] },
-        "scene3d.paint" => const { &[
-            P::float("size", "Size", Unit::Pixels, 0.1, 10_000.0, 40.0),
-            P::float("hardness", "Hardness", Unit::Percent, 0.0, 100.0, 50.0),
-            P::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
-            P::float("flow", "Flow", Unit::Percent, 0.0, 100.0, 100.0),
-            P::choice("map", "Map", paint::MAPS, 0),
-            P::color("color", "Color", [214, 84, 42]),
-            P::float("value", "Value for a map without color", Unit::None, 0.0, 1.0, 0.2),
-            P::bool("erase", "Erase", false),
-            P::int("textureSize", "Size of a new texture", Unit::Pixels, 16, 8192, 1024),
-            P::int("node", "Object id (0 = each visible object)", Unit::None, 0, i32::MAX, 0),
-            LAYER,
-        ] },
-        "scene3d.unwrap" => const { &[
-            NODE,
-            P::choice("method", "Method", unwrap::METHODS, 0),
-            P::float("angle", "Largest angle in one part", Unit::Degrees, 1.0, 85.0, 50.0),
-            P::float("margin", "Space around a part", Unit::Percent, 0.0, 10.0, 1.0),
-            LAYER,
-        ] },
+        "scene3d.setMaterial" => {
+            const {
+                &[
+                    NODE,
+                    P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1),
+                    P::color("baseColor", "Base color", [214, 214, 214]),
+                    P::float("metallic", "Metallic", Unit::None, 0.0, 1.0, 0.0),
+                    P::float("roughness", "Roughness", Unit::None, 0.0, 1.0, 0.5),
+                    P::float("opacity", "Opacity", Unit::None, 0.0, 1.0, 1.0),
+                    P::float("transmission", "Transmission", Unit::None, 0.0, 1.0, 0.0),
+                    P::float("ior", "Index of refraction", Unit::None, 1.0, 3.0, 1.5),
+                    P::float("clearcoat", "Clear coat", Unit::None, 0.0, 1.0, 0.0),
+                    P::float("clearcoatRoughness", "Clear coat roughness", Unit::None, 0.0, 1.0, 0.03),
+                    P::color("emissive", "Emissive color", [0, 0, 0]),
+                    P::float("emissiveStrength", "Emissive strength", Unit::None, 0.0, 10_000.0, 1.0),
+                    P::bool("doubleSided", "Both sides are visible", false),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.applyPreset" => {
+            const {
+                &[
+                    NODE,
+                    P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1),
+                    P::choice("preset", "Material", presets::NAMES, 0),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.setTexture" => {
+            const {
+                &[
+                    NODE,
+                    P::int("slot", "Material slot (-1 = all)", Unit::None, -1, 10_000, -1),
+                    P::choice("map", "Map", MAP_NAMES, 0),
+                    P::file("path", "Image file", &["png", "jpg", "jpeg", "webp", "tga", "bmp", "tif"], false),
+                    P::int("source", "Layer id for the image (0 = use the file)", Unit::None, 0, i32::MAX, 0),
+                    P::float("repeatX", "Repeat X", Unit::None, 0.001, 1000.0, 1.0),
+                    P::float("repeatY", "Repeat Y", Unit::None, 0.001, 1000.0, 1.0),
+                    P::bool("clear", "Remove the map", false),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.paint" => {
+            const {
+                &[
+                    P::float("size", "Size", Unit::Pixels, 0.1, 10_000.0, 40.0),
+                    P::float("hardness", "Hardness", Unit::Percent, 0.0, 100.0, 50.0),
+                    P::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
+                    P::float("flow", "Flow", Unit::Percent, 0.0, 100.0, 100.0),
+                    P::choice("map", "Map", paint::MAPS, 0),
+                    P::color("color", "Color", [214, 84, 42]),
+                    P::float("value", "Value for a map without color", Unit::None, 0.0, 1.0, 0.2),
+                    P::bool("erase", "Erase", false),
+                    P::int("textureSize", "Size of a new texture", Unit::Pixels, 16, 8192, 1024),
+                    P::int("node", "Object id (0 = each visible object)", Unit::None, 0, i32::MAX, 0),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.unwrap" => {
+            const {
+                &[
+                    NODE,
+                    P::choice("method", "Method", unwrap::METHODS, 0),
+                    P::float("angle", "Largest angle in one part", Unit::Degrees, 1.0, 85.0, 50.0),
+                    P::float("margin", "Space around a part", Unit::Percent, 0.0, 10.0, 1.0),
+                    LAYER,
+                ]
+            }
+        }
         "scene3d.saveCamera" => const { &[P::text("name", "Name", ""), LAYER] },
         "scene3d.useCamera" | "scene3d.deleteCamera" => const { &[CAMERA, LAYER] },
         "scene3d.renameCamera" => const { &[CAMERA, P::text("name", "Name", ""), LAYER] },
         "scene3d.addLight" | "scene3d.setLight" => LIGHT,
-        "scene3d.setEnvironment" => const { &[
-            P::choice("kind", "Source", ENV_KINDS, 0),
-            P::choice("studio", "Studio", STUDIOS, 0),
-            P::float("intensity", "Intensity", Unit::None, 0.0, 100.0, 1.0),
-            P::float("rotation", "Rotation", Unit::Degrees, -360.0, 360.0, 0.0),
-            P::float("elevation", "Sun elevation", Unit::Degrees, -20.0, 90.0, 35.0),
-            P::float("azimuth", "Sun azimuth", Unit::Degrees, -360.0, 360.0, -40.0),
-            P::float("haze", "Haze", Unit::Percent, 0.0, 100.0, 10.0),
-            P::color("color", "Color, or the top of the gradient", [255, 255, 255]),
-            P::color("horizon", "Horizon of the gradient", [200, 200, 200]),
-            P::color("bottom", "Bottom of the gradient", [90, 90, 90]),
-            P::file("path", "Panorama image", &["hdr", "png", "jpg", "jpeg"], false),
-            P::choice("backdrop", "Background", BACKDROPS, 0),
-            P::color("backdropColor", "Background color", [255, 255, 255]),
-            P::float("backdropBlur", "Background blur", Unit::Percent, 0.0, 100.0, 0.0),
-            LAYER,
-        ] },
-        "scene3d.setGround" => const { &[
-            P::bool("visible", "Show the ground", true),
-            P::bool("autoHeight", "Lowest point of the scene", true),
-            P::float("height", "Height", Unit::None, -1e6, 1e6, 0.0),
-            P::float("shadow", "Shadow", Unit::Percent, 0.0, 100.0, 80.0),
-            P::float("reflection", "Reflection", Unit::Percent, 0.0, 100.0, 0.0),
-            P::float("roughness", "Blur of the reflection", Unit::Percent, 0.0, 100.0, 15.0),
-            LAYER,
-        ] },
-        "scene3d.setCamera" => const { &[
-            P::choice("projection", "Projection", &["perspective", "orthographic"], 0),
-            P::float("yaw", "Yaw", Unit::Degrees, -360.0, 360.0, 25.0),
-            P::float("pitch", "Pitch", Unit::Degrees, -90.0, 90.0, 18.0),
-            P::float("roll", "Roll", Unit::Degrees, -180.0, 180.0, 0.0),
-            P::float("distance", "Distance", Unit::None, 0.0001, 1e6, 5.0),
-            P::float("fov", "Field of view", Unit::Degrees, 1.0, 170.0, 35.0),
-            P::float("aperture", "Aperture, percent of the focus distance", Unit::Percent, 0.0, 50.0, 0.0),
-            P::float("focusDistance", "Focus distance (0 = target)", Unit::None, 0.0, 1e6, 0.0),
-            P::float("targetX", "Target X", Unit::None, -1e6, 1e6, 0.0),
-            P::float("targetY", "Target Y", Unit::None, -1e6, 1e6, 0.0),
-            P::float("targetZ", "Target Z", Unit::None, -1e6, 1e6, 0.0),
-            LAYER,
-        ] },
-        "scene3d.orbit" => const { &[P::float("yaw", "Yaw", Unit::Degrees, -360.0, 360.0, 15.0), P::float("pitch", "Pitch", Unit::Degrees, -180.0, 180.0, 0.0), LAYER] },
-        "scene3d.pan" => const { &[P::float("x", "Right", Unit::Percent, -1000.0, 1000.0, 10.0), P::float("y", "Down", Unit::Percent, -1000.0, 1000.0, 0.0), LAYER] },
+        "scene3d.setEnvironment" => {
+            const {
+                &[
+                    P::choice("kind", "Source", ENV_KINDS, 0),
+                    P::choice("studio", "Studio", STUDIOS, 0),
+                    P::float("intensity", "Intensity", Unit::None, 0.0, 100.0, 1.0),
+                    P::float("rotation", "Rotation", Unit::Degrees, -360.0, 360.0, 0.0),
+                    P::float("elevation", "Sun elevation", Unit::Degrees, -20.0, 90.0, 35.0),
+                    P::float("azimuth", "Sun azimuth", Unit::Degrees, -360.0, 360.0, -40.0),
+                    P::float("haze", "Haze", Unit::Percent, 0.0, 100.0, 10.0),
+                    P::color("color", "Color, or the top of the gradient", [255, 255, 255]),
+                    P::color("horizon", "Horizon of the gradient", [200, 200, 200]),
+                    P::color("bottom", "Bottom of the gradient", [90, 90, 90]),
+                    P::file("path", "Panorama image", &["hdr", "png", "jpg", "jpeg"], false),
+                    P::choice("backdrop", "Background", BACKDROPS, 0),
+                    P::color("backdropColor", "Background color", [255, 255, 255]),
+                    P::float("backdropBlur", "Background blur", Unit::Percent, 0.0, 100.0, 0.0),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.setGround" => {
+            const {
+                &[
+                    P::bool("visible", "Show the ground", true),
+                    P::bool("autoHeight", "Lowest point of the scene", true),
+                    P::float("height", "Height", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("shadow", "Shadow", Unit::Percent, 0.0, 100.0, 80.0),
+                    P::float("reflection", "Reflection", Unit::Percent, 0.0, 100.0, 0.0),
+                    P::float("roughness", "Blur of the reflection", Unit::Percent, 0.0, 100.0, 15.0),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.setCamera" => {
+            const {
+                &[
+                    P::choice("projection", "Projection", &["perspective", "orthographic"], 0),
+                    P::float("yaw", "Yaw", Unit::Degrees, -360.0, 360.0, 25.0),
+                    P::float("pitch", "Pitch", Unit::Degrees, -90.0, 90.0, 18.0),
+                    P::float("roll", "Roll", Unit::Degrees, -180.0, 180.0, 0.0),
+                    P::float("distance", "Distance", Unit::None, 0.0001, 1e6, 5.0),
+                    P::float("fov", "Field of view", Unit::Degrees, 1.0, 170.0, 35.0),
+                    P::float("aperture", "Aperture, percent of the focus distance", Unit::Percent, 0.0, 50.0, 0.0),
+                    P::float("focusDistance", "Focus distance (0 = target)", Unit::None, 0.0, 1e6, 0.0),
+                    P::float("targetX", "Target X", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("targetY", "Target Y", Unit::None, -1e6, 1e6, 0.0),
+                    P::float("targetZ", "Target Z", Unit::None, -1e6, 1e6, 0.0),
+                    LAYER,
+                ]
+            }
+        }
+        "scene3d.orbit" => {
+            const { &[P::float("yaw", "Yaw", Unit::Degrees, -360.0, 360.0, 15.0), P::float("pitch", "Pitch", Unit::Degrees, -180.0, 180.0, 0.0), LAYER] }
+        }
+        "scene3d.pan" => {
+            const { &[P::float("x", "Right", Unit::Percent, -1000.0, 1000.0, 10.0), P::float("y", "Down", Unit::Percent, -1000.0, 1000.0, 0.0), LAYER] }
+        }
         "scene3d.dolly" => const { &[P::float("distance", "New distance", Unit::Percent, 1.0, 10_000.0, 80.0), LAYER] },
         "scene3d.frame" => const { &[P::int("node", "Object id (0 = all)", Unit::None, 0, i32::MAX, 0), LAYER] },
-        "scene3d.renderSettings" => const { &[
-            P::choice("mode", "View", ViewMode::NAMES, 0),
-            P::choice("samples", "Anti-aliasing", &["1", "4", "8"], 1),
-            P::float("exposure", "Exposure in stops", Unit::None, -16.0, 16.0, 0.0),
-            P::choice("tone", "Tone mapping", ToneMap::NAMES, 1),
-            P::choice("shadows", "Shadows", ShadowMode::NAMES, 1),
-            P::float("occlusion", "Ambient occlusion", Unit::Percent, 0.0, 100.0, 70.0),
-            P::float("occlusionRadius", "Occlusion radius, percent of the scene", Unit::Percent, 0.1, 100.0, 8.0),
-            P::int("lensSamples", "Samples for the depth of field", Unit::None, 4, 256, 32),
-            LAYER,
-        ] },
+        "scene3d.renderSettings" => {
+            const {
+                &[
+                    P::choice("mode", "View", ViewMode::NAMES, 0),
+                    P::choice("samples", "Anti-aliasing", &["1", "4", "8"], 1),
+                    P::float("exposure", "Exposure in stops", Unit::None, -16.0, 16.0, 0.0),
+                    P::choice("tone", "Tone mapping", ToneMap::NAMES, 1),
+                    P::choice("shadows", "Shadows", ShadowMode::NAMES, 1),
+                    P::float("occlusion", "Ambient occlusion", Unit::Percent, 0.0, 100.0, 70.0),
+                    P::float("occlusionRadius", "Occlusion radius, percent of the scene", Unit::Percent, 0.1, 100.0, 8.0),
+                    P::int("lensSamples", "Samples for the depth of field", Unit::None, 4, 256, 32),
+                    LAYER,
+                ]
+            }
+        }
         "scene3d.pick" => const { &[P::float("x", "X", Unit::Pixels, -1e6, 1e6, 0.0), P::float("y", "Y", Unit::Pixels, -1e6, 1e6, 0.0), LAYER] },
-        "scene3d.turntable" => const { &[
-            P::int("frames", "Frames", Unit::None, 1, 720, 36),
-            P::int("size", "Longest side", Unit::Pixels, 16, 4096, 512),
-            P::file("path", "Output file (the frame number is added)", &["png"], true),
-            LAYER,
-        ] },
+        "scene3d.turntable" => {
+            const {
+                &[
+                    P::int("frames", "Frames", Unit::None, 1, 720, 36),
+                    P::int("size", "Longest side", Unit::Pixels, 16, 4096, 512),
+                    P::file("path", "Output file (the frame number is added)", &["png"], true),
+                    LAYER,
+                ]
+            }
+        }
         _ => &[],
     }
 }
@@ -277,7 +362,8 @@ fn find_layer(s: &StudioSession, p: &Params) -> Result<Option<u32>, String> {
 }
 
 fn need_layer(s: &StudioSession, p: &Params) -> Result<u32, String> {
-    find_layer(s, p)?.ok_or_else(|| "The active layer is not a 3D layer. Select one, give its id in `layer`, or add a shape with scene3d.addPrimitive.".into())
+    find_layer(s, p)?
+        .ok_or_else(|| "The active layer is not a 3D layer. Select one, give its id in `layer`, or add a shape with scene3d.addPrimitive.".into())
 }
 
 /// The document layers that the scene uses as images.
@@ -428,7 +514,15 @@ pub fn paint_preview(s: &StudioSession, layer: u32, node: Option<u32>, brush: &B
 }
 
 /// The scene after a stroke, and its picture with the size `w` x `h`.
-fn painted(s: &StudioSession, layer: u32, node: Option<u32>, brush: &Brush, points: &[[f32; 3]], w: u32, h: u32) -> Result<(Painted, Surface), String> {
+fn painted(
+    s: &StudioSession,
+    layer: u32,
+    node: Option<u32>,
+    brush: &Brush,
+    points: &[[f32; 3]],
+    w: u32,
+    h: u32,
+) -> Result<(Painted, Surface), String> {
     let scene = s.v5.scene3d.scene(layer).ok_or("The layer is not a 3D layer")?;
     let l = s.doc.find_layer_index(layer).map(|i| &s.doc.layers[i]).ok_or("The layer does not exist")?;
     if let Some(n) = node.filter(|n| scene.node(*n).is_none()) {
@@ -447,13 +541,13 @@ fn painted(s: &StudioSession, layer: u32, node: Option<u32>, brush: &Brush, poin
 /// The saved camera of the `camera` parameter. 0 is the last one.
 fn camera_id(scene: &Scene, p: &Params) -> Result<u32, String> {
     let id = p.u32("camera", 0, 0..=u32::MAX)?;
-    scene
-        .nodes
-        .iter()
-        .rev()
-        .find(|n| matches!(n.kind, NodeKind::Camera { .. }) && (id == 0 || n.id == id))
-        .map(|n| n.id)
-        .ok_or_else(|| if id == 0 { "The scene has no saved camera. Use scene3d.saveCamera first.".into() } else { format!("The scene has no saved camera with the id {id}") })
+    scene.nodes.iter().rev().find(|n| matches!(n.kind, NodeKind::Camera { .. }) && (id == 0 || n.id == id)).map(|n| n.id).ok_or_else(|| {
+        if id == 0 {
+            "The scene has no saved camera. Use scene3d.saveCamera first.".into()
+        } else {
+            format!("The scene has no saved camera with the id {id}")
+        }
+    })
 }
 
 /// The ids and the names of the saved cameras.
@@ -531,7 +625,14 @@ fn choice(p: &Params, key: &str, options: &[&str], default: usize) -> Result<usi
 }
 
 /// Puts a new object into the scene of the layer, or into a new layer with this scene.
-fn add_object(s: &mut StudioSession, p: &Params, name: &str, mesh: Mesh, materials: Vec<Material>, turn: Option<(f32, f32)>) -> Result<Value, String> {
+fn add_object(
+    s: &mut StudioSession,
+    p: &Params,
+    name: &str,
+    mesh: Mesh,
+    materials: Vec<Material>,
+    turn: Option<(f32, f32)>,
+) -> Result<Value, String> {
     let layer = find_layer(s, p)?;
     let mut scene = match layer {
         Some(id) => s.v5.scene3d.scene(id).map(|a| (**a).clone()).unwrap_or_default(),
@@ -584,7 +685,13 @@ fn node_id(scene: &Scene, p: &Params, light: bool) -> Result<u32, String> {
         return if scene.node(id).is_some() { Ok(id) } else { Err(format!("The scene has no object with the id {id}")) };
     }
     let kind = |k: &NodeKind| if light { matches!(k, NodeKind::Light { .. }) } else { matches!(k, NodeKind::Mesh { .. }) };
-    scene.nodes.iter().rev().find(|n| kind(&n.kind)).map(|n| n.id).ok_or_else(|| if light { "The scene has no light".into() } else { "The scene has no object. Add a shape first.".into() })
+    scene
+        .nodes
+        .iter()
+        .rev()
+        .find(|n| kind(&n.kind))
+        .map(|n| n.id)
+        .ok_or_else(|| if light { "The scene has no light".into() } else { "The scene has no object. Add a shape first.".into() })
 }
 
 /// Calls `f` for each selected material of an object. Other objects keep a shared material.
@@ -600,7 +707,8 @@ fn edit_materials(scene: &mut Scene, node: u32, slot: i32, mut f: impl FnMut(&mu
             }
             let mut mat = scene.materials.get(m).map(|m| (**m).clone()).unwrap_or_default();
             f(&mut mat)?;
-            let shared = scene.nodes.iter().any(|n| matches!(&n.kind, NodeKind::Mesh { materials, .. } if n.id != id && materials.contains(m))) || new.iter().enumerate().any(|(j, x)| j != k && x == m && slot >= 0);
+            let shared = scene.nodes.iter().any(|n| matches!(&n.kind, NodeKind::Mesh { materials, .. } if n.id != id && materials.contains(m)))
+                || new.iter().enumerate().any(|(j, x)| j != k && x == m && slot >= 0);
             if shared {
                 new[k] = scene.add_material(mat);
             } else {
@@ -808,7 +916,14 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
                 (mesh, vec![m, paper.clone(), paper])
             } else {
                 let shape = DEPTH_SHAPES[choice(&p, "shape", DEPTH_SHAPES, 0)?];
-                let mesh = primitives::from_depth_map(&l.pixels, shape, 2.0, p.f32("depth", 0.4, 0.0..=100.0)?, p.u32("resolution", 256, 2..=2048)?, p.bool("invert", false)?)?;
+                let mesh = primitives::from_depth_map(
+                    &l.pixels,
+                    shape,
+                    2.0,
+                    p.f32("depth", 0.4, 0.0..=100.0)?,
+                    p.u32("resolution", 256, 2..=2048)?,
+                    p.bool("invert", false)?,
+                )?;
                 if p.bool("texture", true)? {
                     m.maps.set(MapSlot::BaseColor, Some(MapRef { over: true, ..picture }));
                 }
@@ -878,7 +993,11 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             let t = n.translation;
             n.translation = vec3(p.f32("x", t.x, -1e6..=1e6)?, p.f32("y", t.y, -1e6..=1e6)?, p.f32("z", t.z, -1e6..=1e6)?);
             if p.has("rotateX") || p.has("rotateY") || p.has("rotateZ") {
-                n.rotation = Quat::from_euler_deg(vec3(p.f32("rotateX", r.x, -360.0..=360.0)?, p.f32("rotateY", r.y, -360.0..=360.0)?, p.f32("rotateZ", r.z, -360.0..=360.0)?));
+                n.rotation = Quat::from_euler_deg(vec3(
+                    p.f32("rotateX", r.x, -360.0..=360.0)?,
+                    p.f32("rotateY", r.y, -360.0..=360.0)?,
+                    p.f32("rotateZ", r.z, -360.0..=360.0)?,
+                ));
             }
             let k = n.scale * 100.0;
             n.scale = vec3(p.f32("scaleX", k.x, -1e5..=1e5)?, p.f32("scaleY", k.y, -1e5..=1e5)?, p.f32("scaleZ", k.z, -1e5..=1e5)?) / 100.0;
@@ -951,7 +1070,11 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
                 Some(Texture::decode(path, &s.io.read(path)?)?)
             };
             if source != 0 {
-                let l = s.doc.find_layer_index(source).map(|i| &s.doc.layers[i]).ok_or_else(|| format!("The document has no layer with the id {source}"))?;
+                let l = s
+                    .doc
+                    .find_layer_index(source)
+                    .map(|i| &s.doc.layers[i])
+                    .ok_or_else(|| format!("The document has no layer with the id {source}"))?;
                 if !l.has_pixels || Some(source) == find_layer(s, &p)? {
                     return Err("The layer for the texture must be a different layer with pixels".into());
                 }
@@ -965,7 +1088,8 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
                     Some(t) => MapSource::Texture(scene.add_texture(t)),
                     None => MapSource::Layer(source),
                 };
-                let map = (!clear).then(|| MapRef { source, scale, channel: Channel::Luminance, over: slot == MapSlot::BaseColor, ..MapRef::default() });
+                let map =
+                    (!clear).then(|| MapRef { source, scale, channel: Channel::Luminance, over: slot == MapSlot::BaseColor, ..MapRef::default() });
                 let mats = edit_materials(scene, id, which, |m| {
                     m.maps.set(slot, map.clone());
                     // The number is a factor for the map, so a dark factor would hide it.
@@ -1111,9 +1235,19 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
                 if p.has("kind") || p.has("studio") {
                     scene.environment.source = match choice(&p, "kind", ENV_KINDS, 0)? {
                         0 => EnvKind::Studio { preset: choice(&p, "studio", STUDIOS, 0)? },
-                        1 => EnvKind::Sky { elevation: p.f32("elevation", 35.0, -20.0..=90.0)?, azimuth: p.f32("azimuth", -40.0, -360.0..=360.0)?, haze: p.f32("haze", 10.0, 0.0..=100.0)? / 100.0, sun: 1.0, ground: Vec3::splat(0.2) },
+                        1 => EnvKind::Sky {
+                            elevation: p.f32("elevation", 35.0, -20.0..=90.0)?,
+                            azimuth: p.f32("azimuth", -40.0, -360.0..=360.0)?,
+                            haze: p.f32("haze", 10.0, 0.0..=100.0)? / 100.0,
+                            sun: 1.0,
+                            ground: Vec3::splat(0.2),
+                        },
                         2 => EnvKind::Color { color: color(&p, "color", white)? },
-                        3 => EnvKind::Gradient { top: color(&p, "color", white)?, horizon: color(&p, "horizon", white * 0.58)?, bottom: color(&p, "bottom", white * 0.1)? },
+                        3 => EnvKind::Gradient {
+                            top: color(&p, "color", white)?,
+                            horizon: color(&p, "horizon", white * 0.58)?,
+                            bottom: color(&p, "bottom", white * 0.1)?,
+                        },
                         4 => EnvKind::Image { hdr, source: None },
                         _ => EnvKind::None,
                     };
@@ -1144,7 +1278,11 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
         }),
         "scene3d.setCamera" => change(s, &p, "3D Camera", |scene| {
             let c = &mut scene.camera;
-            c.projection = if choice(&p, "projection", &["perspective", "orthographic"], c.projection as usize)? == 0 { Projection::Perspective } else { Projection::Orthographic };
+            c.projection = if choice(&p, "projection", &["perspective", "orthographic"], c.projection as usize)? == 0 {
+                Projection::Perspective
+            } else {
+                Projection::Orthographic
+            };
             c.yaw = p.f32("yaw", c.yaw, -360.0..=360.0)?;
             c.pitch = p.f32("pitch", c.pitch, -90.0..=90.0)?;
             c.roll = p.f32("roll", c.roll, -180.0..=180.0)?;
@@ -1152,7 +1290,8 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             c.fov = p.f32("fov", c.fov, 1.0..=170.0)?;
             c.aperture = p.f32("aperture", c.aperture, 0.0..=50.0)?;
             c.focus = p.f32("focusDistance", c.focus, 0.0..=1e6)?;
-            c.target = vec3(p.f32("targetX", c.target.x, -1e6..=1e6)?, p.f32("targetY", c.target.y, -1e6..=1e6)?, p.f32("targetZ", c.target.z, -1e6..=1e6)?);
+            c.target =
+                vec3(p.f32("targetX", c.target.x, -1e6..=1e6)?, p.f32("targetY", c.target.y, -1e6..=1e6)?, p.f32("targetZ", c.target.z, -1e6..=1e6)?);
             Ok(json!({"camera": scene.camera}))
         }),
         "scene3d.orbit" => change(s, &p, "3D Camera", |scene| {
@@ -1199,7 +1338,9 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             let (x, y) = (p.f32("x", 0.0, -1e6..=1e6)?, p.f32("y", 0.0, -1e6..=1e6)?);
             Ok(match pick(s, layer, x, y)? {
                 None => json!({"layer": layer, "hit": false}),
-                Some(k) => json!({"layer": layer, "hit": true, "node": k.node, "slot": k.slot, "triangle": k.triangle, "point": k.point, "normal": k.normal, "uv": k.uv, "distance": k.distance}),
+                Some(k) => {
+                    json!({"layer": layer, "hit": true, "node": k.node, "slot": k.slot, "triangle": k.triangle, "point": k.point, "normal": k.normal, "uv": k.uv, "distance": k.distance})
+                }
             })
         }
         "scene3d.turntable" => {

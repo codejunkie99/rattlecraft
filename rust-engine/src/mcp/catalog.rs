@@ -76,10 +76,7 @@ pub fn describe(spec: &CommandSpec, with_schema: bool) -> Value {
 
 /// The commands of one menu, or all commands. The menu name ignores upper and lower case.
 pub fn list(menu: Option<&str>) -> Vec<&'static CommandSpec> {
-    command_catalog()
-        .iter()
-        .filter(|c| menu.is_none_or(|m| same_text(c.menu, m)))
-        .collect()
+    command_catalog().iter().filter(|c| menu.is_none_or(|m| same_text(c.menu, m))).collect()
 }
 
 /// The menu names in catalog order.
@@ -101,10 +98,7 @@ pub fn search(query: &str, menu: Option<&str>) -> Vec<&'static CommandSpec> {
     if words.is_empty() && query.trim().is_empty() {
         return list(menu);
     }
-    let mut found: Vec<(u32, &'static CommandSpec)> = list(menu)
-        .into_iter()
-        .filter_map(|c| Some((score(c, query.trim(), &words)?, c)))
-        .collect();
+    let mut found: Vec<(u32, &'static CommandSpec)> = list(menu).into_iter().filter_map(|c| Some((score(c, query.trim(), &words)?, c))).collect();
     // The sort is stable, so equal commands keep the order of the catalog.
     found.sort_by_key(|(points, _)| std::cmp::Reverse(*points));
     found.into_iter().map(|(_, c)| c).collect()
@@ -117,12 +111,7 @@ pub fn similar(id: &str) -> Vec<&'static str> {
         let own = split_words(c.id);
         split_words(id).iter().filter(|w| own.contains(w)).count() * 2 >= wanted
     };
-    search(id, None)
-        .into_iter()
-        .filter(enough)
-        .take(3)
-        .map(|c| c.id)
-        .collect()
+    search(id, None).into_iter().filter(enough).take(3).map(|c| c.id).collect()
 }
 
 /// Words that users write for a word in the catalog.
@@ -168,10 +157,7 @@ fn score(c: &CommandSpec, query: &str, words: &[String]) -> Option<u32> {
     let mut total = 0;
     for word in words {
         let direct = points_of(word);
-        let other = SYNONYMS
-            .iter()
-            .filter(|(from, _)| from == word)
-            .map(|(_, to)| points_of(to));
+        let other = SYNONYMS.iter().filter(|(from, _)| from == word).map(|(_, to)| points_of(to));
         let points = other.fold(direct, u32::max);
         if points > 0 {
             total += 100 + points;
@@ -190,8 +176,7 @@ fn split_words(text: &str) -> Vec<String> {
     let mut previous = ' ';
     for ch in text.chars() {
         if ch.is_alphanumeric() {
-            let starts =
-                !previous.is_alphanumeric() || (ch.is_uppercase() && previous.is_lowercase());
+            let starts = !previous.is_alphanumeric() || (ch.is_uppercase() && previous.is_lowercase());
             if starts {
                 out.push(String::new());
             }
@@ -254,38 +239,20 @@ mod tests {
         assert_eq!(properties["radius"]["description"], "In pixels");
         assert_eq!(properties["angle"]["description"], "In degrees");
         assert_eq!(properties["path"]["description"], "Input path");
-        assert_eq!(
-            (
-                &properties["radius"]["maximum"],
-                &properties["angle"]["default"]
-            ),
-            (&json!(9), &json!(0.5))
-        );
+        assert_eq!((&properties["radius"]["maximum"], &properties["angle"]["default"]), (&json!(9), &json!(0.5)));
     }
 
     #[test]
     fn search_puts_the_best_match_first() {
-        assert_eq!(
-            ids(search("filter.blur.gaussianBlur", None))[0],
-            "filter.blur.gaussianBlur"
-        );
-        assert_eq!(
-            ids(search("FILTER.BLUR.GAUSSIANBLUR", None))[0],
-            "filter.blur.gaussianBlur"
-        );
-        assert_eq!(
-            ids(search("gaussian blur", None))[0],
-            "filter.blur.gaussianBlur"
-        );
+        assert_eq!(ids(search("filter.blur.gaussianBlur", None))[0], "filter.blur.gaussianBlur");
+        assert_eq!(ids(search("FILTER.BLUR.GAUSSIANBLUR", None))[0], "filter.blur.gaussianBlur");
+        assert_eq!(ids(search("gaussian blur", None))[0], "filter.blur.gaussianBlur");
         assert_eq!(ids(search("gauss", None))[0], "filter.blur.gaussianBlur");
         assert_eq!(ids(search("resize image", None))[0], "image.imageSize");
         assert_eq!(ids(search("levels", None))[0], "image.adjustments.levels");
         assert!(ids(search("blur", None)).len() >= 4);
         assert!(search("zzzz qqqq", None).is_empty());
-        assert!(
-            search("…", None).is_empty(),
-            "a query without a word matches nothing"
-        );
+        assert!(search("…", None).is_empty(), "a query without a word matches nothing");
     }
 
     #[test]
@@ -300,10 +267,7 @@ mod tests {
 
     #[test]
     fn an_unknown_id_gives_similar_ids() {
-        assert_eq!(
-            similar("filter.gaussianBlur")[0],
-            "filter.blur.gaussianBlur"
-        );
+        assert_eq!(similar("filter.gaussianBlur")[0], "filter.blur.gaussianBlur");
         assert_eq!(similar("image.levels")[0], "image.adjustments.levels");
         assert!(similar("").len() <= 3);
         assert!(similar("xyzzy").is_empty());
@@ -311,10 +275,7 @@ mod tests {
 
     #[test]
     fn words_split_at_capital_letters_and_signs() {
-        assert_eq!(
-            split_words("image.imageRotation.90CW"),
-            ["image", "image", "rotation", "90cw"]
-        );
+        assert_eq!(split_words("image.imageRotation.90CW"), ["image", "image", "rotation", "90cw"]);
         assert_eq!(split_words("Über-Größe…"), ["über", "größe"]);
         assert!(split_words("…").is_empty());
     }

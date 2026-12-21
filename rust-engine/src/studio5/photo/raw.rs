@@ -477,7 +477,8 @@ pub fn decode_ljpeg(d: &[u8], n: usize) -> Result<Vec<u16>, String> {
     if restart % w != 0 {
         return Err("Lossless JPEG data with restart markers inside a row is not supported".into());
     }
-    let codes: Vec<&Vec<(u8, u8)>> = selectors.iter().map(|s| tables.get(*s).and_then(|t| t.as_ref()).ok_or_else(|| bad("missing code table"))).collect::<Result<_, _>>()?;
+    let codes: Vec<&Vec<(u8, u8)>> =
+        selectors.iter().map(|s| tables.get(*s).and_then(|t| t.as_ref()).ok_or_else(|| bad("missing code table"))).collect::<Result<_, _>>()?;
     let line = w * c;
     let rows = n.div_ceil(line);
     let mut out = vec![0i32; line * rows];
@@ -557,7 +558,8 @@ fn camera_color(t: &Tiff, main: &Ifd) -> ([f64; 3], Mat3, f64) {
         let m = Mat3(v.try_into().ok()?);
         (m.is_finite() && m.det().abs() > 1e-9).then_some(m)
     };
-    let three = |tag: u16| -> Option<[f64; 3]> { t.numbers(main, tag).try_into().ok().filter(|v: &[f64; 3]| v.iter().all(|c| *c > 1e-4 && *c < 100.0)) };
+    let three =
+        |tag: u16| -> Option<[f64; 3]> { t.numbers(main, tag).try_into().ok().filter(|v: &[f64; 3]| v.iter().all(|c| *c > 1e-4 && *c < 100.0)) };
     let from_xyz = |white: Xy| rgb_to_xyz(REC2020_PRIMARIES, D65).inverse().unwrap_or(Mat3::IDENTITY).mul(&adapt(white, D65));
     let unit = |v: [f64; 3]| {
         let m = v[0].max(v[1]).max(v[2]);
@@ -572,7 +574,8 @@ fn camera_color(t: &Tiff, main: &Ifd) -> ([f64; 3], Mat3, f64) {
     let (t1, t2) = (t.one(main, 50778).map_or(5003.0, illuminant), t.one(main, 50779).map_or(6504.0, illuminant));
     let balance = three(50727).map_or(Mat3::IDENTITY, |b| Mat3::diag(b[0], b[1], b[2]));
     // The part of the first matrix for a temperature. The specification uses 1 / temperature.
-    let part = |kelvin: f64| if (t1 - t2).abs() < 1.0 { 1.0 } else { ((1.0 / kelvin.max(1000.0) - 1.0 / t2) / (1.0 / t1 - 1.0 / t2)).clamp(0.0, 1.0) };
+    let part =
+        |kelvin: f64| if (t1 - t2).abs() < 1.0 { 1.0 } else { ((1.0 / kelvin.max(1000.0) - 1.0 / t2) / (1.0 / t1 - 1.0 / t2)).clamp(0.0, 1.0) };
     let mix = |a: Mat3, b: Mat3, g: f64| Mat3(std::array::from_fn(|i| a.0[i] * g + b.0[i] * (1.0 - g)));
     let calibration = |g: f64| balance.mul(&mix(matrix(50723).unwrap_or(Mat3::IDENTITY), matrix(50724).unwrap_or(Mat3::IDENTITY), g));
     let to_camera = |g: f64| calibration(g).mul(&mix(first, second, g));
@@ -750,7 +753,11 @@ pub fn demosaic_malvar(p: &Plane, cfa: &Cfa) -> [Plane; 3] {
                 return (6.0 * v + 2.0 * diagonal - 1.5 * (h2 + v2)) / 8.0;
             }
             // A green pixel has the color in its row or in its column.
-            if cfa.at(x + 1, y) == c { (5.0 * v + 4.0 * h1 - diagonal - h2 + 0.5 * v2) / 8.0 } else { (5.0 * v + 4.0 * v1 - diagonal - v2 + 0.5 * h2) / 8.0 }
+            if cfa.at(x + 1, y) == c {
+                (5.0 * v + 4.0 * h1 - diagonal - h2 + 0.5 * v2) / 8.0
+            } else {
+                (5.0 * v + 4.0 * v1 - diagonal - v2 + 0.5 * h2) / 8.0
+            }
         })
     };
     [channel(0), channel(1), channel(2)]
@@ -776,7 +783,11 @@ pub fn convert(mut raw: RawImage, o: &RawOptions) -> (Frame, usize) {
             }
             // The interpolation has fewer errors when a gray object has equal values.
             p.rows_mut(|y, row| row.iter_mut().enumerate().for_each(|(x, v)| *v *= balance[cfa.at(x, y)]));
-            let bayer = cfa.w == 2 && cfa.h == 2 && cfa.colors.iter().filter(|c| **c == 1).count() == 2 && cfa.colors[0] != cfa.colors[1] && cfa.colors[0] != cfa.colors[2];
+            let bayer = cfa.w == 2
+                && cfa.h == 2
+                && cfa.colors.iter().filter(|c| **c == 1).count() == 2
+                && cfa.colors[0] != cfa.colors[1]
+                && cfa.colors[0] != cfa.colors[2];
             match o.demosaic.as_str() {
                 "bilinear" => demosaic_bilinear(&p, &cfa, false),
                 "malvar" if bayer && p.w > 4 && p.h > 4 => demosaic_malvar(&p, &cfa),
@@ -861,7 +872,15 @@ pub fn open(session: &mut StudioSession, params: &Value) -> Result<Value, String
         // The first version of the command also opened its own test format and normal TIFF files.
         let s = crate::formats_pro::decode_raw_bytes(&bytes, ev, warmth)?;
         let (w, h) = (s.w, s.h);
-        new_document(session, &title, true, w, h, BitDepth::U8, vec![NewLayer { name: "Background".into(), pixels: s, deep: None, mask: None, offset: (0, 0) }]);
+        new_document(
+            session,
+            &title,
+            true,
+            w,
+            h,
+            BitDepth::U8,
+            vec![NewLayer { name: "Background".into(), pixels: s, deep: None, mask: None, offset: (0, 0) }],
+        );
         return Ok(json!({"ok": true, "w": w, "h": h, "bitDepth": 8, "raw": false}));
     };
     p.exposure = (p.exposure + ev).clamp(-5.0, 5.0);
@@ -869,7 +888,15 @@ pub fn open(session: &mut StudioSession, params: &Value) -> Result<Value, String
     let warm = if warmth.abs() <= 1.0 { warmth * 100.0 } else { warmth };
     p.temperature = (p.temperature + warm).clamp(-100.0, 100.0);
     let (camera, bits, compression, kelvin, baseline) = (raw.camera.clone(), raw.bits, raw.compression, raw.temperature, raw.baseline_exposure);
-    let pattern = raw.cfa.as_ref().map_or("linear", |c| if (c.w, c.h) == (2, 2) { "bayer" } else if (c.w, c.h) == (6, 6) { "xtrans" } else { "other" });
+    let pattern = raw.cfa.as_ref().map_or("linear", |c| {
+        if (c.w, c.h) == (2, 2) {
+            "bayer"
+        } else if (c.w, c.h) == (6, 6) {
+            "xtrans"
+        } else {
+            "other"
+        }
+    });
     let (mut f, repaired) = convert(raw, &o);
     let gain = baseline.exp2() as f32;
     if gain != 1.0 {
@@ -947,7 +974,13 @@ mod tests {
         for y in 0..h {
             for i in 0..w * c {
                 let at = y * w * c + i;
-                let p = if i >= c { v[at - c] as i32 } else if y > 0 { v[at - w * c] as i32 } else { 1 << (precision - 1) };
+                let p = if i >= c {
+                    v[at - c] as i32
+                } else if y > 0 {
+                    v[at - w * c] as i32
+                } else {
+                    1 << (precision - 1)
+                };
                 let d = (v[at] as i32 - p) as i16 as i32;
                 let e = 32 - d.unsigned_abs().leading_zeros();
                 b.put(e, 5);
@@ -983,12 +1016,15 @@ mod tests {
         let black = BLACK.min(white / 16.0).floor();
         let value = |k: usize, x: usize, y: usize| (rgb[k].at(x, y) as f64 * NEUTRAL[k] * (white - black) + black).round().clamp(0.0, white) as u16;
         let spp = if o.linear { 3 } else { 1 };
-        let at = |x: usize, y: usize, s: usize| if x < w && y < h { value(if o.linear { s } else { o.pattern[y % n * n + x % n] as usize }, x, y) } else { 0 };
+        let at = |x: usize, y: usize, s: usize| {
+            if x < w && y < h { value(if o.linear { s } else { o.pattern[y % n * n + x % n] as usize }, x, y) } else { 0 }
+        };
         let (tw, th) = o.tile.unwrap_or((w, h));
         let mut blocks = Vec::new();
         for ty in 0..h.div_ceil(th) {
             for tx in 0..w.div_ceil(tw) {
-                let v: Vec<u16> = (0..th).flat_map(|y| (0..tw * spp).map(move |i| (y, i))).map(|(y, i)| at(tx * tw + i / spp, ty * th + y, i % spp)).collect();
+                let v: Vec<u16> =
+                    (0..th).flat_map(|y| (0..tw * spp).map(move |i| (y, i))).map(|(y, i)| at(tx * tw + i / spp, ty * th + y, i % spp)).collect();
                 blocks.push(if o.packed {
                     if spp == 1 { ljpeg(&v, tw / 2, 2, o.bits as u8) } else { ljpeg(&v, tw, 3, o.bits as u8) }
                 } else if o.bits == 16 {
@@ -1007,7 +1043,9 @@ mod tests {
         let u32b = |v: u32| if o.little { v.to_le_bytes() } else { v.to_be_bytes() };
         let short = |v: &[u16]| (3u16, v.len(), v.iter().flat_map(|v| u16b(*v)).collect::<Vec<u8>>());
         let long = |v: &[u32]| (4u16, v.len(), v.iter().flat_map(|v| u32b(*v)).collect::<Vec<u8>>());
-        let ratio = |v: &[f64]| (10u16, v.len(), v.iter().flat_map(|v| [u32b((v * 100_000.0).round() as i32 as u32), u32b(100_000)].concat()).collect::<Vec<u8>>());
+        let ratio = |v: &[f64]| {
+            (10u16, v.len(), v.iter().flat_map(|v| [u32b((v * 100_000.0).round() as i32 as u32), u32b(100_000)].concat()).collect::<Vec<u8>>())
+        };
         // The camera colors are linear sRGB colors, so the matrix goes from XYZ to sRGB.
         let to_camera = rgb_to_xyz(super::super::color::SRGB_PRIMARIES, D65).inverse().unwrap();
         let balance = Mat3::diag(NEUTRAL[0], NEUTRAL[1], NEUTRAL[2]).mul(&to_camera);
@@ -1085,7 +1123,9 @@ mod tests {
     /// The truth in linear working light.
     fn work(rgb: &[Plane; 3]) -> [Plane; 3] {
         let m = SPACES.srgb_to_work;
-        std::array::from_fn(|k| Plane::from_fn(rgb[0].w, rgb[0].h, |x, y| super::super::color::mul3(&m, [rgb[0].at(x, y), rgb[1].at(x, y), rgb[2].at(x, y)])[k]))
+        std::array::from_fn(|k| {
+            Plane::from_fn(rgb[0].w, rgb[0].h, |x, y| super::super::color::mul3(&m, [rgb[0].at(x, y), rgb[1].at(x, y), rgb[2].at(x, y)])[k])
+        })
     }
 
     #[test]
@@ -1093,7 +1133,15 @@ mod tests {
         let s = scene(96, 64);
         let truth = work(&s);
         for little in [true, false] {
-            for (bits, packed, tile) in [(16, false, None), (14, false, None), (12, false, Some((32, 32))), (10, false, None), (14, true, Some((48, 32))), (16, true, None), (12, true, None)] {
+            for (bits, packed, tile) in [
+                (16, false, None),
+                (14, false, None),
+                (12, false, Some((32, 32))),
+                (10, false, None),
+                (14, true, Some((48, 32))),
+                (16, true, None),
+                (12, true, None),
+            ] {
                 let d = dng(&s, &Dng { little, bits, packed, tile, linear: true, ..bayer() });
                 let r = read_raw(&d).unwrap().unwrap();
                 assert_eq!((r.bits, r.camera.as_str(), r.cfa.is_none()), (bits, "Test Cam", true));

@@ -155,7 +155,10 @@ pub fn layer_bounds(layer: &Layer) -> Bounds {
 enum Store {
     Bytes(Arc<Surface>),
     /// `linear`: the values are linear light and need the sRGB curve.
-    Deep { buf: DeepBuffer, linear: bool },
+    Deep {
+        buf: DeepBuffer,
+        linear: bool,
+    },
     Gray(Arc<Mask8>),
 }
 
@@ -733,12 +736,16 @@ impl Target {
             Old::Mask { mask } => {
                 let old_view = &self.before;
                 let new = std::mem::replace(&mut session.doc.layers[idx].mask, mask.clone_mask());
-                let change = count_changes(self.written, |y, row| old_view.read_row(y, self.written.x0, row), |y, row| {
-                    for (i, o) in row.iter_mut().enumerate() {
-                        let v = BYTE[new.get((self.written.x0 + i as i32) as u32, y as u32) as usize];
-                        *o = [v, v, v, 1.0];
-                    }
-                });
+                let change = count_changes(
+                    self.written,
+                    |y, row| old_view.read_row(y, self.written.x0, row),
+                    |y, row| {
+                        for (i, o) in row.iter_mut().enumerate() {
+                            let v = BYTE[new.get((self.written.x0 + i as i32) as u32, y as u32) as usize];
+                            *o = [v, v, v, 1.0];
+                        }
+                    },
+                );
                 if change.pixels > 0 {
                     session.push_history(label);
                     session.doc.layers[idx].mask = new;

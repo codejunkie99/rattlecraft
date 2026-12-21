@@ -100,7 +100,8 @@ fn the_pixels_do_not_depend_on_the_split_into_calls() {
         let brush = lib.get(name).unwrap().clone();
         let run = |sizes: &[usize], live: bool| {
             let mut s = session(160, 100, Rgba8::new(200, 180, 90, 255));
-            let o = StrokeOptions { live, predict_ms: if live { 20.0 } else { 0.0 }, color: Rgba8::new(20, 60, 160, 255), ..StrokeOptions::default() };
+            let o =
+                StrokeOptions { live, predict_ms: if live { 20.0 } else { 0.0 }, color: Rgba8::new(20, 60, 160, 255), ..StrokeOptions::default() };
             let mut stroke = Stroke::begin(&mut s, brush.clone(), o).unwrap();
             let (mut at, mut i) = (0, 0);
             while at < samples.len() {
@@ -677,8 +678,13 @@ fn a_deep_layer_shows_the_paint_before_the_stroke_ends() {
 #[test]
 fn a_stroke_keeps_the_exact_deep_values_outside_the_paint() {
     let blend = |m| (PaintMode::Blend(m), false);
-    let modes =
-        [blend(BlendMode::Normal), blend(BlendMode::Multiply), blend(BlendMode::Dissolve), (PaintMode::Clear, false), (blend(BlendMode::Normal).0, true)];
+    let modes = [
+        blend(BlendMode::Normal),
+        blend(BlendMode::Multiply),
+        blend(BlendMode::Dissolve),
+        (PaintMode::Clear, false),
+        (blend(BlendMode::Normal).0, true),
+    ];
     for depth in [BitDepth::U16, BitDepth::F32] {
         for (mode, mixer) in modes {
             let name = format!("{depth:?} {mode:?} {mixer}");

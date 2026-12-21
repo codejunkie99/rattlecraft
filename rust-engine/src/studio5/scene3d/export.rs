@@ -40,7 +40,9 @@ pub fn write(scene: &Scene, layers: &LayerTextures, ext: &str, stem: &str) -> Re
 fn encode(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
     use image::ImageEncoder;
     let mut out = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out).write_image(rgba, w, h, image::ExtendedColorType::Rgba8).map_err(|e| format!("Cannot write the PNG image: {e}"))?;
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(rgba, w, h, image::ExtendedColorType::Rgba8)
+        .map_err(|e| format!("Cannot write the PNG image: {e}"))?;
     Ok(out)
 }
 
@@ -382,7 +384,8 @@ fn glb(scene: &Scene, layers: &LayerTextures, stem: &str) -> Result<Files, Strin
             let mut info = json!({"index": index, "texCoord": r.uv_set});
             if r.offset != Vec2::ZERO || r.scale != Vec2::ONE || r.rotation != 0.0 {
                 used.insert("KHR_texture_transform");
-                info["extensions"] = json!({"KHR_texture_transform": {"offset": [r.offset.x, r.offset.y], "scale": [r.scale.x, r.scale.y], "rotation": r.rotation}});
+                info["extensions"] =
+                    json!({"KHR_texture_transform": {"offset": [r.offset.x, r.offset.y], "scale": [r.scale.x, r.scale.y], "rotation": r.rotation}});
             }
             let name = match slot {
                 MapSlot::BaseColor => "baseColorTexture",
@@ -529,7 +532,8 @@ fn glb(scene: &Scene, layers: &LayerTextures, stem: &str) -> Result<Files, Strin
         }
         nodes.push(v);
     }
-    let roots: Vec<usize> = scene.nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none_or(|p| !index.contains_key(&p))).map(|(i, _)| i).collect();
+    let roots: Vec<usize> =
+        scene.nodes.iter().enumerate().filter(|(_, n)| n.parent.is_none_or(|p| !index.contains_key(&p))).map(|(i, _)| i).collect();
     while bin.data.len() % 4 != 0 {
         bin.data.push(0);
     }
@@ -559,7 +563,9 @@ fn glb(scene: &Scene, layers: &LayerTextures, stem: &str) -> Result<Files, Strin
     while text.len() % 4 != 0 {
         text.push(b' ');
     }
-    let len = |n: usize| -> Result<[u8; 4], String> { u32::try_from(n).map(|n| n.to_le_bytes()).map_err(|_| "The scene is too large for a GLB file".to_string()) };
+    let len = |n: usize| -> Result<[u8; 4], String> {
+        u32::try_from(n).map(|n| n.to_le_bytes()).map_err(|_| "The scene is too large for a GLB file".to_string())
+    };
     let total = 28 + text.len() + bin.data.len();
     let mut out = Vec::with_capacity(total);
     out.extend_from_slice(b"glTF");
@@ -633,7 +639,8 @@ fn obj(scene: &Scene, layers: &LayerTextures, stem: &str) -> Result<Files, Strin
         let e = m.emissive * m.emissive_strength;
         // The exponent that gives a highlight with the same width as the roughness.
         let ns = (2.0 / m.roughness.max(0.05).powi(4) - 2.0).clamp(0.0, 1000.0);
-        write!(mtl, "\nnewmtl {name}\nKd {} {} {}\nKs {} {} {}\nKe {} {} {}\n", kd[0], kd[1], kd[2], ks[0], ks[1], ks[2], e.x, e.y, e.z).map_err(fail)?;
+        write!(mtl, "\nnewmtl {name}\nKd {} {} {}\nKs {} {} {}\nKe {} {} {}\n", kd[0], kd[1], kd[2], ks[0], ks[1], ks[2], e.x, e.y, e.z)
+            .map_err(fail)?;
         write!(mtl, "Ns {ns}\nNi {}\nd {}\nPr {}\nPm {}\nillum 2\n", m.ior, m.opacity, m.roughness, m.metallic).map_err(fail)?;
         if m.clearcoat > 0.0 {
             write!(mtl, "Pc {}\nPcr {}\n", m.clearcoat, m.clearcoat_roughness).map_err(fail)?;

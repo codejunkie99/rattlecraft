@@ -230,7 +230,6 @@ const FILES: &[&[u8]] = &[include_bytes!("../../../assets/models/superres2x.rcmo
 
 /// The models that are part of the program.
 pub fn built_in() -> &'static [Arc<Model>] {
-    static MODELS: LazyLock<Vec<Arc<Model>>> =
-        LazyLock::new(|| FILES.iter().filter_map(|b| Model::read(b, "built-in").ok()).map(Arc::new).collect());
+    static MODELS: LazyLock<Vec<Arc<Model>>> = LazyLock::new(|| FILES.iter().filter_map(|b| Model::read(b, "built-in").ok()).map(Arc::new).collect());
     &MODELS
 }

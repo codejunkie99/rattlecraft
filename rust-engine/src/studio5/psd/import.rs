@@ -19,11 +19,11 @@ use super::model::{Blocks, File, LayerRecord, Mode, Rect};
 use super::path::PathData;
 use super::pattern::Patterns;
 use super::{placed, shape, type_layer};
+use crate::pro_tools::VectorPath;
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::pro_tools::VectorPath;
 use crate::session::StudioSession;
 use crate::studio_pro3::AlphaChannel;
 use crate::studio5::automate::comps::{self, Appearance, Comp, Comps, LayerState};
@@ -32,11 +32,11 @@ use crate::studio5::compositor::options::{BlendOptions, GlobalLight, Knockout, M
 use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{Descriptor, Item};
-use crate::studio5::typography::model::{Align, TextModel};
 use crate::studio5::formats::metadata::{Exif, Metadata, read_iptc};
 use crate::studio5::formats::xml;
 use crate::studio5::layout::artboards::Artboard;
 use crate::studio5::smart::interchange::{PlacedLayer, PlacedSource};
+use crate::studio5::typography::model::{Align, TextModel};
 use crate::studio5::vector::layer::ShapeLayer;
 use crate::studio5::{AreaState, Chunk, smart, typography};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
@@ -139,8 +139,7 @@ pub fn patterns(file: &File) -> Patterns {
 }
 
 /// Blocks with the text and the vector data of a layer, whose pixels are only a copy.
-pub const LIVE: [&[u8; 4]; 12] =
-    [b"TySh", b"tySh", b"SoLd", b"SoLE", b"PlLd", b"plLd", b"vscg", b"vstk", b"vogk", b"vsms", b"vowv", b"PxSD"];
+pub const LIVE: [&[u8; 4]; 12] = [b"TySh", b"tySh", b"SoLd", b"SoLE", b"PlLd", b"plLd", b"vscg", b"vstk", b"vogk", b"vsms", b"vowv", b"PxSD"];
 
 /// The fill block of a layer: the key and the bytes of the versioned descriptor.
 pub fn fill_block(rec: &LayerRecord) -> Option<([u8; 4], Blob)> {
@@ -281,8 +280,7 @@ fn read_comps(file: &File, out: &Import) -> Comps {
                 style: out.styles.get(&l.id).cloned(),
             };
             let name = String::from_utf8_lossy(&l.name).into_owned();
-            let mut state =
-                LayerState { name, visible: l.flags.visible, x: l.offset_x, y: l.offset_y, text_at: None, look, smart_comp: None };
+            let mut state = LayerState { name, visible: l.flags.visible, x: l.offset_x, y: l.offset_y, text_at: None, look, smart_comp: None };
             let Some(d) = settings.get(&l.id) else { return (l.id, state) };
             // The offsets are relative to the first position of the layer. The outer offset is
             // the offset of the layer now.
@@ -673,8 +671,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
     }
     let full_size = total + empty * pixel_size * 4 <= BUDGET;
     let cx = Context { file, space, patterns: patterns(file), light: light(file), w, h };
-    let parts: Vec<Result<Part, String>> =
-        content.par_iter().map(|&i| read_record(&cx, &records[i], ids[i], full_size)).collect();
+    let parts: Vec<Result<Part, String>> = content.par_iter().map(|&i| read_record(&cx, &records[i], ids[i], full_size)).collect();
     for (i, part) in content.into_iter().zip(parts) {
         let mut p = part?;
         let id = p.layer.id;

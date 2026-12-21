@@ -35,10 +35,7 @@ impl Background {
             "checker" => Ok(Self::Checker),
             "white" => Ok(Self::White),
             "black" => Ok(Self::Black),
-            _ => Err(format!(
-                "The background must be one of {}",
-                Self::NAMES.join(", ")
-            )),
+            _ => Err(format!("The background must be one of {}", Self::NAMES.join(", "))),
         }
     }
 
@@ -97,23 +94,12 @@ impl Preview {
 pub fn render(session: &StudioSession, options: &Options) -> Result<Preview, String> {
     let (doc_w, doc_h) = (session.doc.w, session.doc.h);
     let region = match options.region {
-        None => Region {
-            x: 0,
-            y: 0,
-            width: doc_w,
-            height: doc_h,
-        },
+        None => Region { x: 0, y: 0, width: doc_w, height: doc_h },
         Some(r) => {
             if r.x >= doc_w || r.y >= doc_h || r.width == 0 || r.height == 0 {
-                return Err(format!(
-                    "The region is outside the document ({doc_w} x {doc_h} pixels)"
-                ));
+                return Err(format!("The region is outside the document ({doc_w} x {doc_h} pixels)"));
             }
-            Region {
-                width: r.width.min(doc_w - r.x),
-                height: r.height.min(doc_h - r.y),
-                ..r
-            }
+            Region { width: r.width.min(doc_w - r.x), height: r.height.min(doc_h - r.y), ..r }
         }
     };
     if !(1..=MAX_SIZE).contains(&options.max_size) {
@@ -126,12 +112,7 @@ pub fn render(session: &StudioSession, options: &Options) -> Result<Preview, Str
     let (width, height) = fit(region.width, region.height, options.max_size);
     let pixels = shrink(&flat, region, width, height);
     let png = encode(&pixels, width, height, options.background)?;
-    Ok(Preview {
-        png,
-        width,
-        height,
-        region,
-    })
+    Ok(Preview { png, width, height, region })
 }
 
 /// The largest size with the same proportions in a square of `max` pixels. Never larger than
@@ -179,18 +160,9 @@ fn spans(offset: u32, source: u32, target: u32) -> Vec<Span> {
             let (start, end) = (from / target, to.div_ceil(target));
             let part = |n: u64| n as f64 / target as f64;
             let first = part((start + 1) * target - from).min(part(source));
-            let last = if end == start + 1 {
-                first
-            } else {
-                part(to - (end - 1) * target)
-            };
+            let last = if end == start + 1 { first } else { part(to - (end - 1) * target) };
             let base = offset as usize;
-            Span {
-                start: base + start as usize,
-                end: base + end as usize,
-                first,
-                last,
-            }
+            Span { start: base + start as usize, end: base + end as usize, first, last }
         })
         .collect()
 }
@@ -198,10 +170,7 @@ fn spans(offset: u32, source: u32, target: u32) -> Vec<Span> {
 /// Reduces one region of `src` to RGBA pixels. Each output row is calculated alone, so the
 /// result does not depend on the number of threads.
 fn shrink(src: &Surface, region: Region, width: u32, height: u32) -> Vec<u8> {
-    let (columns, rows) = (
-        spans(region.x, region.width, width),
-        spans(region.y, region.height, height),
-    );
+    let (columns, rows) = (spans(region.x, region.width, width), spans(region.y, region.height, height));
     let stride = src.w as usize * 4;
     let mut out = vec![0u8; width as usize * height as usize * 4];
     if (width, height) == (region.width, region.height) {
@@ -212,58 +181,51 @@ fn shrink(src: &Surface, region: Region, width: u32, height: u32) -> Vec<u8> {
         }
         return out;
     }
-    let area = (f64::from(region.width) / f64::from(width))
-        * (f64::from(region.height) / f64::from(height));
-    out.par_chunks_exact_mut(width as usize * 4)
-        .zip(rows.par_iter())
-        .for_each(|(row, span)| {
-            // Sums of red, green, blue multiplied by alpha, and of alpha.
-            let mut sums = vec![[0f64; 4]; columns.len()];
-            for y in span.start..span.end {
-                let line = &src.data[y * stride..(y + 1) * stride];
-                let row_weight = span.weight(y);
-                for (sum, column) in sums.iter_mut().zip(&columns) {
-                    for x in column.start..column.end {
-                        let p = &line[x * 4..x * 4 + 4];
-                        let alpha = f64::from(p[3]) * column.weight(x) * row_weight;
-                        sum[0] += f64::from(p[0]) * alpha;
-                        sum[1] += f64::from(p[1]) * alpha;
-                        sum[2] += f64::from(p[2]) * alpha;
-                        sum[3] += alpha;
-                    }
+    let area = (f64::from(region.width) / f64::from(width)) * (f64::from(region.height) / f64::from(height));
+    out.par_chunks_exact_mut(width as usize * 4).zip(rows.par_iter()).for_each(|(row, span)| {
+        // Sums of red, green, blue multiplied by alpha, and of alpha.
+        let mut sums = vec![[0f64; 4]; columns.len()];
+        for y in span.start..span.end {
+            let line = &src.data[y * stride..(y + 1) * stride];
+            let row_weight = span.weight(y);
+            for (sum, column) in sums.iter_mut().zip(&columns) {
+                for x in column.start..column.end {
+                    let p = &line[x * 4..x * 4 + 4];
+                    let alpha = f64::from(p[3]) * column.weight(x) * row_weight;
+                    sum[0] += f64::from(p[0]) * alpha;
+                    sum[1] += f64::from(p[1]) * alpha;
+                    sum[2] += f64::from(p[2]) * alpha;
+                    sum[3] += alpha;
                 }
             }
-            for (pixel, sum) in row.chunks_exact_mut(4).zip(&sums) {
-                if sum[3] > 0.0 {
-                    for c in 0..3 {
-                        pixel[c] = (sum[c] / sum[3]).round() as u8;
-                    }
-                    pixel[3] = (sum[3] / area).round() as u8;
+        }
+        for (pixel, sum) in row.chunks_exact_mut(4).zip(&sums) {
+            if sum[3] > 0.0 {
+                for c in 0..3 {
+                    pixel[c] = (sum[c] / sum[3]).round() as u8;
                 }
+                pixel[3] = (sum[3] / area).round() as u8;
             }
-        });
+        }
+    });
     out
 }
 
 /// Writes a PNG file. A background gives a file without an alpha channel.
 fn encode(rgba: &[u8], width: u32, height: u32, background: Background) -> Result<Vec<u8>, String> {
     let mut png = Vec::new();
-    let encoder =
-        PngEncoder::new_with_quality(&mut png, CompressionType::Default, FilterType::Adaptive);
+    let encoder = PngEncoder::new_with_quality(&mut png, CompressionType::Default, FilterType::Adaptive);
     let result = if background == Background::Transparent {
         encoder.write_image(rgba, width, height, ExtendedColorType::Rgba8)
     } else {
         let mut rgb = vec![0u8; rgba.len() / 4 * 3];
-        rgb.par_chunks_exact_mut(3)
-            .zip(rgba.par_chunks_exact(4))
-            .enumerate()
-            .for_each(|(i, (to, from))| {
-                let back = u32::from(background.value(i % width as usize, i / width as usize));
-                let alpha = u32::from(from[3]);
-                for c in 0..3 {
-                    to[c] = ((u32::from(from[c]) * alpha + back * (255 - alpha) + 127) / 255) as u8;
-                }
-            });
+        rgb.par_chunks_exact_mut(3).zip(rgba.par_chunks_exact(4)).enumerate().for_each(|(i, (to, from))| {
+            let back = u32::from(background.value(i % width as usize, i / width as usize));
+            let alpha = u32::from(from[3]);
+            for c in 0..3 {
+                to[c] = ((u32::from(from[c]) * alpha + back * (255 - alpha) + 127) / 255) as u8;
+            }
+        });
         encoder.write_image(&rgb, width, height, ExtendedColorType::Rgb8)
     };
     result.map_err(|e| format!("Cannot encode the preview: {e}"))?;
@@ -303,11 +265,7 @@ pub fn base64(bytes: &[u8]) -> String {
         let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
         for i in 0..4 {
             let index = (bits >> (18 - 6 * i)) & 63;
-            out.push(if i <= group.len() {
-                char::from(ALPHABET[index as usize])
-            } else {
-                '='
-            });
+            out.push(if i <= group.len() { char::from(ALPHABET[index as usize]) } else { '=' });
         }
     }
     out
@@ -329,11 +287,7 @@ mod tests {
     }
 
     fn options(max_size: u32, background: Background) -> Options {
-        Options {
-            max_size,
-            region: None,
-            background,
-        }
+        Options { max_size, region: None, background }
     }
 
     fn decode(p: &Preview) -> image::RgbaImage {
@@ -342,15 +296,9 @@ mod tests {
 
     #[test]
     fn base64_has_the_values_of_rfc_4648() {
-        for (text, code) in [
-            ("", ""),
-            ("f", "Zg=="),
-            ("fo", "Zm8="),
-            ("foo", "Zm9v"),
-            ("foob", "Zm9vYg=="),
-            ("fooba", "Zm9vYmE="),
-            ("foobar", "Zm9vYmFy"),
-        ] {
+        for (text, code) in
+            [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")]
+        {
             assert_eq!(base64(text.as_bytes()), code);
         }
         assert_eq!(base64(&[0xfb, 0xff, 0xfe]), "+//+");
@@ -358,9 +306,7 @@ mod tests {
 
     #[test]
     fn a_small_document_keeps_its_size_and_its_pixels() {
-        let s = session(5, 3, |x, y| {
-            Rgba8::new(x as u8 * 40, y as u8 * 90, 7, 255 - x as u8 * 60)
-        });
+        let s = session(5, 3, |x, y| Rgba8::new(x as u8 * 40, y as u8 * 90, 7, 255 - x as u8 * 60));
         let p = render(&s, &options(64, Background::Transparent)).unwrap();
         assert_eq!((p.width, p.height), (5, 3));
         let flat = s.composite_output();
@@ -389,22 +335,14 @@ mod tests {
             assert_eq!(p.0, [mean as u8, 255 - mean as u8, 0, 255], "{x} {y}");
         }
         // 3 pixels to 2: the middle pixel belongs to both output pixels.
-        let line = session(3, 1, |x, _| {
-            Rgba8::new([30, 60, 150][x as usize], 0, 0, 255)
-        });
+        let line = session(3, 1, |x, _| Rgba8::new([30, 60, 150][x as usize], 0, 0, 255));
         let out = decode(&render(&line, &options(2, Background::Transparent)).unwrap());
         assert_eq!((out.get_pixel(0, 0)[0], out.get_pixel(1, 0)[0]), (40, 120));
     }
 
     #[test]
     fn transparent_pixels_do_not_change_the_color() {
-        let s = session(2, 1, |x, _| {
-            if x == 0 {
-                Rgba8::new(200, 10, 20, 255)
-            } else {
-                Rgba8::new(0, 255, 0, 0)
-            }
-        });
+        let s = session(2, 1, |x, _| if x == 0 { Rgba8::new(200, 10, 20, 255) } else { Rgba8::new(0, 255, 0, 0) });
         let out = decode(&render(&s, &options(1, Background::Transparent)).unwrap());
         assert_eq!(out.get_pixel(0, 0).0, [200, 10, 20, 128]);
     }
@@ -412,16 +350,9 @@ mod tests {
     #[test]
     fn a_background_replaces_the_transparency() {
         let s = session(20, 20, |_, _| Rgba8::new(255, 0, 0, 0));
-        for (background, first, ninth) in [
-            (Background::White, 255, 255),
-            (Background::Black, 0, 0),
-            (Background::Checker, 204, 153),
-        ] {
+        for (background, first, ninth) in [(Background::White, 255, 255), (Background::Black, 0, 0), (Background::Checker, 204, 153)] {
             let p = render(&s, &options(64, background)).unwrap();
-            assert_eq!(
-                image::load_from_memory(&p.png).unwrap().color(),
-                image::ColorType::Rgb8
-            );
+            assert_eq!(image::load_from_memory(&p.png).unwrap().color(), image::ColorType::Rgb8);
             let out = decode(&p);
             assert_eq!(out.get_pixel(0, 0).0, [first, first, first, 255]);
             assert_eq!(out.get_pixel(8, 0).0, [ninth, ninth, ninth, 255]);
@@ -432,37 +363,14 @@ mod tests {
     fn a_region_shows_a_part_of_the_document() {
         let s = session(40, 30, |x, y| Rgba8::new(x as u8, y as u8, 0, 255));
         let mut o = options(64, Background::Transparent);
-        o.region = Some(Region {
-            x: 30,
-            y: 20,
-            width: 500,
-            height: 4,
-        });
+        o.region = Some(Region { x: 30, y: 20, width: 500, height: 4 });
         let p = render(&s, &o).unwrap();
-        assert_eq!(
-            p.region,
-            Region {
-                x: 30,
-                y: 20,
-                width: 10,
-                height: 4
-            }
-        );
+        assert_eq!(p.region, Region { x: 30, y: 20, width: 10, height: 4 });
         assert_eq!(decode(&p).get_pixel(9, 3).0, [39, 23, 0, 255]);
         assert_eq!(p.describe(&s)["scale"], 1.0);
-        for wrong in [
-            (40, 0, 1, 1),
-            (0, 30, 1, 1),
-            (0, 0, 0, 1),
-            (u32::MAX, 0, u32::MAX, 1),
-        ] {
+        for wrong in [(40, 0, 1, 1), (0, 30, 1, 1), (0, 0, 0, 1), (u32::MAX, 0, u32::MAX, 1)] {
             let (x, y, width, height) = wrong;
-            o.region = Some(Region {
-                x,
-                y,
-                width,
-                height,
-            });
+            o.region = Some(Region { x, y, width, height });
             assert!(render(&s, &o).is_err(), "{wrong:?}");
         }
         assert!(render(&s, &options(0, Background::White)).is_err());
@@ -478,10 +386,7 @@ mod tests {
                 assert!((total - f64::from(source) / f64::from(target)).abs() < 1e-9);
                 (span.start..span.end).for_each(|i| sum[i] += span.weight(i));
             }
-            assert!(
-                sum.iter().all(|w| (w - 1.0).abs() < 1e-9),
-                "{source} {target} {sum:?}"
-            );
+            assert!(sum.iter().all(|w| (w - 1.0).abs() < 1e-9), "{source} {target} {sum:?}");
         }
     }
 }

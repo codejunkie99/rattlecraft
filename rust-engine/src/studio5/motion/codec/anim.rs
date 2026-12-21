@@ -59,7 +59,8 @@ impl Encoder {
                 let mut picture = crop(&s, area);
                 let below = crop(old, area);
                 // "Over" is exact when each changed pixel is opaque or covers an empty pixel.
-                let over = picture.data.chunks_exact(4).zip(below.data.chunks_exact(4)).all(|(p, q)| p == q || p[3] == 255 || (q[3] == 0 && p[3] > 0));
+                let over =
+                    picture.data.chunks_exact(4).zip(below.data.chunks_exact(4)).all(|(p, q)| p == q || p[3] == 255 || (q[3] == 0 && p[3] > 0));
                 if over {
                     picture.data.par_chunks_exact_mut(4).zip(below.data.par_chunks_exact(4)).filter(|(p, q)| p == q).for_each(|(p, _)| p.fill(0));
                 }

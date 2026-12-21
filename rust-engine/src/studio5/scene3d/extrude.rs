@@ -51,8 +51,18 @@ fn bevel_profile(shape: usize, steps: u32) -> Vec<(f64, f64)> {
     let n = steps.clamp(1, 32);
     let quarter = |k: u32| (k as f64 / n as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
     match shape {
-        0 => (0..=n).map(|k| { let (s, c) = quarter(k); (1.0 - c, s) }).collect(),
-        2 => (0..=n).map(|k| { let (s, c) = quarter(k); (s, 1.0 - c) }).collect(),
+        0 => (0..=n)
+            .map(|k| {
+                let (s, c) = quarter(k);
+                (1.0 - c, s)
+            })
+            .collect(),
+        2 => (0..=n)
+            .map(|k| {
+                let (s, c) = quarter(k);
+                (s, 1.0 - c)
+            })
+            .collect(),
         3 => vec![(0.0, 0.0), (0.0, 0.5), (0.5, 0.5), (0.5, 1.0), (1.0, 1.0)],
         _ => vec![(0.0, 0.0), (1.0, 1.0)],
     }
@@ -237,7 +247,10 @@ fn rings_cross(rings: &[Vec<P2>]) -> bool {
                 }
             }
             let (d1, d2, d3, d4) = (o(a, b, c), o(a, b, d), o(c, d, a), o(c, d, b));
-            if ((d1 >= 0.0) != (d2 >= 0.0) || d1 == 0.0 || d2 == 0.0) && ((d3 >= 0.0) != (d4 >= 0.0) || d3 == 0.0 || d4 == 0.0) && (d1, d2) != (0.0, 0.0) {
+            if ((d1 >= 0.0) != (d2 >= 0.0) || d1 == 0.0 || d2 == 0.0)
+                && ((d3 >= 0.0) != (d4 >= 0.0) || d3 == 0.0 || d4 == 0.0)
+                && (d1, d2) != (0.0, 0.0)
+            {
                 return true;
             }
         }
@@ -303,7 +316,8 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
     let (w, h) = ((hi[0] - lo[0]).max(1e-9), (hi[1] - lo[1]).max(1e-9));
     let profile = bevel_profile(p.bevel_shape, p.bevel_steps);
     let sides = if p.back_bevel { 2.0 } else { 1.0 };
-    let rise = if p.bevel > 0.0 { (if p.bevel_depth > 0.0 { p.bevel_depth } else { p.bevel } as f64).min(p.depth as f64 / sides * 0.499) } else { 0.0 };
+    let rise =
+        if p.bevel > 0.0 { (if p.bevel_depth > 0.0 { p.bevel_depth } else { p.bevel } as f64).min(p.depth as f64 / sides * 0.499) } else { 0.0 };
     let levels = |b: f64| -> Vec<f64> { profile.iter().map(|q| q.0 * b).collect() };
     // Find the largest bevel that all regions allow.
     let fits = |b: f64| regions.iter().all(|r| inset(r, &levels(b)).is_some());
@@ -333,11 +347,7 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
         })
     };
     // The lengths of all walls give the scale of the wall textures.
-    let perimeter: f64 = regions
-        .iter()
-        .flat_map(|r| r.rings())
-        .map(|r| (0..r.len()).map(|i| dist(r[i], r[(i + 1) % r.len()])).sum::<f64>())
-        .sum();
+    let perimeter: f64 = regions.iter().flat_map(|r| r.rings()).map(|r| (0..r.len()).map(|i| dist(r[i], r[(i + 1) % r.len()])).sum::<f64>()).sum();
     let slope: Vec<f64> = profile.windows(2).map(|q| ((q[1].0 - q[0].0) * bevel).hypot((q[1].1 - q[0].1) * rise)).collect();
     let bevel_len: f64 = slope.iter().sum();
     let mut side_uv = RowPacker::new(perimeter, front_z - back_z);
@@ -346,11 +356,8 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
     let cos_crease = p.crease_deg.clamp(0.0, 180.0).to_radians().cos() as f64;
 
     for r in &regions {
-        let shape = if bevel > 0.0 {
-            inset(r, &levels(bevel)).ok_or("The bevel is too large for this outline")?
-        } else {
-            vec![r.rings().cloned().collect()]
-        };
+        let shape =
+            if bevel > 0.0 { inset(r, &levels(bevel)).ok_or("The bevel is too large for this outline")? } else { vec![r.rings().cloned().collect()] };
         let last = shape.len() - 1;
         for (ri, ring) in r.rings().enumerate() {
             let n = ring.len();
@@ -364,7 +371,13 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
             // The normal of a corner for the edge before it and for the edge after it.
             let corner = |i: usize, after: bool| -> Vec2 {
                 let (a, b) = (out[(i + n - 1) % n], out[i]);
-                if a.dot(b) as f64 >= cos_crease { (a + b).normalized() } else if after { b } else { a }
+                if a.dot(b) as f64 >= cos_crease {
+                    (a + b).normalized()
+                } else if after {
+                    b
+                } else {
+                    a
+                }
             };
             for i in 0..n {
                 let j = (i + 1) % n;
@@ -387,7 +400,12 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
                 let (u0, u1) = (x0 / side_uv.width.max(x1), x1 / side_uv.width.max(x1));
                 quad(
                     &mut f,
-                    [(ring[i], back_z, na.extend3(0.0)), (ring[j], back_z, nb.extend3(0.0)), (ring[j], front_z, nb.extend3(0.0)), (ring[i], front_z, na.extend3(0.0))],
+                    [
+                        (ring[i], back_z, na.extend3(0.0)),
+                        (ring[j], back_z, nb.extend3(0.0)),
+                        (ring[j], front_z, nb.extend3(0.0)),
+                        (ring[i], front_z, na.extend3(0.0)),
+                    ],
                     [(u0, v1), (u1, v1), (u1, v0), (u0, v0)],
                     2,
                 );
@@ -421,12 +439,8 @@ pub fn extrude_contours(name: &str, contours: &[Vec<P2>], rule: FillRule, p: &Ex
                         let (va, vb) = (along / bevel_len, (along + slope[k]) / bevel_len);
                         along += slope[k];
                         let (va, vb) = (v1 + (v0 - v1) * va, v1 + (v0 - v1) * vb);
-                        let (a, b, c, d) = (
-                            (lower[i], za, nrm(na, n0)),
-                            (lower[j], za, nrm(nb, n0)),
-                            (upper[j], zb, nrm(nb, n1)),
-                            (upper[i], zb, nrm(na, n1)),
-                        );
+                        let (a, b, c, d) =
+                            ((lower[i], za, nrm(na, n0)), (lower[j], za, nrm(nb, n0)), (upper[j], zb, nrm(nb, n1)), (upper[i], zb, nrm(na, n1)));
                         if front {
                             quad(&mut f, [a, b, c, d], [(u0, va), (u1, va), (u1, vb), (u0, vb)], 1);
                         } else {
@@ -518,7 +532,14 @@ impl ttf_parser::OutlineBuilder for GlyphPen {
         self.out.quad_to(self.x + x1 * self.k, self.y - y1 * self.k, self.x + x * self.k, self.y - y * self.k);
     }
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.out.cubic_to(self.x + x1 * self.k, self.y - y1 * self.k, self.x + x2 * self.k, self.y - y2 * self.k, self.x + x * self.k, self.y - y * self.k);
+        self.out.cubic_to(
+            self.x + x1 * self.k,
+            self.y - y1 * self.k,
+            self.x + x2 * self.k,
+            self.y - y2 * self.k,
+            self.x + x * self.k,
+            self.y - y * self.k,
+        );
     }
     fn close(&mut self) {
         self.out.close();
@@ -647,7 +668,13 @@ mod tests {
         assert!((volume(&e.mesh) - (16.0 * 2.5 + 2.0 * frustum)).abs() < 1e-4);
         for (shape, name) in BEVEL_SHAPES.iter().enumerate() {
             for back in [true, false] {
-                let e = extrude_contours(name, &[square(2.0, true), square(1.0, false)], FillRule::NonZero, &ExtrudeParams { bevel_shape: shape, back_bevel: back, ..p }).unwrap();
+                let e = extrude_contours(
+                    name,
+                    &[square(2.0, true), square(1.0, false)],
+                    FillRule::NonZero,
+                    &ExtrudeParams { bevel_shape: shape, back_bevel: back, ..p },
+                )
+                .unwrap();
                 check_closed(&e.mesh);
             }
         }

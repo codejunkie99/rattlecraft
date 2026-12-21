@@ -1,6 +1,6 @@
 //! Height fields with light, and the generators for the surface textures.
 
-use super::buf::{Plane, blur, luma, load, smoothstep};
+use super::buf::{Plane, blur, load, luma, smoothstep};
 use super::noise::{fbm, rnd, simplex, value};
 use crate::rt_core::raster::Surface;
 use crate::studio5::filters::registry::{FilterContext, Values};

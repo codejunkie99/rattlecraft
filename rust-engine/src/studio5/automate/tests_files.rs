@@ -90,8 +90,12 @@ fn a_batch_goes_on_after_a_damaged_file_and_parallel_is_the_same_as_serial() {
         assert_eq!(s.v5.automate.progress.counts(), (9, 2, 9));
         let log = std::fs::read_to_string(dir.path(&format!("{name}.log"))).unwrap();
         assert!(log.contains("a03x.png") && log.contains("empty.jpg"), "{log}");
-        let files: Vec<(String, Vec<u8>)> =
-            dir.files().into_iter().filter(|f| f.starts_with(&format!("{name}/"))).map(|f| (f[name.len()..].to_string(), std::fs::read(dir.path(&f)).unwrap())).collect();
+        let files: Vec<(String, Vec<u8>)> = dir
+            .files()
+            .into_iter()
+            .filter(|f| f.starts_with(&format!("{name}/")))
+            .map(|f| (f[name.len()..].to_string(), std::fs::read(dir.path(&f)).unwrap()))
+            .collect();
         all.push(files);
     }
     assert_eq!(all[0].len(), 7);
@@ -120,7 +124,12 @@ fn a_batch_protects_the_sources_and_can_only_test() {
     let r = run(&mut s, "file.automate.batch", json!({"files": [dir.path("in/a00.png")], "output": dir.path("bad"), "steps": steps}));
     assert!(r["errors"][0]["message"].as_str().unwrap().contains("Step 2"), "{r}");
     assert!(!dir.files().iter().any(|f| f.starts_with("bad")));
-    for p in [json!({}), json!({"input": dir.path("in"), "pattern": "../{name}"}), json!({"input": dir.path("in"), "action": "No Such Action"}), json!({"input": dir.path("missing")})] {
+    for p in [
+        json!({}),
+        json!({"input": dir.path("in"), "pattern": "../{name}"}),
+        json!({"input": dir.path("in"), "action": "No Such Action"}),
+        json!({"input": dir.path("missing")}),
+    ] {
         assert!(fail(&mut s, "file.automate.batch", p).len() > 8);
     }
 }
@@ -141,7 +150,11 @@ fn the_image_processor_and_a_droplet_write_all_formats() {
         assert_eq!((o.doc.w, o.doc.h), size, "{f}");
     }
     let steps = json!([{"id": "image.adjustments.invert", "params": {"direct": true}}]);
-    let d = run(&mut s, "file.automate.createDroplet", json!({"path": dir.path("d.json"), "steps": steps, "output": dir.path("drop"), "format": "png", "pattern": "{name}_{action}"}));
+    let d = run(
+        &mut s,
+        "file.automate.createDroplet",
+        json!({"path": dir.path("d.json"), "steps": steps, "output": dir.path("drop"), "format": "png", "pattern": "{name}_{action}"}),
+    );
     assert!(d["cli"].as_str().unwrap().contains("file.automate.runDroplet"));
     // The droplet does not need the action list of the program that made it.
     let mut other = StudioSession::new_blank("n", 4, 4, Rgba8::white());
@@ -157,7 +170,11 @@ fn export_copy_changes_only_the_file() {
     let mut s = sample(80, 40, 3);
     confined(&mut s, &dir);
     let old = print(&s);
-    for (p, size) in [(json!({"width": 40}), (40, 20)), (json!({"width": 30, "height": 30, "mode": "fill", "format": "png"}), (30, 30)), (json!({"width": 20, "format": "psd"}), (20, 10))] {
+    for (p, size) in [
+        (json!({"width": 40}), (40, 20)),
+        (json!({"width": 30, "height": 30, "mode": "fill", "format": "png"}), (30, 30)),
+        (json!({"width": 20, "format": "psd"}), (20, 10)),
+    ] {
         let r = run(&mut s, "file.automate.exportCopy", p);
         let o = open(r["path"].as_str().unwrap());
         assert_eq!((o.doc.w, o.doc.h), size, "{r}");
@@ -323,7 +340,11 @@ fn data_sets_from_a_table_fill_a_template() {
         let s = StudioSession::new_blank("i", w, h, Rgba8::new(c[0], c[1], c[2], 255));
         s.save_path(dir.path(&format!("data/{name}")), &json!({})).unwrap();
     }
-    std::fs::write(dir.path("data/list.csv"), "\u{feff}who;photo;show\r\nÄnne;red.png;yes\r\n\"Bob \"\"B\"\"\";green.png;no\r\nCara;missing.png;maybe\r\n").unwrap();
+    std::fs::write(
+        dir.path("data/list.csv"),
+        "\u{feff}who;photo;show\r\nÄnne;red.png;yes\r\n\"Bob \"\"B\"\"\";green.png;no\r\nCara;missing.png;maybe\r\n",
+    )
+    .unwrap();
     let (mut s, photo, text) = template(&dir);
     run(&mut s, "image.variables.define", json!({"name": "photo", "layer": photo}));
     run(&mut s, "image.variables.define", json!({"name": "who", "kind": "text", "layer": text}));
@@ -491,7 +512,11 @@ fn many_images_on_pages_in_layers_and_as_statistics() {
     let dir = TempDir::new("sheets");
     image_files(&dir, 5);
     let mut s = sample(8, 8, 0);
-    let r = run(&mut s, "file.scripts.contactSheet", json!({"input": dir.path("in"), "columns": 2, "rows": 2, "paper": "custom", "width": 300, "height": 200, "ppi": 72, "margin": 2, "page": 2}));
+    let r = run(
+        &mut s,
+        "file.scripts.contactSheet",
+        json!({"input": dir.path("in"), "columns": 2, "rows": 2, "paper": "custom", "width": 300, "height": 200, "ppi": 72, "margin": 2, "page": 2}),
+    );
     assert_eq!((&r["pages"], &r["images"], s.doc.w, s.doc.h), (&json!(2), &json!(5), 300, 200), "{r}");
     assert!(s.composite_output().data.chunks_exact(4).any(|p| p[0] != 255));
     let r = run(&mut s, "file.scripts.loadFilesIntoStack", json!({"input": dir.path("in")}));

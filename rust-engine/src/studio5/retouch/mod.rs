@@ -108,7 +108,14 @@ const fn tool(id: &'static str, label: &'static str, description: &'static str, 
     Entry { id, label, menu: "Edit", description, params, run: Run::Stroke(open) }
 }
 
-const fn command(id: &'static str, label: &'static str, menu: &'static str, description: &'static str, params: &'static [ParamSpec], run: RunFn) -> Entry {
+const fn command(
+    id: &'static str,
+    label: &'static str,
+    menu: &'static str,
+    description: &'static str,
+    params: &'static [ParamSpec],
+    run: RunFn,
+) -> Entry {
     Entry { id, label, menu, description, params, run: Run::Command(run) }
 }
 
@@ -359,7 +366,8 @@ impl AreaState for State {
 
     fn load_chunks(&mut self, chunks: &[super::Chunk]) -> Result<(), String> {
         for c in chunks.iter().filter(|c| c.name == "gradients.json") {
-            let map: serde_json::Map<String, Value> = serde_json::from_slice(&c.data).map_err(|e| format!("The gradient layers in the project file are damaged: {e}"))?;
+            let map: serde_json::Map<String, Value> =
+                serde_json::from_slice(&c.data).map_err(|e| format!("The gradient layers in the project file are damaged: {e}"))?;
             for (id, params) in map {
                 let id = id.parse::<u32>().map_err(|_| format!("The gradient layers in the project file have a wrong layer id: {id}"))?;
                 self.live_gradients.insert(id, LiveGradient::from_params(&params)?);

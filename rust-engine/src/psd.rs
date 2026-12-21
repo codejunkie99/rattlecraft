@@ -11,6 +11,5 @@ pub fn encode_psd(doc: &Document) -> Vec<u8> {
 
 /// Decodes a layered Adobe Photoshop `.psd` file (`8BPS` v1) into a `Document`.
 pub fn decode_psd(data: &[u8]) -> Result<Document, String> {
-    crate::rt_core::psd::decode_psd(data)
-        .ok_or_else(|| "Invalid or unsupported PSD file (expected 8BPS v1 8-bit)".into())
+    crate::rt_core::psd::decode_psd(data).ok_or_else(|| "Invalid or unsupported PSD file (expected 8BPS v1 8-bit)".into())
 }

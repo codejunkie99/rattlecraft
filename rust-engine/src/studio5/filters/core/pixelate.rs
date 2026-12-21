@@ -123,7 +123,8 @@ pub const LIST: &[CoreFilter] = &[
 fn average_groups(ctx: &FilterContext, s: &Surface, count: usize, label: impl Fn(usize, usize) -> usize + Sync) -> Result<Surface, String> {
     let w = s.w as usize;
     let rows = (s.h as usize).div_ceil(8).max(16);
-    let labels: Vec<u32> = (0..s.h as usize).into_par_iter().flat_map_iter(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| label(x, y) as u32).collect();
+    let labels: Vec<u32> =
+        (0..s.h as usize).into_par_iter().flat_map_iter(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| label(x, y) as u32).collect();
     ctx.check()?;
     // Whole numbers, so the order of the additions has no effect.
     let sums = s

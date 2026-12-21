@@ -75,7 +75,9 @@ struct Bitmap {
 fn bitmap(bytes: &[u8], at: &mut usize) -> Result<Bitmap, String> {
     const END: &str = "The brush file ends too early";
     let d = bytes.get(*at..).ok_or(END)?;
-    let word = |i: usize| -> Result<u32, String> { d.get(i * 4..i * 4 + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(|| END.to_string()) };
+    let word = |i: usize| -> Result<u32, String> {
+        d.get(i * 4..i * 4 + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).ok_or_else(|| END.to_string())
+    };
     let (header, version, w, h, depth) = (word(0)? as usize, word(1)?, word(2)?, word(3)?, word(4)? as usize);
     let fixed = match version {
         1 => 20,

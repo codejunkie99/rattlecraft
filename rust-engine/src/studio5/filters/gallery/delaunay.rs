@@ -29,11 +29,7 @@ fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
 impl Mesh {
     /// Starts with two triangles that fill the rectangle.
     pub fn new(x0: f64, y0: f64, x1: f64, y1: f64) -> Self {
-        Mesh {
-            points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
-            tri: vec![[0, 1, 2], [0, 2, 3]],
-            next: vec![[NONE, 1, NONE], [NONE, NONE, 0]],
-        }
+        Mesh { points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]], tri: vec![[0, 1, 2], [0, 2, 3]], next: vec![[NONE, 1, NONE], [NONE, NONE, 0]] }
     }
 
     /// Adds a point. Returns false if the point is outside the rectangle or on another point.

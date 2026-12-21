@@ -111,7 +111,12 @@ pub(super) fn print(s: &StudioSession) -> Print {
     text.sort();
     Print {
         pixels: s.composite_output().data,
-        layers: s.doc.layers.iter().map(|l| (l.id, l.name.clone(), l.flags.visible, l.opacity, l.offset_x, l.offset_y, l.pixels.data.clone())).collect(),
+        layers: s
+            .doc
+            .layers
+            .iter()
+            .map(|l| (l.id, l.name.clone(), l.flags.visible, l.opacity, l.offset_x, l.offset_y, l.pixels.data.clone()))
+            .collect(),
         selection: s.doc.has_selection.then(|| s.doc.selection.data.clone()),
         size: (s.doc.w, s.doc.h),
         history: (s.past.len(), s.future.len(), s.history_labels.clone()),
@@ -261,7 +266,16 @@ fn a_document_that_a_step_opens_goes_away_after_an_error() {
     s.path = Some("/x/mine.psd".into());
     run(&mut s, "image.adjustments.invert", json!({"direct": true}));
     run(&mut s, "image.variables.define", json!({"name": "v", "visibility": true}));
-    new_action(&mut s, "Open", vec![cmd("image.autoTone", json!({})), cmd("file.open", json!({"path": path})), cmd("image.adjustments.invert", json!({"direct": true})), bad()]);
+    new_action(
+        &mut s,
+        "Open",
+        vec![
+            cmd("image.autoTone", json!({})),
+            cmd("file.open", json!({"path": path})),
+            cmd("image.adjustments.invert", json!({"direct": true})),
+            bad(),
+        ],
+    );
     let before = print(&s);
     let library = s.v5.automate.library.clone();
     fail(&mut s, "actions.play", json!({"name": "Open"}));
@@ -290,7 +304,14 @@ fn recursion_and_endless_loops_stop_with_an_error() {
     new_action(&mut s, "Twice", vec![play_self(), play_self(), play_self()]);
     new_action(&mut s, "Forever", vec![cmd("actions.step.loop", json!({"while": "doc.width > 0", "steps": [invert()]}))]);
     new_action(&mut s, "Empty", vec![cmd("actions.step.loop", json!({"while": "true", "max": 1000000, "steps": []}))]);
-    new_action(&mut s, "Many", vec![cmd("actions.step.loop", json!({"count": 100, "steps": [cmd("actions.step.loop", json!({"count": 200, "steps": [cmd("actions.setColors", json!({}))]}))]}))]);
+    new_action(
+        &mut s,
+        "Many",
+        vec![cmd(
+            "actions.step.loop",
+            json!({"count": 100, "steps": [cmd("actions.step.loop", json!({"count": 200, "steps": [cmd("actions.setColors", json!({}))]}))]}),
+        )],
+    );
     let before = print(&s);
     for (name, part) in [
         ("Self", "more than 16 levels"),
@@ -335,8 +356,14 @@ fn conditions_and_loops_use_the_document() {
     let steps = vec![
         cmd("actions.step.if", json!({"condition": "doc.orientation = 'landscape'", "then": [turn()], "else": [bad()]})),
         cmd("actions.step.if", json!({"condition": "doc.width > doc.height", "then": [bad()], "else": []})),
-        cmd("actions.step.loop", json!({"count": "doc.layers", "steps": [cmd("layer.new.layer", json!({"name": {"expr": "'L' + loop.index + ' of ' + loop.count"}}))]})),
-        cmd("actions.step.loop", json!({"while": "doc.width > 10", "steps": [cmd("image.imageSize", json!({"width": {"int": "doc.width / 2"}, "height": {"int": "doc.height / 2"}}))]})),
+        cmd(
+            "actions.step.loop",
+            json!({"count": "doc.layers", "steps": [cmd("layer.new.layer", json!({"name": {"expr": "'L' + loop.index + ' of ' + loop.count"}}))]}),
+        ),
+        cmd(
+            "actions.step.loop",
+            json!({"while": "doc.width > 10", "steps": [cmd("image.imageSize", json!({"width": {"int": "doc.width / 2"}, "height": {"int": "doc.height / 2"}}))]}),
+        ),
         cmd("actions.step.loop", json!({"count": 0, "steps": [bad()]})),
         cmd("actions.step.loop", json!({"count": 9, "while": "loop.index < 3", "steps": [cmd("layer.duplicateLayer", json!({}))]})),
     ];
@@ -347,10 +374,21 @@ fn conditions_and_loops_use_the_document() {
     let names: Vec<String> = s.doc.layers.iter().map(|l| String::from_utf8_lossy(&l.name).into_owned()).collect();
     assert_eq!((names.len(), names[2].as_str(), names[3].as_str()), (6, "L1 of 2", "L2 of 2"));
     // A wrong condition names the step.
-    new_action(&mut s, "Wrong", vec![cmd("image.trim", json!({})), cmd("actions.step.if", json!({"condition": "doc.width", "then": [cmd("image.trim", json!({}))]}))]);
+    new_action(
+        &mut s,
+        "Wrong",
+        vec![cmd("image.trim", json!({})), cmd("actions.step.if", json!({"condition": "doc.width", "then": [cmd("image.trim", json!({}))]}))],
+    );
     let e = fail(&mut s, "actions.play", json!({"name": "Wrong"}));
     assert!(e.starts_with("Step 2 (actions.step.if): The condition must give true or false"), "{e}");
-    new_action(&mut s, "Inner", vec![cmd("actions.step.loop", json!({"count": 1, "steps": [cmd("image.trim", json!({})), cmd("image.imageSize", json!({"width": {"expr": "1/0"}}))]}))]);
+    new_action(
+        &mut s,
+        "Inner",
+        vec![cmd(
+            "actions.step.loop",
+            json!({"count": 1, "steps": [cmd("image.trim", json!({})), cmd("image.imageSize", json!({"width": {"expr": "1/0"}}))]}),
+        )],
+    );
     let e = fail(&mut s, "actions.play", json!({"name": "Inner"}));
     assert!(e.starts_with("Step 1.2 (image.imageSize): `width`: Division by zero"), "{e}");
     new_action(&mut s, "Outer", vec![cmd("actions.play", json!({"name": "Inner"}))]);
@@ -368,11 +406,18 @@ fn messages_dialogs_and_single_steps_pause() {
     let mut s = sample(20, 20, 5);
     let mut size = cmd("image.imageSize", json!({"width": {"expr": "doc.width * 2"}, "height": 40}));
     size["dialog"] = json!(true);
-    new_action(&mut s, "Pause", vec![cmd("image.imageRotation.180", json!({})), stop("Look at the image"), size, cmd("image.imageRotation.180", json!({}))]);
+    new_action(
+        &mut s,
+        "Pause",
+        vec![cmd("image.imageRotation.180", json!({})), stop("Look at the image"), size, cmd("image.imageRotation.180", json!({}))],
+    );
     let start = print(&s);
     let out = run(&mut s, "actions.play", json!({}));
     assert_eq!(out["paused"]["reason"], json!("stop"));
-    assert_eq!((out["paused"]["message"].clone(), out["paused"]["step"].clone(), out["paused"]["next"].clone()), (json!("Look at the image"), json!("2"), json!(2)));
+    assert_eq!(
+        (out["paused"]["message"].clone(), out["paused"]["step"].clone(), out["paused"]["next"].clone()),
+        (json!("Look at the image"), json!("2"), json!(2))
+    );
     assert_eq!((s.past.len(), out["finished"].clone()), (1, json!(false)));
     let out = run(&mut s, "actions.resume", json!({}));
     assert_eq!((out["paused"]["reason"].clone(), out["paused"]["params"].clone()), (json!("dialog"), json!({"width": 40, "height": 40})));
@@ -426,7 +471,11 @@ fn playback_starts_inside_a_condition_or_a_loop() {
     let mut s = sample(8, 8, 6);
     let layer = |n: &str| cmd("layer.new.layer", json!({"name": n}));
     let inner = cmd("actions.step.loop", json!({"count": 2, "steps": [layer("a"), layer("b")]}));
-    new_action(&mut s, "Nest", vec![layer("first"), cmd("actions.step.if", json!({"condition": "false", "then": [layer("x"), inner, layer("c")]})), layer("d")]);
+    new_action(
+        &mut s,
+        "Nest",
+        vec![layer("first"), cmd("actions.step.if", json!({"condition": "false", "then": [layer("x"), inner, layer("c")]})), layer("d")],
+    );
     let out = run(&mut s, "actions.play", json!({"from": "1.0.1.0.1"}));
     let names: Vec<String> = s.doc.layers[2..].iter().map(|l| String::from_utf8_lossy(&l.name).into_owned()).collect();
     assert_eq!(names, ["b", "a", "b", "c", "d"]);
@@ -441,7 +490,18 @@ fn unknown_steps_and_windows_do_not_stop_an_action() {
     let mut off = bad();
     off["enabled"] = json!(false);
     let event = cmd("actions.step.event", json!({"event": "Set Something", "code": "xyz", "descriptor": ""}));
-    new_action(&mut s, "Skips", vec![cmd("filter.of.the.future", json!({})), off, event, cmd("help.shortcuts", json!({})), cmd("actions.new", json!({"name": "X"})), cmd("image.trim", json!({}))]);
+    new_action(
+        &mut s,
+        "Skips",
+        vec![
+            cmd("filter.of.the.future", json!({})),
+            off,
+            event,
+            cmd("help.shortcuts", json!({})),
+            cmd("actions.new", json!({"name": "X"})),
+            cmd("image.trim", json!({})),
+        ],
+    );
     let count = s.action_sets.len();
     let out = run(&mut s, "actions.play", json!({}));
     assert_eq!((out["ok"].clone(), out["stepsRan"].clone()), (json!(true), json!(1)));
@@ -482,7 +542,11 @@ fn one_undo_step_or_one_for_each_command() {
     assert_eq!(print(&s), before);
     // `file.save` in an action makes the document clean.
     let dir = TempDir::new("save");
-    new_action(&mut s, "Save", vec![cmd("image.adjustments.invert", json!({"direct": true})), cmd("file.save", json!({"path": dir.path("a.rcraft")}))]);
+    new_action(
+        &mut s,
+        "Save",
+        vec![cmd("image.adjustments.invert", json!({"direct": true})), cmd("file.save", json!({"path": dir.path("a.rcraft")}))],
+    );
     run(&mut s, "actions.play", json!({}));
     assert!(!s.dirty);
 }

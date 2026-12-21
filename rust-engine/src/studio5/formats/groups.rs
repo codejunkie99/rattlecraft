@@ -52,7 +52,13 @@ mod tests {
                 None => d,
             })
         };
-        let list = vec![entry("Grup", Some("$$$/Presets/Basics=Basics")), entry("preset", None), entry("preset", None), entry("groupEnd", None), entry("preset", None)];
+        let list = vec![
+            entry("Grup", Some("$$$/Presets/Basics=Basics")),
+            entry("preset", None),
+            entry("preset", None),
+            entry("groupEnd", None),
+            entry("preset", None),
+        ];
         let mut body = Vec::new();
         Descriptor::new("null").with("hierarchy", Item::List(list)).write_versioned(&mut body);
         let mut data = b"\0\08BIMphry".to_vec();

@@ -9,9 +9,7 @@ use super::hash::Hasher;
 use super::options::{BlendOptions, GlobalLight};
 use super::paint::{Curve, GradientPaint, Paint, PatternPaint, Ramp, shaped, shrink, working};
 use super::sources::finite;
-use super::style::{
-    BevelStyle, BevelTechnique, EffectFill, GlowSource, GradientFill, LayerStyle, PatternFill, Shadow, StrokePosition,
-};
+use super::style::{BevelStyle, BevelTechnique, EffectFill, GlowSource, GradientFill, LayerStyle, PatternFill, Shadow, StrokePosition};
 use crate::rt_core::color::BlendMode;
 use crate::rt_core::raster::Surface;
 
@@ -26,13 +24,30 @@ pub const FLAT: u16 = 0x8000;
 #[derive(Clone)]
 pub enum Job {
     /// Grow by `grow`, then blur by `blur`. An inner effect uses the inverse of the shape.
-    Soft { inside: bool, dx: i32, dy: i32, grow: f32, blur: f32 },
+    Soft {
+        inside: bool,
+        dx: i32,
+        dy: i32,
+        grow: f32,
+        blur: f32,
+    },
     /// A linear falloff with the exact distance: 1 up to `full` and 0 at `size`.
-    Precise { inside: bool, full: f32, size: f32 },
+    Precise {
+        inside: bool,
+        full: f32,
+        size: f32,
+    },
     /// The difference of two blurred and shifted copies.
-    Satin { dx: i32, dy: i32, blur: f32 },
+    Satin {
+        dx: i32,
+        dy: i32,
+        blur: f32,
+    },
     /// The band between `inner` pixels inside the edge and `outer` pixels outside it.
-    Stroke { inner: f32, outer: f32 },
+    Stroke {
+        inner: f32,
+        outer: f32,
+    },
     Bevel(Box<BevelJob>),
 }
 
@@ -64,9 +79,7 @@ impl Job {
     pub fn window(&self, out: Rect) -> Rect {
         let grow_margin = |d: f32| if d > 0.0 { field::distance_margin(d) + 1 } else { 0 };
         match self {
-            Job::Soft { dx, dy, grow, blur, .. } => {
-                out.shift(-dx, -dy).expand(field::blur_margin(*blur) + grow_margin(*grow))
-            }
+            Job::Soft { dx, dy, grow, blur, .. } => out.shift(-dx, -dy).expand(field::blur_margin(*blur) + grow_margin(*grow)),
             Job::Precise { size, .. } => out.expand(grow_margin(*size)),
             Job::Satin { dx, dy, blur } => out.expand(field::blur_margin(*blur) + dx.abs().max(dy.abs())),
             Job::Stroke { inner, outer } => out.expand(grow_margin(inner.max(*outer).max(0.01))),
@@ -84,9 +97,7 @@ impl Job {
     /// The result for a shape that is completely empty or completely full in the window.
     pub fn uniform(&self, full: bool) -> Option<u16> {
         match self {
-            Job::Soft { inside, .. } | Job::Precise { inside, .. } => {
-                Some(if full != *inside { u16::MAX } else { 0 })
-            }
+            Job::Soft { inside, .. } | Job::Precise { inside, .. } => Some(if full != *inside { u16::MAX } else { 0 }),
             Job::Satin { .. } | Job::Stroke { .. } => Some(0),
             Job::Bevel(b) if b.texture.is_some() => None,
             Job::Bevel(_) => Some(FLAT),
@@ -260,11 +271,8 @@ impl BevelJob {
                 // The signed distance from the edge to the center of the pixel, positive
                 // inside the shape.
                 let far = |f: &Option<field::Field>| f.as_ref().map_or(-1.0, |f| f.dist[i]).min(1e6) + 0.5;
-                let d = if self.style == BevelStyle::InnerBevel || cover >= 0x8000 && to_outside.is_some() {
-                    far(&to_outside)
-                } else {
-                    -far(&to_shape)
-                };
+                let d =
+                    if self.style == BevelStyle::InnerBevel || cover >= 0x8000 && to_outside.is_some() { far(&to_outside) } else { -far(&to_shape) };
                 *v = match self.style {
                     BevelStyle::InnerBevel => (d / self.size).min(1.0),
                     BevelStyle::OuterBevel => (1.0 + d / self.size).max(0.0),
@@ -312,11 +320,7 @@ impl BevelJob {
                 let gx = (h[c + 1] - h[c - 1]) * 0.5;
                 let gy = (h[c + w] - h[c - w]) * 0.5;
                 let n = (lz - gx * lx - gy * ly) / (1.0 + gx * gx + gy * gy).sqrt();
-                let s = if n >= lz {
-                    (n - lz) / (1.0 - lz).max(1e-3)
-                } else {
-                    (n - lz) / lz.max(1e-3)
-                };
+                let s = if n >= lz { (n - lz) / (1.0 - lz).max(1e-3) } else { (n - lz) / lz.max(1e-3) };
                 *v = (FLAT as f32 + s.clamp(-1.0, 1.0) * 32767.0 + 0.5) as u16;
             }
         });
@@ -473,10 +477,14 @@ impl Fx {
         }
         let angle = |own: f32, global: bool| if global { cx.light.angle_deg } else { own };
         for (i, s) in style.drop_shadows.iter().enumerate() {
-            fx.shadow(s, false, angle(s.angle_deg, s.use_global_light), 0x100 + i as u32, cx.linear).into_iter().for_each(|s| fx.drop_shadows.push(s));
+            fx.shadow(s, false, angle(s.angle_deg, s.use_global_light), 0x100 + i as u32, cx.linear)
+                .into_iter()
+                .for_each(|s| fx.drop_shadows.push(s));
         }
         for (i, s) in style.inner_shadows.iter().enumerate() {
-            fx.shadow(s, true, angle(s.angle_deg, s.use_global_light), 0x200 + i as u32, cx.linear).into_iter().for_each(|s| fx.inner_shadows.push(s));
+            fx.shadow(s, true, angle(s.angle_deg, s.use_global_light), 0x200 + i as u32, cx.linear)
+                .into_iter()
+                .for_each(|s| fx.inner_shadows.push(s));
         }
         for inside in [false, true] {
             let Some(g) = (if inside { &style.inner_glow } else { &style.outer_glow }) else { continue };
@@ -499,11 +507,7 @@ impl Fx {
             }
             let size = finite(g.size, 0.0, 0.0, MAX_SIZE);
             let full = size * unit(g.spread, 0.0);
-            let job = if g.precise {
-                Job::Precise { inside, full, size }
-            } else {
-                Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: size - full }
-            };
+            let job = if g.precise { Job::Precise { inside, full, size } } else { Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: size - full } };
             fx.jobs.push(job);
             let out = FxGlow {
                 job: fx.jobs.len() - 1,
@@ -656,9 +660,7 @@ impl Fx {
         let mut r = bounds;
         for j in &self.jobs {
             r = r.union(&match j {
-                Job::Soft { inside: false, dx, dy, grow, blur } => {
-                    bounds.shift(*dx, *dy).expand((grow + blur).ceil() as i32 + 4)
-                }
+                Job::Soft { inside: false, dx, dy, grow, blur } => bounds.shift(*dx, *dy).expand((grow + blur).ceil() as i32 + 4),
                 Job::Precise { inside: false, size, .. } => bounds.expand(size.ceil() as i32 + 2),
                 Job::Stroke { outer, .. } => bounds.expand(outer.ceil() as i32 + 2),
                 Job::Bevel(b) => bounds.expand((b.size + b.soften).ceil() as i32 + 8),
@@ -880,8 +882,7 @@ mod tests {
         let all: Vec<(i32, i32)> = (0..3).flat_map(|y| (0..4).map(move |x| (x, y))).collect();
         assert_eq!(join_tiles(all), [Rect::new(0, 0, 512, 384)]);
         // A frame: the first row, both sides, and the last row.
-        let frame: Vec<(i32, i32)> =
-            (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).filter(|(x, y)| x % 3 == 0 || y % 3 == 0).collect();
+        let frame: Vec<(i32, i32)> = (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).filter(|(x, y)| x % 3 == 0 || y % 3 == 0).collect();
         let r = join_tiles(frame);
         assert_eq!(r.len(), 4);
         assert_eq!(r.iter().map(|r| r.area()).sum::<usize>(), 12 * 128 * 128);

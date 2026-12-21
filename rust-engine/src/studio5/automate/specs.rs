@@ -65,7 +65,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("actions.evaluate", "Test Expression…", "Window", "Return the value of an expression for the current document"),
     // Scripts for one document
     cmd("file.scripts.fitImage", "Fit Image…", "File", "Change the size so that the image fits into a box or fills it"),
-    cmd("file.scripts.conditionalModeChange", "Conditional Mode Change…", "File", "Change the color mode and the bit depth when the document has another one"),
+    cmd(
+        "file.scripts.conditionalModeChange",
+        "Conditional Mode Change…",
+        "File",
+        "Change the color mode and the bit depth when the document has another one",
+    ),
     cmd("file.scripts.renameLayers", "Rename Layers…", "File", "Give many layers names from a pattern with numbers"),
     cmd("file.scripts.selectLayers", "Select Layers by Filter…", "Select", "Select layers by name, kind, blend mode, color, effects, mask or lock"),
     cmd("file.scripts.flattenAllLayerEffects", "Flatten All Layer Effects", "File", "Draw the effects of each layer into its pixels"),
@@ -196,23 +201,35 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             const { &[ParamSpec::choice("speed", "Speed", SPEEDS, 0), ParamSpec::float("pauseSeconds", "Pause (seconds)", Unit::None, 0.1, 60.0, 1.0)] }
         }
         "actions.record" => const { &[NAME, SET, AT] },
-        "actions.new" => {
-            const { &[NAME, SET, ParamSpec::text("functionKey", "Function key", ""), ParamSpec::choice("color", "Color", COLORS, 0)] }
-        }
+        "actions.new" => const { &[NAME, SET, ParamSpec::text("functionKey", "Function key", ""), ParamSpec::choice("color", "Color", COLORS, 0)] },
         "actions.newSet" => const { &[NAME] },
         "actions.delete" | "actions.duplicate" => const { &[ACTION, SET] },
         "actions.deleteSet" => const { &[SET] },
         "actions.rename" => const { &[NAME, ACTION, SET] },
         "actions.renameSet" => const { &[NAME, SET] },
         "actions.move" => {
-            const { &[ACTION, SET, ParamSpec::text("toSet", "New set", ""), ParamSpec::int("position", "Position in the set (from 0)", Unit::None, 0, 9999, 0)] }
+            const {
+                &[
+                    ACTION,
+                    SET,
+                    ParamSpec::text("toSet", "New set", ""),
+                    ParamSpec::int("position", "Position in the set (from 0)", Unit::None, 0, 9999, 0),
+                ]
+            }
         }
         "actions.select" => const { &[ACTION, SET, STEP] },
         "actions.setOptions" => {
             const { &[NAME, ParamSpec::text("functionKey", "Function key", ""), ParamSpec::choice("color", "Color", COLORS, 0), ACTION, SET] }
         }
         "actions.addStep" => {
-            const { &[ParamSpec::text("command", "Command", "image.autoTone"), AT, ParamSpec::bool("dialog", "Show dialog", false), ParamSpec::bool("enabled", "On", true)] }
+            const {
+                &[
+                    ParamSpec::text("command", "Command", "image.autoTone"),
+                    AT,
+                    ParamSpec::bool("dialog", "Show dialog", false),
+                    ParamSpec::bool("enabled", "On", true),
+                ]
+            }
         }
         "actions.insertMenuItem" => const { &[ParamSpec::text("command", "Command", ""), AT] },
         "actions.insertStop" => {
@@ -245,7 +262,14 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             }
         }
         "actions.editStep" => {
-            const { &[STEP, ParamSpec::text("command", "Command", ""), ParamSpec::bool("enabled", "On", true), ParamSpec::bool("dialog", "Show dialog", false)] }
+            const {
+                &[
+                    STEP,
+                    ParamSpec::text("command", "Command", ""),
+                    ParamSpec::bool("enabled", "On", true),
+                    ParamSpec::bool("dialog", "Show dialog", false),
+                ]
+            }
         }
         "actions.deleteStep" | "actions.duplicateStep" | "actions.toggleStep" | "actions.toggleDialog" => const { &[STEP] },
         "actions.moveStep" => const { &[STEP, ParamSpec::text("to", "New position", ""), ParamSpec::bool("up", "Up", true)] },
@@ -408,9 +432,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         "image.variables.applyDataSet" => const { &[DATA_SET, NAME] },
         "image.variables.deleteDataSet" => const { &[DATA_SET, NAME, ParamSpec::bool("all", "All data sets", false)] },
         "image.variables.renameDataSet" => const { &[ParamSpec::text("newName", "New name", ""), DATA_SET, NAME] },
-        "image.variables.setValue" => {
-            const { &[ParamSpec::text("variable", "Variable", ""), ParamSpec::text("value", "Value", ""), DATA_SET, SET] }
-        }
+        "image.variables.setValue" => const { &[ParamSpec::text("variable", "Variable", ""), ParamSpec::text("value", "Value", ""), DATA_SET, SET] },
         "image.variables.preview" => const { &[DATA_SET, NAME, ParamSpec::file("path", "File (blank = canvas)", &["png", "jpg"], true)] },
         "image.variables.importDataSets" => {
             const {
@@ -557,7 +579,9 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
                 ]
             }
         }
-        "actions.setColors" => const { &[ParamSpec::color("foreground", "Foreground", [0, 0, 0]), ParamSpec::color("background", "Background", [255, 255, 255])] },
+        "actions.setColors" => {
+            const { &[ParamSpec::color("foreground", "Foreground", [0, 0, 0]), ParamSpec::color("background", "Background", [255, 255, 255])] }
+        }
         _ => &[],
     }
 }

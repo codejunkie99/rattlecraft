@@ -30,10 +30,7 @@ impl Combine {
 /// Reads one of `names`. The result is the index of the name. Upper and lower case are equal.
 pub fn choice(p: &Params, key: &str, names: &[&str], default: usize) -> Result<usize, String> {
     let Some(s) = p.str(key)? else { return Ok(default) };
-    names
-        .iter()
-        .position(|n| n.eq_ignore_ascii_case(s))
-        .ok_or_else(|| format!("`{key}` must be one of: {}", names.join(", ")))
+    names.iter().position(|n| n.eq_ignore_ascii_case(s)).ok_or_else(|| format!("`{key}` must be one of: {}", names.join(", ")))
 }
 
 /// `a` × `b` for values where 255 is 1.0, with exact rounding.

@@ -82,8 +82,7 @@ impl Handle {
     pub const MOVE: Self = Self { x: 0, y: 0 };
 }
 
-const HANDLES: &[&str] =
-    &["move", "topLeft", "top", "topRight", "left", "right", "bottomLeft", "bottom", "bottomRight"];
+const HANDLES: &[&str] = &["move", "topLeft", "top", "topRight", "left", "right", "bottomLeft", "bottom", "bottomRight"];
 
 fn handle(index: usize) -> Handle {
     let (x, y) = [(0, 0), (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)][index.min(8)];
@@ -291,9 +290,7 @@ impl Scene {
             if d.abs() > tolerance + SAME {
                 return;
             }
-            let better = best.is_none_or(|(b, k)| {
-                d.abs() < b.abs() - SAME || ((d.abs() - b.abs()).abs() <= SAME && kind < k)
-            });
+            let better = best.is_none_or(|(b, k)| d.abs() < b.abs() - SAME || ((d.abs() - b.abs()).abs() <= SAME && kind < k));
             if better {
                 best = Some((d, kind));
             }
@@ -454,8 +451,20 @@ fn apply(r: RectF, on_x: bool, side: i8, moves: bool, d: f64) -> RectF {
 }
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "view.snapSettings", label: "Snap Settings…", menu: "View", shortcut: None, description: "Set the snap targets and the snap distance. Only the given values change." },
-    CommandSpec { id: "view.snapQuery", label: "Test Snapping", menu: "View", shortcut: None, description: "Show where a rectangle or a point snaps, with the smart guides and distances" },
+    CommandSpec {
+        id: "view.snapSettings",
+        label: "Snap Settings…",
+        menu: "View",
+        shortcut: None,
+        description: "Set the snap targets and the snap distance. Only the given values change.",
+    },
+    CommandSpec {
+        id: "view.snapQuery",
+        label: "Test Snapping",
+        menu: "View",
+        shortcut: None,
+        description: "Show where a rectangle or a point snaps, with the smart guides and distances",
+    },
 ];
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
@@ -631,7 +640,10 @@ mod tests {
         // The gap is 30, so the next object starts at 250 + 30.
         let r = snap(276.0, 40.0);
         assert_eq!((r.rect.x, r.hits[0].kind), (280.0, Kind::Spacing));
-        assert_eq!(r.labels.iter().map(|l| (l.from.0, l.to.0, l.text.as_str())).collect::<Vec<_>>(), [(150.0, 180.0, "30 px"), (250.0, 280.0, "30 px")]);
+        assert_eq!(
+            r.labels.iter().map(|l| (l.from.0, l.to.0, l.text.as_str())).collect::<Vec<_>>(),
+            [(150.0, 180.0, "30 px"), (250.0, 280.0, "30 px")]
+        );
         assert_eq!(snap(33.0, 40.0).rect.x, 30.0, "before the first object");
         assert_eq!(snap(158.0, 10.0).rect.x, 160.0, "between two objects");
         assert_eq!(scene.snap(rect(276.0, 400.0, 40.0, 20.0), Handle::MOVE, 1.0).dx, 0.0, "not in the same row");

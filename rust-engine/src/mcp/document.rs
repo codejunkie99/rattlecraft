@@ -111,10 +111,7 @@ impl Tree<'_> {
         }
         let shown = value["shown"] == true;
         let list: Vec<Value> = if depth + 1 < MAX_TREE_DEPTH {
-            inner
-                .iter()
-                .map(|i| self.node(*i, shown, depth + 1))
-                .collect()
+            inner.iter().map(|i| self.node(*i, shown, depth + 1)).collect()
         } else {
             let mut flat = Vec::new();
             let mut open: Vec<(usize, bool)> = inner.iter().rev().map(|i| (*i, shown)).collect();
@@ -133,25 +130,12 @@ impl Tree<'_> {
     fn describe(&self, index: usize, parent_shown: bool) -> Value {
         let layer = &self.session.doc.layers[index];
         let flags = &layer.flags;
-        let locks = [
-            (flags.locked_all, "all"),
-            (flags.locked_pixels, "pixels"),
-            (flags.locked_position, "position"),
-            (flags.alpha_lock, "transparency"),
-        ];
+        let locks =
+            [(flags.locked_all, "all"), (flags.locked_pixels, "pixels"), (flags.locked_position, "position"), (flags.alpha_lock, "transparency")];
         let e = &layer.effects;
-        let effects = [
-            (e.drop_shadow_on, "dropShadow"),
-            (e.outer_glow_on, "outerGlow"),
-            (e.stroke_on, "stroke"),
-            (e.color_overlay_on, "colorOverlay"),
-        ];
-        let names = |list: &[(bool, &'static str)]| -> Vec<&'static str> {
-            list.iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, name)| *name)
-                .collect()
-        };
+        let effects =
+            [(e.drop_shadow_on, "dropShadow"), (e.outer_glow_on, "outerGlow"), (e.stroke_on, "stroke"), (e.color_overlay_on, "colorOverlay")];
+        let names = |list: &[(bool, &'static str)]| -> Vec<&'static str> { list.iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect() };
         let mut value = json!({
             "index": index,
             "id": layer.id,
@@ -189,16 +173,7 @@ fn valid_parents(layers: &[Layer]) -> Vec<Option<usize>> {
     for (index, layer) in layers.iter().enumerate() {
         by_id.entry(layer.id).or_insert(index);
     }
-    let mut parents: Vec<Option<usize>> = layers
-        .iter()
-        .map(|l| {
-            if l.parent_id == 0 {
-                None
-            } else {
-                by_id.get(&l.parent_id).copied()
-            }
-        })
-        .collect();
+    let mut parents: Vec<Option<usize>> = layers.iter().map(|l| if l.parent_id == 0 { None } else { by_id.get(&l.parent_id).copied() }).collect();
     // 0 = not visited, 1 = on the current way to a root, 2 = the way to a root is safe.
     let mut state = vec![0u8; layers.len()];
     for start in 0..layers.len() {
@@ -243,11 +218,7 @@ pub fn mask_bounds(mask: &Mask8) -> Option<Value> {
 
 /// A color as `#rrggbb`, or `#rrggbbaa` if it is not opaque.
 pub fn hex(c: Rgba8) -> String {
-    let alpha = if c.a == 255 {
-        String::new()
-    } else {
-        format!("{:02x}", c.a)
-    };
+    let alpha = if c.a == 255 { String::new() } else { format!("{:02x}", c.a) };
     format!("#{:02x}{:02x}{:02x}{alpha}", c.r, c.g, c.b)
 }
 
@@ -262,32 +233,9 @@ pub fn fingerprint(session: &StudioSession) -> u64 {
             let settings = format!(
                 "{:?}",
                 (
-                    (
-                        l.id,
-                        l.parent_id,
-                        &l.name,
-                        l.kind,
-                        l.blend,
-                        l.opacity,
-                        l.fill_opacity
-                    ),
-                    (
-                        l.offset_x,
-                        l.offset_y,
-                        l.flags,
-                        l.effects,
-                        l.adjustment,
-                        l.fill,
-                        l.shape
-                    ),
-                    (
-                        l.has_pixels,
-                        l.pixels.w,
-                        l.pixels.h,
-                        l.has_mask,
-                        l.mask.w,
-                        l.mask.h
-                    ),
+                    (l.id, l.parent_id, &l.name, l.kind, l.blend, l.opacity, l.fill_opacity),
+                    (l.offset_x, l.offset_y, l.flags, l.effects, l.adjustment, l.fill, l.shape),
+                    (l.has_pixels, l.pixels.w, l.pixels.h, l.has_mask, l.mask.w, l.mask.h),
                 )
             );
             let seed = hash(0, settings.as_bytes());
@@ -297,26 +245,9 @@ pub fn fingerprint(session: &StudioSession) -> u64 {
     let settings = format!(
         "{:?}",
         (
-            (
-                doc.w,
-                doc.h,
-                doc.ppi,
-                session.active_layer_idx(),
-                doc.has_selection,
-                &doc.guides
-            ),
-            (
-                &session.title,
-                &session.path,
-                session.dirty,
-                &session.history_labels
-            ),
-            (
-                session.can_undo(),
-                session.can_redo(),
-                session.foreground,
-                session.background
-            ),
+            (doc.w, doc.h, doc.ppi, session.active_layer_idx(), doc.has_selection, &doc.guides),
+            (&session.title, &session.path, session.dirty, &session.history_labels),
+            (session.can_undo(), session.can_redo(), session.foreground, session.background),
             (session.color_mode, session.bit_depth),
         )
     );
@@ -358,11 +289,7 @@ mod tests {
     }
 
     fn names(list: &Value) -> Vec<&str> {
-        list.as_array()
-            .unwrap()
-            .iter()
-            .map(|l| l["name"].as_str().unwrap())
-            .collect()
+        list.as_array().unwrap().iter().map(|l| l["name"].as_str().unwrap()).collect()
     }
 
     #[test]
@@ -371,14 +298,8 @@ mod tests {
         s.foreground = Rgba8::new(1, 2, 3, 255);
         s.background = Rgba8::new(1, 2, 3, 128);
         let v = info(&s, true);
-        assert_eq!(
-            (&v["title"], &v["width"], &v["height"]),
-            (&json!("Größe.png"), &json!(8), &json!(6))
-        );
-        assert_eq!(
-            (&v["foreground"], &v["background"]),
-            (&json!("#010203"), &json!("#01020380"))
-        );
+        assert_eq!((&v["title"], &v["width"], &v["height"]), (&json!("Größe.png"), &json!(8), &json!(6)));
+        assert_eq!((&v["foreground"], &v["background"]), (&json!("#010203"), &json!("#01020380")));
         assert_eq!(names(&v["layers"]), ["Background", "Layer 1"]);
         assert_eq!(v["histogram"]["total_pixels"], 48);
         assert_eq!(v["histogram"]["mean_luma"], 255);
@@ -394,10 +315,7 @@ mod tests {
         }
         let v = info(&s, false);
         let history = v["history"].as_array().unwrap();
-        assert_eq!(
-            (history.len(), &history[19]),
-            (HISTORY_ENTRIES, &json!("Step 29"))
-        );
+        assert_eq!((history.len(), &history[19]), (HISTORY_ENTRIES, &json!("Step 29")));
         assert_eq!(v["can_undo"], true);
     }
 
@@ -407,10 +325,7 @@ mod tests {
         assert_eq!(mask_bounds(&mask), None);
         mask.set(3, 1, 1);
         mask.set(7, 4, 255);
-        assert_eq!(
-            mask_bounds(&mask),
-            Some(json!({"x": 3, "y": 1, "width": 5, "height": 4}))
-        );
+        assert_eq!(mask_bounds(&mask), Some(json!({"x": 3, "y": 1, "width": 5, "height": 4})));
     }
 
     #[test]
@@ -433,27 +348,15 @@ mod tests {
         assert_eq!(names(&group["children"]), ["Layer 3", "Layer 1"]);
         let inner = &group["children"][0]["children"][0];
         assert_eq!(inner["name"], "Layer 2");
-        assert_eq!(
-            (&inner["visible"], &inner["shown"]),
-            (&json!(true), &json!(false))
-        );
-        assert_eq!(
-            (&inner["locks"], &inner["effects"]),
-            (&json!(["all"]), &json!(["stroke"]))
-        );
-        assert_eq!(
-            (&inner["offset"], &inner["size"]),
-            (&json!([-3, 0]), &json!([8, 6]))
-        );
+        assert_eq!((&inner["visible"], &inner["shown"]), (&json!(true), &json!(false)));
+        assert_eq!((&inner["locks"], &inner["effects"]), (&json!(["all"]), &json!(["stroke"])));
+        assert_eq!((&inner["offset"], &inner["size"]), (&json!([-3, 0]), &json!([8, 6])));
         assert!(tree["layers"][1].get("children").is_none());
     }
 
     fn count(list: &Value) -> usize {
         let items = list.as_array().unwrap();
-        items
-            .iter()
-            .map(|l| 1 + l.get("children").map_or(0, count))
-            .sum()
+        items.iter().map(|l| 1 + l.get("children").map_or(0, count)).sum()
     }
 
     #[test]
@@ -478,10 +381,7 @@ mod tests {
         let tree = layer_tree(&s);
         assert_eq!(count(&tree["layers"]), 2000);
         let text = tree.to_string();
-        assert!(
-            serde_json::from_str::<Value>(&text).is_ok(),
-            "the JSON is too deep for a reader"
-        );
+        assert!(serde_json::from_str::<Value>(&text).is_ok(), "the JSON is too deep for a reader");
     }
 
     #[test]

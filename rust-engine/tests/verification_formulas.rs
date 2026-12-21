@@ -10,26 +10,22 @@ use rattlecraft_engine::rt_core::algo::{apply_invert_pixel, apply_posterize_ch, 
 use rattlecraft_engine::rt_core::color::{BlendMode, Rgba8, blend_channel, clamp_u8_u32, lerp_u8, luma_u8};
 use rattlecraft_engine::rt_core::doc::{Document, Layer};
 use rattlecraft_engine::rt_core::engine::HistoryStack;
-use rattlecraft_engine::rt_core::format::{
-    bmp_row_stride, decode_rcraft, encode_bmp24, encode_png_rgba, encode_rcraft,
-};
+use rattlecraft_engine::rt_core::format::{bmp_row_stride, decode_rcraft, encode_bmp24, encode_png_rgba, encode_rcraft};
 use rattlecraft_engine::rt_core::geom::{
-    Anchor, MAX_DIM, Rect, TILE_SIZE, canvas_resize_offset, clamp_u32, intersect_rect, max_u32, min_u32,
-    tile_of_pixel, tiles_needed,
+    Anchor, MAX_DIM, Rect, TILE_SIZE, canvas_resize_offset, clamp_u32, intersect_rect, max_u32, min_u32, tile_of_pixel, tiles_needed,
 };
 use rattlecraft_engine::rt_core::psd::{encode_psd, packbits_decode, packbits_encode_row};
 use rattlecraft_engine::rt_core::raster::{Surface, rgba_index};
 use rattlecraft_engine::rt_core::retouch::{solarize_channel, stretch_channel_u8};
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio_pro3::Lut3D;
 use rattlecraft_engine::studio5::edit::mix;
 use rattlecraft_engine::studio5::{SaveRequest, zip};
-use rattlecraft_engine::studio_pro3::Lut3D;
 
 const VECTORS: &str = include_str!("../../verification/vectors.tsv");
 
 /// Definitions whose engine function is in another branch. Connect them after the merge.
-const WAITING: [&str; 4] =
-    ["StudioV5Time.df_label", "StudioV5Time.df_frame", "StudioV5Time.df60_label", "StudioV5Time.df60_frame"];
+const WAITING: [&str; 4] = ["StudioV5Time.df_label", "StudioV5Time.df_frame", "StudioV5Time.df60_label", "StudioV5Time.df60_frame"];
 
 /// A repeatable sequence of numbers (xorshift).
 struct Numbers(u64);
@@ -108,11 +104,8 @@ fn vectors_agree_with_the_engine() {
             continue;
         }
         if let Some(axes) = field[1].strip_prefix("table ") {
-            let axes: Vec<(u64, u64)> = axes
-                .split(' ')
-                .map(|a| a.split_once('/').unwrap())
-                .map(|(l, s)| (l.parse().unwrap(), s.parse().unwrap()))
-                .collect();
+            let axes: Vec<(u64, u64)> =
+                axes.split(' ').map(|a| a.split_once('/').unwrap()).map(|(l, s)| (l.parse().unwrap(), s.parse().unwrap())).collect();
             let (mut point, mut count, mut hash) = (vec![0; axes.len()], 0u64, 0xCBF2_9CE4_8422_2325u64);
             loop {
                 hash = (hash ^ engine(name, &point).unwrap_or(u64::MAX)).wrapping_mul(0x100_0000_01B3);
@@ -532,7 +525,11 @@ fn confined_paths_stay_below_the_root() {
                     Ok(p) => assert!(p.starts_with(io.write_root().unwrap()), "{parts:?} gives {p:?}"),
                     Err(e) => {
                         let deep = parts.iter().scan(0i32, |d, p| {
-                            *d += match *p { "a" => 1, ".." => -1, _ => 0 };
+                            *d += match *p {
+                                "a" => 1,
+                                ".." => -1,
+                                _ => 0,
+                            };
                             Some(*d)
                         });
                         let missing = deep.max().unwrap_or(0) > 3;

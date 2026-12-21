@@ -58,7 +58,13 @@ pub fn border(m: &Mask8, width: f32, soft: bool, at_bounds: bool) -> Mask8 {
                 let i = y * w + x;
                 *v = match m.data[i] {
                     // `outside` does not change pixels that are far from the edge.
-                    255 => if inside.data[i] == 0 { 0 } else { inside.data[i] },
+                    255 => {
+                        if inside.data[i] == 0 {
+                            0
+                        } else {
+                            inside.data[i]
+                        }
+                    }
                     0 => out.data[i],
                     a if a < 128 => out.data[i],
                     _ => inside.data[i],

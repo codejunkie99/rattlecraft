@@ -99,12 +99,32 @@ pub type Block<'s> = Vec<Stmt<'s>>;
 
 #[derive(Debug)]
 pub enum StmtKind<'s> {
-    Declare { constant: bool, ty: TypeName<'s>, vars: Vec<Variable<'s>> },
+    Declare {
+        constant: bool,
+        ty: TypeName<'s>,
+        vars: Vec<Variable<'s>>,
+    },
     /// `op` is empty for a plain assignment, or the operator of `+=`, `*=` and so on.
-    Assign { target: Expr<'s>, op: &'static str, value: Expr<'s> },
-    If { cond: Expr<'s>, then: Block<'s>, els: Block<'s> },
-    For { init: Option<Box<Stmt<'s>>>, cond: Option<Expr<'s>>, step: Vec<Stmt<'s>>, body: Block<'s> },
-    While { cond: Expr<'s>, body: Block<'s> },
+    Assign {
+        target: Expr<'s>,
+        op: &'static str,
+        value: Expr<'s>,
+    },
+    If {
+        cond: Expr<'s>,
+        then: Block<'s>,
+        els: Block<'s>,
+    },
+    For {
+        init: Option<Box<Stmt<'s>>>,
+        cond: Option<Expr<'s>>,
+        step: Vec<Stmt<'s>>,
+        body: Block<'s>,
+    },
+    While {
+        cond: Expr<'s>,
+        body: Block<'s>,
+    },
     Break,
     Continue,
     Return(Option<Expr<'s>>),
@@ -208,7 +228,9 @@ fn strength(op: &str) -> Option<u8> {
 fn foreign_word(word: &str) -> Option<&'static str> {
     Some(match word {
         "uniform" => "Declare a setting with `param`, for example `param float amount = 0.5 [0, 1] \"Amount\";`.",
-        "varying" | "attribute" | "in" | "out" | "inout" | "layout" => "A shader reads its position from `coord` or `uv`, and a function returns its result.",
+        "varying" | "attribute" | "in" | "out" | "inout" | "layout" => {
+            "A shader reads its position from `coord` or `uv`, and a function returns its result."
+        }
         "void" => "Each function returns a value. Write statements outside of a function, or write `pass name { … }`.",
         "struct" => "The language has no structures. Use vectors or arrays.",
         "precision" | "highp" | "mediump" | "lowp" => "All numbers have 32 bits. Remove this word.",
@@ -310,7 +332,12 @@ impl<'s> Parser<'s, '_> {
         let span = self.span();
         if let Tok::Name(text) = self.peek() {
             if KEYWORDS.contains(&text) || type_named(text).is_some() {
-                self.fail("reserved-name", span, format!("`{text}` is a word of the language, so it cannot be the name of {what}."), "Use another name.");
+                self.fail(
+                    "reserved-name",
+                    span,
+                    format!("`{text}` is a word of the language, so it cannot be the name of {what}."),
+                    "Use another name.",
+                );
             }
             self.next();
             return Name { text, span };
@@ -606,7 +633,12 @@ impl<'s> Parser<'s, '_> {
         let start = self.span();
         let Tok::Name(word) = self.peek() else {
             let found = self.describe();
-            self.fail("expected", start, format!("Expected a type, but found {found}."), "The types are float, int, bool, vec2, vec3, vec4 and mat3.");
+            self.fail(
+                "expected",
+                start,
+                format!("Expected a type, but found {found}."),
+                "The types are float, int, bool, vec2, vec3, vec4 and mat3.",
+            );
             return None;
         };
         let Some(base) = type_named(word) else {
@@ -894,7 +926,12 @@ impl<'s> Parser<'s, '_> {
                 let span = self.span();
                 let Tok::Name(text) = self.peek() else {
                     let found = self.describe();
-                    self.fail("expected", span, format!("Expected a component after `.`, but found {found}."), "Use for example `.x`, `.rgb` or `.xy`.");
+                    self.fail(
+                        "expected",
+                        span,
+                        format!("Expected a component after `.`, but found {found}."),
+                        "Use for example `.x`, `.rgb` or `.xy`.",
+                    );
                     return e;
                 };
                 self.next();

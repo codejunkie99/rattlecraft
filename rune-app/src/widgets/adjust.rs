@@ -218,9 +218,15 @@ impl<F: Fn(&mut AppState, Edit, Change) + Clone + 'static> Fields<'_, '_, F> {
             let v = self.values.get(key).and_then(Value::as_f64).unwrap_or(default as f64) as f32;
             let name = spec.label.split_once(": ").map_or(spec.label, |s| s.1);
             let set = self.by_key();
-            return self.ui.slider_on(&format!("{}-{key}", self.prefix), &sentence(name), params::num(spec, v), default as f32, self.w, &px, move |st, v, e| {
-                set(st, key, json!(v.round() as i64), e)
-            });
+            return self.ui.slider_on(
+                &format!("{}-{key}", self.prefix),
+                &sentence(name),
+                params::num(spec, v),
+                default as f32,
+                self.w,
+                &px,
+                move |st, v, e| set(st, key, json!(v.round() as i64), e),
+            );
         }
         params::control(self.ui, self.prefix, spec, &self.values, self.w, self.by_key())
     }
@@ -263,7 +269,14 @@ fn has_presets(st: &AppState, kind: &str) -> bool {
 }
 
 /// Presets of the program and of the person, and the automatic settings.
-fn preset_row(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<&Rc<Histogram>>, set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static) -> Option<El> {
+fn preset_row(
+    ui: &Ui,
+    prefix: &str,
+    m: &Model,
+    w: f32,
+    histogram: Option<&Rc<Histogram>>,
+    set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static,
+) -> Option<El> {
     let kind = m.key();
     let own = &ui.s.session().v5.adjust.presets;
     let mut models: Vec<(String, Model)> = vec![("Default".into(), Model::new(kind)?)];
@@ -299,19 +312,22 @@ fn preset_row(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<&Rc<Hi
         let key = format!("{prefix}-auto");
         if matches!(m, Model::BrightnessContrast(_)) {
             let (h, set) = (h.clone(), set.clone());
-            out = out.child(ui.btn(key, "Auto", Button::Secondary).h(size::FIELD_H).help("Find the values from the tones of the picture").on_press(move |st: &mut AppState| {
-                whole(st, &set, Model::BrightnessContrast(auto::brightness_contrast(&h)));
-            }));
+            out = out.child(ui.btn(key, "Auto", Button::Secondary).h(size::FIELD_H).help("Find the values from the tones of the picture").on_press(
+                move |st: &mut AppState| {
+                    whole(st, &set, Model::BrightnessContrast(auto::brightness_contrast(&h)));
+                },
+            ));
         } else {
             let open = ui.is_open(&key);
             let toggle = key.clone();
             out = out.child(
-                ui.btn_look(key.clone(), "Auto", Button::Secondary, crate::ui::Look::on(open)).h(size::FIELD_H).help("Find the values from the tones of the picture").on_press(
-                    move |st: &mut AppState| {
+                ui.btn_look(key.clone(), "Auto", Button::Secondary, crate::ui::Look::on(open))
+                    .h(size::FIELD_H)
+                    .help("Find the values from the tones of the picture")
+                    .on_press(move |st: &mut AppState| {
                         let open = st.controls.open_select.as_deref() == Some(toggle.as_str());
                         st.controls.open_select = (!open).then(|| toggle.clone());
-                    },
-                ),
+                    }),
             );
             if open {
                 let mut list = col().w(w).padding(5.0).radius(size::R_BUTTON).fill(ui.t.control);
@@ -320,7 +336,10 @@ fn preset_row(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<&Rc<Hi
                     list = list.child(ui.check_row(format!("{key}-{i}"), name, false, w - 10.0).on_press(move |st: &mut AppState| {
                         st.controls.open_select = None;
                         st.panels.properties.point = None;
-                        let l = auto::levels(&h, AutoOptions { mode, clip_shadows: 0.1, clip_highlights: 0.1, snap_midtones: mode == AutoMode::DarkLight });
+                        let l = auto::levels(
+                            &h,
+                            AutoOptions { mode, clip_shadows: 0.1, clip_highlights: 0.1, snap_midtones: mode == AutoMode::DarkLight },
+                        );
                         whole(st, &set, if curves { Model::Curves(auto::curves(&l)) } else { Model::Levels(l) });
                     }));
                 }
@@ -340,7 +359,14 @@ fn whole(st: &mut AppState, set: &impl Fn(&mut AppState, Edit, Change), model: M
 }
 
 /// The editor of an adjustment. `histogram` has the tones of the picture before the adjustment.
-pub fn editor(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<Rc<Histogram>>, set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static) -> El {
+pub fn editor(
+    ui: &Ui,
+    prefix: &str,
+    m: &Model,
+    w: f32,
+    histogram: Option<Rc<Histogram>>,
+    set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static,
+) -> El {
     let kind = m.key();
     let group_key = format!("{prefix}-{kind}");
     let f = Fields { ui, prefix, m, values: Value::Object(fields::flat(m)), w, set: set.clone() };
@@ -376,17 +402,26 @@ pub fn editor(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<Rc<His
         Model::Curves(v) => {
             let c = channel(4);
             let counts = histogram.as_ref().map(|h| h.counts[c].as_slice());
-            let editor = curve::view(ui, &format!("{prefix}-curve"), &v.channels[c], v.interpolation, counts, tint(ui, c), w, move |st, next: Curve, phase| {
-                set(
-                    st,
-                    phase,
-                    Box::new(move |m| {
-                        if let Model::Curves(v) = m {
-                            v.channels[c] = next;
-                        }
-                    }),
-                )
-            });
+            let editor = curve::view(
+                ui,
+                &format!("{prefix}-curve"),
+                &v.channels[c],
+                v.interpolation,
+                counts,
+                tint(ui, c),
+                w,
+                move |st, next: Curve, phase| {
+                    set(
+                        st,
+                        phase,
+                        Box::new(move |m| {
+                            if let Model::Curves(v) = m {
+                                v.channels[c] = next;
+                            }
+                        }),
+                    )
+                },
+            );
             let out = out.child(params::group_choice(ui, &group_key, &CHANNELS, c, w)).child(ui.gap(2.0)).child(editor);
             f.list(out, keys("", &["interpolation"]))
         }
@@ -429,7 +464,11 @@ pub fn editor(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<Rc<His
             let total: i32 = mixer_row(v, key)[..3].iter().sum();
             // A total above 100 % makes the picture lighter and can clip light tones.
             let color = if total > 100 { ui.t.danger } else { ui.t.text2 };
-            out.child(row().w(w).h(24.0).items_center().justify_between().child(ui.label2("Total")).child(ui.text(format!("{total}%"), crate::ui::tokens::TY, color)))
+            out.child(row().w(w).h(24.0).items_center().justify_between().child(ui.label2("Total")).child(ui.text(
+                format!("{total}%"),
+                crate::ui::tokens::TY,
+                color,
+            )))
         }
         Model::SelectiveColor(_) => {
             let names = ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas", "Whites", "Neutrals", "Blacks"];
@@ -477,12 +516,19 @@ fn hue_bounds<F: Fn(&mut AppState, Edit, Change) + Clone + 'static>(f: &Fields<F
     let (ui, w) = (f.ui, f.w);
     let field_w = ((w - 24.0) / 4.0).floor();
     let mut fields = row().w(w).justify_between();
-    for (i, (name, help)) in
-        [("FalloffStart", "Start of the transition"), ("Start", "Start of the range"), ("End", "End of the range"), ("FalloffEnd", "End of the transition")].into_iter().enumerate()
+    for (i, (name, help)) in [
+        ("FalloffStart", "Start of the transition"),
+        ("Start", "Start of the range"),
+        ("End", "End of the range"),
+        ("FalloffEnd", "End of the transition"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let (set, id) = (f.by_key(), format!("{key}{name}"));
         let n = Num::new(bounds[i].rem_euclid(360) as f32, 0.0, 360.0, "°");
-        fields = fields.child(ui.num_field(&format!("{}-{id}", f.prefix), "", n, field_w, move |st, v, e| set(st, &id, json!(v.round() as i64), e)).help(help));
+        fields = fields
+            .child(ui.num_field(&format!("{}-{id}", f.prefix), "", n, field_w, move |st, v, e| set(st, &id, json!(v.round() as i64), e)).help(help));
     }
     col().w(w).gap(4.0).child(row().h(18.0).items_center().child(ui.label2("Range"))).child(fields)
 }

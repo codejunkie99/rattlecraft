@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 
 use super::lines::{Line, LineReader};
 use super::protocol::{
-    INTERNAL_ERROR, METHOD_NOT_FOUND, Message, PARSE_ERROR, RpcError, Version, failure,
-    is_valid_id, notification, parse_message, success,
+    INTERNAL_ERROR, METHOD_NOT_FOUND, Message, PARSE_ERROR, RpcError, Version, failure, is_valid_id, notification, parse_message, success,
 };
 use super::tools::{self, Access, Context, TOOLS};
 use super::window::{self, Remote};
@@ -35,9 +34,7 @@ pub struct ServerOptions {
 
 impl Default for ServerOptions {
     fn default() -> Self {
-        Self {
-            max_message_bytes: 4 * 1024 * 1024,
-        }
+        Self { max_message_bytes: 4 * 1024 * 1024 }
     }
 }
 
@@ -94,11 +91,7 @@ impl Shared {
         let mut line = message.to_string();
         line.push('\n');
         let mut output = lock(&self.output);
-        if output
-            .write_all(line.as_bytes())
-            .and_then(|()| output.flush())
-            .is_err()
-        {
+        if output.write_all(line.as_bytes()).and_then(|()| output.flush()).is_err() {
             drop(output);
             self.closed.store(true, Ordering::Relaxed);
             // The lock makes sure that a waiting thread sees the new value.
@@ -115,14 +108,8 @@ impl Shared {
     fn push(&self, job: Job, bytes: usize) {
         let limit = self.options.max_message_bytes.saturating_mul(4);
         let mut queue = lock(&self.queue);
-        while !self.is_closed()
-            && !queue.jobs.is_empty()
-            && (queue.jobs.len() >= MAX_QUEUED_JOBS || queue.bytes + bytes > limit)
-        {
-            queue = self
-                .signal
-                .wait(queue)
-                .unwrap_or_else(PoisonError::into_inner);
+        while !self.is_closed() && !queue.jobs.is_empty() && (queue.jobs.len() >= MAX_QUEUED_JOBS || queue.bytes + bytes > limit) {
+            queue = self.signal.wait(queue).unwrap_or_else(PoisonError::into_inner);
         }
         queue.bytes += bytes;
         queue.jobs.push_back((job, bytes));
@@ -144,10 +131,7 @@ impl Shared {
             if queue.finished {
                 return None;
             }
-            queue = self
-                .signal
-                .wait(queue)
-                .unwrap_or_else(PoisonError::into_inner);
+            queue = self.signal.wait(queue).unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -166,12 +150,7 @@ impl Drop for Finish {
 /// completes the requests that wait before it returns.
 ///
 /// Set the file policy in `session.io` first. The function does not change it.
-pub fn serve<R, W>(
-    session: &mut StudioSession,
-    input: R,
-    output: W,
-    options: ServerOptions,
-) -> Result<(), String>
+pub fn serve<R, W>(session: &mut StudioSession, input: R, output: W, options: ServerOptions) -> Result<(), String>
 where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
@@ -181,13 +160,7 @@ where
 
 /// As [`serve`], but the tools run in an open window. `session` gives only the file policy for
 /// the text that describes the server.
-pub fn serve_window<R, W>(
-    session: &mut StudioSession,
-    window: &mut dyn Remote,
-    input: R,
-    output: W,
-    options: ServerOptions,
-) -> Result<(), String>
+pub fn serve_window<R, W>(session: &mut StudioSession, window: &mut dyn Remote, input: R, output: W, options: ServerOptions) -> Result<(), String>
 where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
@@ -195,13 +168,7 @@ where
     serve_with(session, Some(window), input, output, options)
 }
 
-fn serve_with<R, W>(
-    session: &mut StudioSession,
-    window: Option<&mut dyn Remote>,
-    input: R,
-    output: W,
-    options: ServerOptions,
-) -> Result<(), String>
+fn serve_with<R, W>(session: &mut StudioSession, window: Option<&mut dyn Remote>, input: R, output: W, options: ServerOptions) -> Result<(), String>
 where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
@@ -224,13 +191,7 @@ where
         .spawn(move || read_messages(&finish.0, input))
         .map_err(|e| format!("Cannot start the reader thread: {e}"))?;
 
-    let mut worker = Worker {
-        session,
-        window,
-        shared: &shared,
-        subscriptions: BTreeSet::new(),
-        seen: 0,
-    };
+    let mut worker = Worker { session, window, shared: &shared, subscriptions: BTreeSet::new(), seen: 0 };
     while let Some(job) = shared.next() {
         worker.run(job);
     }
@@ -307,10 +268,7 @@ fn receive(shared: &Shared, line: &[u8]) {
 fn receive_batch(shared: &Shared, items: Vec<Value>, bytes: usize) {
     let problem = match *lock(&shared.version) {
         None => Some("Send `initialize` before a batch".to_string()),
-        Some(v) if !v.has_batches() => Some(format!(
-            "The protocol version {} has no batches. Send one message on each line",
-            v.as_str()
-        )),
+        Some(v) if !v.has_batches() => Some(format!("The protocol version {} has no batches. Send one message on each line", v.as_str())),
         _ if items.is_empty() => Some("The batch is empty".into()),
         _ if items.len() > MAX_BATCH => Some(format!("A batch can have {MAX_BATCH} messages")),
         _ => None,
@@ -364,46 +322,30 @@ fn accept(shared: &Shared, value: Value, in_batch: bool) -> Step {
     let mut version = lock(&shared.version);
     if method == "initialize" {
         if in_batch {
-            return fail(RpcError::invalid_request(
-                "`initialize` must not be in a batch",
-            ));
+            return fail(RpcError::invalid_request("`initialize` must not be in a batch"));
         }
         if version.is_some() {
-            return fail(RpcError::invalid_request(
-                "The session is initialized already",
-            ));
+            return fail(RpcError::invalid_request("The session is initialized already"));
         }
         let requested = &params["protocolVersion"];
         if !requested.is_null() && !requested.is_string() {
-            return fail(RpcError::invalid_params(
-                "`protocolVersion` must be a string",
-            ));
+            return fail(RpcError::invalid_params("`protocolVersion` must be a string"));
         }
         let selected = Version::negotiate(requested.as_str());
         *version = Some(selected);
         return Step::Answer(success(&id, hello(shared, selected)));
     }
     let Some(version) = *version else {
-        return fail(RpcError::invalid_request(
-            "Send `initialize` before other requests",
-        ));
+        return fail(RpcError::invalid_request("Send `initialize` before other requests"));
     };
     let cancelled = Arc::new(AtomicBool::new(false));
     let mut pending = lock(&shared.pending);
     if pending.contains_key(&id.to_string()) {
-        return fail(RpcError::invalid_request(
-            "Another request with this id is not complete",
-        ));
+        return fail(RpcError::invalid_request("Another request with this id is not complete"));
     }
     pending.insert(id.to_string(), Arc::clone(&cancelled));
     drop(pending);
-    Step::Run(Call {
-        id,
-        method,
-        params,
-        version,
-        cancelled,
-    })
+    Step::Run(Call { id, method, params, version, cancelled })
 }
 
 /// The result of `initialize`.
@@ -457,11 +399,7 @@ impl Worker<'_, '_> {
     /// Runs one request. A cancelled request gets no answer.
     fn answer(&mut self, call: Call) -> Option<Value> {
         let is_cancelled = || call.cancelled.load(Ordering::Relaxed);
-        let result = if is_cancelled() {
-            None
-        } else {
-            Some(self.handle(&call))
-        };
+        let result = if is_cancelled() { None } else { Some(self.handle(&call)) };
         lock(&self.shared.pending).remove(&call.id.to_string());
         let result = result.filter(|_| !is_cancelled())?;
         Some(match result {
@@ -475,15 +413,9 @@ impl Worker<'_, '_> {
         // Each list has one page, so no cursor is valid.
         let one_page = || match &params["cursor"] {
             Value::Null => Ok(()),
-            _ => Err(RpcError::invalid_params(
-                "The cursor is not valid. The list has one page",
-            )),
+            _ => Err(RpcError::invalid_params("The cursor is not valid. The list has one page")),
         };
-        let uri = || {
-            params["uri"]
-                .as_str()
-                .ok_or_else(|| RpcError::invalid_params("Missing `uri`"))
-        };
+        let uri = || params["uri"].as_str().ok_or_else(|| RpcError::invalid_params("Missing `uri`"));
         match call.method.as_str() {
             "tools/list" => {
                 one_page()?;
@@ -496,13 +428,10 @@ impl Worker<'_, '_> {
             "tools/call" => self.call_tool(call),
             "resources/list" => one_page().map(|()| resources::list(version)),
             "resources/templates/list" => one_page().map(|()| resources::templates(version)),
-            "resources/read" if self.window.is_some() && resources::is_live(uri()?) => {
-                self.read_window(uri()?)
-            }
+            "resources/read" if self.window.is_some() && resources::is_live(uri()?) => self.read_window(uri()?),
             "resources/read" => {
                 let uri = uri()?;
-                run::guarded(self.session, |s| resources::read(s, uri))
-                    .map_err(|f| RpcError::new(INTERNAL_ERROR, f.message))?
+                run::guarded(self.session, |s| resources::read(s, uri)).map_err(|f| RpcError::new(INTERNAL_ERROR, f.message))?
             }
             "resources/subscribe" => {
                 let uri = uri()?;
@@ -519,10 +448,7 @@ impl Worker<'_, '_> {
             }
             "prompts/list" => one_page().map(|()| prompts::list(version)),
             "prompts/get" => prompts::get(params),
-            other => Err(RpcError::new(
-                METHOD_NOT_FOUND,
-                format!("Method not found: {other}"),
-            )),
+            other => Err(RpcError::new(METHOD_NOT_FOUND, format!("Method not found: {other}"))),
         }
     }
 
@@ -544,9 +470,7 @@ impl Worker<'_, '_> {
             (None, Some(own)) => own.check(arguments),
             (None, None) => Ok(()),
         };
-        checked.map_err(|e| {
-            RpcError::invalid_params(format!("Invalid arguments for the tool {name}: {e}"))
-        })?;
+        checked.map_err(|e| RpcError::invalid_params(format!("Invalid arguments for the tool {name}: {e}")))?;
 
         let token = &params["_meta"]["progressToken"];
         let mut progress = |done: usize, total: usize, text: &str| {
@@ -557,17 +481,12 @@ impl Worker<'_, '_> {
             if call.version.has_annotations() && !text.is_empty() {
                 value["message"] = json!(text);
             }
-            self.shared
-                .send(&notification("notifications/progress", value));
+            self.shared.send(&notification("notifications/progress", value));
         };
         let result = match (&mut self.window, tool) {
             (Some(window), _) => window.call(name, arguments, &call.cancelled, &mut progress),
             (None, Some(tool)) => {
-                let mut context = Context {
-                    session: self.session,
-                    cancelled: &call.cancelled,
-                    progress: &mut progress,
-                };
+                let mut context = Context { session: self.session, cancelled: &call.cancelled, progress: &mut progress };
                 tool.call(&mut context, arguments)
             }
             (None, None) => Err(run::Failure::new(format!("Unknown tool: {name}"))),
@@ -577,9 +496,7 @@ impl Worker<'_, '_> {
             self.send_updates();
         }
         match &result {
-            Err(failure) if failure.internal => {
-                Err(RpcError::new(INTERNAL_ERROR, failure.message.clone()))
-            }
+            Err(failure) if failure.internal => Err(RpcError::new(INTERNAL_ERROR, failure.message.clone())),
             _ => Ok(tools::result_json(&result, call.version)),
         }
     }
@@ -599,14 +516,9 @@ impl Worker<'_, '_> {
             "rattlecraft://document/preview" => ("get_preview", "image/png"),
             _ => return Err(resources::not_found(uri)),
         };
-        let window = self
-            .window
-            .as_mut()
-            .ok_or_else(|| resources::not_found(uri))?;
+        let window = self.window.as_mut().ok_or_else(|| resources::not_found(uri))?;
         let never = AtomicBool::new(false);
-        let output = window
-            .call(tool, &json!({}), &never, &mut |_, _, _| {})
-            .map_err(|f| RpcError::new(INTERNAL_ERROR, f.message))?;
+        let output = window.call(tool, &json!({}), &never, &mut |_, _, _| {}).map_err(|f| RpcError::new(INTERNAL_ERROR, f.message))?;
         let mut content = json!({"uri": uri, "mimeType": mime});
         let picture = output.content.iter().find_map(|c| match c {
             tools::Content::Png(png) => Some(preview::base64(png)),
@@ -621,11 +533,7 @@ impl Worker<'_, '_> {
 
     /// Tells the client which of its resources changed.
     fn send_updates(&mut self) {
-        let live: Vec<&String> = self
-            .subscriptions
-            .iter()
-            .filter(|uri| resources::is_live(uri))
-            .collect();
+        let live: Vec<&String> = self.subscriptions.iter().filter(|uri| resources::is_live(uri)).collect();
         if live.is_empty() {
             return;
         }
@@ -666,10 +574,7 @@ mod tests {
             String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
         }
         fn messages(&self) -> Vec<Value> {
-            self.text()
-                .lines()
-                .map(|l| serde_json::from_str(l).unwrap())
-                .collect()
+            self.text().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
         }
     }
 
@@ -690,11 +595,7 @@ mod tests {
     }
 
     fn initialize(version: &str) -> Value {
-        request(
-            0,
-            "initialize",
-            json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
-        )
+        request(0, "initialize", json!({"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}))
     }
 
     fn request(id: i64, method: &str, params: Value) -> Value {
@@ -702,18 +603,11 @@ mod tests {
     }
 
     fn call(id: i64, tool: &str, arguments: Value) -> Value {
-        request(
-            id,
-            "tools/call",
-            json!({"name": tool, "arguments": arguments}),
-        )
+        request(id, "tools/call", json!({"name": tool, "arguments": arguments}))
     }
 
     fn by_id(messages: &[Value], id: i64) -> &Value {
-        messages
-            .iter()
-            .find(|m| m["id"] == id)
-            .unwrap_or_else(|| panic!("no answer for {id}"))
+        messages.iter().find(|m| m["id"] == id).unwrap_or_else(|| panic!("no answer for {id}"))
     }
 
     fn code(message: &Value) -> i64 {
@@ -724,26 +618,14 @@ mod tests {
 
     #[test]
     fn the_session_uses_the_version_of_the_client() {
-        for (asked, given) in [
-            ("2024-11-05", "2024-11-05"),
-            ("2025-03-26", "2025-03-26"),
-            ("2025-06-18", "2025-06-18"),
-            ("1999-01-01", "2025-06-18"),
-        ] {
+        for (asked, given) in [("2024-11-05", "2024-11-05"), ("2025-03-26", "2025-03-26"), ("2025-06-18", "2025-06-18"), ("1999-01-01", "2025-06-18")]
+        {
             let out = talk(&[initialize(asked), request(1, "tools/list", json!({}))]);
             assert_eq!(out[0]["result"]["protocolVersion"], given);
             assert_eq!(out[0]["result"]["serverInfo"]["name"], "rattlecraft");
             let tool = &out[1]["result"]["tools"][0];
-            assert_eq!(
-                tool.get("annotations").is_some(),
-                given >= "2025-03-26",
-                "{given}"
-            );
-            assert_eq!(
-                tool.get("outputSchema").is_some(),
-                given >= "2025-06-18",
-                "{given}"
-            );
+            assert_eq!(tool.get("annotations").is_some(), given >= "2025-03-26", "{given}");
+            assert_eq!(tool.get("outputSchema").is_some(), given >= "2025-06-18", "{given}");
         }
         let old = talk(&[request(0, "initialize", json!({}))]);
         assert_eq!(old[0]["result"]["protocolVersion"], "2024-11-05");
@@ -799,37 +681,18 @@ mod tests {
         let out = talk_raw(input.as_bytes(), ServerOptions::default());
         let without_id: Vec<i64> = out.iter().filter(|m| m["id"].is_null()).map(code).collect();
         assert_eq!(without_id, [-32700, -32700, -32600, -32600]);
-        let codes = [
-            (1, -32600),
-            (2, -32601),
-            (3, -32602),
-            (4, -32602),
-            (5, -32602),
-            (6, -32602),
-            (7, -32002),
-            (8, -32602),
-        ];
+        let codes = [(1, -32600), (2, -32601), (3, -32602), (4, -32602), (5, -32602), (6, -32602), (7, -32002), (8, -32602)];
         for (id, expected) in codes {
             assert_eq!(code(by_id(&out, id)), expected, "{id}");
         }
-        assert!(
-            by_id(&out, 4)["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("`steps`")
-        );
+        assert!(by_id(&out, 4)["error"]["message"].as_str().unwrap().contains("`steps`"));
     }
 
     #[test]
     fn a_message_has_a_length_limit() {
         let long = request(5, "ping", json!({"text": "x".repeat(2000)}));
         let input = format!("{long}\n{}\n", request(6, "ping", json!({})));
-        let out = talk_raw(
-            input.as_bytes(),
-            ServerOptions {
-                max_message_bytes: 1000,
-            },
-        );
+        let out = talk_raw(input.as_bytes(), ServerOptions { max_message_bytes: 1000 });
         assert_eq!((code(&out[0]), &out[0]["id"]), (-32600, &Value::Null));
         assert_eq!(out[1]["id"], 6);
         assert_eq!(out.len(), 2);
@@ -844,10 +707,7 @@ mod tests {
 
     #[test]
     fn only_one_protocol_version_has_batches() {
-        let batch = json!([
-            request(1, "ping", json!({})),
-            request(2, "tools/list", json!({}))
-        ]);
+        let batch = json!([request(1, "ping", json!({})), request(2, "tools/list", json!({}))]);
         for version in ["2024-11-05", "2025-06-18"] {
             let out = talk(&[initialize(version), batch.clone()]);
             assert_eq!((code(&out[1]), out.len()), (-32600, 2), "{version}");
@@ -859,25 +719,14 @@ mod tests {
             batch,
             json!([]),
             json!([note, note]),
-            json!([
-                1,
-                request(3, "initialize", json!({})),
-                request(4, "nothing", json!({}))
-            ]),
+            json!([1, request(3, "initialize", json!({})), request(4, "nothing", json!({}))]),
         ]);
         assert_eq!(out.len(), 4, "{out:?}");
         let answers = out.iter().filter(|m| m.is_array()).collect::<Vec<_>>();
-        assert_eq!(
-            (&answers[0][0]["id"], &answers[0][1]["id"]),
-            (&json!(1), &json!(2))
-        );
+        assert_eq!((&answers[0][0]["id"], &answers[0][1]["id"]), (&json!(1), &json!(2)));
         let codes: Vec<i64> = answers[1].as_array().unwrap().iter().map(code).collect();
         assert_eq!(codes, [-32600, -32600, -32601]);
-        assert_eq!(
-            out.iter().filter(|m| code(m) == -32600).count(),
-            1,
-            "the empty batch"
-        );
+        assert_eq!(out.iter().filter(|m| code(m) == -32600).count(), 1, "the empty batch");
     }
 
     #[test]
@@ -887,11 +736,7 @@ mod tests {
         // The reader handles a complete batch before the first request of the batch runs.
         let out = talk(&[
             initialize("2025-03-26"),
-            json!([
-                new(1, 7),
-                cancel(1),
-                call(2, "get_document_info", json!({}))
-            ]),
+            json!([new(1, 7), cancel(1), call(2, "get_document_info", json!({}))]),
             json!([new(3, 9), cancel(3)]),
             call(4, "get_document_info", json!({})),
         ]);
@@ -934,29 +779,15 @@ mod tests {
 
     fn talk_in_steps(steps: Vec<(&'static str, String)>) -> Vec<Value> {
         let output = Buffer::default();
-        let input = Script {
-            steps: steps.into(),
-            output: output.clone(),
-            rest: Cursor::default(),
-        };
-        serve(
-            &mut session(),
-            input,
-            output.clone(),
-            ServerOptions::default(),
-        )
-        .unwrap();
+        let input = Script { steps: steps.into(), output: output.clone(), rest: Cursor::default() };
+        serve(&mut session(), input, output.clone(), ServerOptions::default()).unwrap();
         output.messages()
     }
 
     #[test]
     fn a_running_tool_answers_ping_and_stops_after_a_cancellation() {
         let commands = vec![json!({"id": "image.adjustments.invert"}); 500];
-        let mut slow = call(
-            1,
-            "run_commands",
-            json!({"commands": commands, "stopOnError": false}),
-        );
+        let mut slow = call(1, "run_commands", json!({"commands": commands, "stopOnError": false}));
         slow["params"]["_meta"] = json!({"progressToken": "p"});
         let cancel = r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"reason":"test"}}"#;
         let out = talk_in_steps(vec![
@@ -966,19 +797,10 @@ mod tests {
             ("\"id\":2", cancel.to_string()),
             ("", call(3, "get_document_info", json!({})).to_string()),
         ]);
-        assert!(
-            !out.iter().any(|m| m["id"] == 1),
-            "a cancelled request has no answer"
-        );
-        let progress: Vec<u64> = out
-            .iter()
-            .filter(|m| m["method"] == "notifications/progress")
-            .map(|m| m["params"]["progress"].as_u64().unwrap())
-            .collect();
-        assert!(
-            progress.len() < 500 && progress.is_sorted_by(|a, b| a < b),
-            "{progress:?}"
-        );
+        assert!(!out.iter().any(|m| m["id"] == 1), "a cancelled request has no answer");
+        let progress: Vec<u64> =
+            out.iter().filter(|m| m["method"] == "notifications/progress").map(|m| m["params"]["progress"].as_u64().unwrap()).collect();
+        assert!(progress.len() < 500 && progress.is_sorted_by(|a, b| a < b), "{progress:?}");
         let position = |id: i64| out.iter().position(|m| m["id"] == id).unwrap();
         assert!(position(2) < position(3));
         assert!(by_id(&out, 3)["result"]["isError"].is_null());
@@ -990,10 +812,7 @@ mod tests {
         let updates = |out: &[Value], after: i64| {
             let start = out.iter().position(|m| m["id"] == after).unwrap();
             let end = out.iter().position(|m| m["id"] == after + 1).unwrap();
-            out[start..end]
-                .iter()
-                .filter(|m| m["method"] == "notifications/resources/updated")
-                .count()
+            out[start..end].iter().filter(|m| m["method"] == "notifications/resources/updated").count()
         };
         let color = |id, c: &str| call(id, "set_colors", json!({"foreground": c}));
         let out = talk(&[
@@ -1008,21 +827,14 @@ mod tests {
             color(8, "#654321"),
         ]);
         assert_eq!(code(by_id(&out, 3)), -32002);
-        assert_eq!(
-            [updates(&out, 3), updates(&out, 4), updates(&out, 7)],
-            [1, 0, 0]
-        );
+        assert_eq!([updates(&out, 3), updates(&out, 4), updates(&out, 7)], [1, 0, 0]);
     }
 
     #[test]
     fn an_id_is_in_use_until_its_answer() {
         let out = talk(&[
             initialize("2025-03-26"),
-            json!([
-                call(1, "undo", json!({})),
-                call(1, "undo", json!({})),
-                request(1, "ping", json!({}))
-            ]),
+            json!([call(1, "undo", json!({})), call(1, "undo", json!({})), request(1, "ping", json!({}))]),
             json!({"jsonrpc": "2.0", "id": "1", "method": "tools/list"}),
         ]);
         let codes: Vec<i64> = out[1].as_array().unwrap().iter().map(code).collect();
@@ -1050,10 +862,7 @@ mod tests {
                 Ok(line.len())
             }
         }
-        assert_eq!(
-            serve(&mut session(), Endless, Closed, ServerOptions::default()),
-            Ok(())
-        );
+        assert_eq!(serve(&mut session(), Endless, Closed, ServerOptions::default()), Ok(()));
     }
 
     #[test]
@@ -1064,12 +873,7 @@ mod tests {
                 Err(io::Error::other("device lost"))
             }
         }
-        let result = serve(
-            &mut session(),
-            Broken,
-            Buffer::default(),
-            ServerOptions::default(),
-        );
+        let result = serve(&mut session(), Broken, Buffer::default(), ServerOptions::default());
         assert!(result.unwrap_err().contains("device lost"));
     }
 }

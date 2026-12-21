@@ -168,11 +168,7 @@ impl Subpath {
     pub fn segment(&self, i: usize) -> Cubic {
         let n = self.anchors.len();
         let (a, b) = (&self.anchors[i % n], &self.anchors[(i + 1) % n]);
-        if !a.has_out() && !b.has_in() {
-            Cubic::line(a.p, b.p)
-        } else {
-            Cubic::new(a.p, a.h_out, b.h_in, b.p)
-        }
+        if !a.has_out() && !b.has_in() { Cubic::line(a.p, b.p) } else { Cubic::new(a.p, a.h_out, b.h_in, b.p) }
     }
 
     pub fn curves(&self) -> Vec<Cubic> {
@@ -378,12 +374,8 @@ impl Path {
         if self.anchor_count() > MAX_ANCHORS {
             return Err(format!("The path has more than {MAX_ANCHORS} anchor points"));
         }
-        let largest = self
-            .subpaths
-            .iter()
-            .flat_map(|s| &s.anchors)
-            .flat_map(|a| [a.p, a.h_in, a.h_out])
-            .fold(0.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
+        let largest =
+            self.subpaths.iter().flat_map(|s| &s.anchors).flat_map(|a| [a.p, a.h_in, a.h_out]).fold(0.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()));
         if largest > 1e9 { Err("The path has a coordinate that is too large".into()) } else { Ok(()) }
     }
 
@@ -437,10 +429,7 @@ impl Path {
         self.components()
             .into_iter()
             .map(|(op, range)| Part {
-                polygons: self.subpaths[range]
-                    .iter()
-                    .map(|s| s.transform(m).flatten(tolerance).into_iter().map(|p| (p.x, p.y)).collect())
-                    .collect(),
+                polygons: self.subpaths[range].iter().map(|s| s.transform(m).flatten(tolerance).into_iter().map(|p| (p.x, p.y)).collect()).collect(),
                 op,
             })
             .collect()
@@ -478,14 +467,7 @@ impl Path {
                 }
                 let done = rest <= l;
                 let t = if done { c.t_at_len(rest) } else { 1.0 };
-                last = Some(PathPoint {
-                    subpath: si,
-                    segment: i,
-                    t,
-                    point: c.eval(t),
-                    direction: c.dir(t).unwrap_or_default(),
-                    distance,
-                });
+                last = Some(PathPoint { subpath: si, segment: i, t, point: c.eval(t), direction: c.dir(t).unwrap_or_default(), distance });
                 if done {
                     return last;
                 }
@@ -509,14 +491,7 @@ impl Path {
                 }
                 let (t, d) = c.nearest(p);
                 if d < limit {
-                    best = Some(PathPoint {
-                        subpath: si,
-                        segment: i,
-                        t,
-                        point: c.eval(t),
-                        direction: c.dir(t).unwrap_or_default(),
-                        distance: d,
-                    });
+                    best = Some(PathPoint { subpath: si, segment: i, t, point: c.eval(t), direction: c.dir(t).unwrap_or_default(), distance: d });
                 }
             }
         }

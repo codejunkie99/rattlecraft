@@ -109,7 +109,8 @@ pub struct Exif {
 /// Tags of the first directory that describe the picture. The other tags describe how the
 /// source file stores its pixels.
 const IMAGE_TAGS: &[u16] = &[
-    0x010E, 0x010F, 0x0110, 0x0112, 0x011A, 0x011B, 0x0128, 0x0131, 0x0132, 0x013B, 0x013C, 0x4746, 0x4749, 0x8298, 0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E, 0x9C9F,
+    0x010E, 0x010F, 0x0110, 0x0112, 0x011A, 0x011B, 0x0128, 0x0131, 0x0132, 0x013B, 0x013C, 0x4746, 0x4749, 0x8298, 0x9C9B, 0x9C9C, 0x9C9D, 0x9C9E,
+    0x9C9F,
 ];
 const MAKER_NOTE: u16 = 0x927C;
 
@@ -389,11 +390,7 @@ fn next_data_set(r: &mut Reader) -> Result<Option<DataSet>, String> {
         return Ok(None);
     }
     let (record, number, n) = (r.u8()?, r.u8()?, r.u16be()? as usize);
-    let size = if n & 0x8000 != 0 {
-        r.take(n & 0x7FFF)?.iter().fold(0usize, |v, b| v.saturating_mul(256).saturating_add(*b as usize))
-    } else {
-        n
-    };
+    let size = if n & 0x8000 != 0 { r.take(n & 0x7FFF)?.iter().fold(0usize, |v, b| v.saturating_mul(256).saturating_add(*b as usize)) } else { n };
     Ok(Some((record, number, r.take(size)?.to_vec())))
 }
 
@@ -735,7 +732,8 @@ impl Metadata {
             const PIXELS: [&str; 6] = ["Orientation", "XResolution", "YResolution", "ResolutionUnit", "ImageWidth", "ImageLength"];
             remove_properties(x, &|k: &str| {
                 k.split_once(':').is_some_and(|(p, n)| {
-                    (tiff.iter().any(|o| o == p) && PIXELS.contains(&n)) || (exif.iter().any(|o| o == p) && (n == "PixelXDimension" || n == "PixelYDimension"))
+                    (tiff.iter().any(|o| o == p) && PIXELS.contains(&n))
+                        || (exif.iter().any(|o| o == p) && (n == "PixelXDimension" || n == "PixelYDimension"))
                 })
             });
         }
@@ -826,11 +824,19 @@ impl Metadata {
         }
         rows.sort_by_key(|r| r.0);
         bytes.extend_from_slice(&subs);
-        if little { bytes.u16le(rows.len() as u16) } else { bytes.u16be(rows.len() as u16) }
+        if little {
+            bytes.u16le(rows.len() as u16)
+        } else {
+            bytes.u16be(rows.len() as u16)
+        }
         for r in &rows {
             bytes.extend_from_slice(&r.1);
         }
-        if little { bytes.u32le(following) } else { bytes.u32be(following) }
+        if little {
+            bytes.u32le(following)
+        } else {
+            bytes.u32be(following)
+        }
         bytes.extend_from_slice(&made[own + 4..]);
         let start = start as u32;
         bytes[4..8].copy_from_slice(&if little { start.to_le_bytes() } else { start.to_be_bytes() });

@@ -125,7 +125,9 @@ pub fn polygon(points: &[Sample], area: Bounds) -> Result<Vec<f32>, String> {
 pub fn point_bounds(points: &[Sample], canvas: Bounds) -> Bounds {
     points
         .iter()
-        .fold(Bounds::EMPTY, |b, p| b.union(Bounds::new(p.x.floor() as i32 - 1, p.y.floor() as i32 - 1, p.x.ceil() as i32 + 1, p.y.ceil() as i32 + 1)))
+        .fold(Bounds::EMPTY, |b, p| {
+            b.union(Bounds::new(p.x.floor() as i32 - 1, p.y.floor() as i32 - 1, p.x.ceil() as i32 + 1, p.y.ceil() as i32 + 1))
+        })
         .intersect(canvas)
 }
 

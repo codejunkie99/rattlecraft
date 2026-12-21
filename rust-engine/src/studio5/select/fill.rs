@@ -7,9 +7,9 @@ use super::{channels, mask, morph, sources};
 use crate::rt_core::color::{BlendMode, Rgba8, blend_rgba8};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::project::history::StateRef;
 use crate::studio5::blend;
 use crate::studio5::params::Params;
+use crate::studio5::project::history::StateRef;
 
 /// The contents of a fill in JSON.
 pub const CONTENTS: &[&str] = &["foreground", "background", "color", "black", "gray50", "white", "pattern", "history"];
@@ -74,9 +74,9 @@ fn paint(s: &StudioSession, p: &Params) -> Result<(usize, Paint), String> {
                 return Err(format!("`historyStep`: the history has {} states, from 0", s.past.len()));
             }
             let l = s.doc.layers.get(s.active_layer_idx()).ok_or("The document has no layer")?;
-            let old = s.state_layer_pixels(StateRef::Step(step), l.id).map_err(|_| {
-                format!("`historyStep`: the state before `{}` does not have the active layer", s.past[step].label)
-            })?;
+            let old = s
+                .state_layer_pixels(StateRef::Step(step), l.id)
+                .map_err(|_| format!("`historyStep`: the state before `{}` does not have the active layer", s.past[step].label))?;
             Paint::Image(sources::place(&old, l.offset_x, l.offset_y, s.doc.w, s.doc.h))
         }
     };

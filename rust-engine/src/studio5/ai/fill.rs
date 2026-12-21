@@ -156,7 +156,9 @@ fn first_level(image: &Surface, hole: &[bool], source: &[bool]) -> Level {
     let px = (0..w * h)
         .into_par_iter()
         .with_min_len(4096)
-        .map(|i| if known[i] { [image.data[i * 4] as f32, image.data[i * 4 + 1] as f32, image.data[i * 4 + 2] as f32, texture.data[i]] } else { [0.0; 4] })
+        .map(|i| {
+            if known[i] { [image.data[i * 4] as f32, image.data[i * 4 + 1] as f32, image.data[i * 4 + 2] as f32, texture.data[i]] } else { [0.0; 4] }
+        })
         .collect();
     Level { w, h, px, hole: hole.to_vec(), source: (0..w * h).map(|i| source[i] && known[i]).collect() }
 }
@@ -526,7 +528,14 @@ fn distance_like(hole: &[bool], w: usize, h: usize) -> Vec<bool> {
         for x in 0..w {
             if hole[y * w + x] {
                 // Only the first and last pixel of a run need the full square.
-                let inner = x > 0 && x + 1 < w && y > 0 && y + 1 < h && hole[y * w + x - 1] && hole[y * w + x + 1] && hole[(y - 1) * w + x] && hole[(y + 1) * w + x];
+                let inner = x > 0
+                    && x + 1 < w
+                    && y > 0
+                    && y + 1 < h
+                    && hole[y * w + x - 1]
+                    && hole[y * w + x + 1]
+                    && hole[(y - 1) * w + x]
+                    && hole[(y + 1) * w + x];
                 if inner {
                     out[y * w + x] = true;
                     continue;

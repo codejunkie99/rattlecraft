@@ -187,11 +187,20 @@ fn crt(s: &Img, v: &Values, _: &FilterContext) -> Out {
     Ok(to_srgb(&out))
 }
 
-const PICO: &[u32] = &[0x000000, 0x1D2B53, 0x7E2553, 0x008751, 0xAB5236, 0x5F574F, 0xC2C3C7, 0xFFF1E8, 0xFF004D, 0xFFA300, 0xFFEC27, 0x00E436, 0x29ADFF, 0x83769C, 0xFF77A8, 0xFFCCAA];
+const PICO: &[u32] = &[
+    0x000000, 0x1D2B53, 0x7E2553, 0x008751, 0xAB5236, 0x5F574F, 0xC2C3C7, 0xFFF1E8, 0xFF004D, 0xFFA300, 0xFFEC27, 0x00E436, 0x29ADFF, 0x83769C,
+    0xFF77A8, 0xFFCCAA,
+];
 const GAME_BOY: &[u32] = &[0x0F380F, 0x306230, 0x8BAC0F, 0x9BBC0F];
-const C64: &[u32] = &[0x000000, 0xFFFFFF, 0x68372B, 0x70A4B2, 0x6F3D86, 0x588D43, 0x352879, 0xB8C76F, 0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284, 0x6C5EB5, 0x959595];
+const C64: &[u32] = &[
+    0x000000, 0xFFFFFF, 0x68372B, 0x70A4B2, 0x6F3D86, 0x588D43, 0x352879, 0xB8C76F, 0x6F4F25, 0x433900, 0x9A6759, 0x444444, 0x6C6C6C, 0x9AD284,
+    0x6C5EB5, 0x959595,
+];
 const CGA: &[u32] = &[0x000000, 0x55FFFF, 0xFF55FF, 0xFFFFFF];
-const SPECTRUM: &[u32] = &[0x000000, 0x0000D7, 0xD70000, 0xD700D7, 0x00D700, 0x00D7D7, 0xD7D700, 0xD7D7D7, 0x0000FF, 0xFF0000, 0xFF00FF, 0x00FF00, 0x00FFFF, 0xFFFF00, 0xFFFFFF];
+const SPECTRUM: &[u32] = &[
+    0x000000, 0x0000D7, 0xD70000, 0xD700D7, 0x00D700, 0x00D7D7, 0xD7D700, 0xD7D7D7, 0x0000FF, 0xFF0000, 0xFF00FF, 0x00FF00, 0x00FFFF, 0xFFFF00,
+    0xFFFFFF,
+];
 
 fn pixel_art(s: &Img, v: &Values, _: &FilterContext) -> Out {
     let cell = v.int("cellSize").clamp(1, 512) as usize;
@@ -206,7 +215,12 @@ fn pixel_art(s: &Img, v: &Values, _: &FilterContext) -> Out {
         3 => list(C64),
         4 => list(CGA),
         5 => list(SPECTRUM),
-        _ => (0..count).map(|i| { let c = i as f32 / (count - 1) as f32; [c, c, c, 1.0] }).collect(),
+        _ => (0..count)
+            .map(|i| {
+                let c = i as f32 / (count - 1) as f32;
+                [c, c, c, 1.0]
+            })
+            .collect(),
     };
     // The colors of the Game Boy are four tones of one green, so only the lightness selects the
     // color. With the complete distance, a pale pixel gets the third tone and not the lightest
@@ -319,7 +333,8 @@ fn low_poly(s: &Img, v: &Values, cx: &FilterContext) -> Out {
             let c = t.map(|i| mesh.points[i as usize]);
             // Seven points inside the triangle give its mean color without the corners, which
             // lie on edges.
-            const AT: [[f64; 3]; 7] = [[0.34, 0.33, 0.33], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.44, 0.44, 0.12], [0.44, 0.12, 0.44], [0.12, 0.44, 0.44]];
+            const AT: [[f64; 3]; 7] =
+                [[0.34, 0.33, 0.33], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.44, 0.44, 0.12], [0.44, 0.12, 0.44], [0.12, 0.44, 0.44]];
             let mut sum = [0.0f32; 4];
             for k in AT {
                 let at = |i: usize| (c[0][i] * k[0] + c[1][i] * k[1] + c[2][i] * k[2]) as f32 - 0.5;

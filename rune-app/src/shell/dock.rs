@@ -29,7 +29,9 @@ pub fn view(ui: &Ui, r: Rect) -> El {
             .px(size::PAD)
             .scroll(crate::ui::kit::scroll())
             .child(col().w(crate::panels::W).child(p.view(ui)).child(ui.gap(12.0)));
-        out = out.child(el().w(w).h(h).child(col().w(w).child(ui.panel_header(p.name(), p.header(ui).unwrap_or_else(el))).child(body))).child(el().w(w).h(1.0).fill(t.line));
+        out = out
+            .child(el().w(w).h(h).child(col().w(w).child(ui.panel_header(p.name(), p.header(ui).unwrap_or_else(el))).child(body)))
+            .child(el().w(w).h(1.0).fill(t.line));
     }
     let mut names = row().h(size::HEADER_H).gap(14.0).items_center();
     for l in Lower::ALL {
@@ -46,7 +48,8 @@ pub fn view(ui: &Ui, r: Rect) -> El {
                 .child(text(l.name()).font(TY_MED).color(if on { t.text } else { t.text3 })),
         );
     }
-    let header = row().w(w).h(size::HEADER_H).px(size::PAD).items_center().justify_between().child(names).child(s.lower.header(ui).unwrap_or_else(el));
+    let header =
+        row().w(w).h(size::HEADER_H).px(size::PAD).items_center().justify_between().child(names).child(s.lower.header(ui).unwrap_or_else(el));
     // The lower panels have their own scroll area and a fixed footer, so they get the complete space.
     out.child(col().w(w).h(room).child(header).child(el().w(w).h(room - size::HEADER_H).child(s.lower.view(ui))))
 }

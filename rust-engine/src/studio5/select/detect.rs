@@ -125,11 +125,8 @@ fn cut(map: &RegionMap, value: &[f32], border: f32) -> Vec<bool> {
 /// The mask of regions, with a border that follows the pixels of the image.
 fn exact(map: &RegionMap, on: &[bool], soft: bool) -> Mask8 {
     let (w, h) = (map.image.w as usize, map.image.h as usize);
-    let rough: Vec<bool> = (0..w * h)
-        .into_par_iter()
-        .with_min_len(4096)
-        .map(|i| on[map.label[i / w / map.scale * map.w + i % w / map.scale] as usize])
-        .collect();
+    let rough: Vec<bool> =
+        (0..w * h).into_par_iter().with_min_len(4096).map(|i| on[map.label[i / w / map.scale * map.w + i % w / map.scale] as usize]).collect();
     let line = quick::cut_band(&map.image, &rough, map.scale as f32 + 2.5);
     if soft {
         wand::soft_edges(&map.image, &line)
@@ -236,7 +233,13 @@ pub fn sky(img: &Surface, soft: bool) -> Option<Mask8> {
             let (y, end) = row(r);
             let c = if outer.is_empty() { 1.0 } else { (inner.log_density(&r.feature) - outer.log_density(&r.feature)).clamp(-6.0, 6.0) };
             // The place above or below the line is a part of the decision.
-            let place = if y < end { 2.0 } else if y > lowest { -8.0 } else { -1.5 };
+            let place = if y < end {
+                2.0
+            } else if y > lowest {
+                -8.0
+            } else {
+                -1.5
+            };
             r.size as f32 * (c + place)
         })
         .collect();

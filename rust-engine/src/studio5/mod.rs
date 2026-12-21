@@ -186,8 +186,8 @@ macro_rules! areas {
 }
 
 areas!(
-    project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus,
-    retouch, typography, vector, motion, scene3d, shader, ai, neural, photo, automate,
+    project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus, retouch, typography,
+    vector, motion, scene3d, shader, ai, neural, photo, automate,
 );
 
 /// The area that implements `id`. `None` means that the base session implements the command.

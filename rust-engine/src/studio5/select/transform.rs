@@ -42,11 +42,8 @@ impl Projection {
     pub fn inverse(&self) -> Option<Self> {
         let m = &self.0;
         let c = |a: usize, b: usize, c: usize, d: usize| m[a] * m[d] - m[b] * m[c];
-        let adj = [
-            c(4, 5, 7, 8), c(2, 1, 8, 7), c(1, 2, 4, 5),
-            c(5, 3, 8, 6), c(0, 2, 6, 8), c(2, 0, 5, 3),
-            c(3, 4, 6, 7), c(1, 0, 7, 6), c(0, 1, 3, 4),
-        ];
+        let adj =
+            [c(4, 5, 7, 8), c(2, 1, 8, 7), c(1, 2, 4, 5), c(5, 3, 8, 6), c(0, 2, 6, 8), c(2, 0, 5, 3), c(3, 4, 6, 7), c(1, 0, 7, 6), c(0, 1, 3, 4)];
         let det = m[0] * adj[0] + m[1] * adj[3] + m[2] * adj[6];
         let size = m.iter().fold(0.0f64, |a, v| a.max(v.abs()));
         if !det.is_finite() || det.abs() < 1e-12 * size.powi(2).max(1e-6) {

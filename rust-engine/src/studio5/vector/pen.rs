@@ -8,12 +8,27 @@ use super::path::{Anchor, AnchorKind, Path, Subpath};
 /// A position of a path that the mouse can hit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
-    Anchor { subpath: usize, anchor: usize },
-    HandleIn { subpath: usize, anchor: usize },
-    HandleOut { subpath: usize, anchor: usize },
-    Segment { subpath: usize, segment: usize, t: f64 },
+    Anchor {
+        subpath: usize,
+        anchor: usize,
+    },
+    HandleIn {
+        subpath: usize,
+        anchor: usize,
+    },
+    HandleOut {
+        subpath: usize,
+        anchor: usize,
+    },
+    Segment {
+        subpath: usize,
+        segment: usize,
+        t: f64,
+    },
     /// The filled area.
-    Inside { subpath: usize },
+    Inside {
+        subpath: usize,
+    },
 }
 
 /// Finds what is at the point `p`. `selected` are the anchors that show their handles.
@@ -109,8 +124,20 @@ pub fn convert(s: &mut Subpath, i: usize, kind: Option<AnchorKind>) -> Result<An
     s.anchors[i] = match target {
         AnchorKind::Corner => Anchor::corner(a.p),
         AnchorKind::Smooth => {
-            let before = if i > 0 { Some(s.anchors[i - 1].p) } else if s.closed { Some(s.anchors[n - 1].p) } else { None };
-            let after = if i + 1 < n { Some(s.anchors[i + 1].p) } else if s.closed { Some(s.anchors[0].p) } else { None };
+            let before = if i > 0 {
+                Some(s.anchors[i - 1].p)
+            } else if s.closed {
+                Some(s.anchors[n - 1].p)
+            } else {
+                None
+            };
+            let after = if i + 1 < n {
+                Some(s.anchors[i + 1].p)
+            } else if s.closed {
+                Some(s.anchors[0].p)
+            } else {
+                None
+            };
             smooth_through(before, a.p, after)
         }
     };
@@ -163,7 +190,9 @@ pub fn curvature(points: &[Pt], corners: &[usize], closed: bool) -> Subpath {
         (false, i) => usize::try_from(i).ok().and_then(|i| points.get(i).copied()),
     };
     let anchors = (0..n)
-        .map(|i| if n < 3 || corners.contains(&i) { Anchor::corner(points[i]) } else { smooth_through(at(i as isize - 1), points[i], at(i as isize + 1)) })
+        .map(|i| {
+            if n < 3 || corners.contains(&i) { Anchor::corner(points[i]) } else { smooth_through(at(i as isize - 1), points[i], at(i as isize + 1)) }
+        })
         .collect();
     Subpath::new(anchors, closed && n > 2)
 }

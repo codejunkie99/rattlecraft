@@ -329,17 +329,60 @@ macro_rules! record {
     };
 }
 
-record!(LayerEffects, effects_to_json, effects_from_json, mix_all_effects, [
-    effects_enabled, drop_shadow_on, drop_shadow_color, drop_shadow_opacity, drop_shadow_dx, drop_shadow_dy, drop_shadow_blur,
-    outer_glow_on, outer_glow_color, outer_glow_opacity, outer_glow_radius, stroke_on, stroke_color, stroke_width,
-    color_overlay_on, color_overlay_color, color_overlay_opacity,
-]);
+record!(
+    LayerEffects,
+    effects_to_json,
+    effects_from_json,
+    mix_all_effects,
+    [
+        effects_enabled,
+        drop_shadow_on,
+        drop_shadow_color,
+        drop_shadow_opacity,
+        drop_shadow_dx,
+        drop_shadow_dy,
+        drop_shadow_blur,
+        outer_glow_on,
+        outer_glow_color,
+        outer_glow_opacity,
+        outer_glow_radius,
+        stroke_on,
+        stroke_color,
+        stroke_width,
+        color_overlay_on,
+        color_overlay_color,
+        color_overlay_opacity,
+    ]
+);
 
-record!(ExtendedLayerStyle, extended_to_json, extended_from_json, mix_all_extended, [
-    inner_shadow_on, inner_shadow_color, inner_shadow_opacity, inner_glow_on, inner_glow_color, inner_glow_opacity,
-    satin_on, satin_opacity, gradient_overlay_on, grad_start, grad_end, grad_opacity, pattern_overlay_on, pat_opacity,
-    bevel_on, bevel_depth, blend_if_this_lo, blend_if_this_hi, blend_if_under_lo, blend_if_under_hi,
-]);
+record!(
+    ExtendedLayerStyle,
+    extended_to_json,
+    extended_from_json,
+    mix_all_extended,
+    [
+        inner_shadow_on,
+        inner_shadow_color,
+        inner_shadow_opacity,
+        inner_glow_on,
+        inner_glow_color,
+        inner_glow_opacity,
+        satin_on,
+        satin_opacity,
+        gradient_overlay_on,
+        grad_start,
+        grad_end,
+        grad_opacity,
+        pattern_overlay_on,
+        pat_opacity,
+        bevel_on,
+        bevel_depth,
+        blend_if_this_lo,
+        blend_if_this_hi,
+        blend_if_under_lo,
+        blend_if_under_hi,
+    ]
+);
 
 /// Prepares two structures for the mix. An effect that only one side has gets the parameters of
 /// that side on both sides, and the strength 0 on the side without the effect.
@@ -439,9 +482,7 @@ fn mix_json(key: &str, a: &Value, b: &Value, t: f64) -> Value {
                 json!(lerp(p, q, t).round().clamp(0.0, 255.0) as u8)
             }
         }
-        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
-            Value::Array(x.iter().zip(y).map(|(p, q)| mix_json(key, p, q, t)).collect())
-        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => Value::Array(x.iter().zip(y).map(|(p, q)| mix_json(key, p, q, t)).collect()),
         (Value::Object(x), Value::Object(y)) => {
             Value::Object(x.iter().map(|(k, p)| (k.clone(), y.get(k).map_or_else(|| p.clone(), |q| mix_json(k, p, q, t)))).collect())
         }
@@ -563,7 +604,13 @@ pub(crate) mod tests {
             position: StrokePosition::Outside,
             blend: BlendMode::Normal,
             opacity: 1.0,
-            fill: EffectFill::Pattern(PatternFill { name: "Dots é".into(), tile: Some(tile.clone()), scale: 1.0, offset: (0.0, 0.0), link_with_layer: true }),
+            fill: EffectFill::Pattern(PatternFill {
+                name: "Dots é".into(),
+                tile: Some(tile.clone()),
+                scale: 1.0,
+                offset: (0.0, 0.0),
+                link_with_layer: true,
+            }),
         }
     }
 
@@ -606,7 +653,14 @@ pub(crate) mod tests {
 
     #[test]
     fn base_effects_mix_and_fade() {
-        let on = LayerEffects { drop_shadow_on: true, drop_shadow_dx: 20, drop_shadow_opacity: 200, stroke_on: true, stroke_width: 5, ..LayerEffects::none() };
+        let on = LayerEffects {
+            drop_shadow_on: true,
+            drop_shadow_dx: 20,
+            drop_shadow_opacity: 200,
+            stroke_on: true,
+            stroke_width: 5,
+            ..LayerEffects::none()
+        };
         let state = |effects| StyleState { effects, ..Default::default() };
         let m = StyleState::mix(&state(LayerEffects::none()), &state(on), 0.5).effects;
         assert!(m.drop_shadow_on && m.stroke_on);
@@ -639,7 +693,10 @@ pub(crate) mod tests {
             let s = &m.drop_shadows[0];
             assert!(s.size >= 0.0 && (0.0..=1.0).contains(&s.opacity), "t {t}: size {} opacity {}", s.size, s.opacity);
         }
-        let e = |v: u8| StyleState { effects: LayerEffects { drop_shadow_on: true, drop_shadow_opacity: v, ..LayerEffects::none() }, ..Default::default() };
+        let e = |v: u8| StyleState {
+            effects: LayerEffects { drop_shadow_on: true, drop_shadow_opacity: v, ..LayerEffects::none() },
+            ..Default::default()
+        };
         assert_eq!(StyleState::mix(&e(100), &e(250), 1.5).effects.drop_shadow_opacity, 255);
     }
 
@@ -647,7 +704,15 @@ pub(crate) mod tests {
     fn gradients_mix_and_patterns_keep_their_pixels() {
         let gradient = |c: [u8; 3], n: usize| {
             let stops = (0..n).map(|i| GradientStop { pos: i as f32, color: c, opacity: 1.0 }).collect();
-            let g = GradientFill { stops, style: GradientStyle::Radial, angle_deg: 0.0, scale: 1.0, reverse: false, align_with_layer: true, dither: false };
+            let g = GradientFill {
+                stops,
+                style: GradientStyle::Radial,
+                angle_deg: 0.0,
+                scale: 1.0,
+                reverse: false,
+                align_with_layer: true,
+                dither: false,
+            };
             let o = Overlay { enabled: true, blend: BlendMode::Normal, opacity: 1.0, fill: EffectFill::Gradient(g) };
             StyleState { style: Some(LayerStyle { enabled: true, overlays: vec![o], ..Default::default() }), ..Default::default() }
         };
@@ -656,7 +721,11 @@ pub(crate) mod tests {
             _ => panic!("not a gradient"),
         };
         assert_eq!(first_color(&StyleState::mix(&gradient([0, 0, 0], 2), &gradient([200, 100, 50], 2), 0.5)), [100, 50, 25]);
-        assert_eq!(first_color(&StyleState::mix(&gradient([0, 0, 0], 2), &gradient([200, 100, 50], 3), 0.5)), [0, 0, 0], "a different number of stops holds");
+        assert_eq!(
+            first_color(&StyleState::mix(&gradient([0, 0, 0], 2), &gradient([200, 100, 50], 3), 0.5)),
+            [0, 0, 0],
+            "a different number of stops holds"
+        );
 
         let tile = Arc::new(Surface::new(4, 4, Rgba8::new(1, 2, 3, 255)));
         let p = |size: f32| {

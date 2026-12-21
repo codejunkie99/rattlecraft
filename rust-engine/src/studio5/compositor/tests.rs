@@ -53,8 +53,24 @@ fn near(a: [u8; 4], b: [u8; 4]) -> bool {
 
 fn slow_channel(m: BlendMode, b: f64, s: f64) -> Option<f64> {
     use BlendMode as M;
-    let burn = |b: f64, s: f64| if b >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / s).min(1.0) };
-    let dodge = |b: f64, s: f64| if b <= 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { (b / (1.0 - s)).min(1.0) };
+    let burn = |b: f64, s: f64| {
+        if b >= 1.0 {
+            1.0
+        } else if s <= 0.0 {
+            0.0
+        } else {
+            1.0 - ((1.0 - b) / s).min(1.0)
+        }
+    };
+    let dodge = |b: f64, s: f64| {
+        if b <= 0.0 {
+            0.0
+        } else if s >= 1.0 {
+            1.0
+        } else {
+            (b / (1.0 - s)).min(1.0)
+        }
+    };
     let hard = |b: f64, s: f64| if s <= 0.5 { 2.0 * b * s } else { 1.0 - 2.0 * (1.0 - b) * (1.0 - s) };
     Some(match m {
         M::Normal | M::Dissolve | M::PassThrough => s,
@@ -72,14 +88,38 @@ fn slow_channel(m: BlendMode, b: f64, s: f64) -> Option<f64> {
             if s <= 0.5 { b - (1.0 - 2.0 * s) * b * (1.0 - b) } else { b + (2.0 * s - 1.0) * (d - b) }
         }
         M::HardLight => hard(b, s),
-        M::VividLight => if s <= 0.5 { burn(b, 2.0 * s) } else { dodge(b, 2.0 * s - 1.0) },
+        M::VividLight => {
+            if s <= 0.5 {
+                burn(b, 2.0 * s)
+            } else {
+                dodge(b, 2.0 * s - 1.0)
+            }
+        }
         M::LinearLight => (b + 2.0 * s - 1.0).clamp(0.0, 1.0),
-        M::PinLight => if s <= 0.5 { b.min(2.0 * s) } else { b.max(2.0 * s - 1.0) },
-        M::HardMix => if b + s >= 1.0 - 1e-6 { 1.0 } else { 0.0 },
+        M::PinLight => {
+            if s <= 0.5 {
+                b.min(2.0 * s)
+            } else {
+                b.max(2.0 * s - 1.0)
+            }
+        }
+        M::HardMix => {
+            if b + s >= 1.0 - 1e-6 {
+                1.0
+            } else {
+                0.0
+            }
+        }
         M::Difference => (b - s).abs(),
         M::Exclusion => b + s - 2.0 * b * s,
         M::Subtract => (b - s).max(0.0),
-        M::Divide => if s <= 0.0 { if b <= 0.0 { 0.0 } else { 1.0 } } else { (b / s).min(1.0) },
+        M::Divide => {
+            if s <= 0.0 {
+                if b <= 0.0 { 0.0 } else { 1.0 }
+            } else {
+                (b / s).min(1.0)
+            }
+        }
         _ => return None,
     })
 }
@@ -111,8 +151,20 @@ fn slow_color(m: BlendMode, b: [f64; 3], s: [f64; 3]) -> Option<[f64; 3]> {
         M::Saturation => set_lum(set_sat(b, sat(s)), lum(b)),
         M::Color => set_lum(s, lum(b)),
         M::Luminosity => set_lum(b, lum(s)),
-        M::DarkerColor => if lum(s) < lum(b) { s } else { b },
-        M::LighterColor => if lum(s) > lum(b) { s } else { b },
+        M::DarkerColor => {
+            if lum(s) < lum(b) {
+                s
+            } else {
+                b
+            }
+        }
+        M::LighterColor => {
+            if lum(s) > lum(b) {
+                s
+            } else {
+                b
+            }
+        }
         _ => {
             let c: Vec<f64> = (0..3).filter_map(|i| slow_channel(m, b[i], s[i])).collect();
             <[f64; 3]>::try_from(c).ok()?

@@ -71,7 +71,9 @@ mod base64_pixels {
 pub enum Paint {
     #[default]
     None,
-    Solid { color: [u8; 4] },
+    Solid {
+        color: [u8; 4],
+    },
     Gradient(Gradient),
     Pattern(Pattern),
 }
@@ -368,7 +370,11 @@ pub fn blur_mask(m: &mut Mask8, sigma: f64) {
     }
     // Widths of the boxes that together have the variance of the Gauss filter.
     let ideal = (4.0 * sigma * sigma + 1.0).sqrt();
-    let low = { let v = ideal.floor() as usize; if v % 2 == 0 { v - 1 } else { v } }.max(1);
+    let low = {
+        let v = ideal.floor() as usize;
+        if v % 2 == 0 { v - 1 } else { v }
+    }
+    .max(1);
     let count = ((12.0 * sigma * sigma - (3 * low * low + 12 * low + 9) as f64) / (-4.0 * low as f64 - 4.0)).round().clamp(0.0, 3.0) as usize;
     let boxes: Vec<usize> = (0..3).map(|i| (if i < count { low } else { low + 2 }) / 2).collect();
     let pass = |src: &[f32], w: usize, r: usize| {
@@ -441,14 +447,18 @@ mod tests {
     #[test]
     fn gradients_and_patterns() {
         let g = Gradient { stops: vec![(0.0, [0, 0, 0, 255]), (1.0, [255, 255, 255, 255])], ..Default::default() };
-        let (s, ..) = ShapeLayer::new(Shape::Rectangle { x: 0.0, y: 0.0, w: 100.0, h: 4.0, radii: [0.0; 4] }, Paint::Gradient(g.clone()), None).render(100, 4).unwrap();
+        let (s, ..) = ShapeLayer::new(Shape::Rectangle { x: 0.0, y: 0.0, w: 100.0, h: 4.0, radii: [0.0; 4] }, Paint::Gradient(g.clone()), None)
+            .render(100, 4)
+            .unwrap();
         for x in [0, 25, 50, 99] {
             let expected = (x as f64 + 0.5) / 100.0 * 255.0;
             assert!((s.get_pixel(x, 1).r as f64 - expected).abs() <= 0.51);
         }
         // 90 degrees runs from the bottom to the top.
         let up = Gradient { angle: 90.0, ..g.clone() };
-        let (s, ..) = ShapeLayer::new(Shape::Rectangle { x: 0.0, y: 0.0, w: 4.0, h: 100.0, radii: [0.0; 4] }, Paint::Gradient(up), None).render(4, 100).unwrap();
+        let (s, ..) = ShapeLayer::new(Shape::Rectangle { x: 0.0, y: 0.0, w: 4.0, h: 100.0, radii: [0.0; 4] }, Paint::Gradient(up), None)
+            .render(4, 100)
+            .unwrap();
         assert!(s.get_pixel(1, 0).r > 250 && s.get_pixel(1, 99).r < 5);
         assert_eq!(Gradient { spread: Spread::Reflect, ..g.clone() }.color(1.25)[0], 0.75 * 255.0);
         assert_eq!(Gradient { spread: Spread::Repeat, ..g }.color(1.25)[0], 0.25 * 255.0);
@@ -462,7 +472,11 @@ mod tests {
     #[test]
     fn items_combine_without_a_boolean_step() {
         let mut l = ShapeLayer::new(rect(), RED, None);
-        l.items.push(ShapeItem { shape: Shape::Rectangle { x: 15.0, y: 5.0, w: 5.0, h: 20.0, radii: [0.0; 4] }, matrix: Matrix::IDENTITY, op: PathOp::Subtract });
+        l.items.push(ShapeItem {
+            shape: Shape::Rectangle { x: 15.0, y: 5.0, w: 5.0, h: 20.0, radii: [0.0; 4] },
+            matrix: Matrix::IDENTITY,
+            op: PathOp::Subtract,
+        });
         let (s, x, y) = l.render(64, 64).unwrap();
         let at = |px: i32, py: i32| s.get_pixel((px - x) as u32, (py - y) as u32).a;
         assert_eq!((at(12, 12), at(17, 12), at(22, 12), at(17, 6)), (255, 0, 255, 0));

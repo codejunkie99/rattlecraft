@@ -135,7 +135,19 @@ pub fn alpha(image: &Surface, tri: &Mask8, step: &Step) -> Result<Plane, String>
         let (sw, sh) = (((area.w() as f32 * k) as usize).max(3), ((area.h() as f32 * k) as usize).max(3));
         let small = resize_surface(&part, sw, sh);
         let coarse = Plane { w: area.w(), h: area.h(), data: map.iter().map(|v| *v as f32).collect() }.resized(sw, sh);
-        let known: Vec<u8> = coarse.data.iter().map(|v| if *v > 254.0 { 255 } else if *v < 1.0 { 0 } else { 128 }).collect();
+        let known: Vec<u8> = coarse
+            .data
+            .iter()
+            .map(|v| {
+                if *v > 254.0 {
+                    255
+                } else if *v < 1.0 {
+                    0
+                } else {
+                    128
+                }
+            })
+            .collect();
         let a = solve(&small, &known, step)?.resized(area.w(), area.h());
         let guide = split_rgb(&part).map(|p| p.map(|v| v / 255.0));
         super::img::guided_filter_rgb(&guide, &a, (1.5 / k).ceil() as usize + 1, 1e-4)
@@ -184,7 +196,14 @@ fn solve(image: &Surface, tri: &[u8], step: &Step) -> Result<Plane, String> {
         v.iter_mut().zip(&known).zip(p).for_each(|((v, k), p)| *v += k * p + 1e-6 * p);
         v
     };
-    let inner = |a: &[f32], b: &[f32]| -> f64 { a.par_chunks(4096).zip(b.par_chunks(4096)).map(|(a, b)| a.iter().zip(b).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>()).collect::<Vec<_>>().iter().sum() };
+    let inner = |a: &[f32], b: &[f32]| -> f64 {
+        a.par_chunks(4096)
+            .zip(b.par_chunks(4096))
+            .map(|(a, b)| a.iter().zip(b).map(|(a, b)| *a as f64 * *b as f64).sum::<f64>())
+            .collect::<Vec<_>>()
+            .iter()
+            .sum()
+    };
     let target: Vec<f32> = tri.iter().map(|v| if *v == 255 { LAMBDA } else { 0.0 }).collect();
     let ax = apply(&x);
     let mut r: Vec<f32> = target.iter().zip(&ax).map(|(t, a)| t - a).collect();
@@ -230,7 +249,9 @@ pub fn foreground(image: &Surface, alpha: &Plane) -> Surface {
     let (mut f, mut b, mut last) = (vec![[0.5f32; 3]], vec![[0.5f32; 3]], (1usize, 1usize));
     for (k, (lw, lh)) in sizes.iter().copied().enumerate().rev() {
         let (img, a) = if k == 0 { (image.clone_surface(), alpha.clone()) } else { (resize_surface(image, lw, lh), alpha.resized(lw, lh)) };
-        let up = |v: &[[f32; 3]]| -> Vec<[f32; 3]> { (0..lw * lh).map(|i| v[(i / lw * last.1 / lh).min(last.1 - 1) * last.0 + (i % lw * last.0 / lw).min(last.0 - 1)]).collect() };
+        let up = |v: &[[f32; 3]]| -> Vec<[f32; 3]> {
+            (0..lw * lh).map(|i| v[(i / lw * last.1 / lh).min(last.1 - 1) * last.0 + (i % lw * last.0 / lw).min(last.0 - 1)]).collect()
+        };
         (f, b) = (up(&f), up(&b));
         last = (lw, lh);
         for _ in 0..if k > 4 { 10 } else { 3 } {
@@ -303,7 +324,15 @@ mod tests {
             let hair = if d < 0.0 && d > -14.0 { ((angle * 26.0).cos() * 4.0 - 2.6).clamp(0.0, 1.0) * (1.0 + d / 14.0) * 0.9 } else { 0.0 };
             ((d + 2.0) / 4.0).clamp(0.0, 1.0).max(hair)
         });
-        let s = compose(w, h, |x, y| [40.0 + 30.0 * clouds(x, y, 50.0, 1), 120.0 + 20.0 * clouds(x, y, 40.0, 2), 60.0], |x, _| [200.0 + x * 0.1, 110.0, 60.0], &truth, 0.0, 5);
+        let s = compose(
+            w,
+            h,
+            |x, y| [40.0 + 30.0 * clouds(x, y, 50.0, 1), 120.0 + 20.0 * clouds(x, y, 40.0, 2), 60.0],
+            |x, _| [200.0 + x * 0.1, 110.0, 60.0],
+            &truth,
+            0.0,
+            5,
+        );
         (s, truth)
     }
 

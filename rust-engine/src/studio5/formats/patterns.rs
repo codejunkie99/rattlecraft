@@ -471,11 +471,7 @@ pub fn built_in() -> Vec<(&'static str, Vec<Pattern>)> {
         draw("Cross Hatch", 16, |u, v| on((u + v).fract() < 0.15 || (u - v).rem_euclid(1.0) < 0.15, 0x111827, 0xFFFFFF)),
         draw("Graph Paper", 80, |u, v| {
             let edge = |t: f32, w: f32| cell(t + 0.5).abs() < w;
-            if edge(u, 0.0125) || edge(v, 0.0125) {
-                rgb(0x60A5FA)
-            } else {
-                on(edge(u * 5.0, 0.04) || edge(v * 5.0, 0.04), 0xBFDBFE, 0xFFFFFF)
-            }
+            if edge(u, 0.0125) || edge(v, 0.0125) { rgb(0x60A5FA) } else { on(edge(u * 5.0, 0.04) || edge(v * 5.0, 0.04), 0xBFDBFE, 0xFFFFFF) }
         }),
         draw("Blueprint", 64, |u, v| on(cell(u + 0.5).abs() < 0.012 || cell(v + 0.5).abs() < 0.012, 0x93C5FD, 0x1E3A8A)),
     ];
@@ -629,7 +625,11 @@ mod tests {
 
     #[test]
     fn pattern_files_keep_names_and_pixels() {
-        let list = vec![Pattern::new("A <b> \"c\" & \u{1F9F6}", tile(33, 7, false)), Pattern::new("x".repeat(400), tile(5, 40, true)), Pattern::new("Flat", Surface::new(300, 200, Rgba8::new(1, 2, 3, 255)))];
+        let list = vec![
+            Pattern::new("A <b> \"c\" & \u{1F9F6}", tile(33, 7, false)),
+            Pattern::new("x".repeat(400), tile(5, 40, true)),
+            Pattern::new("Flat", Surface::new(300, 200, Rgba8::new(1, 2, 3, 255))),
+        ];
         let bytes = write_pat(&list).unwrap();
         let back = read(&bytes).unwrap();
         assert_eq!(back.entries.iter().map(|e| e.1.clone()).collect::<Vec<_>>(), list);
@@ -711,7 +711,12 @@ mod tests {
             let column = |x: u32| (0..s.h).map(|y| step(s.get_pixel(x, y), s.get_pixel((x + 1) % s.w, y))).sum::<f64>() / s.h as f64;
             let row = |y: u32| (0..s.w).map(|x| step(s.get_pixel(x, y), s.get_pixel(x, (y + 1) % s.h))).sum::<f64>() / s.w as f64;
             let inside = (0..s.w - 1).map(column).fold(0.0, f64::max);
-            assert!(column(s.w - 1) <= inside * 1.5 + 1.0 || p.name.contains("Stripe") || p.name == "Pinstripe", "{} x: {} {inside}", p.name, column(s.w - 1));
+            assert!(
+                column(s.w - 1) <= inside * 1.5 + 1.0 || p.name.contains("Stripe") || p.name == "Pinstripe",
+                "{} x: {} {inside}",
+                p.name,
+                column(s.w - 1)
+            );
             let inside = (0..s.h - 1).map(row).fold(0.0, f64::max);
             assert!(row(s.h - 1) <= inside * 1.5 + 1.0, "{} y: {} {inside}", p.name, row(s.h - 1));
         }

@@ -244,8 +244,8 @@ pub const SIGNATURE_WIDE: [u8; 4] = *b"8B64";
 
 /// Keys with an 8-byte length in PSB files. The first line is the list of the specification.
 const WIDE_KEYS: &[&[u8; 4]] = &[
-    b"LMsk", b"Lr16", b"Lr32", b"Layr", b"Mt16", b"Mt32", b"Mtrn", b"Alph", b"FMsk", b"lnk2", b"FEid", b"FXid", b"PxSD",
-    b"cinf", b"pths", b"extd", b"extn", b"abdd", b"lnkE", b"lnk3", b"lnkD",
+    b"LMsk", b"Lr16", b"Lr32", b"Layr", b"Mt16", b"Mt32", b"Mtrn", b"Alph", b"FMsk", b"lnk2", b"FEid", b"FXid", b"PxSD", b"cinf", b"pths", b"extd",
+    b"extn", b"abdd", b"lnkE", b"lnk3", b"lnkD",
 ];
 
 /// Takes `n` bytes as a blob. `r` reads the bytes of `src`.
@@ -485,8 +485,7 @@ impl Resources {
                 }
             }
             None => {
-                let item =
-                    ImageResource { signature: SIGNATURE, id, name: raw_name(name.unwrap_or("")), data: data.into(), pad };
+                let item = ImageResource { signature: SIGNATURE, id, name: raw_name(name.unwrap_or("")), data: data.into(), pad };
                 // The resources of Photoshop are not in a strict order, but the paths follow
                 // each other and "print flags" is last.
                 let at = self.items.iter().rposition(|i| i.id <= id && i.id < 10000).map_or(0, |p| p + 1);

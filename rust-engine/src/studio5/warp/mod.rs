@@ -104,7 +104,9 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
-        if id.starts_with("filter.") && let Some(result) = super::smart::apply_as_smart_filter(session, id, params) {
+        if id.starts_with("filter.")
+            && let Some(result) = super::smart::apply_as_smart_filter(session, id, params)
+        {
             return result;
         }
         match id {
@@ -138,7 +140,9 @@ mod tests {
             p.copy_from_slice(&[(i / 7) as u8, (i / 1920) as u8, (i % 251) as u8, 255]);
         }
         let mut l = LiquifySession::begin(&s).unwrap();
-        for (tool, name) in [(Tool::ForwardWarp, "forward warp"), (Tool::TwirlClockwise, "twirl"), (Tool::Smooth, "smooth"), (Tool::FreezeMask, "freeze")] {
+        for (tool, name) in
+            [(Tool::ForwardWarp, "forward warp"), (Tool::TwirlClockwise, "twirl"), (Tool::Smooth, "smooth"), (Tool::FreezeMask, "freeze")]
+        {
             let b = Brush { size: 200.0, ..Brush::default() };
             l.begin_stroke(tool, b, v2(400.0, 400.0), 1.0);
             let mut times: Vec<f64> = (1..=60)
@@ -159,7 +163,10 @@ mod tests {
             ("filter.liquify", json!({"strokes": [{"size": 300, "points": [[400, 400], [900, 500]]}]})),
             ("edit.warpCage", json!({"style": "arc", "bend": 40})),
             ("edit.perspectiveWarp", json!({"corners": [[0.1, 0.05], [0.9, 0.0], [1.0, 1.0], [0.0, 0.9]]})),
-            ("edit.puppetWarp", json!({"pins": [{"x": 100, "y": 100}, {"x": 1800, "y": 100}, {"x": 960, "y": 540, "toX": 1060, "toY": 440}, {"x": 100, "y": 1000}, {"x": 1800, "y": 1000}]})),
+            (
+                "edit.puppetWarp",
+                json!({"pins": [{"x": 100, "y": 100}, {"x": 1800, "y": 100}, {"x": 960, "y": 540, "toX": 1060, "toY": 440}, {"x": 100, "y": 1000}, {"x": 1800, "y": 1000}]}),
+            ),
         ];
         for (id, params) in runs {
             let t = Instant::now();

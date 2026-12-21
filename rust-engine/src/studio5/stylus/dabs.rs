@@ -1051,7 +1051,12 @@ mod tests {
                     tilt_y: Some(30.0 * a.sin()),
                     twist: Some((i as f32 * 7.0) % 360.0),
                     tangential_pressure: Some((a * 0.7).sin()),
-                    ..PenSample::pen(300.0 + 150.0 * a.cos() + 3.0 * hash01(5, i, 0), 300.0 + 90.0 * (2.0 * a).sin(), 0.5 + 0.5 * (a * 0.5).sin(), 4.0 * i as f64)
+                    ..PenSample::pen(
+                        300.0 + 150.0 * a.cos() + 3.0 * hash01(5, i, 0),
+                        300.0 + 90.0 * (2.0 * a).sin(),
+                        0.5 + 0.5 * (a * 0.5).sin(),
+                        4.0 * i as f64,
+                    )
                 }
             })
             .collect()
@@ -1074,8 +1079,22 @@ mod tests {
         let any = |control| Dynamic { control, jitter: 40.0, minimum: 10.0, fade_steps: 30 };
         Brush {
             roundness: 60.0,
-            shape: ShapeDynamics { enabled: true, size: any(Control::PenPressure), angle: any(Control::Direction), roundness: any(Control::PenTilt), flip_x_jitter: true, ..ShapeDynamics::default() },
-            scatter: Scatter { enabled: true, amount: 80.0, both_axes: true, count: 3, count_dynamics: any(Control::StylusWheel), ..Scatter::default() },
+            shape: ShapeDynamics {
+                enabled: true,
+                size: any(Control::PenPressure),
+                angle: any(Control::Direction),
+                roundness: any(Control::PenTilt),
+                flip_x_jitter: true,
+                ..ShapeDynamics::default()
+            },
+            scatter: Scatter {
+                enabled: true,
+                amount: 80.0,
+                both_axes: true,
+                count: 3,
+                count_dynamics: any(Control::StylusWheel),
+                ..Scatter::default()
+            },
             transfer: Transfer { enabled: true, opacity: any(Control::PenPressure), flow: any(Control::Fade), ..Transfer::default() },
             color: ColorDynamics { enabled: true, hue: 50.0, saturation: 30.0, brightness: 20.0, ..ColorDynamics::default() },
             smoothing: Smoothing { amount: 20.0, ..Smoothing::default() },
@@ -1088,7 +1107,9 @@ mod tests {
     /// All values of a dab. The pixels of an image are too long for a text.
     fn key(d: &Dab) -> String {
         let tip = match &d.tip {
-            DabTip::Image(i) => format!("{} {} {}", i.width(), i.height(), i.values().iter().fold(0u64, |h, v| h.wrapping_mul(31).wrapping_add(*v as u64))),
+            DabTip::Image(i) => {
+                format!("{} {} {}", i.width(), i.height(), i.values().iter().fold(0u64, |h, v| h.wrapping_mul(31).wrapping_add(*v as u64)))
+            }
             t => format!("{t:?}"),
         };
         format!("{tip} {:?}", Dab { tip: DabTip::Round { hardness: 1.0 }, ..d.clone() })
@@ -1144,7 +1165,10 @@ mod tests {
 
     #[test]
     fn the_curve_goes_through_the_samples_and_is_round() {
-        let s: Vec<PenSample> = (0..=24).map(|i| (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| PenSample::pen(200.0 + 80.0 * c, 200.0 + 80.0 * s, 1.0, 0.0)).collect();
+        let s: Vec<PenSample> = (0..=24)
+            .map(|i| (i as f32 / 24.0 * std::f32::consts::TAU).sin_cos())
+            .map(|(s, c)| PenSample::pen(200.0 + 80.0 * c, 200.0 + 80.0 * s, 1.0, 0.0))
+            .collect();
         let b = Brush { size: 4.0, ..Brush::default() };
         let d = run(&b, &s);
         for p in &d {
@@ -1166,7 +1190,10 @@ mod tests {
     fn controls_have_known_values() {
         let with = |shape: ShapeDynamics| Brush { shape: ShapeDynamics { enabled: true, ..shape }, ..Brush::default() };
         let still = |p: PenSample| vec![p];
-        let size = |c: Control, p: PenSample| run(&with(ShapeDynamics { size: Dynamic { control: c, minimum: 20.0, ..Dynamic::default() }, ..ShapeDynamics::default() }), &still(p))[0].size;
+        let size = |c: Control, p: PenSample| {
+            run(&with(ShapeDynamics { size: Dynamic { control: c, minimum: 20.0, ..Dynamic::default() }, ..ShapeDynamics::default() }), &still(p))[0]
+                .size
+        };
         let p = PenSample { tilt_x: Some(45.0), twist: Some(90.0), tangential_pressure: Some(0.0), ..PenSample::pen(50.0, 50.0, 0.5, 0.0) };
         assert!((size(Control::PenPressure, p) - 30.0 * 0.6).abs() < 1e-3);
         assert!((size(Control::PenTilt, p) - 30.0 * 0.6).abs() < 1e-2);
@@ -1174,7 +1201,13 @@ mod tests {
         assert!((size(Control::StylusWheel, p) - 30.0 * 0.6).abs() < 1e-3);
         // A device without the value gives the full size.
         assert_eq!(size(Control::PenTilt, PenSample::mouse(5.0, 5.0, 0.0)), 30.0);
-        let angle = |c: Control, s: &[PenSample]| run(&with(ShapeDynamics { angle: Dynamic { control: c, ..Dynamic::default() }, ..ShapeDynamics::default() }), s).last().unwrap().angle.rem_euclid(360.0);
+        let angle = |c: Control, s: &[PenSample]| {
+            run(&with(ShapeDynamics { angle: Dynamic { control: c, ..Dynamic::default() }, ..ShapeDynamics::default() }), s)
+                .last()
+                .unwrap()
+                .angle
+                .rem_euclid(360.0)
+        };
         assert!((angle(Control::Direction, &line(20, 5.0, 0.0)) - 0.0).abs() < 0.1);
         // Down on the screen is -90 degrees.
         assert!((angle(Control::Direction, &line(20, 0.0, 5.0)) - 270.0).abs() < 0.1);
@@ -1186,7 +1219,10 @@ mod tests {
         assert!((angle(Control::Rotation, &still(p)) - 270.0).abs() < 1e-3);
         // The pen leans to the right and down: 45 degrees clockwise.
         assert!((angle(Control::PenTilt, &still(PenSample { tilt_x: Some(30.0), tilt_y: Some(30.0), ..p })) - 315.0).abs() < 0.01);
-        let fade = with(ShapeDynamics { size: Dynamic { control: Control::Fade, fade_steps: 10, minimum: 50.0, ..Dynamic::default() }, ..ShapeDynamics::default() });
+        let fade = with(ShapeDynamics {
+            size: Dynamic { control: Control::Fade, fade_steps: 10, minimum: 50.0, ..Dynamic::default() },
+            ..ShapeDynamics::default()
+        });
         let d = run(&fade, &line(60, 5.0, 0.0));
         assert_eq!((d[0].size, d[5].size, d[10].size, d[15].size), (30.0, 22.5, 15.0, 15.0));
     }
@@ -1199,7 +1235,11 @@ mod tests {
         assert_eq!(a.iter().map(key).collect::<Vec<_>>(), run(&b, &s).iter().map(key).collect::<Vec<_>>());
         let other = run_with(&b, &s, DabOptions { seed: 2, ..DabOptions::default() });
         assert_ne!(key(&a[5]), key(&other[5]));
-        let b = Brush { shape: ShapeDynamics { enabled: true, size: Dynamic { jitter: 100.0, minimum: 40.0, ..Dynamic::default() }, ..ShapeDynamics::default() }, scatter: Scatter { enabled: true, amount: 200.0, count: 4, ..Scatter::default() }, ..Brush::default() };
+        let b = Brush {
+            shape: ShapeDynamics { enabled: true, size: Dynamic { jitter: 100.0, minimum: 40.0, ..Dynamic::default() }, ..ShapeDynamics::default() },
+            scatter: Scatter { enabled: true, amount: 200.0, count: 4, ..Scatter::default() },
+            ..Brush::default()
+        };
         let d = run(&b, &line(200, 7.0, 0.0));
         let (lo, hi) = d.iter().fold((f32::MAX, 0.0f32), |(a, b), d| (a.min(d.size), b.max(d.size)));
         assert!((12.0..13.0).contains(&lo) && (29.0..=30.0).contains(&hi), "{lo} {hi}");
@@ -1210,7 +1250,8 @@ mod tests {
 
     #[test]
     fn smoothing_removes_noise_and_the_end_reaches_the_pen() {
-        let noisy: Vec<PenSample> = (0..200).map(|i| PenSample::pen(100.0 + 3.0 * i as f32, 200.0 + 4.0 * (hash01(3, i, 0) - 0.5), 0.8, 5.0 * i as f64)).collect();
+        let noisy: Vec<PenSample> =
+            (0..200).map(|i| PenSample::pen(100.0 + 3.0 * i as f32, 200.0 + 4.0 * (hash01(3, i, 0) - 0.5), 0.8, 5.0 * i as f64)).collect();
         let rough = |s: Smoothing, z: f32| {
             let b = Brush { size: 8.0, smoothing: s, ..Brush::default() };
             let d = run_with(&b, &noisy, DabOptions { zoom: z, ..DabOptions::default() });
@@ -1264,7 +1305,8 @@ mod tests {
     #[test]
     fn a_tap_has_the_size_of_the_largest_pressure() {
         let b = Brush { shape: ShapeDynamics { enabled: true, size: Dynamic::pen(0.0), ..ShapeDynamics::default() }, ..Brush::default() };
-        let tap: Vec<PenSample> = [0.05, 0.3, 0.9, 0.4, 0.0].iter().enumerate().map(|(i, p)| PenSample::pen(50.0, 50.0, *p, 4.0 * i as f64)).collect();
+        let tap: Vec<PenSample> =
+            [0.05, 0.3, 0.9, 0.4, 0.0].iter().enumerate().map(|(i, p)| PenSample::pen(50.0, 50.0, *p, 4.0 * i as f64)).collect();
         let d = run(&b, &tap);
         let big = d.iter().map(|d| d.size).fold(0.0, f32::max);
         assert!((big - 27.0).abs() < 1e-3, "{big}");
@@ -1277,7 +1319,9 @@ mod tests {
     #[test]
     fn a_mouse_has_full_pressure_or_a_pressure_from_the_speed() {
         let b = Brush { shape: ShapeDynamics { enabled: true, size: Dynamic::pen(0.0), ..ShapeDynamics::default() }, ..Brush::default() };
-        let s = |v: f32| (0..60).map(|i| PenSample { pressure: Some(0.5), ..PenSample::mouse(10.0 + v * i as f32, 10.0, 8.0 * i as f64) }).collect::<Vec<_>>();
+        let s = |v: f32| {
+            (0..60).map(|i| PenSample { pressure: Some(0.5), ..PenSample::mouse(10.0 + v * i as f32, 10.0, 8.0 * i as f64) }).collect::<Vec<_>>()
+        };
         assert!(run(&b, &s(4.0)).iter().all(|d| d.size == 30.0));
         let speed = |v: f32| run_with(&b, &s(v), DabOptions { mouse: MouseRule::Velocity, ..DabOptions::default() }).last().unwrap().size;
         assert!(speed(2.0) > speed(16.0) * 1.3 && speed(16.0) > speed(60.0), "{} {} {}", speed(2.0), speed(16.0), speed(60.0));
@@ -1311,7 +1355,14 @@ mod tests {
         assert!(d.windows(2).any(|w| w[0].color != w[1].color));
         let d = run_with(&b(ColorDynamics { hue: 100.0, per_tip: false, ..ColorDynamics::default() }), &s, o());
         assert!(d.windows(2).all(|w| w[0].color == w[1].color) && d[0].color != [0.8, 0.2, 0.2]);
-        let d = run_with(&b(ColorDynamics { foreground_background: Dynamic { control: Control::Fade, fade_steps: 5, ..Dynamic::default() }, ..ColorDynamics::default() }), &s, o());
+        let d = run_with(
+            &b(ColorDynamics {
+                foreground_background: Dynamic { control: Control::Fade, fade_steps: 5, ..Dynamic::default() },
+                ..ColorDynamics::default()
+            }),
+            &s,
+            o(),
+        );
         assert!((d[0].color[0] - 0.8).abs() < 1e-5 && (d[8].color[2] - 0.8).abs() < 1e-5);
         let d = run_with(&b(ColorDynamics { purity: -100.0, ..ColorDynamics::default() }), &s, o());
         assert!((d[0].color[0] - d[0].color[1]).abs() < 1e-5);
@@ -1325,7 +1376,10 @@ mod tests {
     #[test]
     fn a_tip_with_several_images_selects_them_by_rule() {
         let images: Vec<Arc<TipImage>> = (0..4).map(|i| Arc::new(TipImage::new8(2 + i, 2, vec![255; 2 * (2 + i) as usize]).unwrap())).collect();
-        let b = |select, count| Brush { tip: Tip::Sampled(SampledTip { images: images.clone(), ranks: vec![TipRank { count, select }] }), ..Brush::default() };
+        let b = |select, count| Brush {
+            tip: Tip::Sampled(SampledTip { images: images.clone(), ranks: vec![TipRank { count, select }] }),
+            ..Brush::default()
+        };
         let used = |b: &Brush, s: &[PenSample]| -> Vec<u32> {
             run(b, s).iter().map(|d| if let DabTip::Image(i) = &d.tip { i.width() - 2 } else { 9 }).collect()
         };

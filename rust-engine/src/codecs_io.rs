@@ -75,11 +75,7 @@ impl ExportFormat {
     }
 
     pub fn from_path(path: &Path) -> ExportFormat {
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("png")
-            .to_ascii_lowercase();
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("png").to_ascii_lowercase();
         match ext.as_str() {
             "rcraft" | "rcrf" => ExportFormat::Rcraft,
             "psd" => ExportFormat::Psd,
@@ -124,7 +120,11 @@ pub fn open_document_bytes(bytes: &[u8], hint_name: &str) -> Result<Document, St
 }
 
 pub fn open_document_file(path: &Path) -> Result<Document, String> {
-    let bytes = if crate::studio5::clock::IN_BROWSER { crate::studio5::memory_files::read(path) } else { fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display())) }?;
+    let bytes = if crate::studio5::clock::IN_BROWSER {
+        crate::studio5::memory_files::read(path)
+    } else {
+        fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))
+    }?;
     let hint = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
     open_document_bytes(&bytes, hint)
 }
@@ -134,8 +134,7 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
     let h = surf.h;
     if fmt == ExportFormat::Png {
         let mut cursor = std::io::Cursor::new(Vec::new());
-        let img = RgbaImage::from_raw(w, h, surf.data.clone())
-            .ok_or("Invalid RGBA surface dimensions")?;
+        let img = RgbaImage::from_raw(w, h, surf.data.clone()).ok_or("Invalid RGBA surface dimensions")?;
         DynamicImage::ImageRgba8(img)
             .write_to(&mut cursor, ImageFormat::Png)
             .or_else(|_| {
@@ -147,8 +146,7 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
             .map_err(|e| format!("PNG encode failed: {e}"))?;
         return Ok(cursor.into_inner());
     }
-    let img = RgbaImage::from_raw(w, h, surf.data.clone())
-        .ok_or("Invalid RGBA surface dimensions")?;
+    let img = RgbaImage::from_raw(w, h, surf.data.clone()).ok_or("Invalid RGBA surface dimensions")?;
     let mut out = std::io::Cursor::new(Vec::new());
     match fmt {
         ExportFormat::Jpeg => {
@@ -157,35 +155,22 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
             enc.encode_image(&rgb).map_err(|e| format!("JPEG encode failed: {e}"))?;
         }
         ExportFormat::Webp => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::WebP)
-                .map_err(|e| format!("WebP encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::WebP).map_err(|e| format!("WebP encode failed: {e}"))?;
         }
         ExportFormat::Bmp => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Bmp)
-                .map_err(|e| format!("BMP encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Bmp).map_err(|e| format!("BMP encode failed: {e}"))?;
         }
         ExportFormat::Tga => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Tga)
-                .map_err(|e| format!("TGA encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Tga).map_err(|e| format!("TGA encode failed: {e}"))?;
         }
         ExportFormat::Tiff => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Tiff)
-                .map_err(|e| format!("TIFF encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Tiff).map_err(|e| format!("TIFF encode failed: {e}"))?;
         }
         ExportFormat::Qoi => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Qoi)
-                .map_err(|e| format!("QOI encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Qoi).map_err(|e| format!("QOI encode failed: {e}"))?;
         }
         ExportFormat::Ppm => {
-            DynamicImage::ImageRgba8(img)
-                .to_rgb8()
-                .write_to(&mut out, ImageFormat::Pnm)
-                .map_err(|e| format!("PPM encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).to_rgb8().write_to(&mut out, ImageFormat::Pnm).map_err(|e| format!("PPM encode failed: {e}"))?;
         }
         _ => return Err("Expected flat image format".into()),
     }

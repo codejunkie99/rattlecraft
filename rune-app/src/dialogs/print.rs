@@ -39,7 +39,21 @@ const GROUPS: [(&str, &[&str]); 6] = [
     ("Marks", &["cornerCropMarks", "centerCropMarks", "registrationMarks", "colorBars", "labels", "description", "markOffset", "bleed"]),
     (
         "Color and output",
-        &["colorSpace", "outputIntent", "bitDepth", "transparency", "compression", "quality", "screen", "deviceResolution", "frequency", "dotShape", "inkLimit", "negative", "emulsionDown"],
+        &[
+            "colorSpace",
+            "outputIntent",
+            "bitDepth",
+            "transparency",
+            "compression",
+            "quality",
+            "screen",
+            "deviceResolution",
+            "frequency",
+            "dotShape",
+            "inkLimit",
+            "negative",
+            "emulsionDown",
+        ],
     ),
 ];
 /// The command that changes the colors to a profile, and its parameters.
@@ -48,8 +62,22 @@ const PROFILE: &str = "profile";
 const INTENT: &str = "intent";
 const BLACK: &str = "blackPointCompensation";
 /// Parameters that are lengths. They change when the unit changes.
-const LENGTHS: [&str; 14] =
-    ["paperWidth", "paperHeight", "marginTop", "marginRight", "marginBottom", "marginLeft", "x", "y", "printWidth", "printHeight", "bleed", "markOffset", "borderWidth", "overlap"];
+const LENGTHS: [&str; 14] = [
+    "paperWidth",
+    "paperHeight",
+    "marginTop",
+    "marginRight",
+    "marginBottom",
+    "marginLeft",
+    "x",
+    "y",
+    "printWidth",
+    "printHeight",
+    "bleed",
+    "markOffset",
+    "borderWidth",
+    "overlap",
+];
 
 const W: f32 = 828.0;
 const H: f32 = 560.0;
@@ -281,7 +309,11 @@ impl Print {
             return Err("This version of the engine has no picture of the page.".into());
         }
         // The engine writes the picture into a file.
-        let file = rattlecraft_engine::studio5::clock::temp_dir().join(format!("rattlecraft-print-{}-{:?}.png", rattlecraft_engine::studio5::clock::process_id(), std::thread::current().id()));
+        let file = rattlecraft_engine::studio5::clock::temp_dir().join(format!(
+            "rattlecraft-print-{}-{:?}.png",
+            rattlecraft_engine::studio5::clock::process_id(),
+            std::thread::current().id()
+        ));
         let mut p = self.params();
         // The engine draws no separate plates here. The page has the same layout.
         let command = if self.kind == 2 { KINDS[0].1 } else { self.id() };
@@ -404,7 +436,10 @@ impl Print {
             ParamKind::Int { min, max, default } => {
                 let v = self.values.get(key).and_then(Value::as_f64).unwrap_or(default as f64);
                 let n = Num::new(v as f32, min as f32, max as f32, unit);
-                ui.prop_row(name, ui.num_field(&format!("print-{key}"), "", n, 96.0, move |st: &mut AppState, v, phase| set(st, phase, json!(v.round() as i64))))
+                ui.prop_row(
+                    name,
+                    ui.num_field(&format!("print-{key}"), "", n, 96.0, move |st: &mut AppState, v, phase| set(st, phase, json!(v.round() as i64))),
+                )
             }
             ParamKind::Float { min, max, default } => {
                 let v = self.values.get(key).and_then(Value::as_f64).unwrap_or(default as f64);
@@ -451,13 +486,13 @@ impl Print {
             let list: Vec<&'static str> = options.iter().copied().filter(|o| *o != "File").collect();
             let now = list.iter().position(|o| self.color.get(key).and_then(Value::as_str) == Some(*o));
             let names: Vec<String> = list.iter().map(|o| o.to_string()).collect();
-            c = c.child(
-                col()
-                    .w(SIDE)
-                    .gap(2.0)
-                    .child(row().h(22.0).items_center().child(ui.label2(name)))
-                    .child(ui.select_inline(&format!("print-{key}"), &names, now, SIDE, move |st: &mut AppState, i| change_color(st, key, json!(list[i])))),
-            );
+            c = c.child(col().w(SIDE).gap(2.0).child(row().h(22.0).items_center().child(ui.label2(name))).child(ui.select_inline(
+                &format!("print-{key}"),
+                &names,
+                now,
+                SIDE,
+                move |st: &mut AppState, i| change_color(st, key, json!(list[i])),
+            )));
         }
         let absolute = self.color.get(INTENT).and_then(Value::as_str).is_some_and(|i| i.to_ascii_lowercase().contains("absolute"));
         if absolute {
@@ -498,11 +533,17 @@ impl Print {
             c = c.child(off(ui, "Copies, two sides", if self.printers.is_empty() { "No printer found" } else { "Only for a printer" }));
         } else {
             let n = Num::new(self.copies as f32, 1.0, 999.0, "");
-            c = c.child(ui.prop_row("Copies", ui.num_field("print-copies", "", n, 96.0, |st: &mut AppState, v, phase| change(st, phase, |d| d.copies = v.round().clamp(1.0, 999.0) as u32))));
+            c = c.child(ui.prop_row(
+                "Copies",
+                ui.num_field("print-copies", "", n, 96.0, |st: &mut AppState, v, phase| {
+                    change(st, phase, |d| d.copies = v.round().clamp(1.0, 999.0) as u32)
+                }),
+            ));
         }
         c = self.color_settings(ui, c);
         for (name, keys) in GROUPS {
-            let controls: Vec<El> = keys.iter().filter(|k| self.used(k)).filter_map(|k| spec(self.id(), k)).filter_map(|p| self.control(ui, p)).collect();
+            let controls: Vec<El> =
+                keys.iter().filter(|k| self.used(k)).filter_map(|k| spec(self.id(), k)).filter_map(|p| self.control(ui, p)).collect();
             if controls.is_empty() {
                 continue;
             }
@@ -535,7 +576,14 @@ impl Dialog for Print {
         let t = ui.t;
         if let Some(p) = &self.asked {
             let note = format!("{} exists already. Replace it?", measure::fit_middle(&file_name(p), 300.0, 12.0, 500.0));
-            return Some(row().key("print-replace").gap(8.0).items_center().child(ui.icon(&icons::WARNING, 14.0, t.danger)).child(text(note).font(TY_MED).color(t.text)));
+            return Some(
+                row()
+                    .key("print-replace")
+                    .gap(8.0)
+                    .items_center()
+                    .child(ui.icon(&icons::WARNING, 14.0, t.danger))
+                    .child(text(note).font(TY_MED).color(t.text)),
+            );
         }
         match self.file() {
             Err(e) if self.target == 0 => Some(text(measure::fit(&e, W - 220.0, 12.0, 450.0)).font(TY).color(t.danger)),

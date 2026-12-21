@@ -28,8 +28,21 @@ pub enum StyleKind {
 }
 
 pub const STYLE_NAMES: [&str; 15] = [
-    "arc", "arcLower", "arcUpper", "arch", "bulge", "shellLower", "shellUpper", "flag", "wave", "fish", "rise", "fisheye",
-    "inflate", "squeeze", "twist",
+    "arc",
+    "arcLower",
+    "arcUpper",
+    "arch",
+    "bulge",
+    "shellLower",
+    "shellUpper",
+    "flag",
+    "wave",
+    "fish",
+    "rise",
+    "fisheye",
+    "inflate",
+    "squeeze",
+    "twist",
 ];
 
 impl StyleKind {

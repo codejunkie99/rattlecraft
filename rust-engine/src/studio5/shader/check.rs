@@ -313,7 +313,12 @@ impl<'s> Checker<'_, 's, '_> {
         if kind == ParamType::Choice {
             out.options = p.options.clone();
             if out.options.len() < 2 {
-                self.err("bad-parameter", p.name.span, "A choice needs at least 2 options.", "Write for example `param choice mode = \"Soft\" [\"Soft\", \"Hard\"];`.");
+                self.err(
+                    "bad-parameter",
+                    p.name.span,
+                    "A choice needs at least 2 options.",
+                    "Write for example `param choice mode = \"Soft\" [\"Soft\", \"Hard\"];`.",
+                );
             }
             let mut seen = HashSet::new();
             if let Some(o) = p.options.iter().find(|o| !seen.insert(o.to_lowercase())) {
@@ -389,7 +394,12 @@ impl<'s> Checker<'_, 's, '_> {
             }
             Some((a, b)) => self.err("bad-parameter", a.span.to(b.span), "Only `float` and `int` have a range.", NO_HINT),
             None if kind == ParamType::Int || default.is_some_and(|d| !(0.0..=1.0).contains(&d.0)) => {
-                self.err("bad-parameter", p.name.span, format!("The parameter `{}` needs a range.", p.name.text), "Write the smallest and the largest value, for example `[0, 100]`.");
+                self.err(
+                    "bad-parameter",
+                    p.name.span,
+                    format!("The parameter `{}` needs a range.", p.name.text),
+                    "Write the smallest and the largest value, for example `[0, 100]`.",
+                );
             }
             None => {}
         }
@@ -434,7 +444,12 @@ impl<'s> Checker<'_, 's, '_> {
                     return self.err("bad-kernel", k.name.span, "All rows of a kernel must have the same length.", "A `;` starts a new row.");
                 }
                 if w % 2 == 0 || h % 2 == 0 {
-                    return self.err("bad-kernel", k.name.span, format!("The kernel has {w} columns and {h} rows, but both numbers must be odd."), "A kernel has a weight in its center.");
+                    return self.err(
+                        "bad-kernel",
+                        k.name.span,
+                        format!("The kernel has {w} columns and {h} rows, but both numbers must be odd."),
+                        "A kernel has a weight in its center.",
+                    );
                 }
                 let weights: Vec<Expr> = rows.iter().flatten().filter_map(|e| self.typed(e, Ty::FLOAT)).collect();
                 if weights.len() != w * h {
@@ -569,7 +584,8 @@ impl<'s> Checker<'_, 's, '_> {
 
     fn passes(&mut self, ast: &ast::Program<'s>) {
         for (index, p) in ast.passes.iter().enumerate().take(MAX_PASSES) {
-            let mut pass = Pass { name: p.name.text.into(), edge: None, data: false, scale: 1.0, vars: Vec::new(), body: Vec::new(), span: p.name.span };
+            let mut pass =
+                Pass { name: p.name.text.into(), edge: None, data: false, scale: 1.0, vars: Vec::new(), body: Vec::new(), span: p.name.span };
             for (key, value) in &p.options {
                 self.pass_option(&mut pass, key, value.as_ref());
             }
@@ -623,7 +639,12 @@ impl<'s> Checker<'_, 's, '_> {
                     _ => self.err("bad-option", v.span, "The scale must be a constant from 1.0 / 64.0 to 1.0.", NO_HINT),
                 }
             }
-            _ => self.err("bad-option", key.span, format!("The pass option `{}` is not correct.", key.text), "Use `edge = wrap`, `data` or `scale = 0.5`."),
+            _ => self.err(
+                "bad-option",
+                key.span,
+                format!("The pass option `{}` is not correct.", key.text),
+                "Use `edge = wrap`, `data` or `scale = 0.5`.",
+            ),
         }
     }
 
@@ -660,7 +681,11 @@ impl<'s> Checker<'_, 's, '_> {
         let id = self.body.vars.len().min(u16::MAX as usize) as u16;
         if let Some(scope) = self.body.scopes.last_mut() {
             if scope.insert(name.text, id).is_some() && !name.text.is_empty() {
-                let hint = if name.text == "color" { "`color` is the result of the pass. Assign a value to it, or use another name." } else { "Use another name." };
+                let hint = if name.text == "color" {
+                    "`color` is the result of the pass. Assign a value to it, or use another name."
+                } else {
+                    "Use another name."
+                };
                 self.err("duplicate-name", name.span, format!("This block already has a variable `{}`.", name.text), hint);
             }
         }
@@ -796,7 +821,15 @@ impl<'s> Checker<'_, 's, '_> {
         }
     }
 
-    fn repeat(&mut self, init: Vec<Stmt>, cond: Option<&ast::Expr<'s>>, step: &[ast::Stmt<'s>], body: &[ast::Stmt<'s>], span: Span, out: &mut Vec<Stmt>) -> bool {
+    fn repeat(
+        &mut self,
+        init: Vec<Stmt>,
+        cond: Option<&ast::Expr<'s>>,
+        step: &[ast::Stmt<'s>],
+        body: &[ast::Stmt<'s>],
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) -> bool {
         let endless = cond.is_none_or(|c| matches!(c.kind, ast::ExprKind::Bool(true)));
         let cond = cond.map(|c| (self.condition(c), c));
         let returns = self.body.returns;
@@ -844,9 +877,16 @@ impl<'s> Checker<'_, 's, '_> {
         match &e.kind {
             ast::ExprKind::Name(name) => {
                 let Some(id) = self.local(name) else {
-                    let known = self.symbols.contains_key(name) || self.functions.contains_key(name) || builtins::doc(name).is_some_and(|d| d.name != "color");
+                    let known = self.symbols.contains_key(name)
+                        || self.functions.contains_key(name)
+                        || builtins::doc(name).is_some_and(|d| d.name != "color");
                     if known {
-                        self.err("read-only", e.span, format!("The program cannot change `{name}`."), "Copy the value to a variable, and change the variable.");
+                        self.err(
+                            "read-only",
+                            e.span,
+                            format!("The program cannot change `{name}`."),
+                            "Copy the value to a variable, and change the variable.",
+                        );
                     } else {
                         self.unknown_name(name, e.span);
                     }
@@ -884,7 +924,12 @@ impl<'s> Checker<'_, 's, '_> {
                     place.element = Some(index_value);
                     place.comps.truncate(w);
                 } else if place.part.is_some() {
-                    self.err("too-complex", e.span, "Two indexes in one assignment must not both be variables.", "Copy the column to a variable first.");
+                    self.err(
+                        "too-complex",
+                        e.span,
+                        "Two indexes in one assignment must not both be variables.",
+                        "Copy the column to a variable first.",
+                    );
                     return None;
                 } else {
                     place.part = Some(index_value);
@@ -920,7 +965,12 @@ impl<'s> Checker<'_, 's, '_> {
                 None
             }
             None => {
-                self.err("not-constant", e.span, "The length of an array must be a constant.", "Use the largest possible length, for example `float w[64];`.");
+                self.err(
+                    "not-constant",
+                    e.span,
+                    "The length of an array must be a constant.",
+                    "Use the largest possible length, for example `float w[64];`.",
+                );
                 None
             }
         }
@@ -1110,7 +1160,12 @@ impl<'s> Checker<'_, 's, '_> {
         let mut names: Vec<&str> = self.symbols.iter().filter(|s| matches!(s.1, Symbol::Image(_))).map(|s| *s.0).collect();
         names.sort_unstable();
         let list = ["src", "original"].into_iter().chain(names).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
-        self.err("unknown-image", e.map_or(span, |e| e.span), "This is not the name of an image.", format!("The images are {list}. Declare another image with `texture name;`."));
+        self.err(
+            "unknown-image",
+            e.map_or(span, |e| e.span),
+            "This is not the name of an image.",
+            format!("The images are {list}. Declare another image with `texture name;`."),
+        );
         None
     }
 
@@ -1153,7 +1208,12 @@ impl<'s> Checker<'_, 's, '_> {
                 let (x, y) = (self.expr(a), self.expr(b));
                 if let (ast::ExprKind::Int(n), ast::ExprKind::Int(d), "/") = (&a.kind, &b.kind, *op) {
                     if *d != 0 && n % d != 0 {
-                        self.report.warn("whole-division", e.span, format!("The result of `{n} / {d}` is the whole number {}.", n / d), format!("Write `{n}.0 / {d}.0`."));
+                        self.report.warn(
+                            "whole-division",
+                            e.span,
+                            format!("The result of `{n} / {d}` is the whole number {}.", n / d),
+                            format!("Write `{n}.0 / {d}.0`."),
+                        );
                     }
                 }
                 self.binary(op, x?, y?, e.span)
@@ -1186,7 +1246,8 @@ impl<'s> Checker<'_, 's, '_> {
                 if method.text == "length" && v.ty.is_array() {
                     return Some(Expr::int(v.ty.len as i32));
                 }
-                let hint = if method.text == "length" { "Write `length(v)` for the length of a vector." } else { "An array has the function `.length()`." };
+                let hint =
+                    if method.text == "length" { "Write `length(v)` for the length of a vector." } else { "An array has the function `.length()`." };
                 self.err("unknown-function", method.span, format!("A `{}` has no function `{}`.", v.ty, method.text), hint);
                 None
             }
@@ -1239,7 +1300,13 @@ impl<'s> Checker<'_, 's, '_> {
                 if !bools {
                     return fail(self, "Both sides must be a `bool`, for example `x > 0.0 && y > 0.0`.");
                 }
-                let op = if op == "&&" { Op::AndB } else if op == "||" { Op::OrB } else { Op::XorB };
+                let op = if op == "&&" {
+                    Op::AndB
+                } else if op == "||" {
+                    Op::OrB
+                } else {
+                    Op::XorB
+                };
                 Some(map(Ty::BOOL, op, vec![a, b]))
             }
             "&" | "|" | "^" | "<<" | ">>" => {
@@ -1390,7 +1457,12 @@ impl<'s> Checker<'_, 's, '_> {
         };
         let Some(kernel) = kernel else {
             let at = args.first().map_or(span, |a| a.span);
-            self.err("unknown-kernel", at, format!("The first argument of `{function}` must be the name of a kernel."), "Declare a kernel, for example `kernel soft normalized = { 1, 2, 1 };`.");
+            self.err(
+                "unknown-kernel",
+                at,
+                format!("The first argument of `{function}` must be the name of a kernel."),
+                "Declare a kernel, for example `kernel soft normalized = { 1, 2, 1 };`.",
+            );
             return None;
         };
         let mut rest = &args[1..];
@@ -1414,7 +1486,12 @@ impl<'s> Checker<'_, 's, '_> {
             ("convolve", Some(a)) => a,
             ("convolve", None) => Axis::Both,
             _ => {
-                self.err("bad-kernel", args[0].span, format!("`{function}` needs a kernel with one row."), "Use `convolve` for a kernel with rows and columns.");
+                self.err(
+                    "bad-kernel",
+                    args[0].span,
+                    format!("`{function}` needs a kernel with one row."),
+                    "Use `convolve` for a kernel with rows and columns.",
+                );
                 return None;
             }
         };
@@ -1437,7 +1514,8 @@ impl<'s> Checker<'_, 's, '_> {
         };
         let names = || BLEND_MODES.iter().map(|m| m.1).filter(|n| *n != "passThrough" && *n != "dissolve");
         let Some(found) = names().find(|n| n.eq_ignore_ascii_case(text)) else {
-            let hint = similar(text, names()).map_or("Use a mode of the layers, for example \"overlay\".".into(), |n| format!("Did you mean \"{n}\"?"));
+            let hint =
+                similar(text, names()).map_or("Use a mode of the layers, for example \"overlay\".".into(), |n| format!("Did you mean \"{n}\"?"));
             self.err("unknown-mode", mode.span, format!("The blend mode \"{}\" does not exist.", text.chars().take(40).collect::<String>()), hint);
             return None;
         };
@@ -1652,7 +1730,12 @@ impl<'s> Checker<'_, 's, '_> {
             _ => {}
         }
         if total != n {
-            self.err("arguments", span, format!("`{ty}(…)` needs {n} components, but the arguments have {total}."), format!("One value sets all components, for example `{ty}(1.0)`."));
+            self.err(
+                "arguments",
+                span,
+                format!("`{ty}(…)` needs {n} components, but the arguments have {total}."),
+                format!("One value sets all components, for example `{ty}(1.0)`."),
+            );
             return None;
         }
         Some(pack(ty, values))

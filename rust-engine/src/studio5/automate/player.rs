@@ -306,7 +306,13 @@ impl Playback {
         scope
     }
 
-    fn loop_limits(&self, session: &StudioSession, count: Option<&str>, condition: Option<&str>, max: u32) -> Result<(Option<u32>, Option<Expr>), String> {
+    fn loop_limits(
+        &self,
+        session: &StudioSession,
+        count: Option<&str>,
+        condition: Option<&str>,
+        max: u32,
+    ) -> Result<(Option<u32>, Option<Expr>), String> {
         let total = match count {
             None => None,
             Some(c) => {
@@ -511,7 +517,10 @@ impl Playback {
                 let own = if set.is_none() { own_set.as_deref().and_then(|s| find_action(&self.library, Some(s), n)) } else { None };
                 own.or_else(|| find_action(&self.library, set, n))
             }
-            (None, Some(i)) => self.library.from_flat(i.min(u32::MAX as u64) as usize).map(|at| (self.library.sets[at.set].name.clone(), self.library.sets[at.set].actions[at.action].clone())),
+            (None, Some(i)) => self
+                .library
+                .from_flat(i.min(u32::MAX as u64) as usize)
+                .map(|at| (self.library.sets[at.set].name.clone(), self.library.sets[at.set].actions[at.action].clone())),
             (None, None) => return Err(Fault::Step("Missing `name` of the action to play".into())),
         };
         let Some((set, action)) = found else {

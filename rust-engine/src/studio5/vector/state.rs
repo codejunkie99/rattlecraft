@@ -276,7 +276,13 @@ pub fn refresh(session: &mut StudioSession) {
 }
 
 /// Adds a shape layer from an outline of another module, for example text.
-pub fn add_outline_layer(session: &mut StudioSession, name: &str, outline: &crate::studio5::outline::Outline, color: Rgba8, rule: FillRule) -> Result<u32, String> {
+pub fn add_outline_layer(
+    session: &mut StudioSession,
+    name: &str,
+    outline: &crate::studio5::outline::Outline,
+    color: Rgba8,
+    rule: FillRule,
+) -> Result<u32, String> {
     let path = Path::from_outline(outline, rule);
     path.check()?;
     let fill = Paint::solid([color.r, color.g, color.b, color.a]);

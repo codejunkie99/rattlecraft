@@ -108,15 +108,7 @@ pub struct MaskOptions {
 
 impl Default for MaskOptions {
     fn default() -> Self {
-        Self {
-            density: 1.0,
-            feather: 0.0,
-            linked: true,
-            vector_density: 1.0,
-            vector_feather: 0.0,
-            vector_linked: true,
-            vector_enabled: true,
-        }
+        Self { density: 1.0, feather: 0.0, linked: true, vector_density: 1.0, vector_feather: 0.0, vector_linked: true, vector_enabled: true }
     }
 }
 

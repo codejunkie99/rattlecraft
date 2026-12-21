@@ -16,11 +16,14 @@ commands. The page [print](studio5/print.md) describes the printers.
 ## Window
 
 `rune-app/Cargo.toml` uses the path `../../rune-upstream`. Rune must be a checkout with the name
-`rune-upstream` next to this repository. You need access to the repository `anomalyco/rune`:
+`rune-upstream` next to this repository. You need access to the repository `anomalyco/rune`. Rune
+names its Rust version in `rust-toolchain.toml`. An older version cannot read its manifest.
 
 ```bash
 git clone https://github.com/anomalyco/rune.git ../rune-upstream
-cargo build --release --manifest-path rune-app/Cargo.toml
+git -C ../rune-upstream checkout 22b484a2f18bfcabee83166f44f3e084381db019
+rustup toolchain install 1.99.1
+cargo +1.99.1 build --release --manifest-path rune-app/Cargo.toml
 ```
 
 The result is `rune-app/target/release/RattleCraft`. The program compiles with the source of

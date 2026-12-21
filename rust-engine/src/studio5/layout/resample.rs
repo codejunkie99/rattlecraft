@@ -50,11 +50,7 @@ fn taps(len: u32, scale: f64, at: f64, n: u32) -> Vec<Option<Tap>> {
             let first = first.min(last);
             let raw: Vec<f64> = (first..=last).map(|s| lanczos((s as f64 + 0.5 - center) / stretch)).collect();
             let sum: f64 = raw.iter().sum();
-            let weights = if sum.abs() > 1e-9 {
-                raw.iter().map(|w| (w / sum) as f32).collect()
-            } else {
-                vec![1.0 / raw.len() as f32; raw.len()]
-            };
+            let weights = if sum.abs() > 1e-9 { raw.iter().map(|w| (w / sum) as f32).collect() } else { vec![1.0 / raw.len() as f32; raw.len()] };
             Some(Tap { start: first, weights, cover: cover.min(1.0) as f32 })
         })
         .collect()
@@ -76,9 +72,7 @@ pub fn place(src: &Surface, (sx, sy): (f64, f64), (dx, dy): (f64, f64), w: u32, 
     let columns = taps(src.w, sx, dx, out.w);
     let rows = taps(src.h, sy, dy, out.h);
     let used = columns.iter().flatten();
-    let (Some(from), Some(to)) =
-        (used.clone().map(|t| t.start).min(), used.map(|t| t.start + t.weights.len()).max())
-    else {
+    let (Some(from), Some(to)) = (used.clone().map(|t| t.start).min(), used.map(|t| t.start + t.weights.len()).max()) else {
         return out;
     };
     let stride = src.w as usize * 4;

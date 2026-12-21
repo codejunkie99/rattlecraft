@@ -78,7 +78,12 @@ pub(super) fn full_session() -> StudioSession {
     s.doc.layers[1].name = "Wolken – 雲".as_bytes().to_vec();
     s.ext_styles.insert(3, Default::default());
     s.vector_masks.insert(2, Mask8::new(48, 30, 77));
-    s.alpha_channels.push(crate::studio_pro3::AlphaChannel { name: "Kanal é".into(), mask: Mask8::new(48, 30, 9), visible: false, tint: Rgba8::new(255, 0, 9, 80) });
+    s.alpha_channels.push(crate::studio_pro3::AlphaChannel {
+        name: "Kanal é".into(),
+        mask: Mask8::new(48, 30, 9),
+        visible: false,
+        tint: Rgba8::new(255, 0, 9, 80),
+    });
     let smart = SmartObjectData { original: s.doc.layers[0].pixels.clone_surface(), transform: Default::default(), filters: Vec::new() };
     s.smart_objects.insert(1, smart);
     s.hdr_buffers.insert(1, vec![1.5; 48 * 30 * 4]);
@@ -200,7 +205,9 @@ fn a_transaction_restores_the_state_after_an_error_and_after_a_panic() {
                 s.doc.layers.clear();
                 s.paths.clear();
                 s.curves_pts[1].clear();
-                if panics { panic!("a defect") }
+                if panics {
+                    panic!("a defect")
+                }
                 Err("stop".into())
             })
             .unwrap_err();
@@ -594,7 +601,13 @@ fn export_as_checks_its_parameters() {
     let r = run(&mut s, "file.export.exportAs", json!({"format": "jpg", "scale": 50, "path": dir.0.join("half").display().to_string()}));
     assert_eq!((&r["width"], &r["height"]), (&json!(24), &json!(15)));
     assert!(dir.0.join("half.jpg").exists());
-    for bad in [json!({"format": "xyz"}), json!({"scale": 0}), json!({"quality": 900}), json!({"format": "psd", "scale": 50}), json!({"format": "png", "path": "a.jpg"})] {
+    for bad in [
+        json!({"format": "xyz"}),
+        json!({"scale": 0}),
+        json!({"quality": 900}),
+        json!({"format": "psd", "scale": 50}),
+        json!({"format": "png", "path": "a.jpg"}),
+    ] {
         assert!(s.dispatch("file.export.exportAs", &bad).is_err(), "{bad}");
     }
     run(&mut s, "file.export.quickExportAsPng", json!({}));

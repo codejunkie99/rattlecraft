@@ -225,7 +225,10 @@ impl Area for Module {
                 ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.0, 3600.0, 1.0),
                 ParamSpec::color("color", "Color", [0, 0, 0]),
             ],
-            "timeline.importAudio" => specs![ParamSpec::file("path", "Sound", &["wav"], false), ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0)],
+            "timeline.importAudio" => specs![
+                ParamSpec::file("path", "Sound", &["wav"], false),
+                ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0)
+            ],
             "timeline.setAudioClip" => specs![
                 ID,
                 ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0),
@@ -288,7 +291,10 @@ impl Area for Module {
             ],
             "file.import.animation" => specs![ParamSpec::file("path", "Animation", &["gif", "png", "apng", "webp"], false)],
             "file.import.imageSequence" => {
-                specs![ParamSpec::file("path", "First picture or pattern", &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "tga"], false), DELAY]
+                specs![
+                    ParamSpec::file("path", "First picture or pattern", &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "tga"], false),
+                    DELAY
+                ]
             }
             "file.import.video" => specs![
                 ParamSpec::file("path", "Video", &["mp4", "mov", "webm", "mkv", "avi", "m4v"], false),

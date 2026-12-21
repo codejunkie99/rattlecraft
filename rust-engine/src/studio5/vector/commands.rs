@@ -54,10 +54,8 @@ const STROKE: &[ParamSpec] = &[
     ParamSpec::choice("align", "Align", ALIGNS, 0),
     ParamSpec::float("miterLimit", "Miter Limit", Unit::None, 1.0, 1000.0, 10.0),
 ];
-const POINT: &[ParamSpec] = &[
-    ParamSpec::int("subpath", "Subpath", Unit::None, 0, 100000, 0),
-    ParamSpec::int("anchor", "Anchor", Unit::None, 0, 1000000, 0),
-];
+const POINT: &[ParamSpec] =
+    &[ParamSpec::int("subpath", "Subpath", Unit::None, 0, 100000, 0), ParamSpec::int("anchor", "Anchor", Unit::None, 0, 1000000, 0)];
 const STAR: &[ParamSpec] = &[
     ParamSpec::float("cx", "Center X", Unit::Pixels, -30000.0, 30000.0, 100.0),
     ParamSpec::float("cy", "Center Y", Unit::Pixels, -30000.0, 30000.0, 100.0),
@@ -149,27 +147,44 @@ commands! {
 }
 
 pub const OVERRIDES: &[&str] = &[
-    "paths.new", "paths.delete", "paths.toggleClosed", "paths.stroke", "paths.fill", "paths.makeSelection", "paths.boolean",
-    "layer.vectorMask.fromPath", "layer.vectorMask.delete", "file.export.exportSvg",
+    "paths.new",
+    "paths.delete",
+    "paths.toggleClosed",
+    "paths.stroke",
+    "paths.fill",
+    "paths.makeSelection",
+    "paths.boolean",
+    "layer.vectorMask.fromPath",
+    "layer.vectorMask.delete",
+    "file.export.exportSvg",
 ];
 
 const BASE: &[(&str, &[ParamSpec])] = &[
     ("paths.new", &[ParamSpec::text("name", "Name", "")]),
-    ("paths.stroke", &[
-        ParamSpec::float("radius", "Radius", Unit::Pixels, 0.1, 1000.0, 3.0),
-        ParamSpec::choice("tool", "Tool", &["brush", "pencil"], 0),
-        ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
-    ]),
-    ("paths.fill", &[
-        ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
-        ParamSpec::float("feather", "Feather", Unit::Pixels, 0.0, 1000.0, 0.0),
-        ParamSpec::text("mode", "Blend Mode", "normal"),
-    ]),
-    ("paths.makeSelection", &[
-        ParamSpec::float("feather", "Feather", Unit::Pixels, 0.0, 1000.0, 0.0),
-        ParamSpec::choice("operation", "Operation", SELECT_OPS, 0),
-        ParamSpec::bool("antiAlias", "Anti-alias", true),
-    ]),
+    (
+        "paths.stroke",
+        &[
+            ParamSpec::float("radius", "Radius", Unit::Pixels, 0.1, 1000.0, 3.0),
+            ParamSpec::choice("tool", "Tool", &["brush", "pencil"], 0),
+            ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
+        ],
+    ),
+    (
+        "paths.fill",
+        &[
+            ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
+            ParamSpec::float("feather", "Feather", Unit::Pixels, 0.0, 1000.0, 0.0),
+            ParamSpec::text("mode", "Blend Mode", "normal"),
+        ],
+    ),
+    (
+        "paths.makeSelection",
+        &[
+            ParamSpec::float("feather", "Feather", Unit::Pixels, 0.0, 1000.0, 0.0),
+            ParamSpec::choice("operation", "Operation", SELECT_OPS, 0),
+            ParamSpec::bool("antiAlias", "Anti-alias", true),
+        ],
+    ),
     ("paths.boolean", &[ParamSpec::choice("op", "Operation", OPS, 0), ParamSpec::choice("output", "Output", &["selection", "path"], 0)]),
     ("file.export.exportSvg", EXPORT),
 ];
@@ -236,23 +251,33 @@ fn join_of(name: &str) -> Join {
 fn read_stroke(p: &Params, mut s: StrokeStyle) -> Result<StrokeStyle, String> {
     s.width = num(p, "width", s.width, 0.0, 2000.0)?;
     if p.has("cap") {
-        s.cap = match choice(p, "cap", CAPS)? { "round" => Cap::Round, "square" => Cap::Square, _ => Cap::Butt };
+        s.cap = match choice(p, "cap", CAPS)? {
+            "round" => Cap::Round,
+            "square" => Cap::Square,
+            _ => Cap::Butt,
+        };
     }
     if p.has("join") {
         s.join = join_of(choice(p, "join", JOINS)?);
     }
     if p.has("align") {
-        s.align = match choice(p, "align", ALIGNS)? { "inside" => Align::Inside, "outside" => Align::Outside, _ => Align::Center };
+        s.align = match choice(p, "align", ALIGNS)? {
+            "inside" => Align::Inside,
+            "outside" => Align::Outside,
+            _ => Align::Center,
+        };
     }
     s.miter_limit = num(p, "miterLimit", s.miter_limit, 1.0, 1000.0)?;
     s.dash_offset = num(p, "dashOffset", s.dash_offset, -1e6, 1e6)?;
     s.arrow_start = num(p, "arrowStart", s.arrow_start, 0.0, 100.0)?;
     s.arrow_end = num(p, "arrowEnd", s.arrow_end, 0.0, 100.0)?;
     if let Some(d) = p.array("dashes")? {
-        s.dashes = d.iter().map(|v| v.as_f64().filter(|v| *v >= 0.0 && *v < 1e6)).collect::<Option<_>>().ok_or("`dashes` must be a list of lengths")?;
+        s.dashes =
+            d.iter().map(|v| v.as_f64().filter(|v| *v >= 0.0 && *v < 1e6)).collect::<Option<_>>().ok_or("`dashes` must be a list of lengths")?;
     }
     if let Some(list) = p.array("profile")? {
-        let mut out = list.iter().map(|v| point(v, "profile").map(|q| (q.x.clamp(0.0, 1.0), q.y.clamp(0.0, 100.0)))).collect::<Result<Vec<_>, _>>()?;
+        let mut out =
+            list.iter().map(|v| point(v, "profile").map(|q| (q.x.clamp(0.0, 1.0), q.y.clamp(0.0, 100.0)))).collect::<Result<Vec<_>, _>>()?;
         out.sort_by(|a, b| a.0.total_cmp(&b.0));
         s.profile = out;
     }
@@ -277,7 +302,11 @@ fn read_paint(session: &StudioSession, p: &Params, default: Rgba8) -> Result<Pai
                 .collect::<Result<Vec<_>, String>>()?,
             None => {
                 let name = q.str("preset")?.ok_or("`gradient` needs `stops` or `preset`")?;
-                let g = session.gradients.iter().find(|g| g.name.eq_ignore_ascii_case(name)).ok_or_else(|| format!("No gradient has the name `{name}`"))?;
+                let g = session
+                    .gradients
+                    .iter()
+                    .find(|g| g.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| format!("No gradient has the name `{name}`"))?;
                 g.stops.iter().map(|s| (s.0 as f64 / 255.0, s.1)).collect()
             }
         };
@@ -286,7 +315,12 @@ fn read_paint(session: &StudioSession, p: &Params, default: Rgba8) -> Result<Pai
         }
         let mut stops = stops;
         stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-        return Ok(Paint::Gradient(Gradient { radial: choice(&q, "type", &["linear", "radial"])? == "radial", stops, angle: num(&q, "angle", 0.0, -3600.0, 3600.0)?, ..Default::default() }));
+        return Ok(Paint::Gradient(Gradient {
+            radial: choice(&q, "type", &["linear", "radial"])? == "radial",
+            stops,
+            angle: num(&q, "angle", 0.0, -3600.0, 3600.0)?,
+            ..Default::default()
+        }));
     }
     if let Some(name) = p.str("pattern")? {
         let t = session.patterns.iter().find(|t| t.name.eq_ignore_ascii_case(name)).ok_or_else(|| format!("No pattern has the name `{name}`"))?;
@@ -397,7 +431,14 @@ fn shape_info(session: &StudioSession, id: u32) -> Result<Value, String> {
 }
 
 /// Draws coverage with a color into the active layer.
-fn paint_active(session: &mut StudioSession, label: &str, cover: &dyn Fn(Window) -> Vec<f32>, c: Rgba8, opacity: f64, mode: &str) -> Result<usize, String> {
+fn paint_active(
+    session: &mut StudioSession,
+    label: &str,
+    cover: &dyn Fn(Window) -> Vec<f32>,
+    c: Rgba8,
+    opacity: f64,
+    mode: &str,
+) -> Result<usize, String> {
     let mode = blend::from_name(mode).ok_or_else(|| format!("`mode` has the unknown blend mode `{mode}`"))?;
     let l = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
     let (x, y) = (l.offset_x, l.offset_y);
@@ -464,7 +505,8 @@ fn paths(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
     let current = |s: &StudioSession| active(s).map(|i| s.v5.vector.paths[i].path.clone());
     match id {
         "paths.new" => {
-            let name = p.str("name")?.filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| format!("Path {}", session.v5.vector.paths.len() + 1));
+            let name =
+                p.str("name")?.filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| format!("Path {}", session.v5.vector.paths.len() + 1));
             let path = read_path(&p)?.unwrap_or_default();
             session.push_history("New Path");
             Ok(json!({"ok": true, "index": add_path(session, name, path)}))
@@ -564,12 +606,19 @@ fn paths(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
             }
             loop {
                 let list = open(&path);
-                let ends: Vec<(usize, End, Pt)> = list.iter().flat_map(|&i| {
-                    let a = &path.subpaths[i].anchors;
-                    [(i, End::Start, a[0].p), (i, End::Finish, a[a.len() - 1].p)]
-                }).collect();
+                let ends: Vec<(usize, End, Pt)> = list
+                    .iter()
+                    .flat_map(|&i| {
+                        let a = &path.subpaths[i].anchors;
+                        [(i, End::Start, a[0].p), (i, End::Finish, a[a.len() - 1].p)]
+                    })
+                    .collect();
                 let pairs = ends.iter().enumerate().flat_map(|(i, a)| ends[i + 1..].iter().map(move |b| (a, b)));
-                let Some((a, b)) = pairs.filter(|(a, b)| list.len() == 1 || a.0 != b.0).min_by(|x, y| x.0.2.dist(x.1.2).total_cmp(&y.0.2.dist(y.1.2))) else { break };
+                let Some((a, b)) =
+                    pairs.filter(|(a, b)| list.len() == 1 || a.0 != b.0).min_by(|x, y| x.0.2.dist(x.1.2).total_cmp(&y.0.2.dist(y.1.2)))
+                else {
+                    break;
+                };
                 path.join((a.0, a.1), (b.0, b.1))?;
                 if list.len() == 1 {
                     break;
@@ -772,7 +821,11 @@ fn paths(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
             let list = p.array("points")?.ok_or("Missing `points`")?;
             let points = list.iter().map(|v| point(v, "points")).collect::<Result<Vec<_>, _>>()?;
             let closed = p.bool("closed", false)?;
-            let s = if p.bool("curvature", false)? { pen::curvature(&points, &[], closed) } else { pen::freeform(&points, num(&p, "tolerance", 2.0, 0.1, 50.0)?, closed, None) };
+            let s = if p.bool("curvature", false)? {
+                pen::curvature(&points, &[], closed)
+            } else {
+                pen::freeform(&points, num(&p, "tolerance", 2.0, 0.1, 50.0)?, closed, None)
+            };
             if s.anchors.len() < 2 {
                 return Err("`points` needs at least 2 different positions".into());
             }
@@ -803,7 +856,9 @@ fn masks(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
             let path = active(session).map(|i| session.v5.vector.paths[i].path.clone())?;
             Ok(set(session, "Vector Mask from Path", Some(VectorMask::new((*path).clone()))))
         }
-        "layer.vectorMask.revealAll" => Ok(set(session, "Vector Mask: Reveal All", Some(VectorMask { inverted: true, ..VectorMask::new(Path::new()) }))),
+        "layer.vectorMask.revealAll" => {
+            Ok(set(session, "Vector Mask: Reveal All", Some(VectorMask { inverted: true, ..VectorMask::new(Path::new()) })))
+        }
         "layer.vectorMask.hideAll" => Ok(set(session, "Vector Mask: Hide All", Some(VectorMask::new(Path::new())))),
         "layer.vectorMask.delete" => Ok(set(session, "Delete Vector Mask", None)),
         "layer.vectorMask.properties" => {
@@ -885,22 +940,33 @@ fn read_shape(kind: &str, p: &Params, old: Option<&Shape>) -> Result<Shape, Stri
             let name = p.str("name")?.or(old.get("name").and_then(Value::as_str)).unwrap_or("Heart").to_string();
             Shape::Custom { name, x: n("x", 0.0)?, y: n("y", 0.0)?, w: size("w", 200.0)?, h: size("h", 200.0)? }
         }
-        _ => Shape::Path { path: read_path(p)?.or_else(|| old.get("path").and_then(|v| serde_json::from_value(v.clone()).ok())).ok_or("Missing `d`")? },
+        _ => {
+            Shape::Path { path: read_path(p)?.or_else(|| old.get("path").and_then(|v| serde_json::from_value(v.clone()).ok())).ok_or("Missing `d`")? }
+        }
     })
 }
 
 fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, String> {
     let p = Params(raw);
     match id {
-        "layer.shape.rectangle" | "layer.shape.ellipse" | "layer.shape.triangle" | "layer.shape.polygon" | "layer.shape.star" | "layer.shape.line"
-        | "layer.shape.arrow" | "layer.shape.custom" | "layer.shape.fromPath" => {
+        "layer.shape.rectangle"
+        | "layer.shape.ellipse"
+        | "layer.shape.triangle"
+        | "layer.shape.polygon"
+        | "layer.shape.star"
+        | "layer.shape.line"
+        | "layer.shape.arrow"
+        | "layer.shape.custom"
+        | "layer.shape.fromPath" => {
             let kind = &id["layer.shape.".len()..];
             let mut shape = match kind {
                 "fromPath" => Shape::Path { path: (*session.v5.vector.paths[active(session)?].path).clone() },
                 _ => read_shape(kind, &p, None)?,
             };
             let own = match &shape {
-                Shape::Custom { name, x, y, w, h } => session.v5.vector.own_shapes.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| (s.path.clone(), *x, *y, *w, *h)),
+                Shape::Custom { name, x, y, w, h } => {
+                    session.v5.vector.own_shapes.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| (s.path.clone(), *x, *y, *w, *h))
+                }
                 _ => None,
             };
             if let Some((path, x, y, w, h)) = own {
@@ -912,13 +978,19 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
             let stroke = match p.get("stroke").filter(|s| s.is_object()) {
                 Some(s) => {
                     let s = Params(s);
-                    Some(ShapeStroke { style: read_stroke(&s, StrokeStyle { width: 3.0, ..Default::default() })?, paint: read_paint(session, &s, Rgba8::black())? })
+                    Some(ShapeStroke {
+                        style: read_stroke(&s, StrokeStyle { width: 3.0, ..Default::default() })?,
+                        paint: read_paint(session, &s, Rgba8::black())?,
+                    })
                 }
                 None => None,
             };
             let name = p.str("layerName")?.map(String::from).unwrap_or_else(|| match &shape {
                 Shape::Custom { name, .. } => name.clone(),
-                _ => { let mut c = kind.chars(); c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default() }
+                _ => {
+                    let mut c = kind.chars();
+                    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+                }
             });
             let layer = ShapeLayer::new(shape, fill, stroke);
             layer.render(session.doc.w, session.doc.h)?;
@@ -927,7 +999,10 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
             shape_info(session, lid)
         }
         "layer.shape.library" => {
-            let groups: Vec<Value> = library::GROUPS.iter().map(|g| json!({"group": g, "shapes": library::all().iter().filter(|e| e.group == *g).map(|e| e.name).collect::<Vec<_>>()})).collect();
+            let groups: Vec<Value> = library::GROUPS
+                .iter()
+                .map(|g| json!({"group": g, "shapes": library::all().iter().filter(|e| e.group == *g).map(|e| e.name).collect::<Vec<_>>()}))
+                .collect();
             let own: Vec<&String> = session.v5.vector.own_shapes.iter().map(|s| &s.name).collect();
             Ok(json!({"ok": true, "count": library::all().len() + own.len(), "groups": groups, "ownShapes": own}))
         }
@@ -960,7 +1035,10 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
         }
         "layer.shape.setStroke" => {
             let (lid, s) = shape_of(session)?;
-            let old = s.stroke.clone().unwrap_or(ShapeStroke { style: StrokeStyle { width: 3.0, ..Default::default() }, paint: Paint::solid([0, 0, 0, 255]) });
+            let old = s
+                .stroke
+                .clone()
+                .unwrap_or(ShapeStroke { style: StrokeStyle { width: 3.0, ..Default::default() }, paint: Paint::solid([0, 0, 0, 255]) });
             let style = read_stroke(&p, old.style)?;
             let has_paint = p.has("color") || p.has("gradient") || p.has("pattern");
             let paint = if has_paint { read_paint(session, &p, Rgba8::black())? } else { old.paint };
@@ -980,7 +1058,11 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
             // The parameter `layers` gives the ids of the other layers. Without it, the next
             // shape layer below is used.
             let ids: Vec<u32> = match p.array("layers")? {
-                Some(l) => l.iter().map(|v| v.as_u64().and_then(|v| u32::try_from(v).ok())).collect::<Option<_>>().ok_or("`layers` must be a list of layer ids")?,
+                Some(l) => l
+                    .iter()
+                    .map(|v| v.as_u64().and_then(|v| u32::try_from(v).ok()))
+                    .collect::<Option<_>>()
+                    .ok_or("`layers` must be a list of layer ids")?,
                 None => {
                     let at = session.active_layer_idx();
                     let below = session.doc.layers[..at].iter().rev().find(|l| session.v5.vector.shapes.contains_key(&l.id));
@@ -1001,7 +1083,11 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
                     item.op = if n == 0 { PathOp::Combine } else { op };
                     out.items.push(item);
                 } else {
-                    out.items.push(ShapeItem { shape: Shape::Path { path: unite(&s.path()?)? }, matrix: Matrix::IDENTITY, op: if n == 0 { PathOp::Combine } else { op } });
+                    out.items.push(ShapeItem {
+                        shape: Shape::Path { path: unite(&s.path()?)? },
+                        matrix: Matrix::IDENTITY,
+                        op: if n == 0 { PathOp::Combine } else { op },
+                    });
                 }
             }
             out.render(session.doc.w, session.doc.h)?;
@@ -1067,7 +1153,12 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
             }
             let layers: Vec<(String, ShapeLayer)> = list
                 .into_iter()
-                .map(|(c, path)| (format!("Trace #{:02x}{:02x}{:02x}", c[0], c[1], c[2]), ShapeLayer::new(Shape::Path { path: path.transform(m) }, Paint::solid(c), None)))
+                .map(|(c, path)| {
+                    (
+                        format!("Trace #{:02x}{:02x}{:02x}", c[0], c[1], c[2]),
+                        ShapeLayer::new(Shape::Path { path: path.transform(m) }, Paint::solid(c), None),
+                    )
+                })
                 .collect();
             if choice(&p, "output", &["layers", "svg"])? == "svg" {
                 let text = svg::shapes_to_svg(session.doc.w, session.doc.h, &layers)?;
@@ -1096,4 +1187,3 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
         _ => Err(format!("Unknown command: {id}")),
     }
 }
-

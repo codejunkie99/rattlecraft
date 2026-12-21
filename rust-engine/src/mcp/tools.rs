@@ -44,10 +44,7 @@ pub struct Output {
 impl Output {
     /// The text is the same JSON object, for a client that does not read structured results.
     fn json(structured: Value) -> Self {
-        Self {
-            content: vec![Content::Text(structured.to_string())],
-            structured,
-        }
+        Self { content: vec![Content::Text(structured.to_string())], structured }
     }
 }
 
@@ -120,21 +117,8 @@ impl Tool {
 
     /// Runs the tool. Call [`Tool::check`] first.
     pub fn call(&self, context: &mut Context, arguments: &Value) -> Result<Output, Failure> {
-        let Context {
-            session,
-            cancelled,
-            progress,
-        } = context;
-        run::guarded(session, |session| {
-            (self.run)(
-                &mut Context {
-                    session,
-                    cancelled,
-                    progress,
-                },
-                arguments,
-            )
-        })?
+        let Context { session, cancelled, progress } = context;
+        run::guarded(session, |session| (self.run)(&mut Context { session, cancelled, progress }, arguments))?
     }
 }
 
@@ -183,10 +167,7 @@ pub fn result_json(result: &Result<Output, Failure>, version: Version) -> Value 
         Err(failure) => {
             let mut content = vec![json!({"type": "text", "text": failure.message})];
             if let Some(schema) = &failure.schema {
-                let text = format!(
-                    "The command accepts these parameters: {}",
-                    schema["properties"]
-                );
+                let text = format!("The command accepts these parameters: {}", schema["properties"]);
                 content.push(json!({"type": "text", "text": text}));
             }
             json!({"isError": true, "content": content})
@@ -211,9 +192,7 @@ pub static TOOLS: &[Tool] = &[
                 }),
             )
         },
-        output: Some(|| {
-            result_object(json!({"commands": {"type": "array", "items": command_schema(false)}}))
-        }),
+        output: Some(|| result_object(json!({"commands": {"type": "array", "items": command_schema(false)}}))),
         run: list_commands,
     },
     Tool {
@@ -312,12 +291,7 @@ pub static TOOLS: &[Tool] = &[
             the histogram of the document.",
         access: Access::Read,
         idempotent: true,
-        input: || {
-            object(
-                &[],
-                json!({"histogram": {"type": "boolean", "default": true, "description": "false is faster for a large document"}}),
-            )
-        },
+        input: || object(&[], json!({"histogram": {"type": "boolean", "default": true, "description": "false is faster for a large document"}})),
         output: Some(document_schema),
         run: |c, args| {
             let histogram = args["histogram"].as_bool().unwrap_or(true);
@@ -374,11 +348,7 @@ pub static TOOLS: &[Tool] = &[
                 }),
             )
         },
-        output: Some(|| {
-            result_object(
-                json!({"index": {"type": "integer"}, "id": {"type": "integer"}, "name": {"type": "string"}}),
-            )
-        }),
+        output: Some(|| result_object(json!({"index": {"type": "integer"}, "id": {"type": "integer"}, "name": {"type": "string"}}))),
         run: select_layer,
     },
     Tool {
@@ -388,17 +358,8 @@ pub static TOOLS: &[Tool] = &[
             text and gradients use these colors.",
         access: Access::Edit,
         idempotent: true,
-        input: || {
-            object(
-                &[],
-                json!({"foreground": color_schema(), "background": color_schema()}),
-            )
-        },
-        output: Some(|| {
-            result_object(
-                json!({"foreground": {"type": "string"}, "background": {"type": "string"}}),
-            )
-        }),
+        input: || object(&[], json!({"foreground": color_schema(), "background": color_schema()})),
+        output: Some(|| result_object(json!({"foreground": {"type": "string"}, "background": {"type": "string"}}))),
         run: set_colors,
     },
     Tool {
@@ -463,11 +424,7 @@ pub static TOOLS: &[Tool] = &[
                 }),
             )
         },
-        output: Some(|| {
-            result_object(
-                json!({"path": {"type": "string"}, "format": {"type": "string"}, "bytes": {"type": "integer"}}),
-            )
-        }),
+        output: Some(|| result_object(json!({"path": {"type": "string"}, "format": {"type": "string"}, "bytes": {"type": "integer"}}))),
         run: save_document,
     },
     Tool {
@@ -499,7 +456,8 @@ pub static TOOLS: &[Tool] = &[
         access: Access::Edit,
         idempotent: false,
         input: || {
-            let percent = |default: u32, text: &str| json!({"type": "integer", "minimum": 0, "maximum": 100, "default": default, "description": text});
+            let percent =
+                |default: u32, text: &str| json!({"type": "integer", "minimum": 0, "maximum": 100, "default": default, "description": text});
             let position = json!({"type": "number", "minimum": -paint::MAX_COORDINATE, "maximum": paint::MAX_COORDINATE});
             object(
                 &[],
@@ -575,8 +533,7 @@ pub static TOOLS: &[Tool] = &[
 /// A schema for arguments. The server rejects a name that is not in the schema, so a client
 /// sees a spelling mistake.
 fn object(required: &[&str], properties: Value) -> Value {
-    let mut schema =
-        json!({"type": "object", "properties": properties, "additionalProperties": false});
+    let mut schema = json!({"type": "object", "properties": properties, "additionalProperties": false});
     if !required.is_empty() {
         schema["required"] = json!(required);
     }
@@ -585,12 +542,7 @@ fn object(required: &[&str], properties: Value) -> Value {
 
 /// A schema for a result. All properties are present, and later versions can add more.
 fn result_object(properties: Value) -> Value {
-    let keys: Vec<&String> = properties
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, _)| k)
-        .collect();
+    let keys: Vec<&String> = properties.as_object().into_iter().flatten().map(|(k, _)| k).collect();
     json!({"type": "object", "required": keys, "properties": properties})
 }
 
@@ -664,16 +616,10 @@ fn list_commands(_: &mut Context, args: &Value) -> Result<Output, Failure> {
         return Err(unknown_menu(menu));
     }
     let with_schema = args["parameters"] == true;
-    let list: Vec<Value> = found
-        .iter()
-        .map(|c| catalog::describe(c, with_schema))
-        .collect();
+    let list: Vec<Value> = found.iter().map(|c| catalog::describe(c, with_schema)).collect();
     // The text is the array and not an object. The first version of this tool had this result.
     let text = Content::Text(Value::Array(list.clone()).to_string());
-    Ok(Output {
-        content: vec![text],
-        structured: json!({"commands": list}),
-    })
+    Ok(Output { content: vec![text], structured: json!({"commands": list}) })
 }
 
 fn search_commands(_: &mut Context, args: &Value) -> Result<Output, Failure> {
@@ -684,22 +630,13 @@ fn search_commands(_: &mut Context, args: &Value) -> Result<Output, Failure> {
     let query = args["query"].as_str().unwrap_or_default();
     let limit = args["limit"].as_f64().unwrap_or(10.0) as usize;
     let found = catalog::search(query, menu);
-    let list: Vec<Value> = found
-        .iter()
-        .take(limit)
-        .map(|c| catalog::describe(c, true))
-        .collect();
-    Ok(Output::json(
-        json!({"query": query, "total": found.len(), "commands": list}),
-    ))
+    let list: Vec<Value> = found.iter().take(limit).map(|c| catalog::describe(c, true)).collect();
+    Ok(Output::json(json!({"query": query, "total": found.len(), "commands": list})))
 }
 
 fn unknown_menu(menu: Option<&str>) -> Failure {
     let name = menu.unwrap_or_default();
-    Failure::new(format!(
-        "Unknown menu `{name}`. Menus: {}",
-        catalog::menus().join(", ")
-    ))
+    Failure::new(format!("Unknown menu `{name}`. Menus: {}", catalog::menus().join(", ")))
 }
 
 fn dispatch_command(c: &mut Context, args: &Value) -> Result<Output, Failure> {
@@ -707,15 +644,8 @@ fn dispatch_command(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let Outcome { result, notes } = run::run_command(c.session, id, &args["params"])?;
     let mut content = vec![Content::Text(result.to_string())];
     content.extend(notes.into_iter().map(Content::Text));
-    let structured = if result.is_object() {
-        result
-    } else {
-        json!({"result": result})
-    };
-    Ok(Output {
-        content,
-        structured,
-    })
+    let structured = if result.is_object() { result } else { json!({"result": result}) };
+    Ok(Output { content, structured })
 }
 
 fn run_commands(c: &mut Context, args: &Value) -> Result<Output, Failure> {
@@ -725,10 +655,7 @@ fn run_commands(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let mut failed = 0;
     for (i, command) in commands.iter().enumerate() {
         if c.cancelled.load(Ordering::Relaxed) {
-            return Err(Failure::new(format!(
-                "Cancelled after {i} of {} commands",
-                commands.len()
-            )));
+            return Err(Failure::new(format!("Cancelled after {i} of {} commands", commands.len())));
         }
         let id = command["id"].as_str().unwrap_or_default();
         (c.progress)(i, commands.len(), id);
@@ -760,10 +687,7 @@ fn run_commands(c: &mut Context, args: &Value) -> Result<Output, Failure> {
 }
 
 fn select_layer(c: &mut Context, args: &Value) -> Result<Output, Failure> {
-    let given: Vec<&str> = ["id", "index", "name"]
-        .into_iter()
-        .filter(|k| !args[*k].is_null())
-        .collect();
+    let given: Vec<&str> = ["id", "index", "name"].into_iter().filter(|k| !args[*k].is_null()).collect();
     let [key] = given[..] else {
         return Err(Failure::new("Give exactly one of `id`, `index` and `name`"));
     };
@@ -779,18 +703,11 @@ fn select_layer(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let index = match matches[..] {
         [index] => index,
         [] => {
-            return Err(Failure::new(format!(
-                "No layer has the {key} {}",
-                args[key]
-            )));
+            return Err(Failure::new(format!("No layer has the {key} {}", args[key])));
         }
         _ => {
             let ids: Vec<String> = matches.iter().map(|i| layers[*i].id.to_string()).collect();
-            return Err(Failure::new(format!(
-                "{} layers have this name. Use one of the ids {}",
-                matches.len(),
-                ids.join(", ")
-            )));
+            return Err(Failure::new(format!("{} layers have this name. Use one of the ids {}", matches.len(), ids.join(", "))));
         }
     };
     let result = json!({"index": index, "id": layers[index].id, "name": name(index)});
@@ -801,11 +718,7 @@ fn select_layer(c: &mut Context, args: &Value) -> Result<Output, Failure> {
 fn color(args: &Value, key: &str) -> Result<Option<Rgba8>, Failure> {
     match &args[key] {
         Value::Null => Ok(None),
-        value => parse_color(value).map(Some).ok_or_else(|| {
-            Failure::new(format!(
-                "`{key}` must be a color such as \"#336699\" or [51, 102, 153]"
-            ))
-        }),
+        value => parse_color(value).map(Some).ok_or_else(|| Failure::new(format!("`{key}` must be a color such as \"#336699\" or [51, 102, 153]"))),
     }
 }
 
@@ -825,11 +738,7 @@ fn set_colors(c: &mut Context, args: &Value) -> Result<Output, Failure> {
 fn new_document(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let name = args["background"].as_str().unwrap_or("transparent");
     let named = !args["background"].is_array() && ["transparent", "white", "black"].contains(&name);
-    let fill = if named {
-        None
-    } else {
-        color(args, "background")?
-    };
+    let fill = if named { None } else { color(args, "background")? };
     let base = if fill.is_some() { "transparent" } else { name };
     let params = json!({"width": args["width"], "height": args["height"], "bg": base});
     run::run_command(c.session, "file.new", &params)?;
@@ -853,16 +762,9 @@ fn save_document(c: &mut Context, args: &Value) -> Result<Output, Failure> {
             params.insert(key.into(), json!(value as u64));
         }
     }
-    let id = if args["copy"] == true {
-        "file.export.exportAs"
-    } else {
-        "file.save"
-    };
+    let id = if args["copy"] == true { "file.export.exportAs" } else { "file.save" };
     let done = run::run_command(c.session, id, &Value::Object(params))?.result;
-    let format = Path::new(&path)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default();
+    let format = Path::new(&path).extension().and_then(|e| e.to_str()).unwrap_or_default();
     Ok(Output::json(json!({
         "path": done["path"],
         "format": format.to_lowercase(),
@@ -870,12 +772,7 @@ fn save_document(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     })))
 }
 
-fn history(
-    c: &mut Context,
-    args: &Value,
-    command: &str,
-    possible: fn(&StudioSession) -> bool,
-) -> Result<Output, Failure> {
+fn history(c: &mut Context, args: &Value, command: &str, possible: fn(&StudioSession) -> bool) -> Result<Output, Failure> {
     let wanted = args["steps"].as_f64().unwrap_or(1.0) as usize;
     let mut done = 0;
     while done < wanted && possible(c.session) {
@@ -883,9 +780,7 @@ fn history(
         done += 1;
     }
     let (can_undo, can_redo) = (c.session.can_undo(), c.session.can_redo());
-    Ok(Output::json(
-        json!({"steps": done, "can_undo": can_undo, "can_redo": can_redo}),
-    ))
+    Ok(Output::json(json!({"steps": done, "can_undo": can_undo, "can_redo": can_redo})))
 }
 
 fn paint_stroke(c: &mut Context, args: &Value) -> Result<Output, Failure> {
@@ -893,15 +788,11 @@ fn paint_stroke(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let points = match (args["points"].as_array(), ends) {
         (Some(list), [None, None, None, None]) => {
             let number = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
-            list.iter()
-                .map(|p| (number(&p[0]), number(&p[1])))
-                .collect()
+            list.iter().map(|p| (number(&p[0]), number(&p[1]))).collect()
         }
         (None, [Some(x0), Some(y0), Some(x1), Some(y1)]) => vec![(x0, y0), (x1, y1)],
         _ => {
-            return Err(Failure::new(
-                "Give `x0`, `y0`, `x1` and `y1`, or give `points`",
-            ));
+            return Err(Failure::new("Give `x0`, `y0`, `x1` and `y1`, or give `points`"));
         }
     };
     let number = |key: &str, default: u32| args[key].as_f64().map_or(default, |n| n as u32);
@@ -922,12 +813,7 @@ fn get_preview(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let number = |v: &Value| v.as_f64().map(|n| n.min(f64::from(u32::MAX)) as u32);
     let region = args["region"].is_object().then(|| {
         let side = |key: &str| number(&args["region"][key]).unwrap_or(0);
-        Region {
-            x: side("x"),
-            y: side("y"),
-            width: side("width"),
-            height: side("height"),
-        }
+        Region { x: side("x"), y: side("y"), width: side("width"), height: side("height") }
     });
     let options = preview::Options {
         max_size: number(&args["maxSize"]).unwrap_or(preview::DEFAULT_SIZE),
@@ -937,10 +823,7 @@ fn get_preview(c: &mut Context, args: &Value) -> Result<Output, Failure> {
     let image = preview::render(c.session, &options)?;
     let structured = image.describe(c.session);
     let text = Content::Text(structured.to_string());
-    Ok(Output {
-        content: vec![Content::Png(image.png), text],
-        structured,
-    })
+    Ok(Output { content: vec![Content::Png(image.png), text], structured })
 }
 
 #[cfg(test)]
@@ -958,18 +841,10 @@ mod tests {
         let tool = find(name).unwrap();
         tool.check(&args).map_err(Failure::new)?;
         let cancelled = AtomicBool::new(false);
-        let mut context = Context {
-            session,
-            cancelled: &cancelled,
-            progress: &mut |_, _, _| {},
-        };
+        let mut context = Context { session, cancelled: &cancelled, progress: &mut |_, _, _| {} };
         let result = tool.call(&mut context, &args);
         if let (Ok(output), Some(schema)) = (&result, tool.output_schema()) {
-            assert_eq!(
-                schema::validate(&schema, &output.structured),
-                Ok(()),
-                "{name}"
-            );
+            assert_eq!(schema::validate(&schema, &output.structured), Ok(()), "{name}");
         }
         result
     }
@@ -994,9 +869,7 @@ mod tests {
             let mut unknown = Vec::new();
             let input = tool.input_schema();
             schema::unknown_keywords(&input, &mut unknown);
-            tool.output_schema()
-                .iter()
-                .for_each(|s| schema::unknown_keywords(s, &mut unknown));
+            tool.output_schema().iter().for_each(|s| schema::unknown_keywords(s, &mut unknown));
             assert!(unknown.is_empty(), "{} {unknown:?}", tool.name);
             assert_eq!(input["additionalProperties"], false, "{}", tool.name);
             assert_eq!(TOOLS.iter().filter(|t| t.name == tool.name).count(), 1);
@@ -1012,67 +885,37 @@ mod tests {
     fn the_tools_and_arguments_of_the_first_server_version_still_exist() {
         let mut s = session();
         let list = call(&mut s, "list_commands", json!({})).unwrap();
-        let Content::Text(text) = &list.content[0] else {
-            panic!("no text")
-        };
+        let Content::Text(text) = &list.content[0] else { panic!("no text") };
         let list: Vec<Value> = serde_json::from_str(text).unwrap();
         assert_eq!(list.len(), command_catalog().len());
         for key in ["id", "label", "menu", "shortcut", "description"] {
             assert!(list[0].get(key).is_some(), "{key}");
         }
         let info = ok(&mut s, "get_document_info", json!({}));
-        for key in [
-            "title",
-            "width",
-            "height",
-            "ppi",
-            "active_layer",
-            "has_selection",
-            "layers",
-        ] {
+        for key in ["title", "width", "height", "ppi", "active_layer", "has_selection", "layers"] {
             assert!(!info[key].is_null(), "{key}");
         }
         assert_eq!(info["histogram"]["total_pixels"], 64 * 48);
         let line = json!({"x0": 5, "y0": 5, "x1": 40, "y1": 30, "radius": 4, "color": [0, 0, 255]});
         assert_eq!(ok(&mut s, "paint_stroke", line)["ok"], true);
-        assert_eq!(
-            s.doc.layers[0].pixels.get_pixel(5, 5),
-            Rgba8::new(0, 0, 255, 255)
-        );
+        assert_eq!(s.doc.layers[0].pixels.get_pixel(5, 5), Rgba8::new(0, 0, 255, 255));
         let blur = json!({"id": "filter.blur.gaussianBlur", "params": {"radius": 2}});
         assert_eq!(ok(&mut s, "dispatch_command", blur)["ok"], true);
-        assert_eq!(
-            ok(&mut s, "dispatch_command", json!({"id": "edit.undo"}))["ok"],
-            true
-        );
+        assert_eq!(ok(&mut s, "dispatch_command", json!({"id": "edit.undo"}))["ok"], true);
     }
 
     #[test]
     fn commands_can_be_listed_and_found() {
         let mut s = session();
-        let filters = ok(
-            &mut s,
-            "list_commands",
-            json!({"menu": "filter", "parameters": true}),
-        );
+        let filters = ok(&mut s, "list_commands", json!({"menu": "filter", "parameters": true}));
         let blur = filters["commands"].as_array().unwrap().iter();
-        let blur = blur
-            .clone()
-            .find(|c| c["id"] == "filter.blur.gaussianBlur")
-            .unwrap();
+        let blur = blur.clone().find(|c| c["id"] == "filter.blur.gaussianBlur").unwrap();
         assert!(blur["inputSchema"]["properties"]["radius"].is_object());
-        let found = ok(
-            &mut s,
-            "search_commands",
-            json!({"query": "gaussian blur", "limit": 2}),
-        );
+        let found = ok(&mut s, "search_commands", json!({"query": "gaussian blur", "limit": 2}));
         assert_eq!(found["commands"].as_array().unwrap().len(), 2);
         assert_eq!(found["commands"][0]["id"], "filter.blur.gaussianBlur");
         assert!(found["total"].as_u64().unwrap() > 2);
-        assert_eq!(
-            ok(&mut s, "search_commands", json!({"query": "zzzz"}))["total"],
-            0
-        );
+        assert_eq!(ok(&mut s, "search_commands", json!({"query": "zzzz"}))["total"], 0);
         for tool in ["list_commands", "search_commands"] {
             let e = error(&mut s, tool, json!({"menu": "Fliter", "query": "x"}));
             assert!(e.contains("Fliter") || e.contains("Unknown key"), "{e}");
@@ -1090,17 +933,8 @@ mod tests {
         assert!(value.get("structuredContent").is_none());
         let shown = value["content"][1]["text"].as_str().unwrap();
         assert!(shown.contains("\"width\""), "{shown}");
-        let dialog = call(
-            &mut s,
-            "dispatch_command",
-            json!({"id": "edit.colorPicker"}),
-        )
-        .unwrap();
-        assert_eq!(
-            dialog.content.len(),
-            2,
-            "the second text explains the result"
-        );
+        let dialog = call(&mut s, "dispatch_command", json!({"id": "edit.colorPicker"})).unwrap();
+        assert_eq!(dialog.content.len(), 2, "the second text explains the result");
     }
 
     #[test]
@@ -1111,33 +945,14 @@ mod tests {
             {"id": "no.such.command"},
             {"id": "image.imageSize", "params": {"width": 8, "height": 6}},
         ]);
-        let report: Value = serde_json::from_str(&error(
-            &mut s,
-            "run_commands",
-            json!({"commands": commands}),
-        ))
-        .unwrap();
-        assert_eq!(
-            (&report["completed"], &report["failed"]),
-            (&json!(1), &json!(1))
-        );
+        let report: Value = serde_json::from_str(&error(&mut s, "run_commands", json!({"commands": commands}))).unwrap();
+        assert_eq!((&report["completed"], &report["failed"]), (&json!(1), &json!(1)));
         assert_eq!((s.doc.w, s.doc.h), (32, 24));
-        let all = ok(
-            &mut s,
-            "run_commands",
-            json!({"commands": commands, "stopOnError": false}),
-        );
+        let all = ok(&mut s, "run_commands", json!({"commands": commands, "stopOnError": false}));
         assert_eq!((&all["completed"], &all["failed"]), (&json!(2), &json!(1)));
         assert_eq!(all["results"][2]["result"]["width"], 8);
         assert!(error(&mut s, "run_commands", json!({"commands": []})).contains("at least 1"));
-        assert!(
-            error(
-                &mut s,
-                "run_commands",
-                json!({"commands": [{"params": {}}]})
-            )
-            .contains("`commands[0].id`")
-        );
+        assert!(error(&mut s, "run_commands", json!({"commands": [{"params": {}}]})).contains("`commands[0].id`"));
     }
 
     #[test]
@@ -1145,27 +960,14 @@ mod tests {
         let mut s = session();
         for name in ["Größe", "Twin", "Twin"] {
             let id = s.doc.next_layer_id;
-            s.doc
-                .add_layer(Layer::new_raster(id, name.as_bytes(), 4, 4, Rgba8::white()));
+            s.doc.add_layer(Layer::new_raster(id, name.as_bytes(), 4, 4, Rgba8::white()));
         }
-        assert_eq!(
-            ok(&mut s, "select_layer", json!({"index": 0}))["name"],
-            "Background"
-        );
+        assert_eq!(ok(&mut s, "select_layer", json!({"index": 0}))["name"], "Background");
         assert_eq!(s.doc.active_layer, 0);
-        assert_eq!(
-            ok(&mut s, "select_layer", json!({"name": "Größe"}))["index"],
-            1
-        );
+        assert_eq!(ok(&mut s, "select_layer", json!({"name": "Größe"}))["index"], 1);
         let id = s.doc.layers[3].id;
         assert_eq!(ok(&mut s, "select_layer", json!({"id": id}))["index"], 3);
-        for wrong in [
-            json!({}),
-            json!({"id": 1, "index": 0}),
-            json!({"index": 4}),
-            json!({"id": 99}),
-            json!({"name": "twin"}),
-        ] {
+        for wrong in [json!({}), json!({"id": 1, "index": 0}), json!({"index": 4}), json!({"id": 99}), json!({"name": "twin"})] {
             error(&mut s, "select_layer", wrong);
         }
         assert!(error(&mut s, "select_layer", json!({"name": "Twin"})).contains("2 layers"));
@@ -1175,32 +977,13 @@ mod tests {
     #[test]
     fn colors_have_different_notations() {
         let mut s = session();
-        let r = ok(
-            &mut s,
-            "set_colors",
-            json!({"foreground": "#336699", "background": [1, 2, 3, 4]}),
-        );
-        assert_eq!(
-            r,
-            json!({"foreground": "#336699", "background": "#01020304"})
-        );
-        for wrong in [
-            json!({}),
-            json!({"foreground": "red"}),
-            json!({"foreground": [1, 2]}),
-        ] {
+        let r = ok(&mut s, "set_colors", json!({"foreground": "#336699", "background": [1, 2, 3, 4]}));
+        assert_eq!(r, json!({"foreground": "#336699", "background": "#01020304"}));
+        for wrong in [json!({}), json!({"foreground": "red"}), json!({"foreground": [1, 2]})] {
             error(&mut s, "set_colors", wrong);
         }
-        error(
-            &mut s,
-            "set_colors",
-            json!({"foreground": "#ffffff", "background": "x"}),
-        );
-        assert_eq!(
-            document::hex(s.foreground),
-            "#336699",
-            "a wrong call changes nothing"
-        );
+        error(&mut s, "set_colors", json!({"foreground": "#ffffff", "background": "x"}));
+        assert_eq!(document::hex(s.foreground), "#336699", "a wrong call changes nothing");
     }
 
     #[test]
@@ -1237,11 +1020,7 @@ mod tests {
         let mut s = session();
         s.io = IoPolicy::confined(&read, &write).unwrap();
         assert!(error(&mut s, "save_document", json!({})).contains("no file"));
-        let copy = ok(
-            &mut s,
-            "save_document",
-            json!({"path": "sub/größe.PNG", "copy": true, "scale": 50}),
-        );
+        let copy = ok(&mut s, "save_document", json!({"path": "sub/größe.PNG", "copy": true, "scale": 50}));
         assert_eq!((&copy["format"], s.path.is_none()), (&json!("png"), true));
         let path = copy["path"].as_str().unwrap();
         assert!(path.to_lowercase().ends_with("größe.png"), "{path}");
@@ -1249,39 +1028,18 @@ mod tests {
         assert_eq!(copy["bytes"], written.len());
         let png = image::load_from_memory(&written).unwrap();
         assert_eq!((png.width(), png.height()), (32, 24));
-        ok(
-            &mut s,
-            "save_document",
-            json!({"path": write.join("a.rcraft")}),
-        );
-        assert_eq!(
-            (s.path.clone(), s.dirty),
-            (Some(write.join("a.rcraft")), false)
-        );
+        ok(&mut s, "save_document", json!({"path": write.join("a.rcraft")}));
+        assert_eq!((s.path.clone(), s.dirty), (Some(write.join("a.rcraft")), false));
         ok(&mut s, "save_document", json!({}));
         assert!(error(&mut s, "save_document", json!({"path": "a.xyz"})).contains("`xyz`"));
         for path in [base.join("x.png"), "../x.png".into(), read.join("x.png")] {
-            assert!(
-                error(&mut s, "save_document", json!({"path": path})).contains("Access denied")
-            );
+            assert!(error(&mut s, "save_document", json!({"path": path})).contains("Access denied"));
         }
-        assert!(
-            error(
-                &mut s,
-                "open_document",
-                json!({"path": write.join("a.rcraft")})
-            )
-            .contains("Access denied")
-        );
+        assert!(error(&mut s, "open_document", json!({"path": write.join("a.rcraft")})).contains("Access denied"));
         std::fs::rename(write.join("a.rcraft"), read.join("a.rcraft")).unwrap();
         let info = ok(&mut s, "open_document", json!({"path": "a.rcraft"}));
-        assert_eq!(
-            (&info["title"], &info["dirty"]),
-            (&json!("a.rcraft"), &json!(false))
-        );
-        assert!(
-            error(&mut s, "open_document", json!({"path": "missing.png"})).contains("Cannot read")
-        );
+        assert_eq!((&info["title"], &info["dirty"]), (&json!("a.rcraft"), &json!(false)));
+        assert!(error(&mut s, "open_document", json!({"path": "missing.png"})).contains("Cannot read"));
         std::fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1289,11 +1047,7 @@ mod tests {
     fn undo_and_redo_do_more_than_one_step() {
         let mut s = session();
         for _ in 0..3 {
-            ok(
-                &mut s,
-                "dispatch_command",
-                json!({"id": "image.adjustments.invert"}),
-            );
+            ok(&mut s, "dispatch_command", json!({"id": "image.adjustments.invert"}));
         }
         let r = ok(&mut s, "undo", json!({"steps": 2}));
         assert_eq!(r, json!({"steps": 2, "can_undo": true, "can_redo": true}));
@@ -1305,13 +1059,9 @@ mod tests {
     #[test]
     fn a_stroke_needs_a_start_and_an_end_or_a_path() {
         let mut s = session();
-        let path =
-            json!({"points": [[5, 5], [20.5, 30], [40, 5]], "mode": "pencil", "color": "#00ff00"});
+        let path = json!({"points": [[5, 5], [20.5, 30], [40, 5]], "mode": "pencil", "color": "#00ff00"});
         assert!(ok(&mut s, "paint_stroke", path)["changed_pixels"].as_u64() > Some(100));
-        assert_eq!(
-            s.doc.layers[0].pixels.get_pixel(40, 5),
-            Rgba8::new(0, 255, 0, 255)
-        );
+        assert_eq!(s.doc.layers[0].pixels.get_pixel(40, 5), Rgba8::new(0, 255, 0, 255));
         for wrong in [
             json!({}),
             json!({"x0": 1, "y0": 1, "x1": 1}),
@@ -1332,32 +1082,14 @@ mod tests {
         let mut s = session();
         let args = json!({"maxSize": 32, "region": {"x": 10, "y": 0, "width": 9999, "height": 10}});
         let output = call(&mut s, "get_preview", args).unwrap();
-        let Content::Png(png) = &output.content[0] else {
-            panic!("no image")
-        };
+        let Content::Png(png) = &output.content[0] else { panic!("no image") };
         let image = image::load_from_memory(png).unwrap();
         assert_eq!((image.width(), image.height()), (32, 6));
-        assert_eq!(
-            output.structured["region"],
-            json!({"x": 10, "y": 0, "width": 54, "height": 10})
-        );
+        assert_eq!(output.structured["region"], json!({"x": 10, "y": 0, "width": 54, "height": 10}));
         let value = result_json(&Ok(output), Version::V2024_11_05);
-        assert_eq!(
-            (
-                &value["content"][0]["type"],
-                &value["content"][0]["mimeType"]
-            ),
-            (&json!("image"), &json!("image/png"))
-        );
+        assert_eq!((&value["content"][0]["type"], &value["content"][0]["mimeType"]), (&json!("image"), &json!("image/png")));
         assert!(value.get("structuredContent").is_none());
-        assert!(
-            error(
-                &mut s,
-                "get_preview",
-                json!({"region": {"x": 64, "y": 0, "width": 1, "height": 1}})
-            )
-            .contains("outside")
-        );
+        assert!(error(&mut s, "get_preview", json!({"region": {"x": 64, "y": 0, "width": 1, "height": 1}})).contains("outside"));
     }
 
     #[test]

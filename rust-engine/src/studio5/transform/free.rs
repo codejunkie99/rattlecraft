@@ -38,17 +38,9 @@ pub enum Target {
 }
 
 impl Target {
-    pub const NAMES: &'static [&'static str] =
-        &["auto", "layers", "selectedPixels", "layerMask", "vectorMask", "path", "selectionOutline"];
-    const ALL: [Target; 7] = [
-        Target::Auto,
-        Target::Layers,
-        Target::SelectedPixels,
-        Target::LayerMask,
-        Target::VectorMask,
-        Target::Path,
-        Target::SelectionOutline,
-    ];
+    pub const NAMES: &'static [&'static str] = &["auto", "layers", "selectedPixels", "layerMask", "vectorMask", "path", "selectionOutline"];
+    const ALL: [Target; 7] =
+        [Target::Auto, Target::Layers, Target::SelectedPixels, Target::LayerMask, Target::VectorMask, Target::Path, Target::SelectionOutline];
 
     pub fn parse(name: &str) -> Option<Target> {
         Self::NAMES.iter().position(|n| *n == name).map(|i| Self::ALL[i])
@@ -132,11 +124,8 @@ fn join(a: Option<Box4>, b: Option<Box4>) -> Option<Box4> {
 /// The box around the pixels that are not equal to `empty`.
 pub(super) fn mask_bounds(m: &Mask8, empty: u8) -> Option<Box4> {
     let w = m.w as usize;
-    let rows: Vec<Option<(usize, usize)>> = m
-        .data
-        .par_chunks(w.max(1))
-        .map(|r| Some((r.iter().position(|v| *v != empty)?, r.iter().rposition(|v| *v != empty)?)))
-        .collect();
+    let rows: Vec<Option<(usize, usize)>> =
+        m.data.par_chunks(w.max(1)).map(|r| Some((r.iter().position(|v| *v != empty)?, r.iter().rposition(|v| *v != empty)?))).collect();
     let y0 = rows.iter().position(|r| r.is_some())?;
     let y1 = rows.iter().rposition(|r| r.is_some())?;
     let (x0, x1) = rows.iter().flatten().fold((w, 0), |b, r| (b.0.min(r.0), b.1.max(r.1)));
@@ -205,9 +194,7 @@ fn pixel_centre(session: &StudioSession, r: &Request, b: &Box4) -> (f64, f64) {
 }
 
 /// Names of the reference point. The first name is the centre of the layer pixels.
-pub const REFERENCES: &[&str] = &[
-    "layer", "center", "topLeft", "top", "topRight", "right", "bottomRight", "bottom", "bottomLeft", "left",
-];
+pub const REFERENCES: &[&str] = &["layer", "center", "topLeft", "top", "topRight", "right", "bottomRight", "bottom", "bottomLeft", "left"];
 
 /// The reference point of a transform.
 pub fn reference_point(session: &StudioSession, r: &Request, b: &Box4, name: &str) -> Result<(f64, f64), String> {
@@ -536,7 +523,10 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     let pixels = stack(
         &Part { data: &rest, w, h, x: ox, y: oy },
         &Part { data: &moved.image.data, w: moved.image.w as usize, h: moved.image.h as usize, x: moved.x, y: moved.y },
-        nx, ny, nw, nh,
+        nx,
+        ny,
+        nw,
+        nh,
     );
     let high = session.v5.deep.layers.get(&l.id).map(|d| deep::resolve(session, l.id).unwrap_or_else(|| d.clone()));
     let new_deep = match &high {
@@ -547,7 +537,10 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
             let data = stack(
                 &Part { data: &rest, w, h, x: ox, y: oy },
                 &Part { data: &moved.image.rgba, w: moved.image.w as usize, h: moved.image.h as usize, x: moved.x, y: moved.y },
-                nx, ny, nw, nh,
+                nx,
+                ny,
+                nw,
+                nh,
             );
             Some(DeepBuffer { w: nw as u32, h: nh as u32, rgba: Arc::new(data) })
         }

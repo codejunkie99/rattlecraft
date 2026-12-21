@@ -120,7 +120,13 @@ fn tween_layer(s: &mut LayerState, b: &LayerState, t: f64, parts: TweenParts) {
     let a = s.clone();
     if parts.position {
         // A hidden layer has no position that the user sees. So the other side gives it.
-        let (p, q) = if !a.visible && b.visible && parts.opacity { (b, b) } else if a.visible && !b.visible && parts.opacity { (&a, &a) } else { (&a, b) };
+        let (p, q) = if !a.visible && b.visible && parts.opacity {
+            (b, b)
+        } else if a.visible && !b.visible && parts.opacity {
+            (&a, &a)
+        } else {
+            (&a, b)
+        };
         s.x = lerp(p.x as f64, q.x as f64, t).round() as i32;
         s.y = lerp(p.y as f64, q.y as f64, t).round() as i32;
     }
@@ -233,13 +239,7 @@ pub fn check_layers(count: usize, w: u32, h: u32) -> Result<(), String> {
 
 /// Adds one layer for each picture, and an animation that shows them one after the other. `rest`
 /// has the states of the layers that the document already has. They are hidden in the new frames.
-pub fn layers_from_pictures(
-    state: &mut State,
-    doc: &mut Document,
-    mut rest: BTreeMap<u32, LayerState>,
-    pictures: Vec<(Surface, Ticks)>,
-    plays: u32,
-) {
+pub fn layers_from_pictures(state: &mut State, doc: &mut Document, mut rest: BTreeMap<u32, LayerState>, pictures: Vec<(Surface, Ticks)>, plays: u32) {
     rest.values_mut().for_each(|s| s.visible = false);
     let mut shown = Vec::new();
     for (n, (s, delay)) in pictures.into_iter().enumerate() {

@@ -302,7 +302,8 @@ pub struct FaceInfo {
     pub outlines: bool,
 }
 
-const MAC_ROMAN: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{A0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{F8FF}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+const MAC_ROMAN: &str =
+    "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{A0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{F8FF}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
 
 /// A string of the `name` table. English names have priority.
 fn read_name(names: Data, id: u16) -> Option<String> {
@@ -870,10 +871,8 @@ pub fn system_directories() -> Vec<PathBuf> {
         out.extend(["/System/Library/Fonts", "/Library/Fonts", "/Network/Library/Fonts"].map(PathBuf::from));
         out.extend(env("HOME").map(|d| d.join("Library/Fonts")));
     } else {
-        let shared = env("XDG_DATA_DIRS").map_or_else(
-            || vec![PathBuf::from("/usr/share"), PathBuf::from("/usr/local/share")],
-            |v| std::env::split_paths(&v).collect(),
-        );
+        let shared = env("XDG_DATA_DIRS")
+            .map_or_else(|| vec![PathBuf::from("/usr/share"), PathBuf::from("/usr/local/share")], |v| std::env::split_paths(&v).collect());
         out.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(PathBuf::from));
         out.extend(shared.into_iter().filter(|d| d.is_absolute()).map(|d| d.join("fonts")));
         if let Some(home) = env("HOME") {
@@ -1028,8 +1027,7 @@ impl Library {
             if system && self.no_system {
                 break;
             }
-            let faces: Vec<Arc<Entry>> =
-                if system { self.system().iter().cloned().collect() } else { self.faces(false) };
+            let faces: Vec<Arc<Entry>> = if system { self.system().iter().cloned().collect() } else { self.faces(false) };
             let mut members: Vec<&Arc<Entry>> = faces.iter().filter(|e| key(&e.info.family) == wanted).collect();
             if members.is_empty() {
                 members = faces.iter().filter(|e| key(&e.info.legacy_family) == wanted).collect();
@@ -1131,15 +1129,39 @@ impl Library {
         let score = |e: &Entry| {
             let name = key(&e.info.family);
             // General text fonts first, then the other fonts. Fonts for symbols and icons are last.
-            let general = ["notosans", "dejavusans", "segoeui", "arial", "helvetica", "liberationsans", "hiragino", "pingfang", "yugothic",
-                "meiryo", "msyh", "microsoftyahei", "malgun", "applesdgothic", "geeza", "tahoma", "freesans", "ipapgothic", "ipagothic",
-                "wenquanyi", "droidsansfallback", "sourcehansans"];
+            let general = [
+                "notosans",
+                "dejavusans",
+                "segoeui",
+                "arial",
+                "helvetica",
+                "liberationsans",
+                "hiragino",
+                "pingfang",
+                "yugothic",
+                "meiryo",
+                "msyh",
+                "microsoftyahei",
+                "malgun",
+                "applesdgothic",
+                "geeza",
+                "tahoma",
+                "freesans",
+                "ipapgothic",
+                "ipagothic",
+                "wenquanyi",
+                "droidsansfallback",
+                "sourcehansans",
+            ];
             let rank = general.iter().position(|g| name.starts_with(g)).unwrap_or(general.len()) as f32;
             wish.distance(&e.info) + rank * 10.0 + if e.info.monospaced != like.monospaced { 150.0 } else { 0.0 }
         };
         let covers = |e: &Entry| e.info.outlines && chars.iter().all(|&c| e.coverage.contains(c));
         let near = self.faces(false);
-        let same = near.iter().filter(|e| covers(e)).min_by(|a, b| (a.source, score(a)).partial_cmp(&(b.source, score(b))).unwrap_or(std::cmp::Ordering::Equal));
+        let same = near
+            .iter()
+            .filter(|e| covers(e))
+            .min_by(|a, b| (a.source, score(a)).partial_cmp(&(b.source, score(b))).unwrap_or(std::cmp::Ordering::Equal));
         let chosen = match same {
             Some(e) => Some(e.clone()),
             None => {
@@ -1178,11 +1200,8 @@ impl Wish {
         } else {
             self.width - info.width + 100.0
         };
-        let slant = if self.slanted == info.slanted || self.slanted && (info.axis(*b"slnt").is_some() || info.axis(*b"ital").is_some()) {
-            0.0
-        } else {
-            1.0
-        };
+        let slant =
+            if self.slanted == info.slanted || self.slanted && (info.axis(*b"slnt").is_some() || info.axis(*b"ital").is_some()) { 0.0 } else { 1.0 };
         let (want, have) = (self.weight as f32, info.weight as f32);
         let weight = if axis(b"wght", want) {
             0.0

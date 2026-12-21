@@ -65,9 +65,7 @@ pub fn simplex(x: f32, y: f32, seed: u32) -> f32 {
         let g = (if h & 1 == 0 { u } else { -u }) + (if h & 2 == 0 { 0.5 * v } else { -0.5 * v });
         t * t * t * t * g
     };
-    let sum = corner(x0, y0, 0, 0)
-        + corner(x0 - i1 + G, y0 - j1 + G, i1 as i32, j1 as i32)
-        + corner(x0 - 1.0 + 2.0 * G, y0 - 1.0 + 2.0 * G, 1, 1);
+    let sum = corner(x0, y0, 0, 0) + corner(x0 - i1 + G, y0 - j1 + G, i1 as i32, j1 as i32) + corner(x0 - 1.0 + 2.0 * G, y0 - 1.0 + 2.0 * G, 1, 1);
     sum * 88.0
 }
 
@@ -160,9 +158,7 @@ pub fn covered(noise: f32, cover: f32, soft: f32) -> f32 {
 pub fn displace(img: &Img, amount: f32, sigma: f32, seed: u32) -> Img {
     let nx = smooth_noise(img.w, img.h, sigma, seed);
     let ny = smooth_noise(img.w, img.h, sigma, seed ^ 0x5bd1_e995);
-    Img::from_fn(img.w, img.h, |x, y| {
-        img.sample(x as f32 + nx.get(x, y) * amount, y as f32 + ny.get(x, y) * amount)
-    })
+    Img::from_fn(img.w, img.h, |x, y| img.sample(x as f32 + nx.get(x, y) * amount, y as f32 + ny.get(x, y) * amount))
 }
 
 #[cfg(test)]

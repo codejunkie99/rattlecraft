@@ -23,7 +23,13 @@ pub fn line(shape: Shape, a: [f32; 2], b: [f32; 2], color: Color) -> Shape {
 
 /// A line that is visible on each color.
 pub fn clear_line(shape: Shape, points: &[[f32; 2]], closed: bool) -> Shape {
-    shape.stroke_with(points.to_vec(), closed, 2.5, LineCap::Butt, rgba(0, 0, 0, 0.35)).stroke_with(points.to_vec(), closed, 1.0, LineCap::Butt, LIGHT)
+    shape.stroke_with(points.to_vec(), closed, 2.5, LineCap::Butt, rgba(0, 0, 0, 0.35)).stroke_with(
+        points.to_vec(),
+        closed,
+        1.0,
+        LineCap::Butt,
+        LIGHT,
+    )
 }
 
 pub fn frame(shape: Shape, points: &[[f32; 2]], closed: bool) -> Shape {

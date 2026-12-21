@@ -304,7 +304,8 @@ impl Renderer {
                     let (dx, dy) = (x + col as i32, y + row as i32);
                     let a = upper.as_ref().map_or(0.0, |(u, ux, uy)| {
                         if dx < *ux || dy < *uy { 0.0 } else { u.get_pixel((dx - ux) as u32, (dy - uy) as u32).a as f64 / 255.0 }
-                    }) * above.opacity as f64 / 255.0;
+                    }) * above.opacity as f64
+                        / 255.0;
                     let k = if a >= 1.0 { 0.0 } else { (1.0 - c.weight) / (1.0 - a) };
                     p[3] = (p[3] as f64 * k).round().clamp(0.0, 255.0) as u8;
                 }

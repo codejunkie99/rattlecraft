@@ -37,10 +37,7 @@ fn main() -> ExitCode {
         }
     }
     // The main thread of a Windows program has a small stack, and some filters need more.
-    let worker = std::thread::Builder::new()
-        .name("cli".into())
-        .stack_size(16 * 1024 * 1024)
-        .spawn(move || commands::run(&arguments));
+    let worker = std::thread::Builder::new().name("cli".into()).stack_size(16 * 1024 * 1024).spawn(move || commands::run(&arguments));
     match worker.map(std::thread::JoinHandle::join) {
         Ok(Ok(Ok(()))) => ExitCode::SUCCESS,
         Ok(Ok(Err(error))) => {

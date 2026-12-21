@@ -5,7 +5,9 @@
 //! instructions. They use Oklab, in which a change of the hue keeps the lightness.
 
 use super::params::{DevelopParams, Profile};
-use crate::studio5::photo::color::{D65, SPACES, SRGB_PRIMARIES, Xy, adapt, rgb_to_xyz, srgb8_to_oklab, temperature_to_xy, xy_to_temperature, xyz_to_xy};
+use crate::studio5::photo::color::{
+    D65, SPACES, SRGB_PRIMARIES, Xy, adapt, rgb_to_xyz, srgb8_to_oklab, temperature_to_xy, xy_to_temperature, xyz_to_xy,
+};
 use crate::studio5::photo::fastmath::{atan2, exp2, smoothstep};
 use crate::studio5::photo::linalg::Mat3;
 

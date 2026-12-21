@@ -7,10 +7,10 @@ use super::env::EnvKind;
 use super::material::{MapSlot, Material};
 use super::math::{Vec3, vec2, vec3};
 use super::mesh::Mesh;
+use super::paint::{self, Brush};
 use super::scene::{Light, NodeKind, Projection, Scene, ShadowMode, ToneMap, View, light_angles, light_rotation};
 use super::stage::LayerTextures;
 use super::texture::{MapRef, Texture, srgb_to_linear};
-use super::paint::{self, Brush};
 use super::{COMMANDS, State, export, import, presets, primitives, raster, unwrap};
 use crate::rt_core::color::Rgba8;
 use crate::session::StudioSession;
@@ -311,7 +311,10 @@ fn the_project_data_gives_the_same_picture() {
 
 /// A cube without light effects, seen from the front.
 fn cube() -> Scene {
-    let mut s = bare(primitives::shape("box", &primitives::ShapeSize::default()).unwrap(), Material { base_color: Vec3::ONE, unlit: true, ..Material::default() });
+    let mut s = bare(
+        primitives::shape("box", &primitives::ShapeSize::default()).unwrap(),
+        Material { base_color: Vec3::ONE, unlit: true, ..Material::default() },
+    );
     s.camera.yaw = 0.0;
     s.camera.pitch = 0.0;
     s.camera.distance = 5.0;

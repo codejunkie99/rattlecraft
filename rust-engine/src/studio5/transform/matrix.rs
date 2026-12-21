@@ -192,10 +192,7 @@ impl Mat3 {
         }
         let w = self.w_at(x, y);
         let (px, py) = self.apply(x, y);
-        [
-            [(m[0][0] - px * m[2][0]) / w, (m[0][1] - px * m[2][1]) / w],
-            [(m[1][0] - py * m[2][0]) / w, (m[1][1] - py * m[2][1]) / w],
-        ]
+        [[(m[0][0] - px * m[2][0]) / w, (m[0][1] - px * m[2][1]) / w], [(m[1][0] - py * m[2][0]) / w, (m[1][1] - py * m[2][1]) / w]]
     }
 
     /// Splits an affine matrix into move, rotation, skew and scale. `None` for a projective or
@@ -209,14 +206,7 @@ impl Mat3 {
         let scale_x = a.hypot(b);
         let (sin, cos) = (b / scale_x, a / scale_x);
         let (k, scale_y) = (cos * c + sin * d, cos * d - sin * c);
-        Some(Parts {
-            tx: m[0][2],
-            ty: m[1][2],
-            scale_x,
-            scale_y,
-            angle: b.atan2(a).to_degrees(),
-            skew: (k / scale_y).atan().to_degrees(),
-        })
+        Some(Parts { tx: m[0][2], ty: m[1][2], scale_x, scale_y, angle: b.atan2(a).to_degrees(), skew: (k / scale_y).atan().to_degrees() })
     }
 
     /// The transform of the unit square to `q`.
@@ -276,9 +266,7 @@ pub fn rect_quad(x0: f64, y0: f64, x1: f64, y1: f64) -> Quad {
 
 /// The box around points: `(x0, y0, x1, y1)`.
 pub fn bounds(points: &[Pt]) -> (f64, f64, f64, f64) {
-    points.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| {
-        (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1))
-    })
+    points.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |b, p| (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1)))
 }
 
 /// True if all corners turn in the same direction and the shape has an area. A mirrored quad

@@ -57,10 +57,12 @@ describe all options.
 
 ### The window
 
-The window needs a checkout of Rune in the folder `rune-upstream` next to this repository:
+The window needs a checkout of Rune in the folder `rune-upstream` next to this repository, and the
+Rust version that Rune names in `rust-toolchain.toml` (1.99.1). [`docs/PACKAGING.md`](docs/PACKAGING.md)
+has all steps:
 
 ```bash
-cargo build --release --manifest-path rune-app/Cargo.toml
+cargo +1.99.1 build --release --manifest-path rune-app/Cargo.toml
 ```
 
 Without Rune, the test double compiles the same source files, runs their tests and writes pictures:

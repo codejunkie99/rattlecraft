@@ -180,8 +180,7 @@ mod tests {
         assert!(MaskInfo::parse(&[]).write().is_empty());
         // Four parameters without a real mask also have more than 36 bytes.
         m.real = None;
-        m.parameters =
-            MaskParameters { user_density: Some(1), user_feather: Some(2.0), vector_density: Some(3), vector_feather: Some(4.0) };
+        m.parameters = MaskParameters { user_density: Some(1), user_feather: Some(2.0), vector_density: Some(3), vector_feather: Some(4.0) };
         let back = MaskInfo::parse(&m.write());
         assert_eq!((back.parameters, back.real), (m.parameters, None));
     }

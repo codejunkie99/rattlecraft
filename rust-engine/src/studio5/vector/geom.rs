@@ -256,8 +256,7 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    pub const EMPTY: Bounds =
-        Bounds { x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY };
+    pub const EMPTY: Bounds = Bounds { x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY };
 
     pub const fn new(x0: f64, y0: f64, x1: f64, y1: f64) -> Self {
         Self { x0, y0, x1, y1 }
@@ -457,11 +456,7 @@ impl Cubic {
         let u = d * (1.0 / l);
         let (a, b) = (self.p1 - self.p0, self.p2 - self.p0);
         let (s, e) = (a.dot(u), b.dot(u));
-        a.cross(u).abs() <= tolerance
-            && b.cross(u).abs() <= tolerance
-            && s >= -tolerance
-            && e >= s - tolerance
-            && e <= l + tolerance
+        a.cross(u).abs() <= tolerance && b.cross(u).abs() <= tolerance && s >= -tolerance && e >= s - tolerance && e <= l + tolerance
     }
 
     /// The box around the control points. It contains the curve.
@@ -547,7 +542,11 @@ impl Cubic {
             if error.abs() <= total * 1e-10 {
                 break;
             }
-            if error > 0.0 { hi = t } else { lo = t }
+            if error > 0.0 {
+                hi = t
+            } else {
+                lo = t
+            }
             let speed = self.d1(t).len();
             let mut next = t - error / speed;
             if !(next > lo && next < hi) {

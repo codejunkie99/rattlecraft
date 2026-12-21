@@ -63,13 +63,7 @@ static WAVE: LazyLock<Arc<Surface>> = LazyLock::new(|| {
 });
 
 fn pattern(name: &str, tile: &Arc<Surface>) -> EffectFill {
-    EffectFill::Pattern(PatternFill {
-        name: name.into(),
-        tile: Some(tile.clone()),
-        scale: 1.0,
-        offset: (0.0, 0.0),
-        link_with_layer: false,
-    })
+    EffectFill::Pattern(PatternFill { name: name.into(), tile: Some(tile.clone()), scale: 1.0, offset: (0.0, 0.0), link_with_layer: false })
 }
 
 /// The image of a pattern that only the conversion uses.
@@ -231,10 +225,8 @@ pub fn convert(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> Option<(Laye
         let range = |lo: u8, hi: u8| {
             if (lo, hi) == (0, 255) { [0, 0, 255, 255] } else { [lo.saturating_sub(16), lo, hi, hi.saturating_add(16)] }
         };
-        let gray = BlendRange {
-            this_layer: range(x.blend_if_this_lo, x.blend_if_this_hi),
-            underlying: range(x.blend_if_under_lo, x.blend_if_under_hi),
-        };
+        let gray =
+            BlendRange { this_layer: range(x.blend_if_this_lo, x.blend_if_this_hi), underlying: range(x.blend_if_under_lo, x.blend_if_under_hi) };
         if gray != BlendRange::default() {
             s.blend_if[0] = gray;
             any = true;

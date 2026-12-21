@@ -93,10 +93,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Maximum…",
             category: "Other",
             description: "Replace each value with the largest value in the area, so that bright areas grow",
-            params: &[
-                ParamSpec::float("radius", "Radius", Unit::Pixels, 0.2, 500.0, 1.0),
-                ParamSpec::choice("preserve", "Preserve", SHAPES, 0),
-            ],
+            params: &[ParamSpec::float("radius", "Radius", Unit::Pixels, 0.2, 500.0, 1.0), ParamSpec::choice("preserve", "Preserve", SHAPES, 0)],
             run: |s, v, ctx| extreme(ctx, s, v.float("radius"), shape(v), true),
         },
         traits: Traits { reach: |v| Reach::Pixels(v.float("radius").ceil() as u32), ..Traits::DEFAULT },
@@ -107,10 +104,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Minimum…",
             category: "Other",
             description: "Replace each value with the smallest value in the area, so that dark areas grow",
-            params: &[
-                ParamSpec::float("radius", "Radius", Unit::Pixels, 0.2, 500.0, 1.0),
-                ParamSpec::choice("preserve", "Preserve", SHAPES, 0),
-            ],
+            params: &[ParamSpec::float("radius", "Radius", Unit::Pixels, 0.2, 500.0, 1.0), ParamSpec::choice("preserve", "Preserve", SHAPES, 0)],
             run: |s, v, ctx| extreme(ctx, s, v.float("radius"), shape(v), false),
         },
         traits: Traits { reach: |v| Reach::Pixels(v.float("radius").ceil() as u32), spreads: true, ..Traits::DEFAULT },
@@ -201,14 +195,13 @@ fn weights(v: &Values) -> Result<[i32; 25], String> {
 }
 
 const CELLS: [&str; 25] = [
-    "r1c1", "r1c2", "r1c3", "r1c4", "r1c5", "r2c1", "r2c2", "r2c3", "r2c4", "r2c5", "r3c1", "r3c2", "r3c3", "r3c4", "r3c5", "r4c1",
-    "r4c2", "r4c3", "r4c4", "r4c5", "r5c1", "r5c2", "r5c3", "r5c4", "r5c5",
+    "r1c1", "r1c2", "r1c3", "r1c4", "r1c5", "r2c1", "r2c2", "r2c3", "r2c4", "r2c5", "r3c1", "r3c2", "r3c3", "r3c4", "r3c5", "r4c1", "r4c2", "r4c3",
+    "r4c4", "r4c5", "r5c1", "r5c2", "r5c3", "r5c4", "r5c5",
 ];
 
 fn custom(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface, String> {
     let k = weights(v)?;
-    let list: Vec<(i32, i32, i32)> =
-        k.iter().enumerate().filter(|(_, k)| **k != 0).map(|(i, k)| (i as i32 % 5 - 2, i as i32 / 5 - 2, *k)).collect();
+    let list: Vec<(i32, i32, i32)> = k.iter().enumerate().filter(|(_, k)| **k != 0).map(|(i, k)| (i as i32 % 5 - 2, i as i32 / 5 - 2, *k)).collect();
     let (scale, add) = (v.int("scale") as f32, v.int("offset") as f32);
     let (w, h) = (s.w as usize, s.h as usize);
     surface_rows(ctx, w, h, |y, row| {

@@ -59,9 +59,7 @@ pub fn transpose<T: Copy + Send + Sync + Default>(src: &[T], w: usize, h: usize)
 
 fn direct(src: &[f32], n: usize, sigma: f32, border: Border) -> Vec<f32> {
     let r = (sigma as f64 * 4.0).ceil().max(1.0) as usize;
-    let mut kernel: Vec<f32> = (0..=2 * r)
-        .map(|i| (-((i as f64 - r as f64).powi(2)) / (2.0 * (sigma as f64).powi(2))).exp() as f32)
-        .collect();
+    let mut kernel: Vec<f32> = (0..=2 * r).map(|i| (-((i as f64 - r as f64).powi(2)) / (2.0 * (sigma as f64).powi(2))).exp() as f32).collect();
     let sum: f32 = kernel.iter().sum();
     kernel.iter_mut().for_each(|k| *k /= sum);
     let mut out = vec![0.0f32; src.len()];
@@ -101,12 +99,8 @@ impl Deriche {
         };
         let (p, q) = pair(1.680, 3.735, 1.783, 0.6318);
         let (r, s) = pair(-0.6803, -0.2598, 1.723, 1.997);
-        let mut n = [
-            p[0] + r[0],
-            p[1] + p[0] * s[0] + r[1] + r[0] * q[0],
-            p[1] * s[0] + p[0] * s[1] + r[1] * q[0] + r[0] * q[1],
-            p[1] * s[1] + r[1] * q[1],
-        ];
+        let mut n =
+            [p[0] + r[0], p[1] + p[0] * s[0] + r[1] + r[0] * q[0], p[1] * s[0] + p[0] * s[1] + r[1] * q[0] + r[0] * q[1], p[1] * s[1] + r[1] * q[1]];
         let d = [q[0] + s[0], q[1] + s[1] + q[0] * s[0], q[0] * s[1] + q[1] * s[0], q[1] * s[1]];
         // The anticausal part has the same response without the value at 0.
         let mut m = [n[1] - d[0] * n[0], n[2] - d[1] * n[0], n[3] - d[2] * n[0], -d[3] * n[0]];
@@ -133,8 +127,7 @@ fn recursive(src: &[f32], n: usize, sigma: f32, border: Border) -> Vec<f32> {
             let (mut y1, mut y2, mut y3, mut y4) = (y, y, y, y);
             for (o, &v) in sum.iter_mut().zip(row) {
                 let x0 = v as f64;
-                let y0 = k.n[0] * x0 + k.n[1] * x1 + k.n[2] * x2 + k.n[3] * x3
-                    - (k.d[0] * y1 + k.d[1] * y2 + k.d[2] * y3 + k.d[3] * y4);
+                let y0 = k.n[0] * x0 + k.n[1] * x1 + k.n[2] * x2 + k.n[3] * x3 - (k.d[0] * y1 + k.d[1] * y2 + k.d[2] * y3 + k.d[3] * y4);
                 *o = y0;
                 (x3, x2, x1) = (x2, x1, x0);
                 (y4, y3, y2, y1) = (y3, y2, y1, y0);
@@ -144,8 +137,7 @@ fn recursive(src: &[f32], n: usize, sigma: f32, border: Border) -> Vec<f32> {
             let y = last * steady_m;
             let (mut y1, mut y2, mut y3, mut y4) = (y, y, y, y);
             for ((o, &v), &s) in dst.iter_mut().zip(row).zip(sum.iter()).rev() {
-                let y0 = k.m[0] * x1 + k.m[1] * x2 + k.m[2] * x3 + k.m[3] * x4
-                    - (k.d[0] * y1 + k.d[1] * y2 + k.d[2] * y3 + k.d[3] * y4);
+                let y0 = k.m[0] * x1 + k.m[1] * x2 + k.m[2] * x3 + k.m[3] * x4 - (k.d[0] * y1 + k.d[1] * y2 + k.d[2] * y3 + k.d[3] * y4);
                 *o = (s + y0) as f32;
                 (x4, x3, x2, x1) = (x3, x2, x1, v as f64);
                 (y4, y3, y2, y1) = (y3, y2, y1, y0);

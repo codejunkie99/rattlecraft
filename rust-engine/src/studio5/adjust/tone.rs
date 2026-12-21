@@ -270,10 +270,7 @@ pub fn oklab_to_linear(c: [f32; 3]) -> [f32; 3] {
 /// low-discrepancy sequence, so it has no visible clusters and is the same in each run.
 #[inline(always)]
 pub fn dither_noise(x: u32, y: u32, channel: u32) -> f32 {
-    let n = x
-        .wrapping_mul(0xC13F_A9A9)
-        .wrapping_add(y.wrapping_mul(0x91E1_0DA5))
-        .wrapping_add(channel.wrapping_mul(0x5555_5555));
+    let n = x.wrapping_mul(0xC13F_A9A9).wrapping_add(y.wrapping_mul(0x91E1_0DA5)).wrapping_add(channel.wrapping_mul(0x5555_5555));
     (n >> 8) as f32 * (1.0 / 16_777_216.0)
 }
 

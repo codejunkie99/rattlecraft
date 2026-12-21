@@ -119,7 +119,8 @@ fn inputs(s: &StudioSession, p: &Params) -> Result<(Vec<PathBuf>, Vec<PathBuf>, 
             below.push(PathBuf::new());
         }
     }
-    let include: Vec<String> = text_param(p, "include")?.map(|t| t.split([';', ',']).map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).collect()).unwrap_or_default();
+    let include: Vec<String> =
+        text_param(p, "include")?.map(|t| t.split([';', ',']).map(|e| e.trim().to_string()).filter(|e| !e.is_empty()).collect()).unwrap_or_default();
     let mut ignored = 0;
     if let Some(dir) = text_param(p, "input")? {
         let deep = p.bool("subfolders", false)?;
@@ -132,7 +133,11 @@ fn inputs(s: &StudioSession, p: &Params) -> Result<(Vec<PathBuf>, Vec<PathBuf>, 
                     continue;
                 }
                 let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-                let wanted = if include.is_empty() { IMAGE_FILES.contains(&ext.as_str()) } else { include.iter().any(|f| super::scripts::matches_name(f, &name)) };
+                let wanted = if include.is_empty() {
+                    IMAGE_FILES.contains(&ext.as_str())
+                } else {
+                    include.iter().any(|f| super::scripts::matches_name(f, &name))
+                };
                 if wanted && (include.is_empty() || s.io.read_dir(&path).is_err()) {
                     files.push(path);
                     below.push(rel.clone());
@@ -165,7 +170,8 @@ pub fn image_list(s: &StudioSession, p: &Params) -> Result<Vec<PathBuf>, String>
 /// The work for each file: an action by name, or a list of steps.
 fn work(s: &StudioSession, p: &Params) -> Result<(String, Option<Action>), String> {
     if let Some(steps) = p.array("steps")? {
-        let steps = steps.iter().enumerate().map(|(i, v)| Step::from_json(v).map_err(|e| format!("Step {}: {e}", i + 1))).collect::<Result<Vec<_>, _>>()?;
+        let steps =
+            steps.iter().enumerate().map(|(i, v)| Step::from_json(v).map_err(|e| format!("Step {}: {e}", i + 1))).collect::<Result<Vec<_>, _>>()?;
         return Ok((String::new(), Some(Action::new("Batch", steps))));
     }
     if text_param(p, "action")?.is_none() {
@@ -192,7 +198,13 @@ pub fn plan_processor(s: &StudioSession, p: &Params) -> Result<Job, String> {
             continue;
         }
         let size = Size::read(p, &format!("{key}Width"), &format!("{key}Height"))?;
-        let target = Target { ext: ext.into(), quality: p.u32("quality", 90, 1..=100)? as u8, size, matte: p.color("matte", Rgba8::white())?, params: json!({}) };
+        let target = Target {
+            ext: ext.into(),
+            quality: p.u32("quality", 90, 1..=100)? as u8,
+            size,
+            matte: p.color("matte", Rgba8::white())?,
+            params: json!({}),
+        };
         outputs.push(Output { target, dir: root.join(key.to_uppercase()), pattern: pattern.clone() });
     }
     if outputs.is_empty() {
@@ -290,7 +302,8 @@ pub fn run(job: &Job, progress: &Progress) -> Result<Value, String> {
     let next = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
     let reports: Mutex<Vec<Option<Report>>> = Mutex::new(vec![None; job.files.len()]);
-    let sources: HashSet<PathBuf> = job.files.iter().filter_map(|f| job.io.resolve_read(f).ok()).map(|p| std::path::absolute(&p).unwrap_or(p)).collect();
+    let sources: HashSet<PathBuf> =
+        job.files.iter().filter_map(|f| job.io.resolve_read(f).ok()).map(|p| std::path::absolute(&p).unwrap_or(p)).collect();
     let worker = || {
         loop {
             let i = next.fetch_add(1, Ordering::SeqCst);
@@ -326,7 +339,8 @@ pub fn run(job: &Job, progress: &Progress) -> Result<Value, String> {
 }
 
 fn finish(job: &Job, progress: &Progress, reports: &[Report]) -> Result<Value, String> {
-    let errors: Vec<Value> = job.files.iter().zip(reports).filter_map(|(f, r)| Some(json!({"file": f.display().to_string(), "message": r.error.as_ref()?}))).collect();
+    let errors: Vec<Value> =
+        job.files.iter().zip(reports).filter_map(|(f, r)| Some(json!({"file": f.display().to_string(), "message": r.error.as_ref()?}))).collect();
     let not_run = reports.iter().filter(|r| r.cancelled).count();
     let files: Vec<Value> = job
         .files
@@ -548,7 +562,8 @@ fn create_droplet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         // The other actions of the library, because the action can play them.
         "library": super::model::library_to_sets(&s.v5.automate.library), "settings": settings,
     });
-    let path = text_param(p, "path")?.map_or_else(|| s.io.default_output(&format!("{}.droplet.json", super::expr::safe_name(&action.name))), PathBuf::from);
+    let path =
+        text_param(p, "path")?.map_or_else(|| s.io.default_output(&format!("{}.droplet.json", super::expr::safe_name(&action.name))), PathBuf::from);
     let text = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
     let written = s.io.write(&path, &text)?;
     let shown = written.display().to_string();

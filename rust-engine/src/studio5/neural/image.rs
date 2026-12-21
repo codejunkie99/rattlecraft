@@ -89,10 +89,7 @@ fn execute(model: &Model, src: &Surface, noise: f32, control: &Control, mut put:
     let (w, h, k) = (src.w as usize, src.h as usize, model.scale);
     let tiling = tiles(model, w, h)?;
     let [low, high] = model.range;
-    let table: Vec<f32> = (0..256)
-        .map(|v| v as f32 / 255.0)
-        .map(|v| low + (high - low) * if model.linear { to_linear(v) } else { v })
-        .collect();
+    let table: Vec<f32> = (0..256).map(|v| v as f32 / 255.0).map(|v| low + (high - low) * if model.linear { to_linear(v) } else { v }).collect();
     let channels = model.graph.input_channels;
     let read = |r: Rect| -> Result<Tensor, String> {
         let mut t = Tensor::filled(Shape::new(1, channels, r.h, r.w), noise / 255.0)?;

@@ -159,7 +159,10 @@ impl Gmm {
         self.parts
             .iter()
             .map(|p| {
-                let spread = p.inv[0] * s.cov[0] + p.inv[3] * s.cov[3] + p.inv[5] * s.cov[5] + 2.0 * (p.inv[1] * s.cov[1] + p.inv[2] * s.cov[2] + p.inv[4] * s.cov[4]);
+                let spread = p.inv[0] * s.cov[0]
+                    + p.inv[3] * s.cov[3]
+                    + p.inv[5] * s.cov[5]
+                    + 2.0 * (p.inv[1] * s.cov[1] + p.inv[2] * s.cov[2] + p.inv[4] * s.cov[4]);
                 p.energy(s.color) + 0.5 * spread.max(0.0)
             })
             .fold(f32::INFINITY, f32::min)
@@ -226,7 +229,8 @@ mod tests {
         let b = cloud(&mut rng, [55.0, 0.0, 0.0], [4.0, 4.0, 4.0], 900);
         let (ga, gb) = (Gmm::fit(&a).unwrap(), Gmm::fit(&b).unwrap());
         assert_eq!(ga.len(), 5);
-        let right = a.iter().filter(|s| ga.energy(s.color) < gb.energy(s.color)).count() + b.iter().filter(|s| gb.energy(s.color) < ga.energy(s.color)).count();
+        let right = a.iter().filter(|s| ga.energy(s.color) < gb.energy(s.color)).count()
+            + b.iter().filter(|s| gb.energy(s.color) < ga.energy(s.color)).count();
         assert!(right as f32 / 2100.0 > 0.99, "{right}");
         assert!(ga.nearest_center([80.0, -20.0, 40.0]) < 4.0);
     }

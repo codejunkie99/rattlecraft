@@ -312,7 +312,10 @@ impl Layout {
             5 => lzw_decode(data, need)?,
             8 | 32946 => {
                 let mut v = Vec::with_capacity(need);
-                flate2::read::ZlibDecoder::new(data).take(need as u64).read_to_end(&mut v).map_err(|e| format!("The Deflate data is damaged: {e}"))?;
+                flate2::read::ZlibDecoder::new(data)
+                    .take(need as u64)
+                    .read_to_end(&mut v)
+                    .map_err(|e| format!("The Deflate data is damaged: {e}"))?;
                 v
             }
             32773 => packbits_decode(data, need)?,
@@ -532,7 +535,13 @@ fn colors(f: &File, raw: Vec<u32>, w: usize, h: usize, spp: usize, bits: usize, 
         .filter(|c| alpha.is_none_or(|(a, _)| a != *c))
         .map(|c| {
             raw.chunks_exact(spp)
-                .map(|p| if float { (f32::from_bits(p[c]).clamp(0.0, 1.0) * 255.0 + 0.5) as u8 } else { ((p[c] as u64 * 255 + max as u64 / 2) / max as u64) as u8 })
+                .map(|p| {
+                    if float {
+                        (f32::from_bits(p[c]).clamp(0.0, 1.0) * 255.0 + 0.5) as u8
+                    } else {
+                        ((p[c] as u64 * 255 + max as u64 / 2) / max as u64) as u8
+                    }
+                })
                 .collect()
         })
         .collect();

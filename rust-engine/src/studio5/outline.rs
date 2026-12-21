@@ -185,10 +185,7 @@ impl Outline {
                             for i in 1..=n {
                                 let t = i as f32 / n as f32;
                                 let u = 1.0 - t;
-                                cur.push((
-                                    u * u * pen.0 + 2.0 * u * t * cx + t * t * x,
-                                    u * u * pen.1 + 2.0 * u * t * cy + t * t * y,
-                                ));
+                                cur.push((u * u * pen.0 + 2.0 * u * t * cx + t * t * x, u * u * pen.1 + 2.0 * u * t * cy + t * t * y));
                             }
                             pen = (x, y);
                         }
@@ -200,10 +197,7 @@ impl Outline {
                                 let t = i as f32 / n as f32;
                                 let u = 1.0 - t;
                                 let (c0, c1, c2, c3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
-                                cur.push((
-                                    c0 * pen.0 + c1 * ax + c2 * bx + c3 * x,
-                                    c0 * pen.1 + c1 * ay + c2 * by + c3 * y,
-                                ));
+                                cur.push((c0 * pen.0 + c1 * ax + c2 * bx + c3 * x, c0 * pen.1 + c1 * ay + c2 * by + c3 * y));
                             }
                             pen = (x, y);
                         }
@@ -332,14 +326,7 @@ const MAX_CROSSINGS: usize = 4096;
 
 impl Scratch {
     fn new(width: usize, parts: usize) -> Self {
-        Self {
-            cuts: Vec::new(),
-            spans: Vec::new(),
-            piece: Vec::new(),
-            crossings: Vec::new(),
-            winding: vec![0; parts],
-            acc: vec![0.0; width + 1],
-        }
+        Self { cuts: Vec::new(), spans: Vec::new(), piece: Vec::new(), crossings: Vec::new(), winding: vec![0; parts], acc: vec![0.0; width + 1] }
     }
 }
 
@@ -654,10 +641,7 @@ mod tests {
     #[test]
     fn shapes_that_share_an_edge_have_no_seam() {
         let slanted = |x0: f64, x1: f64| vec![(x0, 0.0), (x1, 0.0), (x1 + 3.3, 9.0), (x0 + 3.3, 9.0)];
-        let parts: Vec<Part> = [(1.2, 4.7), (4.7, 9.1)]
-            .iter()
-            .map(|&(a, b)| Part { polygons: vec![slanted(a, b)], op: PartOp::Combine })
-            .collect();
+        let parts: Vec<Part> = [(1.2, 4.7), (4.7, 9.1)].iter().map(|&(a, b)| Part { polygons: vec![slanted(a, b)], op: PartOp::Combine }).collect();
         let whole = Part { polygons: vec![slanted(1.2, 9.1)], op: PartOp::Combine };
         let window = Window { x: 0, y: 0, w: 14, h: 9 };
         let (a, b) = (coverage(&parts, window, FillRule::NonZero), coverage(&[whole], window, FillRule::NonZero));

@@ -100,13 +100,7 @@ pub fn import(session: &mut StudioSession, sources: Vec<PlacedSource>, layers: V
             PlacedData::Embedded(b) => SourceData::File(b.clone()),
             PlacedData::Linked(path) => match Link::open(&ctx.io, path, project.as_deref()) {
                 Ok((link, _)) => SourceData::Linked(link),
-                Err(_) => SourceData::Linked(Link {
-                    path: path.clone(),
-                    relative: None,
-                    key: 0,
-                    len: 0,
-                    status: LinkStatus::Missing,
-                }),
+                Err(_) => SourceData::Linked(Link { path: path.clone(), relative: None, key: 0, len: 0, status: LinkStatus::Missing }),
             },
         };
         let mut source = SmartSource {

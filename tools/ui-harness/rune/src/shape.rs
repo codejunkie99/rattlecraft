@@ -68,11 +68,7 @@ impl Pixels {
     /// Panics if the length of `rgba` is not `width * height * 4`: this is always a mistake in
     /// the application, and the harness must make it visible.
     pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Self {
-        assert_eq!(
-            rgba.len(),
-            width as usize * height as usize * 4,
-            "Pixels::from_rgba: {width}x{height} needs four bytes for each pixel"
-        );
+        assert_eq!(rgba.len(), width as usize * height as usize * 4, "Pixels::from_rgba: {width}x{height} needs four bytes for each pixel");
         if width == 0 || height == 0 {
             return Self::new();
         }

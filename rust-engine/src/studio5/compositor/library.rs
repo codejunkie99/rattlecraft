@@ -54,8 +54,7 @@ pub fn write_asl(list: &[UserStyle]) -> Vec<u8> {
         body.extend((one.len() as u32).to_be_bytes());
         body.extend(one);
     }
-    let tiles: Vec<u8> =
-        patterns.list.iter().filter_map(|p| Some(pattern::write(&p.id, &p.name, p.tile.as_deref()?))).flatten().collect();
+    let tiles: Vec<u8> = patterns.list.iter().filter_map(|p| Some(pattern::write(&p.id, &p.name, p.tile.as_deref()?))).flatten().collect();
     let mut out = vec![0, 2];
     out.extend(b"8BSL");
     out.extend([0, 3]);

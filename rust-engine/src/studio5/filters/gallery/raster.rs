@@ -129,7 +129,8 @@ mod tests {
     #[test]
     fn slanted_shapes_have_the_exact_area_and_stay_in_range() {
         let points = [[3.2, 0.7], [27.9, 11.1], [14.4, 38.6]];
-        let area = 0.5 * ((points[1][0] - points[0][0]) * (points[2][1] - points[0][1]) - (points[2][0] - points[0][0]) * (points[1][1] - points[0][1]));
+        let area =
+            0.5 * ((points[1][0] - points[0][0]) * (points[2][1] - points[0][1]) - (points[2][0] - points[0][0]) * (points[1][1] - points[0][1]));
         let m = fill_map(32, 40, &polygon(&points, [1.0; 3]));
         let sum: f32 = m.v.iter().map(|p| p[0]).sum();
         assert!((sum - area).abs() < 1e-2, "{sum} {area}");

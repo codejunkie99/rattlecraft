@@ -122,10 +122,7 @@ fn the_model_has_all_parts() {
     );
     let child = &f.records()[2];
     let keys: Vec<_> = child.blocks.iter().map(|b| String::from_utf8_lossy(&b.key).into_owned()).collect();
-    assert_eq!(
-        keys,
-        ["luni", "lyid", "lnsr", "clbl", "infx", "knko", "lspf", "lclr", "fxrp", "iOpa", "shmd", "zzzz"]
-    );
+    assert_eq!(keys, ["luni", "lyid", "lnsr", "clbl", "infx", "knko", "lspf", "lclr", "fxrp", "iOpa", "shmd", "zzzz"]);
     // The length of this block does not include its pad byte.
     let odd = child.blocks.last().unwrap();
     assert_eq!((odd.raw().unwrap().len(), odd.pad.len()), (7, 1));

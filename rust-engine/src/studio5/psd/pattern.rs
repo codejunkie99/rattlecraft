@@ -186,16 +186,11 @@ impl Patterns {
     /// with layer": `Algn` or `Lnkd`.
     pub fn fill_to(&mut self, d: Descriptor, p: &PatternFill, link: &str) -> Descriptor {
         let id = self.id_of(p);
-        let phase = Descriptor::new("Pnt ")
-            .with("Hrzn", Item::Double(p.offset.0 as f64))
-            .with("Vrtc", Item::Double(p.offset.1 as f64));
-        d.with(
-            "Ptrn",
-            Item::Descriptor(Descriptor::new("Ptrn").with("Nm  ", Item::Text(p.name.clone())).with("Idnt", Item::Text(id))),
-        )
-        .with("Scl ", super::gradient::percent(p.scale))
-        .with(link, Item::Bool(p.link_with_layer))
-        .with("phase", Item::Descriptor(phase))
+        let phase = Descriptor::new("Pnt ").with("Hrzn", Item::Double(p.offset.0 as f64)).with("Vrtc", Item::Double(p.offset.1 as f64));
+        d.with("Ptrn", Item::Descriptor(Descriptor::new("Ptrn").with("Nm  ", Item::Text(p.name.clone())).with("Idnt", Item::Text(id))))
+            .with("Scl ", super::gradient::percent(p.scale))
+            .with(link, Item::Bool(p.link_with_layer))
+            .with("phase", Item::Descriptor(phase))
     }
 
     /// The id of a pattern. A pattern that is not in the list gets an id from its pixels and is
@@ -206,9 +201,8 @@ impl Patterns {
             (None, None) => true,
             _ => false,
         };
-        if let Some(q) = self.list.iter().filter(|q| q.name == p.name).find(same).or_else(|| {
-            self.list.iter().filter(|q| q.tile.is_some()).find(same)
-        }) {
+        if let Some(q) = self.list.iter().filter(|q| q.name == p.name).find(same).or_else(|| self.list.iter().filter(|q| q.tile.is_some()).find(same))
+        {
             return q.id.clone();
         }
         let Some(tile) = &p.tile else { return String::new() };

@@ -218,7 +218,10 @@ fn curve(points: &[(f32, f32)]) -> Vec<f32> {
             let h = points[i + 1].0 - points[i].0;
             let t = (x - points[i].0) / h;
             let (t2, t3) = (t * t, t * t * t);
-            points[i].1 * (2.0 * t3 - 3.0 * t2 + 1.0) + h * m[i] * (t3 - 2.0 * t2 + t) + points[i + 1].1 * (3.0 * t2 - 2.0 * t3) + h * m[i + 1] * (t3 - t2)
+            points[i].1 * (2.0 * t3 - 3.0 * t2 + 1.0)
+                + h * m[i] * (t3 - 2.0 * t2 + t)
+                + points[i + 1].1 * (3.0 * t2 - 2.0 * t3)
+                + h * m[i + 1] * (t3 - t2)
         })
         .collect()
 }
@@ -286,7 +289,10 @@ fn infrared(s: &Img, v: &Values, cx: &FilterContext) -> Out {
             }
         };
         let h = halo.get(x, y) * glow;
-        rgb(o, |c| { let c = c.clamp(0.0, 1.0); c + (1.0 - c) * h })
+        rgb(o, |c| {
+            let c = c.clamp(0.0, 1.0);
+            c + (1.0 - c) * h
+        })
     });
     Ok(add_grain(&out, part(v, "grain") * 0.20, 1.3, 0.7, (0.6, 0.5), true, cx.seed))
 }
@@ -299,7 +305,13 @@ static DOTS: LazyLock<Vec<f32>> = LazyLock::new(|| {
         count[(((f(i % 256) + f(i / 256)) * 0.25 + 0.5) * 256.0) as usize] += 1;
     }
     let mut sum = 0;
-    count.iter().map(|c| { sum += c; 1.0 - sum as f32 / 65536.0 }).collect()
+    count
+        .iter()
+        .map(|c| {
+            sum += c;
+            1.0 - sum as f32 / 65536.0
+        })
+        .collect()
 });
 
 /// A screen threshold from 0 to 1. `cover > threshold` prints exactly this part of the area.
@@ -388,7 +400,10 @@ fn cyanotype(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         if reach > 0.0 {
             // The brush leaves uneven strokes at the border of the coating.
             let along = |a: f32, s: u32| value(a / (reach * 0.35 + 2.0), 0.5, cx.seed ^ s) * 0.7 + value(a / 5.0, 0.5, cx.seed ^ s ^ 9) * 0.3;
-            let d = (xf - reach * along(yf, 1)).min(w - 1.0 - xf - reach * along(yf, 2)).min(yf - reach * along(xf, 3)).min(h - 1.0 - yf - reach * along(xf, 4));
+            let d = (xf - reach * along(yf, 1))
+                .min(w - 1.0 - xf - reach * along(yf, 2))
+                .min(yf - reach * along(xf, 3))
+                .min(h - 1.0 - yf - reach * along(xf, 4));
             dose *= smoothstep(-1.0, 2.0, d);
         }
         let dose = dose.clamp(0.0, 1.15);

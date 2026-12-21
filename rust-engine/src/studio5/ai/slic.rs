@@ -106,7 +106,21 @@ impl Superpixels {
             let (x, y) = (i % w, i / w);
             let c = lab[i].map(|v| v as f64);
             let edge = x == 0 || y == 0 || x + 1 == w || y + 1 == h;
-            let v = [1.0, c[0], c[1], c[2], x as f64, y as f64, edge as u8 as f64, c[0] * c[0], c[0] * c[1], c[0] * c[2], c[1] * c[1], c[1] * c[2], c[2] * c[2]];
+            let v = [
+                1.0,
+                c[0],
+                c[1],
+                c[2],
+                x as f64,
+                y as f64,
+                edge as u8 as f64,
+                c[0] * c[0],
+                c[0] * c[1],
+                c[0] * c[2],
+                c[1] * c[1],
+                c[1] * c[2],
+                c[2] * c[2],
+            ];
             for (s, v) in sum[*l as usize].iter_mut().zip(v) {
                 *s += v;
             }

@@ -37,15 +37,11 @@ pub fn mode_from_index(i: usize) -> BlendMode {
     BLEND_MODES.get(i + 1).map_or(BlendMode::Normal, |m| m.0)
 }
 
-pub const PAINT: [ParamSpec; 2] = [
-    ParamSpec::choice("mode", "Mode", MODE_NAMES, 0),
-    ParamSpec::float("opacity", "Opacity", Unit::Percent, 1.0, 100.0, 100.0),
-];
+pub const PAINT: [ParamSpec; 2] =
+    [ParamSpec::choice("mode", "Mode", MODE_NAMES, 0), ParamSpec::float("opacity", "Opacity", Unit::Percent, 1.0, 100.0, 100.0)];
 pub const PLANE: [ParamSpec; 1] = [ParamSpec::choice("target", "Target", &["pixels", "mask"], 0)];
-pub const SAMPLE: [ParamSpec; 2] = [
-    ParamSpec::choice("sample", "Sample", SAMPLE_NAMES, 0),
-    ParamSpec::bool("ignoreAdjustments", "Ignore Adjustment Layers", false),
-];
+pub const SAMPLE: [ParamSpec; 2] =
+    [ParamSpec::choice("sample", "Sample", SAMPLE_NAMES, 0), ParamSpec::bool("ignoreAdjustments", "Ignore Adjustment Layers", false)];
 
 pub const CLONE_SPECS: &[ParamSpec] = specs![
     brush_specs(50.0, 50.0, 25.0),
@@ -256,11 +252,19 @@ pub fn sampled(session: &mut StudioSession, target: &Target, from: SampleFrom, s
     if from == SampleFrom::Current { target.before.clone() } else { merged(session, from, skip_adjustments) }
 }
 
-pub fn source_pixels(session: &mut StudioSession, target: &Target, image: &SourceImage, from: SampleFrom, skip_adjustments: bool) -> Result<Image, String> {
+pub fn source_pixels(
+    session: &mut StudioSession,
+    target: &Target,
+    image: &SourceImage,
+    from: SampleFrom,
+    skip_adjustments: bool,
+) -> Result<Image, String> {
     Ok(match image {
         SourceImage::Document => sampled(session, target, from, skip_adjustments),
         SourceImage::Layer(id) if *id == target.layer_id && !target.is_mask() => target.before.clone(),
-        SourceImage::Layer(id) => layer_image(session, *id).ok_or_else(|| format!("The layer {id} of the clone source does not exist or has no pixels"))?,
+        SourceImage::Layer(id) => {
+            layer_image(session, *id).ok_or_else(|| format!("The layer {id} of the clone source does not exist or has no pixels"))?
+        }
         SourceImage::External { pixels, .. } => Image::bytes(0, 0, pixels.clone()),
     })
 }

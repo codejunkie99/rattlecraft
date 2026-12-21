@@ -43,7 +43,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("history.restoreSnapshot", "Restore Snapshot…", "Edit", "Return to a named snapshot. This is an undo step"),
     command("history.deleteSnapshot", "Delete Snapshot…", "Edit", "Delete a named snapshot"),
     command("history.clear", "Clear History", "Edit", "Remove all undo steps. The document and the snapshots stay"),
-    command("history.newDocumentFromState", "New Document from State…", "Edit", "Replace the document with a copy of a history state, without a file"),
+    command(
+        "history.newDocumentFromState",
+        "New Document from State…",
+        "Edit",
+        "Replace the document with a copy of a history state, without a file",
+    ),
     command("history.setLimits", "History Limits…", "Edit", "Set the largest number of undo steps and the memory limit"),
     command("edit.pasteInPlace", "Paste in Place", "Edit", "Paste at the original position"),
     command("edit.pasteInto", "Paste Into Selection", "Edit", "Paste with a layer mask that shows only the selected area"),
@@ -94,10 +99,8 @@ const EXPORT: &[ParamSpec] = &[
     ParamSpec::bool("removeGps", "Remove the Location", false),
     ParamSpec::file("path", "File", IMAGE_FILES, true),
 ];
-const FADE: &[ParamSpec] = &[
-    ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 50.0),
-    ParamSpec::text("mode", "Blend Mode", "Normal"),
-];
+const FADE: &[ParamSpec] =
+    &[ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 50.0), ParamSpec::text("mode", "Blend Mode", "Normal")];
 const LIMITS: &[ParamSpec] = &[
     ParamSpec::int("maxSteps", "Undo Steps", Unit::None, 1, MAX_STEPS as i32, DEFAULT_MAX_STEPS as i32),
     ParamSpec::int("memoryMb", "Memory Limit (MB)", Unit::None, 1, 1 << 20, (DEFAULT_MEMORY_BUDGET >> 20) as i32),
@@ -143,7 +146,9 @@ impl Area for Module {
         match id {
             "file.new" => NEW,
             "file.open" => const { &[ParamSpec::file("path", "File", &[], false)] },
-            "file.save" => const { &[ParamSpec::file("path", "File", RCRAFT, true), ParamSpec::int("quality", "Quality", Unit::Percent, 1, 100, 92)] },
+            "file.save" => {
+                const { &[ParamSpec::file("path", "File", RCRAFT, true), ParamSpec::int("quality", "Quality", Unit::Percent, 1, 100, 92)] }
+            }
             "file.export.exportAs" => EXPORT,
             "file.export.quickExportAsPng" => const { &[ParamSpec::file("path", "File", &["png"], true)] },
             "file.autosave" => const { &[ParamSpec::file("path", "File", RCRAFT, true)] },
@@ -151,13 +156,17 @@ impl Area for Module {
             "edit.fade" => FADE,
             "history.goto" => const { &[ParamSpec::int("index", "State", Unit::None, 0, 1 << 20, 0)] },
             "history.newSnapshot" => const { &[ParamSpec::text("name", "Name", "")] },
-            "history.restoreSnapshot" | "history.deleteSnapshot" => const { &[ParamSpec::int("id", "Snapshot Number (0 = Newest)", Unit::None, 0, i32::MAX, 0)] },
-            "history.newDocumentFromState" => const {
-                &[
-                    ParamSpec::int("index", "State (-1 = Current)", Unit::None, -1, 1 << 20, -1),
-                    ParamSpec::int("snapshot", "Snapshot Number (0 = Use the State)", Unit::None, 0, i32::MAX, 0),
-                ]
-            },
+            "history.restoreSnapshot" | "history.deleteSnapshot" => {
+                const { &[ParamSpec::int("id", "Snapshot Number (0 = Newest)", Unit::None, 0, i32::MAX, 0)] }
+            }
+            "history.newDocumentFromState" => {
+                const {
+                    &[
+                        ParamSpec::int("index", "State (-1 = Current)", Unit::None, -1, 1 << 20, -1),
+                        ParamSpec::int("snapshot", "Snapshot Number (0 = Use the State)", Unit::None, 0, i32::MAX, 0),
+                    ]
+                }
+            }
             "history.setLimits" => LIMITS,
             _ => &[],
         }
@@ -176,7 +185,9 @@ impl Area for Module {
             "file.recovery.list" => Ok(recovery::list(s)),
             "file.recovery.restore" => {
                 s.restore_recovery(Params(params).required_str("path")?.as_ref())?;
-                Ok(json!({"ok": true, "title": s.title, "width": s.doc.w, "height": s.doc.h, "layers": s.doc.layers.len(), "warnings": *s.v5.project.open_warnings}))
+                Ok(
+                    json!({"ok": true, "title": s.title, "width": s.doc.w, "height": s.doc.h, "layers": s.doc.layers.len(), "warnings": *s.v5.project.open_warnings}),
+                )
             }
             "file.recovery.discard" => {
                 let path = Params(params).required_str("path")?;
@@ -310,8 +321,8 @@ fn history_command(s: &mut StudioSession, id: &str, params: &Value) -> Result<Va
 }
 
 #[cfg(test)]
-mod tests;
+mod bench;
 #[cfg(test)]
 mod sweep;
 #[cfg(test)]
-mod bench;
+mod tests;

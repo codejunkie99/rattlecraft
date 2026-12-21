@@ -15,10 +15,10 @@ use super::*;
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::FillSpec;
 use crate::rt_core::doc::Layer;
+use crate::studio_pro3::ColorProfile;
 use crate::studio5::AreaState;
 use crate::studio5::compositor::style::{Contour, EffectFill, LayerStyle, Shadow};
 use crate::studio5::deep::DeepBuffer;
-use crate::studio_pro3::ColorProfile;
 
 const REL: Intent = Intent::RelativeColorimetric;
 
@@ -192,8 +192,15 @@ fn the_ink_model_prints_the_solid_inks_and_the_dot_gain_of_the_press() {
         xyz_to_lab([0, 1, 2].map(|j| v[j] / D50[j] * paper[j]))
     };
     let inks = [
-        [0.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0],
-        [0.0, 1.0, 1.0, 0.0], [1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0, 0.0],
+        [1.0, 0.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0, 0.0],
+        [1.0, 1.0, 1.0, 0.0],
     ];
     for (ink, want) in inks.into_iter().zip(press.solids) {
         near(absolute(ink), want, 0.01);
@@ -335,9 +342,8 @@ fn a_file_keeps_its_pixels_and_gets_the_profile() {
     for ext in ["png", "jpg", "tif", "webp"] {
         let mut s = session(33, 21, [200, 60, 20]);
         s.v5.color.document_profile = Some(icc.clone());
-        let encode = |s: &StudioSession, params: Value| {
-            s.encode_document(&SaveRequest { ext, quality: 90, scale_pct: 100, params: &params }).unwrap()
-        };
+        let encode =
+            |s: &StudioSession, params: Value| s.encode_document(&SaveRequest { ext, quality: 90, scale_pct: 100, params: &params }).unwrap();
         let with = encode(&s, json!({}));
         assert_eq!(super::embed::read(&with).as_deref(), Some(&**icc), "{ext}");
         let without = encode(&s, json!({"embedProfile": false}));

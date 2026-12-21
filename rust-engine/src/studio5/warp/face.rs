@@ -222,9 +222,9 @@ pub fn face_field(rect: IRect, marks: &[V2; LANDMARKS], s: &FaceSettings) -> Res
 /// The command `filter.faceLiquify`.
 pub fn command(session: &mut StudioSession, params: &Value) -> Result<Value, String> {
     let p = Params(params);
-    let list = p.array("landmarks")?.ok_or(
-        "Missing `landmarks`: the 68 points of the face as [x, y]. This editor has no face detector for this command.",
-    )?;
+    let list = p
+        .array("landmarks")?
+        .ok_or("Missing `landmarks`: the 68 points of the face as [x, y]. This editor has no face detector for this command.")?;
     if list.len() != LANDMARKS {
         return Err(format!("`landmarks` must contain {LANDMARKS} points, but {} exist", list.len()));
     }
@@ -286,7 +286,16 @@ mod tests {
     #[test]
     fn landmarks_go_to_their_new_positions() {
         let marks = face();
-        let s = FaceSettings { eye_size: 60.0, eye_tilt: -30.0, nose_width: 50.0, smile: 80.0, jawline: -70.0, chin_height: 40.0, forehead: 50.0, ..Default::default() };
+        let s = FaceSettings {
+            eye_size: 60.0,
+            eye_tilt: -30.0,
+            nose_width: 50.0,
+            smile: 80.0,
+            jawline: -70.0,
+            chin_height: 40.0,
+            forehead: 50.0,
+            ..Default::default()
+        };
         let f = face_field(RECT, &marks, &s).unwrap();
         for (i, (old, new)) in targets(&marks, &s).unwrap().iter().enumerate() {
             assert!((f.source(*new) - *old).len() < 0.25, "landmark {i}: {:?} {old:?}", f.source(*new));

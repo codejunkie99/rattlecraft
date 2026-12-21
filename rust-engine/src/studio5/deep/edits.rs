@@ -101,10 +101,8 @@ const RESIZE: &[ParamSpec] = &[
     ParamSpec::int("height", "Height in pixels (0 = percent)", Unit::Pixels, 0, MAX_DIM as i32, 0),
     ParamSpec::choice("filter", "Filter", Kernel::NAMES, 2),
 ];
-const ROTATE: &[ParamSpec] = &[
-    ParamSpec::float("angle", "Angle (clockwise)", Unit::Degrees, -360.0, 360.0, 90.0),
-    ParamSpec::choice("filter", "Filter", Kernel::NAMES, 2),
-];
+const ROTATE: &[ParamSpec] =
+    &[ParamSpec::float("angle", "Angle (clockwise)", Unit::Degrees, -360.0, 360.0, 90.0), ParamSpec::choice("filter", "Filter", Kernel::NAMES, 2)];
 
 pub(super) fn params(id: &str) -> &'static [ParamSpec] {
     match id {
@@ -170,7 +168,12 @@ pub enum Domain {
 /// step, and blends the result with the old pixels where a selection exists. A result with
 /// another size replaces the complete layer, and the center of the layer stays at its place.
 /// The function also works in 8-bit documents. It returns the number of changed pixels.
-pub fn edit_active(session: &mut StudioSession, label: &str, domain: Domain, f: impl FnOnce(&Planes, &Context) -> Result<Planes, String>) -> Result<usize, String> {
+pub fn edit_active(
+    session: &mut StudioSession,
+    label: &str,
+    domain: Domain,
+    f: impl FnOnce(&Planes, &Context) -> Result<Planes, String>,
+) -> Result<usize, String> {
     let layer = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
     if !layer.has_pixels {
         return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
@@ -188,7 +191,12 @@ pub fn edit_active(session: &mut StudioSession, label: &str, domain: Domain, f: 
     let version = current(session, id)?.ok_or("The active layer has no valid pixels")?;
     let (depth, space) = (depth_of(session), space_of(session));
     let native = version.native.clone().filter(|_| domain == Domain::Native && !matches!(space, Space::Indexed | Space::Bitmap));
-    let context = Context { space: native.as_ref().map_or(Space::Rgb, |n| n.space), transfer: Transfer::of(depth), offset, doc: (session.doc.w, session.doc.h) };
+    let context = Context {
+        space: native.as_ref().map_or(Space::Rgb, |n| n.space),
+        transfer: Transfer::of(depth),
+        offset,
+        doc: (session.doc.w, session.doc.h),
+    };
     let old: Planes = match &native {
         Some(n) => n.to_planes(),
         None => version.pixels().into(),
@@ -205,7 +213,11 @@ pub fn edit_active(session: &mut StudioSession, label: &str, domain: Domain, f: 
     let changed = if resized {
         new.w * new.h
     } else {
-        new.data.par_chunks(n << 12).zip(old.data.par_chunks(n << 12)).map(|(a, b)| a.chunks_exact(n).zip(b.chunks_exact(n)).filter(|(a, b)| a != b).count()).sum()
+        new.data
+            .par_chunks(n << 12)
+            .zip(old.data.par_chunks(n << 12))
+            .map(|(a, b)| a.chunks_exact(n).zip(b.chunks_exact(n)).filter(|(a, b)| a != b).count())
+            .sum()
     };
     let result = {
         let tools = Tools::of(session);
@@ -518,7 +530,10 @@ fn gradient_position(style: GradientStyle, x: f64, y: f64, end: (f64, f64)) -> f
 fn stop_list(p: Params) -> Result<Vec<GradientStop>, String> {
     let Some(list) = p.array("stops")? else {
         let stop = |pos: f32, c: Rgba8| GradientStop { pos, color: [c.r, c.g, c.b], opacity: c.a as f32 / 255.0 };
-        return Ok(vec![stop(0.0, p.color("startColor", Rgba8::new(0, 0, 0, 255))?), stop(1.0, p.color("endColor", Rgba8::new(255, 255, 255, 255))?)]);
+        return Ok(vec![
+            stop(0.0, p.color("startColor", Rgba8::new(0, 0, 0, 255))?),
+            stop(1.0, p.color("endColor", Rgba8::new(255, 255, 255, 255))?),
+        ]);
     };
     if list.len() < 2 || list.len() > 256 {
         return Err(format!("A gradient has 2 to 256 stops, but the list has {}", list.len()));

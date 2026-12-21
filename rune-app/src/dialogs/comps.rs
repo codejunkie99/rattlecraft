@@ -149,7 +149,11 @@ impl Comps {
         let warn = if c.missing > 0 { 22.0 } else { 0.0 };
         let mut line = line.child(row().w(W - 36.0 - warn).child(ui.label(measure::fit(&c.name, W - 40.0 - warn, 12.0, 450.0))));
         if c.missing > 0 {
-            let help = if c.missing == 1 { "1 layer of this comp does not exist now".to_string() } else { format!("{} layers of this comp do not exist now", c.missing) };
+            let help = if c.missing == 1 {
+                "1 layer of this comp does not exist now".to_string()
+            } else {
+                format!("{} layers of this comp do not exist now", c.missing)
+            };
             line = line.child(row().size(18.0, 18.0).center().help(help).child(ui.icon(&icons::WARNING, 14.0, t.text2)));
         }
         line
@@ -166,11 +170,13 @@ impl Comps {
                 });
             })
         };
-        let update = ui.btn("comps-update", "Update", Button::Secondary).help("Store the layers as they are now in this comp").on_press(move |st: &mut AppState| {
-            st.with_dialog::<Comps>(|d, st| {
-                d.send(st, "layer.comps.update", json!({"id": id}), false);
-            });
-        });
+        let update = ui.btn("comps-update", "Update", Button::Secondary).help("Store the layers as they are now in this comp").on_press(
+            move |st: &mut AppState| {
+                st.with_dialog::<Comps>(|d, st| {
+                    d.send(st, "layer.comps.update", json!({"id": id}), false);
+                });
+            },
+        );
         let export = ui.btn("comps-export", "Export files…", Button::Secondary).on_press(export);
         col()
             .w(W)
@@ -262,7 +268,8 @@ impl Dialog for Comps {
     fn view(&self, ui: &Ui) -> El {
         let mut out = col().w(W);
         if let Some(e) = &self.problem {
-            out = out.child(row().w(W).gap(6.0).child(ui.icon(&icons::WARNING, 14.0, ui.t.danger)).child(ui.paragraph(e, W - 20.0))).child(ui.gap(8.0));
+            out =
+                out.child(row().w(W).gap(6.0).child(ui.icon(&icons::WARNING, 14.0, ui.t.danger)).child(ui.paragraph(e, W - 20.0))).child(ui.gap(8.0));
         }
         if self.list.is_empty() {
             let new = ui.btn("comps-first", "New comp", Button::Secondary).on_press(|st: &mut AppState| st.with_dialog::<Comps>(Comps::create));

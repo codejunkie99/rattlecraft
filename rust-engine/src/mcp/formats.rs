@@ -14,10 +14,7 @@ use crate::studio5::{self, SaveRequest};
 
 /// Extensions that `StudioSession::encode_document` knows. It writes PNG data for each other
 /// extension that no area handles.
-const BASE_WRITE: &[&str] = &[
-    "rcraft", "rcrf", "psd", "png", "jpg", "jpeg", "webp", "bmp", "tga", "tif", "tiff", "qoi",
-    "ppm", "pnm",
-];
+const BASE_WRITE: &[&str] = &["rcraft", "rcrf", "psd", "png", "jpg", "jpeg", "webp", "bmp", "tga", "tif", "tiff", "qoi", "ppm", "pnm"];
 
 /// Extensions that the base codecs read but do not write.
 const BASE_READ_ONLY: &[&str] = &["gif", "ico", "hdr", "pgm", "pbm", "pam"];
@@ -93,24 +90,10 @@ pub fn list() -> &'static [Format] {
         let probe = |&(extension, alias, name): &(&'static str, &'static str, &'static str)| {
             let write = can_write(extension);
             let read = can_read(extension, write);
-            let alias = if can_write(alias) || can_read(alias, write) {
-                alias
-            } else {
-                ""
-            };
-            Format {
-                extension,
-                alias,
-                name,
-                read,
-                write,
-            }
+            let alias = if can_write(alias) || can_read(alias, write) { alias } else { "" };
+            Format { extension, alias, name, read, write }
         };
-        KNOWN
-            .iter()
-            .map(probe)
-            .filter(|f| f.read || f.write)
-            .collect()
+        KNOWN.iter().map(probe).filter(|f| f.read || f.write).collect()
     });
     &LIST
 }
@@ -121,12 +104,7 @@ fn probe_session() -> StudioSession {
 
 fn encode(ext: &str) -> Option<Result<Vec<u8>, String>> {
     let params = json!({});
-    let request = SaveRequest {
-        ext,
-        quality: 92,
-        scale_pct: 100,
-        params: &params,
-    };
+    let request = SaveRequest { ext, quality: 92, scale_pct: 100, params: &params };
     let session = probe_session();
     if BASE_WRITE.contains(&ext) {
         return Some(session.encode_document(&request));
@@ -149,26 +127,16 @@ fn can_read(ext: &str, write: bool) -> bool {
         _ => false,
     };
     // An area that selects a file by its extension answers with an error for an empty file.
-    BASE_READ_ONLY.contains(&ext)
-        || (write && own_file())
-        || studio5::open(&mut probe_session(), &name, &[]).is_some()
+    BASE_READ_ONLY.contains(&ext) || (write && own_file()) || studio5::open(&mut probe_session(), &name, &[]).is_some()
 }
 
 /// Checks the extension of an output path before a command writes the file.
 pub fn check_output(path: &Path) -> Result<(), String> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default()
-        .to_lowercase();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
     if can_write(&ext) {
         return Ok(());
     }
-    let known: Vec<&str> = list()
-        .iter()
-        .filter(|f| f.write)
-        .map(|f| f.extension)
-        .collect();
+    let known: Vec<&str> = list().iter().filter(|f| f.write).map(|f| f.extension).collect();
     let problem = if ext.is_empty() {
         format!("The output path {} has no file extension", path.display())
     } else {
@@ -184,9 +152,7 @@ mod tests {
     #[test]
     fn the_list_has_the_base_formats() {
         let get = |ext: &str| *list().iter().find(|f| f.extension == ext).unwrap();
-        for ext in [
-            "rcraft", "psd", "png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ppm",
-        ] {
+        for ext in ["rcraft", "psd", "png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ppm"] {
             let f = get(ext);
             assert!(f.read && f.write, "{f:?}");
         }
@@ -194,10 +160,7 @@ mod tests {
         for ext in BASE_READ_ONLY {
             assert!(get(ext).read, "{ext}");
         }
-        assert_eq!(
-            get("png").describe(),
-            json!({"extensions": ["png"], "name": "PNG", "read": true, "write": true})
-        );
+        assert_eq!(get("png").describe(), json!({"extensions": ["png"], "name": "PNG", "read": true, "write": true}));
     }
 
     #[test]
@@ -205,15 +168,8 @@ mod tests {
         assert_eq!(check_output(Path::new("a/b.JPEG")), Ok(()));
         assert_eq!(check_output(Path::new("Größe.png")), Ok(()));
         let error = check_output(Path::new("a.xyz")).unwrap_err();
-        assert!(
-            error.contains("`xyz`") && error.contains("rcraft, psd"),
-            "{error}"
-        );
-        assert!(
-            check_output(Path::new("dir.png/name"))
-                .unwrap_err()
-                .contains("no file extension")
-        );
+        assert!(error.contains("`xyz`") && error.contains("rcraft, psd"), "{error}");
+        assert!(check_output(Path::new("dir.png/name")).unwrap_err().contains("no file extension"));
         assert!(check_output(Path::new("")).is_err());
     }
 }

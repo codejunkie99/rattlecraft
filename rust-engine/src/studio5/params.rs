@@ -14,15 +14,35 @@ use crate::rt_core::color::Rgba8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ParamKind {
-    Int { min: i32, max: i32, default: i32 },
-    Float { min: f32, max: f32, default: f32 },
-    Bool { default: bool },
+    Int {
+        min: i32,
+        max: i32,
+        default: i32,
+    },
+    Float {
+        min: f32,
+        max: f32,
+        default: f32,
+    },
+    Bool {
+        default: bool,
+    },
     /// The value is one of `options`, as text in JSON.
-    Choice { options: &'static [&'static str], default: usize },
-    Color { default: [u8; 3] },
-    Text { default: &'static str },
+    Choice {
+        options: &'static [&'static str],
+        default: usize,
+    },
+    Color {
+        default: [u8; 3],
+    },
+    Text {
+        default: &'static str,
+    },
     /// A file path. `save` is true for an output file. `extensions` is empty for a folder.
-    File { extensions: &'static [&'static str], save: bool },
+    File {
+        extensions: &'static [&'static str],
+        save: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,11 +140,7 @@ impl<'a> Params<'a> {
     pub fn f32(&self, key: &str, default: f32, range: RangeInclusive<f32>) -> Result<f32, String> {
         let Some(v) = self.get(key) else { return Ok(default) };
         let n = v.as_f64().ok_or_else(|| format!("`{key}` must be a number"))? as f32;
-        if n.is_finite() && range.contains(&n) {
-            Ok(n)
-        } else {
-            Err(format!("`{key}` must be between {} and {}", range.start(), range.end()))
-        }
+        if n.is_finite() && range.contains(&n) { Ok(n) } else { Err(format!("`{key}` must be between {} and {}", range.start(), range.end())) }
     }
 
     pub fn i32(&self, key: &str, default: i32, range: RangeInclusive<i32>) -> Result<i32, String> {

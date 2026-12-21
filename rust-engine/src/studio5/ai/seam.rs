@@ -216,7 +216,14 @@ impl Work {
             step.set(0.0)?;
             // More than 40 % in one stage would repeat the same place too many times.
             let add = (target - self.w).min((self.w * 2 / 5).max(1)).min(self.w);
-            let mut small = Work { w: self.w, h: self.h, px: self.px.clone(), color: self.color.clone(), extra: self.extra.clone(), from: (0..self.w * self.h).map(|i| (i % self.w) as u32).collect() };
+            let mut small = Work {
+                w: self.w,
+                h: self.h,
+                px: self.px.clone(),
+                color: self.color.clone(),
+                extra: self.extra.clone(),
+                from: (0..self.w * self.h).map(|i| (i % self.w) as u32).collect(),
+            };
             let keep = self.w - add;
             if keep == 0 {
                 self.px = self.px.iter().flat_map(|p| [*p, *p]).collect();
@@ -297,7 +304,15 @@ mod tests {
     fn scene() -> (Surface, Mask8) {
         let (w, h) = (200, 120);
         let square = coverage(w, h, |x, y| (20.0 - (x - 80.0).abs()).min(20.0 - (y - 60.0).abs()));
-        let s = compose(w, h, |x, y| [120.0 + 20.0 * clouds(x, y, 90.0, 3), 150.0, 200.0], |x, y| if (x as i32 / 4 + y as i32 / 4) % 2 == 0 { [250.0, 60.0, 30.0] } else { [40.0, 20.0, 10.0] }, &square, 1.0, 2);
+        let s = compose(
+            w,
+            h,
+            |x, y| [120.0 + 20.0 * clouds(x, y, 90.0, 3), 150.0, 200.0],
+            |x, y| if (x as i32 / 4 + y as i32 / 4) % 2 == 0 { [250.0, 60.0, 30.0] } else { [40.0, 20.0, 10.0] },
+            &square,
+            1.0,
+            2,
+        );
         (s, square.to_mask())
     }
 

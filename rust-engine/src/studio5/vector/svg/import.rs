@@ -199,7 +199,15 @@ fn fit_box(v: (f64, f64, f64, f64), b: (f64, f64, f64, f64), ratio: &str) -> Mat
     let (mut x, mut y) = (b.0, b.1);
     if !ratio.contains("none") {
         let s = if ratio.contains("slice") { sx.max(sy) } else { sx.min(sy) };
-        let part = |min: &str, max: &str| if ratio.contains(min) { 0.0 } else if ratio.contains(max) { 1.0 } else { 0.5 };
+        let part = |min: &str, max: &str| {
+            if ratio.contains(min) {
+                0.0
+            } else if ratio.contains(max) {
+                1.0
+            } else {
+                0.5
+            }
+        };
         x += (b.2 - v.2 * s) * part("xMin", "xMax");
         y += (b.3 - v.3 * s) * part("YMin", "YMax");
         (sx, sy) = (s, s);
@@ -265,8 +273,22 @@ impl<'a> Reader<'a> {
         }
         if let Some(b) = p.get("mix-blend-mode") {
             const MODES: [BlendMode; 16] = [
-                BlendMode::Normal, BlendMode::Multiply, BlendMode::Screen, BlendMode::Overlay, BlendMode::Darken, BlendMode::Lighten, BlendMode::ColorDodge, BlendMode::ColorBurn,
-                BlendMode::HardLight, BlendMode::SoftLight, BlendMode::Difference, BlendMode::Exclusion, BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity,
+                BlendMode::Normal,
+                BlendMode::Multiply,
+                BlendMode::Screen,
+                BlendMode::Overlay,
+                BlendMode::Darken,
+                BlendMode::Lighten,
+                BlendMode::ColorDodge,
+                BlendMode::ColorBurn,
+                BlendMode::HardLight,
+                BlendMode::SoftLight,
+                BlendMode::Difference,
+                BlendMode::Exclusion,
+                BlendMode::Hue,
+                BlendMode::Saturation,
+                BlendMode::Color,
+                BlendMode::Luminosity,
             ];
             match MODES.iter().find(|m| super::css_blend(**m) == Some(b.trim())) {
                 Some(m) => c.blend = *m,
@@ -317,7 +339,13 @@ impl<'a> Reader<'a> {
             s.color = v;
         }
         // The current color belongs to the element that sets the paint.
-        let current = |v: &str, color: [u8; 4]| if v.eq_ignore_ascii_case("currentcolor") { format!("#{:02x}{:02x}{:02x}{:02x}", color[0], color[1], color[2], color[3]) } else { v.to_string() };
+        let current = |v: &str, color: [u8; 4]| {
+            if v.eq_ignore_ascii_case("currentcolor") {
+                format!("#{:02x}{:02x}{:02x}{:02x}", color[0], color[1], color[2], color[3])
+            } else {
+                v.to_string()
+            }
+        };
         if let Some(v) = get("fill") {
             s.fill = current(v, s.color);
         }
@@ -357,7 +385,8 @@ impl<'a> Reader<'a> {
             k.miter_limit = v;
         }
         if let Some(v) = get("stroke-dasharray") {
-            let d: Vec<f64> = v.split([',', ' ', '\t', '\n']).filter(|t| !t.is_empty()).filter_map(|t| length(t, diagonal, size)).take(1000).collect();
+            let d: Vec<f64> =
+                v.split([',', ' ', '\t', '\n']).filter(|t| !t.is_empty()).filter_map(|t| length(t, diagonal, size)).take(1000).collect();
             k.dashes = if d.iter().all(|d| *d >= 0.0) && d.iter().sum::<f64>() > 0.0 { d } else { Vec::new() };
         }
         if let Some(v) = get("stroke-dashoffset").and_then(|v| length(v, diagonal, size)) {
@@ -367,13 +396,23 @@ impl<'a> Reader<'a> {
             s.visible = v == "visible";
         }
         if let Some(v) = get("text-anchor") {
-            s.anchor = match v { "middle" => 0.5, "end" => 1.0, _ => 0.0 };
+            s.anchor = match v {
+                "middle" => 0.5,
+                "end" => 1.0,
+                _ => 0.0,
+            };
         }
         if let Some(v) = get("letter-spacing") {
             s.spacing = length(v, 0.0, size).unwrap_or(0.0);
         }
         if let Some(v) = get("font-family") {
-            s.font = if v.to_ascii_lowercase().contains("mono") { TypeFont::JetBrainsMono } else if s.font == TypeFont::JetBrainsMono { TypeFont::InterRegular } else { s.font };
+            s.font = if v.to_ascii_lowercase().contains("mono") {
+                TypeFont::JetBrainsMono
+            } else if s.font == TypeFont::JetBrainsMono {
+                TypeFont::InterRegular
+            } else {
+                s.font
+            };
         }
         if let Some(v) = get("font-weight").filter(|_| s.font != TypeFont::JetBrainsMono) {
             s.font = match v {
@@ -437,7 +476,8 @@ impl<'a> Reader<'a> {
                 }
             }
             "image" => self.image(i, parent)?,
-            "" | "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern" | "linearGradient" | "radialGradient" | "style" | "title" | "desc" | "metadata" | "filter" | "namedview" | "script" | "view" => {}
+            "" | "defs" | "symbol" | "clipPath" | "mask" | "marker" | "pattern" | "linearGradient" | "radialGradient" | "style" | "title"
+            | "desc" | "metadata" | "filter" | "namedview" | "script" | "view" => {}
             name => match self.geometry(i, parent) {
                 Some(shape) => {
                     let path = shape.path()?;
@@ -490,7 +530,12 @@ impl<'a> Reader<'a> {
             }
             "circle" | "ellipse" => {
                 let r = self.len(i, "r", diagonal, c);
-                let (rx, ry) = if node.name == "circle" { (r?, r?) } else { let (a, b) = (x(self, "rx"), y(self, "ry")); (a.or(b)?, b.or(a)?) };
+                let (rx, ry) = if node.name == "circle" {
+                    (r?, r?)
+                } else {
+                    let (a, b) = (x(self, "rx"), y(self, "ry"));
+                    (a.or(b)?, b.or(a)?)
+                };
                 if rx <= 0.0 || ry <= 0.0 {
                     return None;
                 }
@@ -524,7 +569,12 @@ impl<'a> Reader<'a> {
 
     fn name(&self, i: usize) -> String {
         let n = &self.nodes[i];
-        let title = n.children.iter().find(|&&k| self.nodes[k].name == "title").and_then(|&k| self.nodes[k].children.first()).map(|&k| self.nodes[k].text.trim());
+        let title = n
+            .children
+            .iter()
+            .find(|&&k| self.nodes[k].name == "title")
+            .and_then(|&k| self.nodes[k].children.first())
+            .map(|&k| self.nodes[k].text.trim());
         let name = n.attr("label").or(n.attr("id")).or(title).filter(|v| !v.is_empty()).unwrap_or(match n.name.as_str() {
             "rect" => "Rectangle",
             "circle" | "ellipse" => "Ellipse",
@@ -549,7 +599,15 @@ impl<'a> Reader<'a> {
             return Ok(());
         }
         let push = |r: &mut Self, name: String, content: ShapeLayer| {
-            r.out.push(SvgLayer { name, content: Content::Shape(content), opacity: c.opacity, blend: c.blend, visible: s.visible, clip: c.clip.clone(), mask: c.mask.clone() });
+            r.out.push(SvgLayer {
+                name,
+                content: Content::Shape(content),
+                opacity: c.opacity,
+                blend: c.blend,
+                visible: s.visible,
+                clip: c.clip.clone(),
+                mask: c.mask.clone(),
+            });
         };
         let name = self.name(i);
         // The shape keeps its live parameters when the matrix allows this. Otherwise the item
@@ -660,7 +718,11 @@ impl<'a> Reader<'a> {
         };
         let focus = radial && ((attr("fx").is_some() && attr("fx") != attr("cx")) || (attr("fy").is_some() && attr("fy") != attr("cy")));
         let local = attr("gradientTransform").and_then(transform).unwrap_or(Matrix::IDENTITY);
-        let spread = match attr("spreadMethod") { Some("reflect") => Spread::Reflect, Some("repeat") => Spread::Repeat, _ => Spread::Pad };
+        let spread = match attr("spreadMethod") {
+            Some("reflect") => Spread::Reflect,
+            Some("repeat") => Spread::Repeat,
+            _ => Spread::Pad,
+        };
         if focus {
             self.warn("The focus point of a radial gradient is ignored".into());
         }
@@ -782,10 +844,19 @@ impl<'a> Reader<'a> {
             let Some(shape) = self.geometry(at, &inner) else { continue };
             let own = p.get("transform").and_then(|t| transform(t)).unwrap_or(Matrix::IDENTITY);
             let mut path = shape.path()?.transform(own.then(m));
-            path.rule = match p.get("clip-rule").map(|v| v.as_str()) { Some("evenodd") => FillRule::EvenOdd, Some(_) => FillRule::NonZero, None => c.style.clip_rule };
+            path.rule = match p.get("clip-rule").map(|v| v.as_str()) {
+                Some("evenodd") => FillRule::EvenOdd,
+                Some(_) => FillRule::NonZero,
+                None => c.style.clip_rule,
+            };
             all = if all.is_empty() { unite(&path)? } else { boolean(&all, &path, PathOp::Combine)? };
         }
-        if let Some(n) = p.get("clip-path").and_then(|v| reference(v)).and_then(|id| self.by_id(id)).filter(|&n| n != k && depth < 8 && nodes[n].name == "clipPath") {
+        if let Some(n) = p
+            .get("clip-path")
+            .and_then(|v| reference(v))
+            .and_then(|id| self.by_id(id))
+            .filter(|&n| n != k && depth < 8 && nodes[n].name == "clipPath")
+        {
             let other = self.clip_path(n, c, b, depth + 1)?;
             all = boolean(&all, &other, PathOp::Intersect)?;
         }
@@ -819,7 +890,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    fn text_runs(&mut self, i: usize, c: &Context, pen: &mut Pt, start: &mut f64, runs: &mut Vec<(usize, Path, Context)>, space: &mut bool) -> Result<(), String> {
+    fn text_runs(
+        &mut self,
+        i: usize,
+        c: &Context,
+        pen: &mut Pt,
+        start: &mut f64,
+        runs: &mut Vec<(usize, Path, Context)>,
+        space: &mut bool,
+    ) -> Result<(), String> {
         let nodes = self.nodes;
         for &k in &nodes[i].children {
             let n = &nodes[k];
@@ -900,7 +979,15 @@ impl<'a> Reader<'a> {
         }
         let Some((pixels, px, py)) = place(&picture, m, self.w, self.h) else { return Ok(()) };
         let name = self.name(i);
-        self.out.push(SvgLayer { name, content: Content::Image(pixels, px, py), opacity: c.opacity, blend: c.blend, visible: c.style.visible, clip: c.clip, mask: c.mask });
+        self.out.push(SvgLayer {
+            name,
+            content: Content::Image(pixels, px, py),
+            opacity: c.opacity,
+            blend: c.blend,
+            visible: c.style.visible,
+            clip: c.clip,
+            mask: c.mask,
+        });
         Ok(())
     }
 }
@@ -936,7 +1023,9 @@ fn place(s: &Surface, m: Matrix, doc_w: u32, doc_h: u32) -> Option<(Surface, i32
                 let p = pt(x0 + col as f64 + ((j % n) as f64 + 0.5) / n as f64, y0 + row as f64 + ((j / n) as f64 + 0.5) / n as f64);
                 let q = back.apply(p) - pt(0.5, 0.5);
                 let (fx, fy) = (q.x - q.x.floor(), q.y - q.y.floor());
-                for (dx, dy, w) in [(0.0, 0.0, (1.0 - fx) * (1.0 - fy)), (1.0, 0.0, fx * (1.0 - fy)), (0.0, 1.0, (1.0 - fx) * fy), (1.0, 1.0, fx * fy)] {
+                for (dx, dy, w) in
+                    [(0.0, 0.0, (1.0 - fx) * (1.0 - fy)), (1.0, 0.0, fx * (1.0 - fy)), (0.0, 1.0, (1.0 - fx) * fy), (1.0, 1.0, fx * fy)]
+                {
                     let x = (q.x.floor() + dx).clamp(0.0, s.w as f64 - 1.0) as usize;
                     let y = (q.y.floor() + dy).clamp(0.0, s.h as f64 - 1.0) as usize;
                     let c = &s.data[(y * s.w as usize + x) * 4..][..4];

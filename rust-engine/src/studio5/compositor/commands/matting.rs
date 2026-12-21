@@ -5,11 +5,7 @@ use super::*;
 use crate::studio5::{deep, edit, vector};
 
 /// Runs a change in one undo step. An error takes the change back.
-pub(super) fn step<T>(
-    s: &mut StudioSession,
-    label: &str,
-    f: impl FnOnce(&mut StudioSession) -> Result<T, String>,
-) -> Result<T, String> {
+pub(super) fn step<T>(s: &mut StudioSession, label: &str, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
     s.push_history(label);
     let r = f(s);
     if r.is_err() {

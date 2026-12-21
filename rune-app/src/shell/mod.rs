@@ -161,9 +161,11 @@ mod tests {
     #[test]
     fn the_areas_fill_the_window_without_overlap() {
         let s = AppState::new(true);
-        for (win, rulers, timeline, panel) in
-            [([1440.0, 900.0], false, false, Some(Panel::Properties)), ([1080.0, 680.0], true, true, None), ([2560.0, 1440.0], true, false, Some(Panel::Color))]
-        {
+        for (win, rulers, timeline, panel) in [
+            ([1440.0, 900.0], false, false, Some(Panel::Properties)),
+            ([1080.0, 680.0], true, true, None),
+            ([2560.0, 1440.0], true, false, Some(Panel::Color)),
+        ] {
             let mut s2 = AppState::new(true);
             s2.view.rulers = rulers;
             s2.timeline_open = timeline;

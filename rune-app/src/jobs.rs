@@ -168,7 +168,12 @@ pub fn line(ui: &Ui) -> Option<El> {
             .gap(10.0)
             .items_center()
             .child(text(name).font(TY_SMALL).color(t.text2))
-            .child(el().size(BAR, 4.0).radius(2.0).fill(t.track).child(el().absolute(0.0, 0.0).size((BAR * share).round(), 4.0).radius(2.0).fill(t.accent)))
+            .child(
+                el().size(BAR, 4.0)
+                    .radius(2.0)
+                    .fill(t.track)
+                    .child(el().absolute(0.0, 0.0).size((BAR * share).round(), 4.0).radius(2.0).fill(t.accent)),
+            )
             .child(text(count).font(TY_SMALL).color(t.text3))
             .child(cancel.child(text("Cancel").font(TY_SMALL).color(if stops { t.text3 } else { t.text }))),
     )

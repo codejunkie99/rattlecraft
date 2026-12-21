@@ -174,8 +174,7 @@ pub fn write(pages: &[Page], images: &[Raster], options: &PdfOptions) -> Result<
             let _ = write!(dict, " /Group << /Type /Group /S /Transparency /CS {} >>", group_space(&options.space, &vector_space));
         }
         if let Some(ink) = &page.ink {
-            let group: Vec<String> =
-                pages.iter().zip(&page_numbers).filter(|(p, _)| p.ink.is_some()).map(|(_, n)| format!("{n} 0 R")).collect();
+            let group: Vec<String> = pages.iter().zip(&page_numbers).filter(|(p, _)| p.ink.is_some()).map(|(_, n)| format!("{n} 0 R")).collect();
             let name = pdf_name(&ink.name);
             let _ = write!(
                 dict,
@@ -690,9 +689,8 @@ fn xmp(m: &Meta) -> String {
         " xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">\n",
         "<dc:format>application/pdf</dc:format>\n",
     ));
-    let languages = |tag: &str, text: &str| {
-        format!("<dc:{tag}><rdf:Alt><rdf:li xml:lang=\"x-default\">{}</rdf:li></rdf:Alt></dc:{tag}>\n", xml(text))
-    };
+    let languages =
+        |tag: &str, text: &str| format!("<dc:{tag}><rdf:Alt><rdf:li xml:lang=\"x-default\">{}</rdf:li></rdf:Alt></dc:{tag}>\n", xml(text));
     if !m.title.is_empty() {
         d.push_str(&languages("title", &m.title));
     }
@@ -956,14 +954,7 @@ pub mod tests {
             Raster::from_inks(9, 3, Space::Cmyk, &inks[..108]),
             Raster::from_inks(9, 3, spots, &inks),
             Raster::from_deep(&deep, false, Space::Rgb, None),
-            Raster {
-                w: 9,
-                h: 3,
-                bits: 1,
-                space: Space::Gray,
-                read: Box::new(|r| vec![0b1010_1010, 0x80].repeat(r.h as usize)),
-                alpha: None,
-            },
+            Raster { w: 9, h: 3, bits: 1, space: Space::Gray, read: Box::new(|r| vec![0b1010_1010, 0x80].repeat(r.h as usize)), alpha: None },
         ];
         let pages: Vec<Page> = (0..rasters.len())
             .map(|image| page_with(90.0, 30.0, vec![Placed { image, ..placed((9, 3), Rect::new(0.0, 0.0, 90.0, 30.0)) }], Vec::new()))
@@ -1090,8 +1081,7 @@ pub mod tests {
         circle(&mut o, 50.0, 50.0, 10.0);
         o.move_to(0.0, 0.0);
         o.quad_to(3.0, 6.0, 6.0, 0.0);
-        let shapes =
-            vec![Shape::fill(o, Paint::Registration(1.0)), Shape::fill(text_outline("Ä", 10.0, 5.0, 20.0), Paint::Registration(1.0))];
+        let shapes = vec![Shape::fill(o, Paint::Registration(1.0)), Shape::fill(text_outline("Ä", 10.0, 5.0, 20.0), Paint::Registration(1.0))];
         let data = write(&[page_with(100.0, 100.0, Vec::new(), shapes)], &[], &options(Space::Rgb)).unwrap();
         let r = Reader::new(&data);
         let c = r.content(&r.pages()[0]);

@@ -25,9 +25,15 @@ pub enum LightKind {
     Directional,
     Point,
     /// Angles from the axis in degrees.
-    Spot { inner: f32, outer: f32 },
+    Spot {
+        inner: f32,
+        outer: f32,
+    },
     /// A rectangle that shines along -Z of the node.
-    Area { width: f32, height: f32 },
+    Area {
+        width: f32,
+        height: f32,
+    },
     /// The same light from all directions, without shadow.
     Ambient,
 }
@@ -85,9 +91,13 @@ pub enum NodeKind {
         #[serde(default = "yes", rename = "castShadow")]
         cast_shadow: bool,
     },
-    Light { light: Light },
+    Light {
+        light: Light,
+    },
     /// A saved view. [`Scene::camera`] is the active view.
-    Camera { camera: Camera },
+    Camera {
+        camera: Camera,
+    },
 }
 
 fn yes() -> bool {
@@ -150,7 +160,17 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { target: Vec3::ZERO, yaw: 25.0, pitch: 18.0, roll: 0.0, distance: 5.0, projection: Projection::Perspective, fov: 35.0, aperture: 0.0, focus: 0.0 }
+        Camera {
+            target: Vec3::ZERO,
+            yaw: 25.0,
+            pitch: 18.0,
+            roll: 0.0,
+            distance: 5.0,
+            projection: Projection::Perspective,
+            fov: 35.0,
+            aperture: 0.0,
+            focus: 0.0,
+        }
     }
 }
 
@@ -205,7 +225,8 @@ impl Camera {
 
     /// Moves values into their range. `false` means that a number is not finite.
     pub fn check(&mut self) -> bool {
-        let ok = self.target.is_finite() && [self.yaw, self.pitch, self.roll, self.distance, self.fov, self.aperture, self.focus].iter().all(|v| v.is_finite());
+        let ok = self.target.is_finite()
+            && [self.yaw, self.pitch, self.roll, self.distance, self.fov, self.aperture, self.focus].iter().all(|v| v.is_finite());
         if !ok {
             *self = Camera::default();
         }
@@ -285,7 +306,8 @@ impl View {
         let pixel = vec2(2.0 * self.half.x / self.w as f32, 2.0 * self.half.y / self.h as f32);
         v.shift = vec2(lens.x / focus + jitter.x * pixel.x, lens.y / focus + jitter.y * pixel.y);
         let axis = |x: f32, y: f32, z: f32, w: f32| Vec4 { x, y, z, w };
-        let shear = Mat4 { cols: [axis(1.0, 0.0, 0.0, 0.0), axis(0.0, 1.0, 0.0, 0.0), axis(-v.shift.x, -v.shift.y, 1.0, 0.0), axis(0.0, 0.0, 0.0, 1.0)] };
+        let shear =
+            Mat4 { cols: [axis(1.0, 0.0, 0.0, 0.0), axis(0.0, 1.0, 0.0, 0.0), axis(-v.shift.x, -v.shift.y, 1.0, 0.0), axis(0.0, 0.0, 0.0, 1.0)] };
         let proj = Mat4::perspective_reversed(self.half.y, self.half.x / self.half.y, self.near);
         v.view_proj = proj.mul(&shear.mul(&Mat4::view(v.eye, v.right, v.up, v.back)));
         v
@@ -307,7 +329,14 @@ impl View {
     /// The matrix from the scene to homogeneous pixel coordinates: x and y in pixels times w.
     pub fn to_pixels(&self) -> Mat4 {
         let (w, h) = (self.w as f32, self.h as f32);
-        let m = Mat4 { cols: [Vec4 { x: w * 0.5, y: 0.0, z: 0.0, w: 0.0 }, Vec4 { x: 0.0, y: -h * 0.5, z: 0.0, w: 0.0 }, Vec4 { x: 0.0, y: 0.0, z: 1.0, w: 0.0 }, Vec4 { x: w * 0.5, y: h * 0.5, z: 0.0, w: 1.0 }] };
+        let m = Mat4 {
+            cols: [
+                Vec4 { x: w * 0.5, y: 0.0, z: 0.0, w: 0.0 },
+                Vec4 { x: 0.0, y: -h * 0.5, z: 0.0, w: 0.0 },
+                Vec4 { x: 0.0, y: 0.0, z: 1.0, w: 0.0 },
+                Vec4 { x: w * 0.5, y: h * 0.5, z: 0.0, w: 1.0 },
+            ],
+        };
         m.mul(&self.view_proj)
     }
 
@@ -374,7 +403,8 @@ pub enum ViewMode {
 
 impl ViewMode {
     pub const NAMES: &'static [&'static str] = &["shaded", "wireframe", "shadedWireframe", "normals", "uv", "depth"];
-    pub const ALL: [ViewMode; 6] = [ViewMode::Shaded, ViewMode::Wireframe, ViewMode::ShadedWireframe, ViewMode::Normals, ViewMode::Uv, ViewMode::Depth];
+    pub const ALL: [ViewMode; 6] =
+        [ViewMode::Shaded, ViewMode::Wireframe, ViewMode::ShadedWireframe, ViewMode::Normals, ViewMode::Uv, ViewMode::Depth];
 
     pub fn name(self) -> &'static str {
         Self::NAMES[self as usize]
@@ -526,7 +556,16 @@ impl Scene {
 
     pub fn add_node(&mut self, name: impl Into<String>, parent: Option<u32>, kind: NodeKind) -> u32 {
         let id = self.new_id();
-        self.nodes.push(Node { id, name: name.into(), parent, translation: Vec3::ZERO, rotation: Quat::IDENTITY, scale: Vec3::ONE, visible: true, kind });
+        self.nodes.push(Node {
+            id,
+            name: name.into(),
+            parent,
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+            visible: true,
+            kind,
+        });
         id
     }
 
@@ -709,13 +748,19 @@ impl Scene {
     }
 
     pub fn triangle_count(&self) -> usize {
-        self.nodes.iter().filter_map(|n| if let NodeKind::Mesh { mesh, .. } = &n.kind { self.meshes.get(mesh) } else { None }).map(|m| m.triangles.len()).sum()
+        self.nodes
+            .iter()
+            .filter_map(|n| if let NodeKind::Mesh { mesh, .. } = &n.kind { self.meshes.get(mesh) } else { None })
+            .map(|m| m.triangles.len())
+            .sum()
     }
 
     /// Checks the limits and the references of a scene from a file.
     pub fn check(&mut self) -> Result<(), String> {
         if self.nodes.len() > MAX_NODES || self.materials.len() > MAX_MATERIALS || self.textures.len() > MAX_TEXTURES {
-            return Err(format!("The scene is too large. The limits are {MAX_NODES} objects, {MAX_MATERIALS} materials and {MAX_TEXTURES} textures."));
+            return Err(format!(
+                "The scene is too large. The limits are {MAX_NODES} objects, {MAX_MATERIALS} materials and {MAX_TEXTURES} textures."
+            ));
         }
         let ids: BTreeSet<u32> = self.nodes.iter().map(|n| n.id).collect();
         if ids.len() != self.nodes.len() {
@@ -740,7 +785,10 @@ impl Scene {
         let mut fallback = None;
         for i in 0..self.nodes.len() {
             let n = &mut self.nodes[i];
-            if !(n.translation.is_finite() && n.scale.is_finite() && [n.rotation.x, n.rotation.y, n.rotation.z, n.rotation.w].iter().all(|v| v.is_finite())) {
+            if !(n.translation.is_finite()
+                && n.scale.is_finite()
+                && [n.rotation.x, n.rotation.y, n.rotation.z, n.rotation.w].iter().all(|v| v.is_finite()))
+            {
                 return Err(format!("The object {} has a position that is not finite", n.name));
             }
             n.translation = n.translation.clamp(-1e9, 1e9);
@@ -902,7 +950,16 @@ mod tests {
     #[test]
     fn rays_and_projection_agree() {
         for projection in [Projection::Perspective, Projection::Orthographic] {
-            let c = Camera { target: vec3(0.5, 1.0, -2.0), yaw: 33.0, pitch: -21.0, roll: 12.0, distance: 7.0, projection, fov: 50.0, ..Camera::default() };
+            let c = Camera {
+                target: vec3(0.5, 1.0, -2.0),
+                yaw: 33.0,
+                pitch: -21.0,
+                roll: 12.0,
+                distance: 7.0,
+                projection,
+                fov: 50.0,
+                ..Camera::default()
+            };
             let v = View::new(&c, 320, 200, &Aabb { min: Vec3::splat(-3.0), max: Vec3::splat(3.0) });
             let m = v.to_pixels();
             for (x, y, t) in [(10.0, 20.0, 5.0), (160.0, 100.0, 7.0), (319.0, 5.0, 11.0)] {

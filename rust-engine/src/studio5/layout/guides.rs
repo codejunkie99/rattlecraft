@@ -85,8 +85,7 @@ fn accept(content: &Content, list: &[OldGuide]) -> Vec<Guide> {
     }
     guides.retain(|g| {
         let old = g.old();
-        g.hidden
-            || wanted.get_mut(&(old.horizontal, old.pos_px)).filter(|n| **n > 0).map(|n| *n -= 1).is_some()
+        g.hidden || wanted.get_mut(&(old.horizontal, old.pos_px)).filter(|n| **n > 0).map(|n| *n -= 1).is_some()
     });
     let mut next = content.next_guide_id.max(1);
     // Add the new guides in the order of the list. The first equal entries are the known ones.
@@ -222,11 +221,7 @@ pub fn axis_layout(
                 if count == 0 || count > fits {
                     let count = count.max(1);
                     let need = count as f64 * size + (count - 1) as f64 * gutter;
-                    return Err(format!(
-                        "{count} {many} need {} pixels, but the margins leave {} pixels",
-                        neat(need),
-                        neat(inner.max(0.0))
-                    ));
+                    return Err(format!("{count} {many} need {} pixels, but the margins leave {} pixels", neat(need), neat(inner.max(0.0))));
                 }
                 (count, size)
             }
@@ -234,10 +229,7 @@ pub fn axis_layout(
                 let count = cells.count;
                 let size = (inner - (count - 1) as f64 * gutter) / count as f64;
                 if size <= 0.0 {
-                    return Err(format!(
-                        "The gutters and margins leave no space for {count} {many} in {} pixels",
-                        neat(extent)
-                    ));
+                    return Err(format!("The gutters and margins leave no space for {count} {many} in {} pixels", neat(extent)));
                 }
                 (count, size)
             }
@@ -281,17 +273,77 @@ fn built_in(index: usize) -> Option<LayoutSpec> {
 const TARGETS: &[&str] = &["canvas", "activeArtboard", "allArtboards"];
 
 pub const COMMANDS: &[CommandSpec] = &[
-    CommandSpec { id: "view.newGuide", label: "New Guide…", menu: "View", shortcut: None, description: "Add a guide at a position with a unit, on the canvas or on one artboard" },
-    CommandSpec { id: "view.moveGuide", label: "Move Guide…", menu: "View", shortcut: None, description: "Move one guide to a position or by a distance" },
-    CommandSpec { id: "view.editGuide", label: "Edit Guide…", menu: "View", shortcut: None, description: "Change the color, lock, visibility or artboard of guides" },
+    CommandSpec {
+        id: "view.newGuide",
+        label: "New Guide…",
+        menu: "View",
+        shortcut: None,
+        description: "Add a guide at a position with a unit, on the canvas or on one artboard",
+    },
+    CommandSpec {
+        id: "view.moveGuide",
+        label: "Move Guide…",
+        menu: "View",
+        shortcut: None,
+        description: "Move one guide to a position or by a distance",
+    },
+    CommandSpec {
+        id: "view.editGuide",
+        label: "Edit Guide…",
+        menu: "View",
+        shortcut: None,
+        description: "Change the color, lock, visibility or artboard of guides",
+    },
     CommandSpec { id: "view.deleteGuide", label: "Delete Guide…", menu: "View", shortcut: None, description: "Delete one guide" },
-    CommandSpec { id: "view.lockGuides", label: "Lock Guides", menu: "View", shortcut: Some("Alt+Cmd+;"), description: "Lock or unlock all guides against moves and deletion" },
-    CommandSpec { id: "view.listGuides", label: "List Guides", menu: "View", shortcut: None, description: "Show the positions and properties of all guides" },
-    CommandSpec { id: "view.newGuideLayout", label: "New Guide Layout…", menu: "View", shortcut: None, description: "Add guides for columns, rows and margins of the canvas or of artboards" },
-    CommandSpec { id: "view.newGuidesFromShape", label: "New Guides From Shape", menu: "View", shortcut: None, description: "Add guides at the edges of the layers in `ids`, or of the active layer" },
-    CommandSpec { id: "view.saveGuidePreset", label: "Save Guide Layout Preset…", menu: "View", shortcut: None, description: "Save the parameters of a guide layout with a name" },
-    CommandSpec { id: "view.deleteGuidePreset", label: "Delete Guide Layout Preset…", menu: "View", shortcut: None, description: "Delete a saved guide layout preset" },
-    CommandSpec { id: "view.listGuidePresets", label: "List Guide Layout Presets", menu: "View", shortcut: None, description: "Show the built-in and the saved guide layout presets" },
+    CommandSpec {
+        id: "view.lockGuides",
+        label: "Lock Guides",
+        menu: "View",
+        shortcut: Some("Alt+Cmd+;"),
+        description: "Lock or unlock all guides against moves and deletion",
+    },
+    CommandSpec {
+        id: "view.listGuides",
+        label: "List Guides",
+        menu: "View",
+        shortcut: None,
+        description: "Show the positions and properties of all guides",
+    },
+    CommandSpec {
+        id: "view.newGuideLayout",
+        label: "New Guide Layout…",
+        menu: "View",
+        shortcut: None,
+        description: "Add guides for columns, rows and margins of the canvas or of artboards",
+    },
+    CommandSpec {
+        id: "view.newGuidesFromShape",
+        label: "New Guides From Shape",
+        menu: "View",
+        shortcut: None,
+        description: "Add guides at the edges of the layers in `ids`, or of the active layer",
+    },
+    CommandSpec {
+        id: "view.saveGuidePreset",
+        label: "Save Guide Layout Preset…",
+        menu: "View",
+        shortcut: None,
+        description: "Save the parameters of a guide layout with a name",
+    },
+    CommandSpec {
+        id: "view.deleteGuidePreset",
+        label: "Delete Guide Layout Preset…",
+        menu: "View",
+        shortcut: None,
+        description: "Delete a saved guide layout preset",
+    },
+    CommandSpec {
+        id: "view.listGuidePresets",
+        label: "List Guide Layout Presets",
+        menu: "View",
+        shortcut: None,
+        description: "Show the built-in and the saved guide layout presets",
+    },
 ];
 
 pub const OVERRIDES: &[&str] = &["view.addGuideH", "view.addGuideV", "view.clearGuides"];
@@ -323,37 +375,45 @@ macro_rules! layout_params {
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "view.addGuideH" | "view.addGuideV" => const { &[ParamSpec::text("pos", "Position (empty = center)", "")] },
-        "view.clearGuides" => const {
-            &[
-                ParamSpec::int("artboard", "Artboard id (0 = all guides)", Unit::None, 0, i32::MAX, 0),
-                ParamSpec::bool("keepLocked", "Keep locked guides", false),
-            ]
-        },
-        "view.newGuide" => const {
-            &[
-                ParamSpec::choice("orientation", "Orientation", ORIENTATIONS, 0),
-                ParamSpec::text("position", "Position", "50%"),
-                ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
-                ParamSpec::text("color", "Color (empty = default color)", ""),
-                ParamSpec::int("artboard", "Artboard id (0 = canvas)", Unit::None, 0, i32::MAX, 0),
-            ]
-        },
-        "view.moveGuide" => const {
-            &[
-                ParamSpec::int("id", "Guide id", Unit::None, 0, i32::MAX, 0),
-                ParamSpec::text("position", "New position", ""),
-                ParamSpec::text("delta", "Distance", ""),
-                ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
-            ]
-        },
-        "view.editGuide" => const {
-            &[
-                ParamSpec::text("ids", "Guide ids (empty = all guides)", ""),
-                ParamSpec::color("color", "Color", DEFAULT_COLOR),
-                ParamSpec::bool("locked", "Locked", false),
-                ParamSpec::bool("hidden", "Hidden", false),
-            ]
-        },
+        "view.clearGuides" => {
+            const {
+                &[
+                    ParamSpec::int("artboard", "Artboard id (0 = all guides)", Unit::None, 0, i32::MAX, 0),
+                    ParamSpec::bool("keepLocked", "Keep locked guides", false),
+                ]
+            }
+        }
+        "view.newGuide" => {
+            const {
+                &[
+                    ParamSpec::choice("orientation", "Orientation", ORIENTATIONS, 0),
+                    ParamSpec::text("position", "Position", "50%"),
+                    ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
+                    ParamSpec::text("color", "Color (empty = default color)", ""),
+                    ParamSpec::int("artboard", "Artboard id (0 = canvas)", Unit::None, 0, i32::MAX, 0),
+                ]
+            }
+        }
+        "view.moveGuide" => {
+            const {
+                &[
+                    ParamSpec::int("id", "Guide id", Unit::None, 0, i32::MAX, 0),
+                    ParamSpec::text("position", "New position", ""),
+                    ParamSpec::text("delta", "Distance", ""),
+                    ParamSpec::choice("unit", "Units", UNIT_NAMES, 0),
+                ]
+            }
+        }
+        "view.editGuide" => {
+            const {
+                &[
+                    ParamSpec::text("ids", "Guide ids (empty = all guides)", ""),
+                    ParamSpec::color("color", "Color", DEFAULT_COLOR),
+                    ParamSpec::bool("locked", "Locked", false),
+                    ParamSpec::bool("hidden", "Hidden", false),
+                ]
+            }
+        }
         "view.deleteGuide" => const { &[ParamSpec::text("ids", "Guide ids", "")] },
         "view.newGuideLayout" => layout_params!(
             ParamSpec::choice("preset", "Preset", PRESET_NAMES, 0),
@@ -491,12 +551,8 @@ fn move_guide(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let g = &content.guides[index];
     let unit = unit_param(p, "unit", LengthUnit::Px)?;
     let scale = axis(&session.doc, g.horizontal);
-    let read = |key: &str| {
-        p.get(key)
-            .filter(|_| has_text(p, key))
-            .map(|v| parse_length(v, unit, scale).map_err(|e| format!("`{key}`: {e}")))
-            .transpose()
-    };
+    let read =
+        |key: &str| p.get(key).filter(|_| has_text(p, key)).map(|v| parse_length(v, unit, scale).map_err(|e| format!("`{key}`: {e}"))).transpose();
     let rulers = session.v5.layout.view.rulers;
     let pos = match (read("position")?, read("delta")?) {
         (Some(_), Some(_)) => return Err("Use `position` or `delta`, not both".into()),
@@ -638,8 +694,7 @@ pub fn layout_for(spec: &LayoutSpec, rect: IRect, ppi: u32) -> Result<(AxisLayou
         spec.whole_pixels,
         ("column", "columns"),
     )?;
-    let rows =
-        axis_layout(rect.h as f64, ppi, &spec.rows, (spec.margin_top, spec.margin_bottom), false, spec.whole_pixels, ("row", "rows"))?;
+    let rows = axis_layout(rect.h as f64, ppi, &spec.rows, (spec.margin_top, spec.margin_bottom), false, spec.whole_pixels, ("row", "rows"))?;
     Ok((columns, rows))
 }
 
@@ -782,9 +837,7 @@ fn delete_preset(session: &mut StudioSession, p: Params) -> Result<Value, String
 }
 
 fn list_presets(session: &StudioSession) -> Value {
-    let cells = |c: &Cells| {
-        json!({"count": c.count, "size": c.size.map(length_text), "gutter": length_text(c.gutter)})
-    };
+    let cells = |c: &Cells| json!({"count": c.count, "size": c.size.map(length_text), "gutter": length_text(c.gutter)});
     let entry = |name: &str, s: &LayoutSpec, saved: bool| {
         let margins = [s.margin_top, s.margin_left, s.margin_bottom, s.margin_right].map(length_text);
         json!({
@@ -792,8 +845,7 @@ fn list_presets(session: &StudioSession) -> Value {
             "centerColumns": s.center_columns, "wholePixels": s.whole_pixels,
         })
     };
-    let mut items: Vec<Value> =
-        (1..PRESET_NAMES.len()).filter_map(|i| built_in(i).map(|s| entry(PRESET_NAMES[i], &s, false))).collect();
+    let mut items: Vec<Value> = (1..PRESET_NAMES.len()).filter_map(|i| built_in(i).map(|s| entry(PRESET_NAMES[i], &s, false))).collect();
     items.extend(session.v5.layout.prefs.guide_presets.iter().map(|x| entry(&x.name, &x.layout, true)));
     json!({"ok": true, "count": items.len(), "presets": items})
 }
@@ -988,7 +1040,8 @@ mod tests {
     fn presets_can_be_saved_used_and_deleted() {
         let mut s = session(1000, 500);
         s.doc.ppi = 254;
-        let r = run_ok(&mut s, "view.saveGuidePreset", json!({"name": "Größe 3", "columns": 3, "columnGutter": "5 mm", "marginTop": 2, "unit": "mm"}));
+        let r =
+            run_ok(&mut s, "view.saveGuidePreset", json!({"name": "Größe 3", "columns": 3, "columnGutter": "5 mm", "marginTop": 2, "unit": "mm"}));
         assert_eq!(r["replaced"], false);
         assert!(s.past.is_empty());
         let r = run_ok(&mut s, "view.newGuideLayout", json!({"savedPreset": "Größe 3"}));

@@ -114,7 +114,18 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { folder: None, autosave: 1, undo_steps: 50, undo_memory: 1024, unit: Unit::Px, wheel_moves: false, reduce_motion: false, monitor: display::Choice::Automatic, commands: Vec::new(), sizes: Vec::new() }
+        Self {
+            folder: None,
+            autosave: 1,
+            undo_steps: 50,
+            undo_memory: 1024,
+            unit: Unit::Px,
+            wheel_moves: false,
+            reduce_motion: false,
+            monitor: display::Choice::Automatic,
+            commands: Vec::new(),
+            sizes: Vec::new(),
+        }
     }
 }
 
@@ -185,8 +196,13 @@ impl Settings {
 
 // ---- The window ----
 
-const SECTIONS: [(&str, &rune::Icon); 5] =
-    [("Interface", &icons::PROPERTIES), ("Files", &icons::FOLDER), ("Performance", &icons::HISTORY), ("Units", &icons::RULER), ("Tools", &icons::BRUSHES)];
+const SECTIONS: [(&str, &rune::Icon); 5] = [
+    ("Interface", &icons::PROPERTIES),
+    ("Files", &icons::FOLDER),
+    ("Performance", &icons::HISTORY),
+    ("Units", &icons::RULER),
+    ("Tools", &icons::BRUSHES),
+];
 
 pub struct Preferences {
     section: usize,
@@ -296,10 +312,18 @@ impl Preferences {
             .child(switch("pref-motion", "Reduce motion", ui.s.settings.reduce_motion, |st, on| st.settings.reduce_motion = on))
             .child(ui.gap(12.0))
             .child(ui.section("Wheel"))
-            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| st.settings.wheel_moves = on))
+            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| {
+                st.settings.wheel_moves = on
+            }))
             .child(ui.gap(12.0))
             .child(ui.section("Monitor profile"))
-            .child(ui.select_inline("pref-monitor", &display::Choice::NAMES.map(String::from), Some(ui.s.settings.monitor.index()), 240.0, display::choose))
+            .child(ui.select_inline(
+                "pref-monitor",
+                &display::Choice::NAMES.map(String::from),
+                Some(ui.s.settings.monitor.index()),
+                240.0,
+                display::choose,
+            ))
             .child(ui.hint(display::in_use(&ui.s.settings.monitor)))
     }
 
@@ -307,7 +331,11 @@ impl Preferences {
         let s = &ui.s.settings;
         let n = Num::new(s.autosave as f32, 0.0, 60.0, "min");
         let field = ui.num_field("pref-autosave", "", n, 72.0, |st: &mut AppState, v, _| change(st, |s| s.autosave = v.round() as u32));
-        let help = if s.autosave == 0 { "Off. After a crash, changes that you did not save are lost." } else { "The application writes a recovery file of each changed document. Zero switches this off." };
+        let help = if s.autosave == 0 {
+            "Off. After a crash, changes that you did not save are lost."
+        } else {
+            "The application writes a recovery file of each changed document. Zero switches this off."
+        };
         let recent = ui.s.recent.len();
         let look = Look::enabled(recent > 0);
         let clear = ui.btn_look("pref-clear-recent", "Clear list", Button::Secondary, look);
@@ -359,26 +387,31 @@ impl Preferences {
             }
             st.touch();
         };
-        let steps = ui.num_field("pref-steps", "", Num::new(s.undo_steps as f32, 1.0, 1000.0, "").step(10.0, 0), 88.0, move |st: &mut AppState, v, phase| {
-            st.settings.undo_steps = v.round() as u32;
-            // A drag passes many small values. Only the last one can remove steps.
-            if phase == crate::ui::Edit::End {
-                change(st, |_| {});
-                all(st);
-            }
-        });
-        let memory = ui.num_field("pref-memory", "", Num::new(s.undo_memory as f32, 64.0, 65536.0, "MB").step(64.0, 0), 88.0, move |st: &mut AppState, v, phase| {
-            st.settings.undo_memory = v.round() as u32;
-            if phase == crate::ui::Edit::End {
-                change(st, |_| {});
-                all(st);
-            }
-        });
-        col()
-            .w(BODY)
-            .gap(12.0)
-            .child(self.line(ui, "Undo steps", "The oldest steps go away when a document has more steps than this.", steps))
-            .child(self.line(ui, "Memory for undo", "The limit for each document. Large documents can reach this limit before the limit of steps.", memory))
+        let steps =
+            ui.num_field("pref-steps", "", Num::new(s.undo_steps as f32, 1.0, 1000.0, "").step(10.0, 0), 88.0, move |st: &mut AppState, v, phase| {
+                st.settings.undo_steps = v.round() as u32;
+                // A drag passes many small values. Only the last one can remove steps.
+                if phase == crate::ui::Edit::End {
+                    change(st, |_| {});
+                    all(st);
+                }
+            });
+        let memory = ui.num_field(
+            "pref-memory",
+            "",
+            Num::new(s.undo_memory as f32, 64.0, 65536.0, "MB").step(64.0, 0),
+            88.0,
+            move |st: &mut AppState, v, phase| {
+                st.settings.undo_memory = v.round() as u32;
+                if phase == crate::ui::Edit::End {
+                    change(st, |_| {});
+                    all(st);
+                }
+            },
+        );
+        col().w(BODY).gap(12.0).child(self.line(ui, "Undo steps", "The oldest steps go away when a document has more steps than this.", steps)).child(
+            self.line(ui, "Memory for undo", "The limit for each document. Large documents can reach this limit before the limit of steps.", memory),
+        )
     }
 
     fn units(&self, ui: &Ui) -> El {
@@ -392,16 +425,24 @@ impl Preferences {
             .w(BODY)
             .gap(4.0)
             .child(ui.section("Move tool"))
-            .child(ui.switch_row("pref-autoselect", "Press a layer on the picture to select it", t.move_.auto_select, |st: &mut AppState, on| st.tools.move_.auto_select = on))
-            .child(ui.switch_row("pref-frame", "Frame with handles around the layer", t.move_.show_frame, |st: &mut AppState, on| st.tools.move_.show_frame = on))
+            .child(ui.switch_row("pref-autoselect", "Press a layer on the picture to select it", t.move_.auto_select, |st: &mut AppState, on| {
+                st.tools.move_.auto_select = on
+            }))
+            .child(ui.switch_row("pref-frame", "Frame with handles around the layer", t.move_.show_frame, |st: &mut AppState, on| {
+                st.tools.move_.show_frame = on
+            }))
             .child(ui.switch_row("pref-snap", "Snap to guides, edges and layers", ui.s.view.snap, |st: &mut AppState, on| {
                 st.view.snap = on;
                 crate::prefs::save(st);
             }))
             .child(ui.gap(12.0))
             .child(ui.section("Brushes with a pen"))
-            .child(ui.switch_row("pref-pressure-size", "Pressure changes the size", t.paint.pressure_size, |st: &mut AppState, on| st.tools.paint.pressure_size = on))
-            .child(ui.switch_row("pref-pressure-opacity", "Pressure changes the opacity", t.paint.pressure_opacity, |st: &mut AppState, on| st.tools.paint.pressure_opacity = on))
+            .child(ui.switch_row("pref-pressure-size", "Pressure changes the size", t.paint.pressure_size, |st: &mut AppState, on| {
+                st.tools.paint.pressure_size = on
+            }))
+            .child(ui.switch_row("pref-pressure-opacity", "Pressure changes the opacity", t.paint.pressure_opacity, |st: &mut AppState, on| {
+                st.tools.paint.pressure_opacity = on
+            }))
     }
 }
 
@@ -437,7 +478,11 @@ impl Dialog for Preferences {
                     st.with_dialog::<Preferences>(|d, _| d.section = i);
                 })
                 .child(ui.icon(ic, 14.0, if on { t.text } else { t.text2 }))
-                .child(text(measure::fit(name, SIDE - 60.0, 12.0, 450.0)).font(if on { TY_MED } else { TY }).color(if on { t.text } else { t.text2 }));
+                .child(text(measure::fit(name, SIDE - 60.0, 12.0, 450.0)).font(if on { TY_MED } else { TY }).color(if on {
+                    t.text
+                } else {
+                    t.text2
+                }));
             if on {
                 line = line.fill(t.press);
             }
@@ -457,9 +502,18 @@ impl Dialog for Preferences {
             .child(el().key("pref-body").absolute(SIDE + 24.0, 0.0).size(BODY + 24.0, H).scroll(scroll()).child(body));
         let units: Vec<String> = Unit::ALL.iter().map(|u| u.name().to_string()).collect();
         if self.section == 3
-            && let Some(l) = select_list(ui, "pref-unit", &units, Unit::ALL.iter().position(|u| *u == ui.s.settings.unit), [SIDE + 24.0 + BODY - 148.0, 4.0], 148.0, [W, H], |st, i| {
-                change(st, |s| s.unit = Unit::ALL[i]);
-            })
+            && let Some(l) = select_list(
+                ui,
+                "pref-unit",
+                &units,
+                Unit::ALL.iter().position(|u| *u == ui.s.settings.unit),
+                [SIDE + 24.0 + BODY - 148.0, 4.0],
+                148.0,
+                [W, H],
+                |st, i| {
+                    change(st, |s| s.unit = Unit::ALL[i]);
+                },
+            )
         {
             out = out.child(l);
         }
@@ -500,7 +554,16 @@ mod tests {
 
     #[test]
     fn settings_survive_a_round_trip_and_wrong_values_are_ignored() {
-        let mut a = Settings { folder: Some("/tmp".into()), autosave: 5, undo_steps: 90, undo_memory: 256, unit: Unit::Mm, wheel_moves: true, reduce_motion: true,  ..Settings::default() };
+        let mut a = Settings {
+            folder: Some("/tmp".into()),
+            autosave: 5,
+            undo_steps: 90,
+            undo_memory: 256,
+            unit: Unit::Mm,
+            wheel_moves: true,
+            reduce_motion: true,
+            ..Settings::default()
+        };
         a.note_command("edit.undo");
         a.note_size(UsedSize { w: 210.0, h: 297.0, unit: Unit::Mm, ppi: 300.0 });
         let mut b = Settings::default();

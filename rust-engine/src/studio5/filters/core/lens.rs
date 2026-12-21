@@ -172,17 +172,7 @@ impl Geometry {
     fn new(s: &Surface, ctx: &FilterContext) -> Self {
         let f = ctx.frame_for(s.w as usize, s.h as usize);
         let size = (f.w.hypot(f.h) / 2.0).max(1.0);
-        Self {
-            cx: f.w / 2.0 - f.x,
-            cy: f.h / 2.0 - f.y,
-            size,
-            distortion: 0.0,
-            vertical: 0.0,
-            horizontal: 0.0,
-            sin: 0.0,
-            cos: 1.0,
-            scale: 1.0,
-        }
+        Self { cx: f.w / 2.0 - f.x, cy: f.h / 2.0 - f.y, size, distortion: 0.0, vertical: 0.0, horizontal: 0.0, sin: 0.0, cos: 1.0, scale: 1.0 }
     }
 
     /// The place in units of [`Geometry::size`], before the distortion.

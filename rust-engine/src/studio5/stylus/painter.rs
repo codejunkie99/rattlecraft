@@ -442,7 +442,12 @@ impl Tile {
             }
             w
         });
-        let cover = Cover { mask: zero_plane(), dual: setup.dual.map(|_| zero_plane()), color: setup.color_per_dab.then(|| Box::new([[0.0; 3]; CELLS])), wet };
+        let cover = Cover {
+            mask: zero_plane(),
+            dual: setup.dual.map(|_| zero_plane()),
+            color: setup.color_per_dab.then(|| Box::new([[0.0; 3]; CELLS])),
+            wet,
+        };
         Box::new(Self { base, cover, saved: None, preview: IRect::default(), dirty: IRect::default() })
     }
 

@@ -39,10 +39,7 @@ impl IoPolicy {
     /// A policy that limits reads to `read_root` and writes to `write_root`.
     /// Both roots must be absolute paths of directories that exist.
     pub fn confined(read_root: &Path, write_root: &Path) -> Result<Self, String> {
-        Ok(Self {
-            read_root: Some(canonical_root(read_root)?),
-            write_root: Some(canonical_root(write_root)?),
-        })
+        Ok(Self { read_root: Some(canonical_root(read_root)?), write_root: Some(canonical_root(write_root)?) })
     }
 
     pub fn is_confined(&self) -> bool {
@@ -122,10 +119,7 @@ impl IoPolicy {
         if IN_BROWSER {
             return memory_files::write(&target, bytes);
         }
-        let name = target
-            .file_name()
-            .ok_or_else(|| format!("Cannot write {}: the path has no file name", target.display()))?
-            .to_os_string();
+        let name = target.file_name().ok_or_else(|| format!("Cannot write {}: the path has no file name", target.display()))?.to_os_string();
         let parent = match target.parent() {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
             _ => PathBuf::from("."),
@@ -143,11 +137,7 @@ impl IoPolicy {
         }
         let mut temp_name = std::ffi::OsString::from(".");
         temp_name.push(&name);
-        temp_name.push(format!(
-            ".{}-{}.tmp",
-            clock::process_id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
+        temp_name.push(format!(".{}-{}.tmp", clock::process_id(), TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
         let temp = parent.join(temp_name);
         let result = fs::OpenOptions::new()
             .write(true)
@@ -224,8 +214,7 @@ fn resolve_inside(path: &Path, root: &Path) -> Result<PathBuf, String> {
             Component::Normal(name) => {
                 let candidate = resolved.join(name);
                 if exists && fs::symlink_metadata(&candidate).is_ok() {
-                    resolved = fs::canonicalize(&candidate)
-                        .map_err(|e| format!("Access denied: {} is a broken link: {e}", candidate.display()))?;
+                    resolved = fs::canonicalize(&candidate).map_err(|e| format!("Access denied: {} is a broken link: {e}", candidate.display()))?;
                 } else {
                     exists = false;
                     resolved = candidate;
@@ -241,11 +230,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!(
-            "rc_io_{name}_{}_{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
+        let d = std::env::temp_dir().join(format!("rc_io_{name}_{}_{}", std::process::id(), TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir_all(&d).unwrap();
         fs::canonicalize(d).unwrap()
     }

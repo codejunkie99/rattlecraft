@@ -226,7 +226,10 @@ pub fn adaptive(colors: &ColorCount, count: usize, method: Method, fixed: &[[u8;
                 Method::MedianCut => b.weight * b.spread[b.axis()].sqrt(),
                 Method::KMeans => b.spread.iter().sum(),
             };
-            let Some(pick) = (0..boxes.len()).filter(|&i| boxes[i].groups.len() > 1).max_by(|&a, &b| score(&boxes[a]).total_cmp(&score(&boxes[b])).then(b.cmp(&a))) else {
+            let Some(pick) = (0..boxes.len())
+                .filter(|&i| boxes[i].groups.len() > 1)
+                .max_by(|&a, &b| score(&boxes[a]).total_cmp(&score(&boxes[b])).then(b.cmp(&a)))
+            else {
                 break;
             };
             let b = boxes.swap_remove(pick);

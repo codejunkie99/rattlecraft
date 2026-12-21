@@ -245,15 +245,7 @@ fn strong(class: Bidi) -> Option<Bidi> {
 }
 
 /// Rules W1 to W7, N0 to N2, I1 and I2 for one isolating run sequence.
-fn resolve_sequence(
-    text: &[char],
-    original: &[Bidi],
-    pair: &[u32],
-    classes: &mut [Bidi],
-    levels: &mut [u8],
-    sequence: &Sequence,
-    base: u8,
-) {
+fn resolve_sequence(text: &[char], original: &[Bidi], pair: &[u32], classes: &mut [Bidi], levels: &mut [u8], sequence: &Sequence, base: u8) {
     let at: Vec<usize> = sequence.items.iter().map(|&i| i as usize).collect();
     let Some(&first) = at.first() else { return };
     let level = levels[first];
@@ -536,8 +528,10 @@ mod tests {
             assert_eq!(visual_order(&levels).len(), text.len());
         }
         // All pairs and triples of one character of each class.
-        let one = ['a', 'א', 'ب', '1', '+', '$', '٣', ',', '\u{301}', '\u{AD}', '\u{2029}', '\t', ' ', '!', '\u{202A}', '\u{202D}',
-            '\u{202B}', '\u{202E}', '\u{202C}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '(', ')'];
+        let one = [
+            'a', 'א', 'ب', '1', '+', '$', '٣', ',', '\u{301}', '\u{AD}', '\u{2029}', '\t', ' ', '!', '\u{202A}', '\u{202D}', '\u{202B}', '\u{202E}',
+            '\u{202C}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}', '(', ')',
+        ];
         for a in one {
             for b in one {
                 for c in one {

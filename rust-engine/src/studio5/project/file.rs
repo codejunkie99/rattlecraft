@@ -11,10 +11,10 @@ use crate::rt_core::doc::{Document, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
-use crate::studio5::params::{Params, parse_color};
-use crate::studio5::{self, SaveRequest};
 use crate::studio_pro3::default_web_slices;
 use crate::studio_pro4::{PrintQueueState, TimelineState};
+use crate::studio5::params::{Params, parse_color};
+use crate::studio5::{self, SaveRequest};
 
 /// The file formats of `file.export.exportAs`.
 pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ico", "ppm", "pgm", "pdf", "psd", "rcraft"];
@@ -177,12 +177,8 @@ impl StudioSession {
         let p = path.as_ref();
         let ext = extension(p).unwrap_or_else(|| "png".into());
         let options = Params(params);
-        let request = SaveRequest {
-            ext: &ext,
-            quality: options.u32("quality", 92, 1..=100)? as u8,
-            scale_pct: options.u32("scale", 100, 1..=1600)?,
-            params,
-        };
+        let request =
+            SaveRequest { ext: &ext, quality: options.u32("quality", 92, 1..=100)? as u8, scale_pct: options.u32("scale", 100, 1..=1600)?, params };
         if request.scale_pct != 100 && keeps_layers(&ext) {
             return Err(format!("`scale` works only with flat image formats, not with .{ext}"));
         }
@@ -227,7 +223,9 @@ impl StudioSession {
             self.mark_clean();
             recovery::delete_own(self);
         } else {
-            result["warning"] = json!(format!("A .{ext} file does not keep all data of the document, so this file is a copy. Save the document as .rcraft to keep all data."));
+            result["warning"] = json!(format!(
+                "A .{ext} file does not keep all data of the document, so this file is a copy. Save the document as .rcraft to keep all data."
+            ));
         }
         Ok(result)
     }

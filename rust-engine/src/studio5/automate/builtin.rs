@@ -12,7 +12,8 @@ use super::model::{Action, ActionSet, COLORS, ID_IF, ID_LOOP, ID_STOP, Library, 
 
 /// The built-in sets. They are not in the library of the user until the user loads them.
 pub fn library() -> &'static Library {
-    static LIBRARY: LazyLock<Library> = LazyLock::new(|| Library { sets: vec![web(), black_and_white(), photo_effects(), retouching(), frames(), production()] });
+    static LIBRARY: LazyLock<Library> =
+        LazyLock::new(|| Library { sets: vec![web(), black_and_white(), photo_effects(), retouching(), frames(), production()] });
     &LIBRARY
 }
 
@@ -70,7 +71,10 @@ fn gray() -> Step {
 }
 
 fn levels(in_black: u32, in_white: u32, out_black: u32, out_white: u32) -> Step {
-    c("image.adjustments.levels", json!({"in_black": in_black, "in_white": in_white, "gamma_x100": 100, "out_black": out_black, "out_white": out_white, "direct": true}))
+    c(
+        "image.adjustments.levels",
+        json!({"in_black": in_black, "in_white": in_white, "gamma_x100": 100, "out_black": out_black, "out_white": out_white, "direct": true}),
+    )
 }
 
 fn contrast(brightness: i32, contrast: i32) -> Step {
@@ -166,8 +170,16 @@ fn black_and_white() -> ActionSet {
             effect("Sepia", "orange", vec![gray(), colorize(34, 28)]),
             effect("Cyanotype", "blue", vec![gray(), contrast(0, 14), colorize(212, 46)]),
             effect("Selenium Tone", "violet", vec![gray(), contrast(0, 12), colorize(286, 10)]),
-            effect("Newspaper Halftone", "gray", vec![gray(), contrast(6, 20), c("filter.stylize.halftone", json!({"cell": part_of_size(240, 4, 16)}))]),
-            effect("Linocut", "gray", vec![gray(), c("filter.noise.median", json!({})), c("image.adjustments.threshold", json!({"level": 118, "direct": true}))]),
+            effect(
+                "Newspaper Halftone",
+                "gray",
+                vec![gray(), contrast(6, 20), c("filter.stylize.halftone", json!({"cell": part_of_size(240, 4, 16)}))],
+            ),
+            effect(
+                "Linocut",
+                "gray",
+                vec![gray(), c("filter.noise.median", json!({})), c("image.adjustments.threshold", json!({"level": 118, "direct": true}))],
+            ),
         ],
     )
 }
@@ -187,7 +199,10 @@ fn photo_effects() -> ActionSet {
                 "Cross Process",
                 "green",
                 vec![
-                    c("image.adjustments.colorBalance", json!({"shadows_r": -18, "shadows_g": 6, "shadows_b": 26, "mid_r": 6, "mid_g": 10, "mid_b": -12, "hi_r": 14, "hi_g": 12, "hi_b": -28, "direct": true})),
+                    c(
+                        "image.adjustments.colorBalance",
+                        json!({"shadows_r": -18, "shadows_g": 6, "shadows_b": 26, "mid_r": 6, "mid_g": 10, "mid_b": -12, "hi_r": 14, "hi_g": 12, "hi_b": -28, "direct": true}),
+                    ),
                     contrast(0, 22),
                     vibrance(14, 8),
                 ],
@@ -195,29 +210,62 @@ fn photo_effects() -> ActionSet {
             effect(
                 "Faded Film",
                 "orange",
-                vec![vibrance(-24, -8), levels(0, 255, 30, 238), c("image.adjustments.photoFilter", json!({"density": 28, "direct": true})), c("filter.noise.addNoise", json!({"amount": 8, "mono": true}))],
+                vec![
+                    vibrance(-24, -8),
+                    levels(0, 255, 30, 238),
+                    c("image.adjustments.photoFilter", json!({"density": 28, "direct": true})),
+                    c("filter.noise.addNoise", json!({"amount": 8, "mono": true})),
+                ],
             ),
             effect("Teal and Orange", "orange", vec![c("filter.plugin.tealOrange", json!({})), contrast(0, 8)]),
-            effect("Golden Hour", "orange", vec![c("image.adjustments.photoFilter", json!({"density": 58, "direct": true})), vibrance(18, 6), vignette(24)]),
+            effect(
+                "Golden Hour",
+                "orange",
+                vec![c("image.adjustments.photoFilter", json!({"density": 58, "direct": true})), vibrance(18, 6), vignette(24)],
+            ),
             effect(
                 "Day for Night",
                 "blue",
                 vec![
-                    c("image.adjustments.colorBalance", json!({"shadows_r": -20, "shadows_g": -8, "shadows_b": 18, "mid_r": -24, "mid_g": -8, "mid_b": 22, "hi_r": -20, "hi_g": -6, "hi_b": 14, "direct": true})),
+                    c(
+                        "image.adjustments.colorBalance",
+                        json!({"shadows_r": -20, "shadows_g": -8, "shadows_b": 18, "mid_r": -24, "mid_g": -8, "mid_b": 22, "hi_r": -20, "hi_g": -6, "hi_b": 14, "direct": true}),
+                    ),
                     vibrance(-12, -30),
                     levels(0, 255, 0, 150),
                     vignette(40),
                 ],
             ),
-            effect("Miniature", "green", vec![vibrance(20, 18), contrast(4, 10), c("filter.blur.tiltShift", json!({"focus": 55, "band": 22, "radius": part_of_size(200, 3, 16)}))]),
+            effect(
+                "Miniature",
+                "green",
+                vec![
+                    vibrance(20, 18),
+                    contrast(4, 10),
+                    c("filter.blur.tiltShift", json!({"focus": 55, "band": 22, "radius": part_of_size(200, 3, 16)})),
+                ],
+            ),
             effect("Clarity", "yellow", vec![c("filter.sharpen.unsharpMask", json!({"radius": part_of_size(60, 8, 60), "amount": 24}))]),
-            effect("Bright and Airy", "yellow", vec![c("image.adjustments.shadowsHighlights", json!({"shadows": 34, "highlights": 6})), contrast(14, -6), vibrance(10, -4)]),
+            effect(
+                "Bright and Airy",
+                "yellow",
+                vec![c("image.adjustments.shadowsHighlights", json!({"shadows": 34, "highlights": 6})), contrast(14, -6), vibrance(10, -4)],
+            ),
             effect(
                 "Pop Art",
                 "red",
-                vec![vibrance(40, 45), c("image.adjustments.posterize", json!({"levels": 5, "direct": true})), c("filter.stylize.halftone", json!({"cell": part_of_size(160, 5, 24)})), blend(SOFT_LIGHT)],
+                vec![
+                    vibrance(40, 45),
+                    c("image.adjustments.posterize", json!({"levels": 5, "direct": true})),
+                    c("filter.stylize.halftone", json!({"cell": part_of_size(160, 5, 24)})),
+                    blend(SOFT_LIGHT),
+                ],
             ),
-            effect("Pencil Sketch", "gray", vec![c("filter.plugin.edgeSketch", json!({})), c("image.adjustments.desaturate", json!({"direct": true}))]),
+            effect(
+                "Pencil Sketch",
+                "gray",
+                vec![c("filter.plugin.edgeSketch", json!({})), c("image.adjustments.desaturate", json!({"direct": true}))],
+            ),
         ],
     )
 }
@@ -253,11 +301,24 @@ fn retouching() -> ActionSet {
                     colors("#ffffff", "#000000"),
                 ],
             ),
-            effect("High Pass Sharpening", "violet", vec![c("filter.other.highPass", json!({"radius": part_of_size(700, 2, 8)})), c("image.adjustments.desaturate", json!({"direct": true})), blend(OVERLAY)]),
+            effect(
+                "High Pass Sharpening",
+                "violet",
+                vec![
+                    c("filter.other.highPass", json!({"radius": part_of_size(700, 2, 8)})),
+                    c("image.adjustments.desaturate", json!({"direct": true})),
+                    blend(OVERLAY),
+                ],
+            ),
             effect(
                 "Skin Smoothing Layer",
                 "violet",
-                vec![c("filter.noise.median", json!({})), c("filter.blur.gaussianBlur", json!({"radius": part_of_size(260, 2, 14)})), opacity(45), c("layer.layerMask.revealAll", json!({}))],
+                vec![
+                    c("filter.noise.median", json!({})),
+                    c("filter.blur.gaussianBlur", json!({"radius": part_of_size(260, 2, 14)})),
+                    opacity(45),
+                    c("layer.layerMask.revealAll", json!({})),
+                ],
             ),
             effect("Multiply to Darken", "violet", vec![blend(MULTIPLY), opacity(60)]),
             effect("Screen to Brighten", "violet", vec![blend(SCREEN), opacity(60)]),
@@ -278,7 +339,12 @@ fn border(color: &str, width: &str, height: &str, ay: u32) -> Vec<Step> {
 }
 
 fn frames() -> ActionSet {
-    let even = |part: &str| (format!("doc.width + 2 * round(max(doc.width, doc.height) * {part})"), format!("doc.height + 2 * round(max(doc.width, doc.height) * {part})"));
+    let even = |part: &str| {
+        (
+            format!("doc.width + 2 * round(max(doc.width, doc.height) * {part})"),
+            format!("doc.height + 2 * round(max(doc.width, doc.height) * {part})"),
+        )
+    };
     let frame = |color: &str, part: &str| {
         let (w, h) = even(part);
         border(color, &w, &h, 1)
@@ -295,7 +361,10 @@ fn frames() -> ActionSet {
         c("layer.newFillLayer.solidColor", json!({})),
         c("layer.reorder", json!({"from": {"expr": "doc.layers - 1"}, "to": 0})),
     ]);
-    let mut copyright = c("file.automate.watermark", json!({"text": "© {doc.name}", "position": "bottomRight", "size": 3, "opacity": 70, "color": "#ffffff", "shadow": true}));
+    let mut copyright = c(
+        "file.automate.watermark",
+        json!({"text": "© {doc.name}", "position": "bottomRight", "size": 3, "opacity": 70, "color": "#ffffff", "shadow": true}),
+    );
     copyright.dialog = true;
     set(
         "Frames and Marks",
@@ -309,7 +378,10 @@ fn frames() -> ActionSet {
             action(
                 "Proof Pattern",
                 "red",
-                vec![c("file.automate.watermark", json!({"text": "PROOF", "tile": true, "size": 6, "opacity": 18, "angle": -30, "color": "#ffffff", "shadow": true}))],
+                vec![c(
+                    "file.automate.watermark",
+                    json!({"text": "PROOF", "tile": true, "size": 6, "opacity": 18, "angle": -30, "color": "#ffffff", "shadow": true}),
+                )],
             ),
         ],
     )
@@ -320,8 +392,16 @@ fn production() -> ActionSet {
     set(
         "Production",
         vec![
-            action("Prepare for Delivery", "green", vec![c("select.deselect", json!({})), c("file.scripts.conditionalModeChange", json!({"to": "RGB", "depth": 8, "flatten": true}))]),
-            action("Fit to 2048 px", "green", vec![c("file.scripts.fitImage", json!({"width": 2048, "height": 2048, "mode": "fit", "enlarge": false}))]),
+            action(
+                "Prepare for Delivery",
+                "green",
+                vec![c("select.deselect", json!({})), c("file.scripts.conditionalModeChange", json!({"to": "RGB", "depth": 8, "flatten": true}))],
+            ),
+            action(
+                "Fit to 2048 px",
+                "green",
+                vec![c("file.scripts.fitImage", json!({"width": 2048, "height": 2048, "mode": "fit", "enlarge": false}))],
+            ),
             action("Turn to Landscape", "green", vec![when("doc.height > doc.width", &[c("image.imageRotation.90CW", json!({}))], &[])]),
             action(
                 "Bleed 3 mm",
@@ -343,7 +423,10 @@ fn production() -> ActionSet {
             action(
                 "Clean Up Layers",
                 "green",
-                vec![c("file.scripts.deleteAllEmptyLayers", json!({})), c("file.scripts.renameLayers", json!({"scope": "all", "pattern": "{index:02} {trim(layer.name)}"}))],
+                vec![
+                    c("file.scripts.deleteAllEmptyLayers", json!({})),
+                    c("file.scripts.renameLayers", json!({"scope": "all", "pattern": "{index:02} {trim(layer.name)}"})),
+                ],
             ),
         ],
     )

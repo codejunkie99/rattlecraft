@@ -201,7 +201,15 @@ fn find_needed(lir: &Lir) -> Vec<bool> {
     let mut needed = vec![false; n];
     let mut slots = BTreeSet::new();
     let mut todo: Vec<Id> = Vec::new();
-    let node_of = |v: V| if v == NONE { None } else if let Def::Node(n) = lir.vals[v as usize].def { Some(n) } else { None };
+    let node_of = |v: V| {
+        if v == NONE {
+            None
+        } else if let Def::Node(n) = lir.vals[v as usize].def {
+            Some(n)
+        } else {
+            None
+        }
+    };
     todo.extend(lir.outputs.iter().filter_map(|v| node_of(*v)));
     while let Some(i) = todo.pop() {
         if std::mem::replace(&mut needed[i as usize], true) {
@@ -673,7 +681,12 @@ impl Gen {
             if s == NONE || !self.varying[d as usize] || !self.varying[s as usize] || self.lir.outputs.contains(&d) || self.lir.outputs.contains(&s) {
                 continue;
             }
-            let dynamic = |v: V| (v as usize).checked_sub(self.lir.vals.len()).and_then(|k| self.lir.slots.get(k)).is_some_and(|g| self.lir.groups[*g as usize].dynamic);
+            let dynamic = |v: V| {
+                (v as usize)
+                    .checked_sub(self.lir.vals.len())
+                    .and_then(|k| self.lir.slots.get(k))
+                    .is_some_and(|g| self.lir.groups[*g as usize].dynamic)
+            };
             if dynamic(d) || dynamic(s) {
                 continue;
             }
@@ -839,7 +852,11 @@ impl Assembler<'_> {
         if let Some(r) = self.regs.get(&v) {
             return Arg { reg: *r, uniform: true };
         }
-        let group = (v as usize).checked_sub(self.lir.vals.len()).and_then(|k| self.lir.slots.get(k)).map(|g| self.lir.groups[*g as usize]).filter(|g| g.dynamic);
+        let group = (v as usize)
+            .checked_sub(self.lir.vals.len())
+            .and_then(|k| self.lir.slots.get(k))
+            .map(|g| self.lir.groups[*g as usize])
+            .filter(|g| g.dynamic);
         if let Some(g) = group {
             let first = slot_reg(self.lir, g.first);
             for k in 0..g.len {

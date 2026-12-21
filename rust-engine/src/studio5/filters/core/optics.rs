@@ -348,13 +348,7 @@ fn lens_blur(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface, St
 }
 
 /// The common part of the Blur Gallery. `amount(x, y)` gives the part of `radius` at a place.
-fn gallery_blur(
-    s: &Surface,
-    v: &Values,
-    ctx: &FilterContext,
-    radius: f32,
-    amount: impl Fn(f32, f32) -> f32 + Sync,
-) -> Result<Surface, String> {
+fn gallery_blur(s: &Surface, v: &Values, ctx: &FilterContext, radius: f32, amount: impl Fn(f32, f32) -> f32 + Sync) -> Result<Surface, String> {
     if radius <= 0.0 {
         return Ok(s.clone_surface());
     }
@@ -589,7 +583,13 @@ mod tests {
         assert!(across.get_pixel(33, 30).r > 5 && across.get_pixel(47, 30).r > 5 && across.get_pixel(25, 30).r == 0);
         let trail = run("filter.blur.pathBlur", &s, json!({"path": [[0, 50], [100, 50]], "speed": 20, "centered": false}));
         assert!(trail.get_pixel(55, 30).r > 5 && trail.get_pixel(35, 30).r == 0);
-        assert!(find("filter.blur.pathBlur").unwrap().values(&json!({"path": [[1, 2]]})).and_then(|v| path_blur(&s, &v, &FilterContext::default())).is_err());
+        assert!(
+            find("filter.blur.pathBlur")
+                .unwrap()
+                .values(&json!({"path": [[1, 2]]}))
+                .and_then(|v| path_blur(&s, &v, &FilterContext::default()))
+                .is_err()
+        );
     }
 
     #[test]

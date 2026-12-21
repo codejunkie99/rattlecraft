@@ -428,7 +428,8 @@ mod tests {
         assert_eq!((m.base_color, m.roughness, m.metallic), (vec3(1.0, 0.0, 0.0), 0.2, 0.0));
         assert_eq!(m.alpha_mode, AlphaMode::Blend);
         let old = m.clone();
-        for bad in [json!({"roughness": 2.0}), json!({"ior": "x"}), json!({"baseColor": 5}), json!({"alphaMode": "none"}), json!({"projection": "x"})] {
+        for bad in [json!({"roughness": 2.0}), json!({"ior": "x"}), json!({"baseColor": 5}), json!({"alphaMode": "none"}), json!({"projection": "x"})]
+        {
             assert!(m.apply_json(&bad).is_err());
             assert_eq!(m, old);
         }
@@ -436,7 +437,13 @@ mod tests {
 
     #[test]
     fn values_from_a_file_are_moved_into_their_range() {
-        let mut m = Material { roughness: f32::NAN, ior: 900.0, base_color: vec3(f32::INFINITY, 0.0, 0.0), emissive: vec3(-1.0, 3.0, 0.0), ..Material::default() };
+        let mut m = Material {
+            roughness: f32::NAN,
+            ior: 900.0,
+            base_color: vec3(f32::INFINITY, 0.0, 0.0),
+            emissive: vec3(-1.0, 3.0, 0.0),
+            ..Material::default()
+        };
         m.maps.set(MapSlot::Bump, Some(MapRef { rotation: f32::NAN, ..MapRef::default() }));
         m.sanitize();
         assert_eq!((m.roughness, m.ior, m.base_color, m.emissive), (0.5, 3.0, Material::default().base_color, vec3(0.0, 3.0, 0.0)));

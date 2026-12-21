@@ -77,7 +77,8 @@ const FONT_STYLE: ParamSpec = ParamSpec::text("style", "Font style", "SemiBold")
 const SIZE: ParamSpec = ParamSpec::float("size", "Size", Unit::Pixels, 0.1, 5000.0, 42.0);
 const COLOR: ParamSpec = ParamSpec::color("color", "Color", [0, 0, 0]);
 
-static NEW: &[ParamSpec] = &[ParamSpec::text("text", "Text", "RattleCraft"), FONT_FAMILY, FONT_STYLE, SIZE, ParamSpec::bool("vertical", "Vertical text", false)];
+static NEW: &[ParamSpec] =
+    &[ParamSpec::text("text", "Text", "RattleCraft"), FONT_FAMILY, FONT_STYLE, SIZE, ParamSpec::bool("vertical", "Vertical text", false)];
 static EDIT: &[ParamSpec] = &[ParamSpec::text("text", "Text", "")];
 static SET_STYLE: &[ParamSpec] = &[
     FONT_FAMILY,
@@ -134,21 +135,50 @@ static LOAD: &[ParamSpec] = &[
     ParamSpec::file("path", "Font file", &["ttf", "otf", "ttc", "otc"], false),
     ParamSpec::bool("embed", "Save the font in the project file", true),
 ];
-static MATCH: &[ParamSpec] = &[
-    ParamSpec::text("text", "Letters in the selection", ""),
-    ParamSpec::int("count", "Number of results", Unit::None, 1, 100, 10),
-];
+static MATCH: &[ParamSpec] =
+    &[ParamSpec::text("text", "Letters in the selection", ""), ParamSpec::int("count", "Number of results", Unit::None, 1, 100, 10)];
 static LOREM: &[ParamSpec] = &[ParamSpec::int("paragraphs", "Paragraphs", Unit::None, 1, 20, 1)];
 static FONT_LIST: &[ParamSpec] = &[ParamSpec::bool("system", "System fonts", true)];
 static PRESET: &[ParamSpec] = &[ParamSpec::text("name", "Name", "Style 1")];
 
 /// Keys of the character and paragraph styles in the command parameters.
 const CHAR_KEYS: [&str; 21] = [
-    "upright", "tateChuYoko", "family", "style", "size", "leading", "tracking", "kerning", "manualKerning", "scaleX", "scaleY", "baselineShift", "fauxBold", "fauxItalic",
-    "caps", "position", "underline", "strikethrough", "language", "features", "axes",
+    "upright",
+    "tateChuYoko",
+    "family",
+    "style",
+    "size",
+    "leading",
+    "tracking",
+    "kerning",
+    "manualKerning",
+    "scaleX",
+    "scaleY",
+    "baselineShift",
+    "fauxBold",
+    "fauxItalic",
+    "caps",
+    "position",
+    "underline",
+    "strikethrough",
+    "language",
+    "features",
+    "axes",
 ];
 const PARAGRAPH_KEYS: [&str; 13] = [
-    "align", "hanging", "hyphenate", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "autoLeading", "direction", "composer", "kinsoku", "tabs",
+    "align",
+    "hanging",
+    "hyphenate",
+    "indentLeft",
+    "indentRight",
+    "indentFirst",
+    "spaceBefore",
+    "spaceAfter",
+    "autoLeading",
+    "direction",
+    "composer",
+    "kinsoku",
+    "tabs",
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -284,10 +314,7 @@ impl State {
     }
 
     fn uses_family(&self, family: &str) -> bool {
-        self.layers
-            .values()
-            .filter_map(|v| v.last())
-            .any(|v| v.model.base.family == family || v.model.spans.iter().any(|s| s.1.family == family))
+        self.layers.values().filter_map(|v| v.last()).any(|v| v.model.base.family == family || v.model.spans.iter().any(|s| s.1.family == family))
     }
 }
 
@@ -1133,7 +1160,11 @@ fn on_path(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let closed = path.closed;
     let mut m = new_model(session, p, "RATTLE CRAFT", 28.0)?;
     // A path has one line of text.
-    m = TextModel { transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], anti_alias: m.anti_alias, ..TextModel::new(&m.text.replace('\n', " "), m.base, m.paragraphs[0].clone()) };
+    m = TextModel {
+        transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        anti_alias: m.anti_alias,
+        ..TextModel::new(&m.text.replace('\n', " "), m.base, m.paragraphs[0].clone())
+    };
     m.path = Some(PathFrame { points, closed, start: p.f32("start", 0.0, 0.0..=100.0)?, flip: p.bool("flip", false)? });
     add_layer(session, m, "Type on Path")
 }
@@ -1174,10 +1205,17 @@ fn info(session: &StudioSession, p: &Params) -> Result<Value, String> {
     out["warp"] = json!(m.warp);
     out["vertical"] = json!(m.vertical);
     out["lineList"] = json!(
-        layout.lines.iter().map(|l| json!({"start": l.start, "end": l.end, "baseline": l.baseline, "left": l.left, "right": l.right, "rightToLeft": l.right_to_left})).collect::<Vec<_>>()
+        layout
+            .lines
+            .iter()
+            .map(
+                |l| json!({"start": l.start, "end": l.end, "baseline": l.baseline, "left": l.left, "right": l.right, "rightToLeft": l.right_to_left})
+            )
+            .collect::<Vec<_>>()
     );
     if let Some(i) = index(p, "index")? {
-        out["caret"] = json!(layout.caret_line(i.min(m.len())).map(|c| json!({"top": to_document(&m, c[0], c[1]), "bottom": to_document(&m, c[2], c[3])})));
+        out["caret"] =
+            json!(layout.caret_line(i.min(m.len())).map(|c| json!({"top": to_document(&m, c[0], c[1]), "bottom": to_document(&m, c[2], c[3])})));
     }
     if p.has("hitX") || p.has("hitY") {
         let point = to_text(&m, p.f32("hitX", 0.0, -1e6..=1e6)?, p.f32("hitY", 0.0, -1e6..=1e6)?);
@@ -1185,9 +1223,13 @@ fn info(session: &StudioSession, p: &Params) -> Result<Value, String> {
     }
     if p.has("start") || p.has("end") {
         let (a, b) = range(p, &m)?;
-        out["selection"] = json!(layout.selection(a, b).into_iter().map(|r| {
-            [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])].map(|(x, y)| to_document(&m, x, y))
-        }).collect::<Vec<_>>());
+        out["selection"] = json!(
+            layout
+                .selection(a, b)
+                .into_iter()
+                .map(|r| { [(r[0], r[1]), (r[2], r[1]), (r[2], r[3]), (r[0], r[3])].map(|(x, y)| to_document(&m, x, y)) })
+                .collect::<Vec<_>>()
+        );
     }
     Ok(out)
 }
@@ -1334,7 +1376,8 @@ fn lorem_ipsum(session: &mut StudioSession, p: &Params) -> Result<Value, String>
     let Ok(id) = target(session, p) else {
         // Without a type layer, make a text box in the middle of the document.
         let (w, h) = (session.doc.w as f32, session.doc.h as f32);
-        let v = json!({"text": text, "x": w * 0.1, "y": h * 0.1, "width": (w * 0.8).max(1.0), "size": (h / 30.0).clamp(8.0, 200.0), "style": "Regular"});
+        let v =
+            json!({"text": text, "x": w * 0.1, "y": h * 0.1, "width": (w * 0.8).max(1.0), "size": (h / 30.0).clamp(8.0, 200.0), "style": "Regular"});
         let m = new_model(session, &Params(&v), "", 16.0)?;
         return add_layer(session, m, "Paste Lorem Ipsum");
     };

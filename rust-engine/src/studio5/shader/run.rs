@@ -183,9 +183,7 @@ fn textures(session: &StudioSession, c: &Compiled, given: &Map<String, Value>, o
         .map(|t| {
             let missing = |what: String| format!("The texture `{}` has no image: {what}", t.name);
             let named = |n: &str| layer(&|_, name| name == n).ok_or_else(|| missing(format!("no layer with pixels has the name \"{n}\"")));
-            let numbered = |id: u64| {
-                layer(&|i, _| i as u64 == id).ok_or_else(|| missing(format!("no layer with pixels has the id {id}")))
-            };
+            let numbered = |id: u64| layer(&|i, _| i as u64 == id).ok_or_else(|| missing(format!("no layer with pixels has the id {id}")));
             match given.get(&t.name) {
                 None => layer(&|_, name| name == t.name || name == t.label).ok_or_else(|| {
                     missing(format!("give `textures: {{\"{}\": …}}` with a layer name, a layer id, \"composite\" or {{\"path\": …}}", t.name))
@@ -211,7 +209,14 @@ fn textures(session: &StudioSession, c: &Compiled, given: &Map<String, Value>, o
 
 /// Runs a shader on an image of the document. `offset` is the position of the image in the
 /// document, and `scale` is less than 1 for a preview.
-pub fn run_shader(session: &StudioSession, c: &Compiled, src: &FloatImage, offset: (i32, i32), scale: f32, r: &RunRequest) -> Result<FloatImage, String> {
+pub fn run_shader(
+    session: &StudioSession,
+    c: &Compiled,
+    src: &FloatImage,
+    offset: (i32, i32),
+    scale: f32,
+    r: &RunRequest,
+) -> Result<FloatImage, String> {
     let shader = c.ready()?;
     let mut inputs = Inputs::new(&shader);
     inputs.params = param_values(&c.params, &r.params)?;

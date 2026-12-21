@@ -325,14 +325,7 @@ impl Reader<'_> {
         o.filters = FilterStack { filters, enabled: v["filtersEnabled"].as_bool()?, mask };
         if let Some(r) = v["rendered"].as_array() {
             let [key, x, y, w, h, pixels] = r.as_slice() else { return None };
-            o.rendered = Some(Rendered {
-                key: key.as_u64()?,
-                x: signed(x)?,
-                y: signed(y)?,
-                w: small(w)?,
-                h: small(h)?,
-                pixels: pixels.as_u64()?,
-            });
+            o.rendered = Some(Rendered { key: key.as_u64()?, x: signed(x)?, y: signed(y)?, w: small(w)?, h: small(h)?, pixels: pixels.as_u64()? });
         }
         if !v["extra"].is_null() {
             o.extra = Some(Arc::new(self.blob(&v["extra"])?.to_vec()));

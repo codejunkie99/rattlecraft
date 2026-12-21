@@ -12,7 +12,8 @@ use crate::rt_core::raster::Surface;
 use crate::studio5::deep::DeepBuffer;
 
 /// The shapes of Shape Blur, in the order of `SHAPE_NAMES`.
-const SHAPE_NAMES: &[&str] = &["circle", "ring", "square", "diamond", "triangle", "pentagon", "hexagon", "octagon", "star", "heart", "cross", "arrow"];
+const SHAPE_NAMES: &[&str] =
+    &["circle", "ring", "square", "diamond", "triangle", "pentagon", "hexagon", "octagon", "star", "heart", "cross", "arrow"];
 
 pub const LIST: &[CoreFilter] = &[
     CoreFilter {
@@ -122,10 +123,7 @@ pub const LIST: &[CoreFilter] = &[
             label: "Shape Blur…",
             category: "Blur",
             description: "Blur with a shape as the kernel, for example a star or a heart",
-            params: &[
-                ParamSpec::float("radius", "Radius", Unit::Pixels, 5.0, 1000.0, 10.0),
-                ParamSpec::choice("shape", "Shape", SHAPE_NAMES, 0),
-            ],
+            params: &[ParamSpec::float("radius", "Radius", Unit::Pixels, 5.0, 1000.0, 10.0), ParamSpec::choice("shape", "Shape", SHAPE_NAMES, 0)],
             run: shape_blur,
         },
         traits: Traits {
@@ -183,10 +181,8 @@ fn soften(s: &Surface, ctx: &FilterContext, times: usize) -> Result<Surface, Str
             }
         }
     }
-    let list: Vec<Tap> = (0..size * size)
-        .filter(|&i| k[i] > 0.0)
-        .map(|i| Tap { dx: (i % size) as i32 - r, dy: (i / size) as i32 - r, w: k[i] })
-        .collect();
+    let list: Vec<Tap> =
+        (0..size * size).filter(|&i| k[i] > 0.0).map(|i| Tap { dx: (i % size) as i32 - r, dy: (i / size) as i32 - r, w: k[i] }).collect();
     Ok(taps(ctx, &Img::premul(s), &list)?.surface())
 }
 
@@ -226,11 +222,7 @@ pub fn motion(ctx: &FilterContext, img: &Img, angle: f32, distance: f32) -> Resu
     if distance <= DIRECT_MOTION {
         return taps(ctx, img, &line_taps(dx, dy, r));
     }
-    if dx.abs() >= dy.abs() {
-        long_motion(ctx, img, dy / dx, r)
-    } else {
-        Ok(transpose(&long_motion(ctx, &transpose(img), dx / dy, r)?))
-    }
+    if dx.abs() >= dy.abs() { long_motion(ctx, img, dy / dx, r) } else { Ok(transpose(&long_motion(ctx, &transpose(img), dx / dy, r)?)) }
 }
 
 /// The pixels of a line with their weights. The line goes `r` pixels to each side on its
@@ -285,11 +277,17 @@ fn long_motion(ctx: &FilterContext, img: &Img, slope: f32, r: f32) -> Result<Img
                     std::array::from_fn(|c| p[0][c] * k[0] + p[1][c] * k[1] + p[2][c] * k[2] + p[3][c] * k[3])
                 })
                 .collect();
-            box_line(points.len(), 4, r, |i| &points[i], |i, v| {
-                if let Some(o) = i.checked_sub(margin).and_then(|x| line.get_mut(x)) {
-                    o.copy_from_slice(v);
-                }
-            });
+            box_line(
+                points.len(),
+                4,
+                r,
+                |i| &points[i],
+                |i, v| {
+                    if let Some(o) = i.checked_sub(margin).and_then(|x| line.get_mut(x)) {
+                        o.copy_from_slice(v);
+                    }
+                },
+            );
         })?;
         each_row(ctx, &mut out.px, w, |y, row| {
             // The pixels of this row between line c0 and line c0 + BAND.
@@ -383,8 +381,8 @@ fn shape(name: &str, radius: f32) -> Kernel {
 
 #[cfg(test)]
 mod tests {
-    use super::super::conv::tests::{difference, noise};
     use super::super::super::find;
+    use super::super::conv::tests::{difference, noise};
     use super::*;
     use crate::rt_core::color::Rgba8;
     use serde_json::json;

@@ -31,7 +31,11 @@ fn looks_equal(a: &Surface, b: &Surface) -> bool {
 pub(super) fn flatten(session: &StudioSession) -> Result<Version, String> {
     let image = session.composite_output();
     let doc = &session.doc;
-    let full = doc.layers.iter().rev().filter(|l| l.flags.visible && l.has_pixels && (l.offset_x, l.offset_y) == (0, 0) && (l.pixels.w, l.pixels.h) == (doc.w, doc.h));
+    let full = doc
+        .layers
+        .iter()
+        .rev()
+        .filter(|l| l.flags.visible && l.has_pixels && (l.offset_x, l.offset_y) == (0, 0) && (l.pixels.w, l.pixels.h) == (doc.w, doc.h));
     for layer in full.take(4) {
         if looks_equal(&image, &layer.pixels)
             && let Some(v) = current(session, layer.id)?

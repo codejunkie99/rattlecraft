@@ -4,6 +4,10 @@ pub mod adjust;
 pub mod bytes;
 pub mod codec;
 pub mod color;
+#[cfg(test)]
+mod corpus;
+#[cfg(test)]
+mod document_tests;
 pub mod effects;
 pub mod export;
 pub mod gradient;
@@ -14,13 +18,9 @@ pub mod path;
 pub mod pattern;
 pub mod placed;
 pub mod shape;
-pub mod type_layer;
-#[cfg(test)]
-mod corpus;
-#[cfg(test)]
-mod document_tests;
 #[cfg(test)]
 mod tests;
+pub mod type_layer;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -117,10 +117,7 @@ impl AreaState for State {
         let Some(s) = &self.source else { return Vec::new() };
         let mut out = vec![Chunk::new("source.psd", s.bytes.to_vec())];
         // The lists are JSON objects with the layer ids as keys.
-        for (name, data) in [
-            ("adjustments.json", serde_json::to_vec(&*self.adjustments)),
-            ("text.json", serde_json::to_vec(&*self.text)),
-        ] {
+        for (name, data) in [("adjustments.json", serde_json::to_vec(&*self.adjustments)), ("text.json", serde_json::to_vec(&*self.text))] {
             out.extend(data.ok().map(|d| Chunk::new(name, d)));
         }
         out

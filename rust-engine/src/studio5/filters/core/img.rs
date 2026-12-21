@@ -362,9 +362,7 @@ pub fn warp_with(
         }
         // Source positions for the rows of this chunk and one more row on each side.
         let cols = win.x1 - win.x0 + 2;
-        let pos_row = |y: isize| -> Vec<(f32, f32)> {
-            (0..cols).map(|i| map(win.x0 as f32 + i as f32 - 0.5, y as f32 + 0.5)).collect()
-        };
+        let pos_row = |y: isize| -> Vec<(f32, f32)> { (0..cols).map(|i| map(win.x0 as f32 + i as f32 - 0.5, y as f32 + 0.5)).collect() };
         let mut above = pos_row(y0 as isize - 1);
         let mut here = pos_row(y0 as isize);
         for (j, row) in out.chunks_exact_mut(w * 4).enumerate() {

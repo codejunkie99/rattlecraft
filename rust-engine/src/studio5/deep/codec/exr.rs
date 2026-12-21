@@ -341,11 +341,15 @@ fn block_pixels(h: &Header, b: &Block, origin: (i64, i64), wanted: &[Option<usiz
             1 => join_halves(run_lengths(b.data, need)?),
             2 | 3 => {
                 let mut v = Vec::with_capacity(need);
-                flate2::read::ZlibDecoder::new(b.data).take(need as u64 + 1).read_to_end(&mut v).map_err(|e| format!("The ZIP data of the EXR file is damaged: {e}"))?;
+                flate2::read::ZlibDecoder::new(b.data)
+                    .take(need as u64 + 1)
+                    .read_to_end(&mut v)
+                    .map_err(|e| format!("The ZIP data of the EXR file is damaged: {e}"))?;
                 join_halves(v)
             }
             _ => {
-                let shapes: Vec<piz::Shape> = h.channels.iter().zip(&sizes).map(|(c, s)| piz::Shape { w: s.0, h: s.1, words: c.bytes() / 2, step: c.step.1 }).collect();
+                let shapes: Vec<piz::Shape> =
+                    h.channels.iter().zip(&sizes).map(|(c, s)| piz::Shape { w: s.0, h: s.1, words: c.bytes() / 2, step: c.step.1 }).collect();
                 piz::decode(b.data, &shapes, top, b.h)?
             }
         }
@@ -398,7 +402,8 @@ fn finish(h: &Header, mut data: Vec<f32>, w: usize, ht: usize, wanted: &[Option<
     let luma = color && name(0) == "RY";
     // The luminance of the primaries of the file.
     let p = h.chromaticities.filter(|p| p.iter().all(|v| v.is_finite()) && p[1] * p[3] * p[5] * p[7] != 0.0);
-    let to_xyz = p.map(|p| rgb_to_xyz([[p[0] as f64, p[1] as f64], [p[2] as f64, p[3] as f64], [p[4] as f64, p[5] as f64]], [p[6] as f64, p[7] as f64]));
+    let to_xyz =
+        p.map(|p| rgb_to_xyz([[p[0] as f64, p[1] as f64], [p[2] as f64, p[3] as f64], [p[4] as f64, p[5] as f64]], [p[6] as f64, p[7] as f64]));
     let yw = to_xyz.map_or([0.2126, 0.7152, 0.0722], |m| m[1].map(|v| v as f32));
     let same = p.is_none_or(|p| p.iter().zip([0.64, 0.33, 0.30, 0.60, 0.15, 0.06, 0.3127, 0.3290]).all(|(a, b)| (a - b).abs() < 1e-4));
     let matrix = to_xyz.zip(p).filter(|_| !same && color).map(|(m, p)| {

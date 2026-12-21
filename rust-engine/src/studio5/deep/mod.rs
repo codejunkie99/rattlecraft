@@ -38,8 +38,8 @@ pub mod tone;
 pub use edits::{adjust_active, edit_active};
 pub use flat::{conform, flat_native, flat_pixels};
 pub use mode::{badge, channel_names};
-pub use pixels::is_linear;
 pub use native::{Ink, NativeBuffer, Samples, Space};
+pub use pixels::is_linear;
 pub use sync::{resolve, resolve_native, store, store_native, sync};
 
 const PARTS: [&[CommandSpec]; 3] = [mode::COMMANDS, edits::COMMANDS, info::COMMANDS];
@@ -287,7 +287,9 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
-        if id.starts_with("filter.deep.") && let Some(result) = super::smart::apply_as_smart_filter(session, id, params) {
+        if id.starts_with("filter.deep.")
+            && let Some(result) = super::smart::apply_as_smart_filter(session, id, params)
+        {
             return result;
         }
         let p = Params(params);

@@ -167,7 +167,11 @@ pub fn view(
             let on = selected == Some(i);
             let side = if on { 9.0 } else { 7.0 };
             graph = graph.child(
-                el().absolute((x - side * 0.5).round(), (y - side * 0.5).round()).size(side, side).radius(side * 0.5).fill(if on { t.accent } else { t.knob }).border(1.0, t.panel),
+                el().absolute((x - side * 0.5).round(), (y - side * 0.5).round())
+                    .size(side, side)
+                    .radius(side * 0.5)
+                    .fill(if on { t.accent } else { t.knob })
+                    .border(1.0, t.panel),
             );
         }
     }
@@ -191,15 +195,17 @@ pub fn view(
                     set_y(st, c, e);
                 }))
                 .child(ui.spacer())
-                .child(ui.icon_btn_sm(format!("{key}-delete"), &icons::TRASH, "Delete the point", Look::enabled(curve.points.len() > 2)).on_press(move |st: &mut AppState| {
-                    let mut next = c.clone();
-                    if next.remove_point(i) {
-                        st.panels.properties.point = None;
-                        for e in [Edit::Begin, Edit::Change, Edit::End] {
-                            set_delete(st, next.clone(), e);
+                .child(ui.icon_btn_sm(format!("{key}-delete"), &icons::TRASH, "Delete the point", Look::enabled(curve.points.len() > 2)).on_press(
+                    move |st: &mut AppState| {
+                        let mut next = c.clone();
+                        if next.remove_point(i) {
+                            st.panels.properties.point = None;
+                            for e in [Edit::Begin, Edit::Change, Edit::End] {
+                                set_delete(st, next.clone(), e);
+                            }
                         }
-                    }
-                }));
+                    },
+                ));
         }
         None => numbers = numbers.child(ui.hint("Press the line to add a point. Drag a point out to delete it.")),
     }

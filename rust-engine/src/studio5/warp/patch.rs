@@ -239,8 +239,7 @@ pub fn content_box(session: &StudioSession, t: &Target) -> Result<IRect, String>
         let dy = t.rect.y0 + y as i32;
         let seen = |x: &usize| {
             let dx = t.rect.x0 + *x as i32;
-            row[*x * 4 + 3] > 0
-                && sel.is_none_or(|m| dx >= 0 && dy >= 0 && (dx as u32) < m.w && (dy as u32) < m.h && m.get(dx as u32, dy as u32) > 0)
+            row[*x * 4 + 3] > 0 && sel.is_none_or(|m| dx >= 0 && dy >= 0 && (dx as u32) < m.w && (dy as u32) < m.h && m.get(dx as u32, dy as u32) > 0)
         };
         if let (Some(a), Some(z)) = ((0..w).find(seen), (0..w).rev().find(seen)) {
             b = b.union(&IRect::new(t.rect.x0 + a as i32, dy, t.rect.x0 + z as i32 + 1, dy + 1));
@@ -251,8 +250,22 @@ pub fn content_box(session: &StudioSession, t: &Target) -> Result<IRect, String>
 
 /// The names of the choice `style` of `edit.warpCage`.
 pub const STYLE_CHOICES: &[&str] = &[
-    "arc", "arcLower", "arcUpper", "arch", "bulge", "shellLower", "shellUpper", "flag", "wave", "fish", "rise", "fisheye",
-    "inflate", "squeeze", "twist", "custom",
+    "arc",
+    "arcLower",
+    "arcUpper",
+    "arch",
+    "bulge",
+    "shellLower",
+    "shellUpper",
+    "flag",
+    "wave",
+    "fish",
+    "rise",
+    "fisheye",
+    "inflate",
+    "squeeze",
+    "twist",
+    "custom",
 ];
 
 /// Reads the style settings from JSON.

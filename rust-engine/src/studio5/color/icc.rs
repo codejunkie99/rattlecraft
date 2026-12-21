@@ -313,9 +313,8 @@ impl Profile {
         let tag = |sig: &Sig| table.iter().find(|t| t.0 == *sig).map(|t| t.1);
         let damaged = |sig: &Sig| bad(&format!("the tag {} is damaged", text_of(sig)));
 
-        let curve = |sig: &Sig| -> Result<Option<Curve>, String> {
-            tag(sig).map(|t| parse_curve(t).map(|c| c.0).ok_or_else(|| damaged(sig))).transpose()
-        };
+        let curve =
+            |sig: &Sig| -> Result<Option<Curve>, String> { tag(sig).map(|t| parse_curve(t).map(|c| c.0).ok_or_else(|| damaged(sig))).transpose() };
         let xyz = |sig: &Sig| -> Option<Vec3> {
             let t = tag(sig)?;
             if t.sig(0)? != *b"XYZ " { None } else { t.fixed3(8) }
@@ -352,28 +351,19 @@ impl Profile {
             Ok(Some(lut))
         };
         let to_pcs = [lut(b"A2B0", space, pcs)?, lut(b"A2B1", space, pcs)?, lut(b"A2B2", space, pcs)?];
-        let from_pcs = if class == Class::Link {
-            [None, None, None]
-        } else {
-            [lut(b"B2A0", pcs, space)?, lut(b"B2A1", pcs, space)?, lut(b"B2A2", pcs, space)?]
-        };
+        let from_pcs =
+            if class == Class::Link { [None, None, None] } else { [lut(b"B2A0", pcs, space)?, lut(b"B2A1", pcs, space)?, lut(b"B2A2", pcs, space)?] };
 
         let has_color = matrix.is_some() || gray.is_some() || to_pcs.iter().chain(&from_pcs).any(Option::is_some);
         if !has_color {
-            return Err(bad(if class == Class::NamedColor {
-                "it contains only named colors"
-            } else {
-                "it has no color data"
-            }));
+            return Err(bad(if class == Class::NamedColor { "it contains only named colors" } else { "it has no color data" }));
         }
         let description = [b"desc", b"dscm"]
             .into_iter()
             .filter_map(|s| tag(s).and_then(parse_text))
             .find(|s| !s.is_empty())
             .unwrap_or_else(|| "Profile without a name".into());
-        let adaptation = tag(b"chad").filter(|t| t.sig(0) == Some(*b"sf32")).and_then(|t| {
-            Some([t.fixed3(8)?, t.fixed3(20)?, t.fixed3(32)?])
-        });
+        let adaptation = tag(b"chad").filter(|t| t.sig(0) == Some(*b"sf32")).and_then(|t| Some([t.fixed3(8)?, t.fixed3(20)?, t.fixed3(32)?]));
         Ok(Profile {
             version,
             class,
@@ -602,9 +592,7 @@ fn parse_chromaticities(t: Bytes) -> Option<Vec<[f64; 2]>> {
         return None;
     }
     let n = (t.u16(8)? as usize).min(MAX_CHANNELS);
-    (0..n)
-        .map(|i| Some([t.u32(12 + 8 * i)? as f64 / 65536.0, t.u32(16 + 8 * i)? as f64 / 65536.0]))
-        .collect()
+    (0..n).map(|i| Some([t.u32(12 + 8 * i)? as f64 / 65536.0, t.u32(16 + 8 * i)? as f64 / 65536.0])).collect()
 }
 
 /// Reads `text`, `desc` or `mluc`. A text with several languages gives English when it exists.

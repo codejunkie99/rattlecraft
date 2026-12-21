@@ -35,10 +35,20 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec("edit.listProfiles", "List Color Profiles", "Edit", "List the built-in profiles and the profiles in use"),
     spec("view.proofSetup", "Proof Setup…", "View", "Select the device and the options of the soft proof, and set the soft proof on"),
     spec("view.proofColors", "Proof Colors", "View", "Set the soft proof on or off. The optional parameter `enabled` gives the state"),
-    spec("view.gamutWarning", "Gamut Warning", "View", "Mark colors that the proof device cannot make. Optional parameters: `enabled`, `color`, `opacity`, `threshold`"),
+    spec(
+        "view.gamutWarning",
+        "Gamut Warning",
+        "View",
+        "Mark colors that the proof device cannot make. Optional parameters: `enabled`, `color`, `opacity`, `threshold`",
+    ),
     spec("view.gamutData", "Gamut Boundary Data…", "View", "Calculate the gamut surface of a profile in Lab for a 3D view"),
     spec("image.colorValues", "Color Values…", "Image", "Show a color in all color spaces, with the ink amounts and the nearest named color"),
-    spec("image.convertColors", "Convert Color Values…", "Image", "Convert color numbers from one profile to another profile, without a change of the document"),
+    spec(
+        "image.convertColors",
+        "Convert Color Values…",
+        "Image",
+        "Convert color numbers from one profile to another profile, without a change of the document",
+    ),
     spec("image.colorHarmony", "Color Harmony…", "Image", "Calculate colors that fit a base color"),
     spec("image.contrastCheck", "Contrast Check…", "Image", "Calculate the WCAG 2 contrast ratio of two colors and the nearest color that passes"),
     spec("image.colorDifference", "Color Difference…", "Image", "Calculate the CIE color differences of two colors: 1976, 1994 and 2000"),
@@ -47,26 +57,71 @@ pub const COMMANDS: &[CommandSpec] = &[
 
 const ICC: &[&str] = &["icc", "icm"];
 const ANY_PROFILE: &[&str] = &[
-    "sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020", "Linear sRGB", "Gray Gamma 2.2",
-    "Gray Dot Gain 20%", "Lab D50", "RattleCraft Coated 300%", "Document", "Press", "Working RGB", "Working Gray", "File",
+    "sRGB",
+    "Display P3",
+    "Adobe RGB compatible",
+    "ProPhoto compatible",
+    "Rec. 709",
+    "Rec. 2020",
+    "Linear sRGB",
+    "Gray Gamma 2.2",
+    "Gray Dot Gain 20%",
+    "Lab D50",
+    "RattleCraft Coated 300%",
+    "Document",
+    "Press",
+    "Working RGB",
+    "Working Gray",
+    "File",
 ];
 const DOCUMENT: usize = 11;
 const PRESS: usize = 12;
 const ASSIGN: &[&str] = &[
-    "sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020", "Linear sRGB", "Gray Gamma 2.2",
-    "Gray Dot Gain 20%", "Working RGB", "Working Gray", "None", "File",
+    "sRGB",
+    "Display P3",
+    "Adobe RGB compatible",
+    "ProPhoto compatible",
+    "Rec. 709",
+    "Rec. 2020",
+    "Linear sRGB",
+    "Gray Gamma 2.2",
+    "Gray Dot Gain 20%",
+    "Working RGB",
+    "Working Gray",
+    "None",
+    "File",
 ];
 const DESTINATIONS: &[&str] = &[
-    "sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020", "Linear sRGB", "Gray Gamma 2.2",
-    "Gray Dot Gain 20%", "RattleCraft Coated 300%", "Press", "Working RGB", "Working Gray", "File",
+    "sRGB",
+    "Display P3",
+    "Adobe RGB compatible",
+    "ProPhoto compatible",
+    "Rec. 709",
+    "Rec. 2020",
+    "Linear sRGB",
+    "Gray Gamma 2.2",
+    "Gray Dot Gain 20%",
+    "RattleCraft Coated 300%",
+    "Press",
+    "Working RGB",
+    "Working Gray",
+    "File",
 ];
-const WORKING_RGB: &[&str] =
-    &["sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020", "Linear sRGB", "File"];
+const WORKING_RGB: &[&str] = &["sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020", "Linear sRGB", "File"];
 const WORKING_GRAY: &[&str] = &["Gray Gamma 2.2", "Gray Dot Gain 20%", "File"];
 const WORKING_CMYK: &[&str] = &["RattleCraft Coated 300%", "File"];
 const PROOF_DEVICES: &[&str] = &[
-    "Press", "RattleCraft Coated 300%", "sRGB", "Display P3", "Adobe RGB compatible", "ProPhoto compatible", "Rec. 709", "Rec. 2020",
-    "Gray Gamma 2.2", "Gray Dot Gain 20%", "File",
+    "Press",
+    "RattleCraft Coated 300%",
+    "sRGB",
+    "Display P3",
+    "Adobe RGB compatible",
+    "ProPhoto compatible",
+    "Rec. 709",
+    "Rec. 2020",
+    "Gray Gamma 2.2",
+    "Gray Dot Gain 20%",
+    "File",
 ];
 const LOAD_USES: &[&str] = &["auto", "document", "press", "proof", "workingRgb", "workingGray", "workingCmyk"];
 const CMYK_USES: &[&str] = &["document", "working", "none"];
@@ -86,9 +141,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "edit.assignProfile" => const { &[profile_param(ASSIGN, 0), PATH] },
         "edit.convertToProfile" => {
-            const {
-                &[profile_param(DESTINATIONS, 0), PATH, INTENT, BPC, DITHER, ParamSpec::bool("flatten", "Flatten image", false)]
-            }
+            const { &[profile_param(DESTINATIONS, 0), PATH, INTENT, BPC, DITHER, ParamSpec::bool("flatten", "Flatten image", false)] }
         }
         "edit.colorSettings" => {
             const {
@@ -184,9 +237,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         "image.colorDifference" => {
             const { &[ParamSpec::color("color", "Color", [255, 0, 0]), ParamSpec::color("reference", "Reference", [250, 0, 0])] }
         }
-        "image.colorTemperature" => {
-            const { &[ParamSpec::float("kelvin", "Temperature in kelvin", Unit::None, 1000.0, 25000.0, 6500.0)] }
-        }
+        "image.colorTemperature" => const { &[ParamSpec::float("kelvin", "Temperature in kelvin", Unit::None, 1000.0, 25000.0, 6500.0)] },
         _ => &[],
     }
 }

@@ -126,7 +126,16 @@ fn dry_brush(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let rough = v.float("texture");
     let flow = flow_of(s, 1.5 + width * 0.35, RISING);
     let mut c = Canvas::new(blur(s, width * 0.4));
-    let base = Layer { tip: Tip::Bristle, length: width * 4.5, width: width * 1.6, spacing: 0.55, turn: 0.22, vary: 0.018 * rough, threshold: 0.0, opacity: 0.95 };
+    let base = Layer {
+        tip: Tip::Bristle,
+        length: width * 4.5,
+        width: width * 1.6,
+        spacing: 0.55,
+        turn: 0.22,
+        vary: 0.018 * rough,
+        threshold: 0.0,
+        opacity: 0.95,
+    };
     c.paint(s, &flow, &base, cx.seed);
     c.paint(s, &flow, &Layer { length: width * 2.8, width: width * 0.9, threshold: 0.16 - 0.10 * detail, ..base }, cx.seed ^ 1);
     if detail > 0.25 {
@@ -164,7 +173,16 @@ fn fresco(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let rough = v.float("texture");
     let flow = flow_of(s, 1.5 + size * 0.3, RISING);
     let mut c = Canvas::new(blur(s, size * 0.5));
-    let base = Layer { tip: Tip::Round, length: size * 2.0, width: size * 1.7, spacing: 0.5, turn: 0.5, vary: 0.03 + 0.012 * rough, threshold: 0.0, opacity: 0.92 };
+    let base = Layer {
+        tip: Tip::Round,
+        length: size * 2.0,
+        width: size * 1.7,
+        spacing: 0.5,
+        turn: 0.5,
+        vary: 0.03 + 0.012 * rough,
+        threshold: 0.0,
+        opacity: 0.92,
+    };
     c.paint(s, &flow, &base, cx.seed);
     let fine = Layer { length: size * 0.95, width: size * 0.8, threshold: 0.22 - 0.14 * detail, vary: 0.02, ..base };
     c.paint(s, &flow, &fine, cx.seed ^ 1);
@@ -234,7 +252,16 @@ fn paint_daubs(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let flow = flow_of(s, 1.2 + r * 0.3, RISING);
     let mut c = Canvas::new(kuwahara(s, &flow, r * 0.8, if wide { 1.0 } else { 0.5 }, 4));
     let size = 2.5 + r * if wide { 2.6 } else { 2.0 };
-    let dab = Layer { tip: Tip::Round, length: size * if wide { 1.9 } else { 1.35 }, width: size, spacing: 0.62, turn: 0.35, vary: 0.022, threshold: 0.0, opacity: 0.88 };
+    let dab = Layer {
+        tip: Tip::Round,
+        length: size * if wide { 1.9 } else { 1.35 },
+        width: size,
+        spacing: 0.62,
+        turn: 0.35,
+        vary: 0.022,
+        threshold: 0.0,
+        opacity: 0.88,
+    };
     c.paint(s, &flow, &dab, cx.seed);
     // Small dabs bring the details back.
     c.paint(s, &flow, &Layer { length: size * 0.65, width: size * 0.45, threshold: 0.12, vary: 0.012, ..dab }, cx.seed ^ 1);
@@ -316,7 +343,10 @@ fn plastic_wrap(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         let shine = (shine * power * 1.45).min(0.96);
         // A steep film sends less light through.
         let dim = 1.0 - 0.38 * power * (1.0 - nz);
-        rgb(p, |c| { let c = c * dim; c + (1.0 - c) * shine })
+        rgb(p, |c| {
+            let c = c * dim;
+            c + (1.0 - c) * shine
+        })
     }))
 }
 
@@ -375,7 +405,10 @@ fn smudge_stick(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         // The light areas get brighter and lose detail.
         let soft = mix3(q, s.get(x, y), 0.25 * high);
         let streak = (marks.get(x, y) - 0.5) * 0.10 * (1.0 - high);
-        rgb(soft, |c| { let c = c * (1.0 + streak); c + (1.0 - c) * high * 0.48 })
+        rgb(soft, |c| {
+            let c = c * (1.0 + streak);
+            c + (1.0 - c) * high * 0.48
+        })
     }))
 }
 
@@ -418,7 +451,8 @@ fn underpainting(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let flow = flow_of(s, 2.0 + width * 0.3, RISING);
     // The first painting: large soft strokes.
     let mut c = Canvas::new(blur(s, width * 0.8));
-    let base = Layer { tip: Tip::Bristle, length: width * 3.6, width: width * 1.8, spacing: 0.6, turn: 0.3, vary: 0.02, threshold: 0.0, opacity: 0.8 };
+    let base =
+        Layer { tip: Tip::Bristle, length: width * 3.6, width: width * 1.8, spacing: 0.6, turn: 0.3, vary: 0.02, threshold: 0.0, opacity: 0.8 };
     c.paint(s, &flow, &base, cx.seed);
     let shine = shade(&c.height, 0.9, light(3));
     let under = blur(&c.img, width * 0.10).zip(&shine, |p, l| rgb(p, |c| c + l * 0.22));
@@ -460,6 +494,9 @@ fn watercolor(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         let p = saturate(p, 1.18 + 0.5 * border.min(1.0));
         // Thin washes let the paper shine through. The shadows get more layers of paint.
         let deep = 1.0 - (0.10 + 0.62 * shadow) * (1.0 - smoothstep(0.05, 0.55, l));
-        rgb(p, |c| { let c = c * deep; c + (1.0 - c) * 0.16 * smoothstep(0.35, 0.95, l) })
+        rgb(p, |c| {
+            let c = c * deep;
+            c + (1.0 - c) * 0.16 * smoothstep(0.35, 0.95, l)
+        })
     }))
 }

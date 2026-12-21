@@ -48,14 +48,7 @@ pub struct Graph {
 impl Graph {
     pub fn new(nodes: usize, edges: usize) -> Self {
         let node = Node { first: NONE, parent: NONE, dist: 0, time: 0, excess: 0, sink: false, active: false };
-        Self {
-            nodes: vec![node; nodes],
-            arcs: Vec::with_capacity(edges * 2),
-            flow: 0,
-            active: VecDeque::new(),
-            orphans: VecDeque::new(),
-            time: 0,
-        }
+        Self { nodes: vec![node; nodes], arcs: Vec::with_capacity(edges * 2), flow: 0, active: VecDeque::new(), orphans: VecDeque::new(), time: 0 }
     }
 
     /// Adds an edge with the capacity `there` from `a` to `b` and `back` from `b` to `a`.

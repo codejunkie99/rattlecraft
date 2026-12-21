@@ -15,16 +15,11 @@ const HEAD: f32 = 44.0;
 const FOOT: f32 = 52.0;
 
 fn head(ui: &Ui, d: &dyn Dialog, w: f32) -> El {
-    row()
-        .w(w)
-        .h(HEAD)
-        .px(PAD)
-        .items_center()
-        .justify_between()
-        .child(text(d.title(ui.s)).font(TY_TITLE).color(ui.t.text))
-        .child(ui.icon_btn_sm("dialog-close", &icons::CLOSE, "Close (Esc)", Look::Idle).on_press(|st: &mut AppState| {
+    row().w(w).h(HEAD).px(PAD).items_center().justify_between().child(text(d.title(ui.s)).font(TY_TITLE).color(ui.t.text)).child(
+        ui.icon_btn_sm("dialog-close", &icons::CLOSE, "Close (Esc)", Look::Idle).on_press(|st: &mut AppState| {
             st.cancel_dialog();
-        }))
+        }),
+    )
 }
 
 fn buttons(ui: &Ui, d: &dyn Dialog) -> El {
@@ -86,14 +81,7 @@ pub fn view(ui: &Ui, a: &Areas) -> Option<El> {
     let outer = |w: f32, h: f32| (w + 2.0 * PAD, h + HEAD + 12.0 + FOOT);
     // A dialog that is higher than the window gets a scroll area.
     let fit = |h: f32, room: f32| h.min(room - HEAD - 12.0 - FOOT).max(80.0);
-    let scrim = || {
-        el().key("dialog-scrim")
-            .absolute(0.0, 0.0)
-            .size(win_w, win_h)
-            .fill(ui.t.scrim)
-            .cursor(Cursor::Default)
-            .hit()
-    };
+    let scrim = || el().key("dialog-scrim").absolute(0.0, 0.0).size(win_w, win_h).fill(ui.t.scrim).cursor(Cursor::Default).hit();
     match d.place(ui.s) {
         Place::Modal { w, h } => {
             let h = fit(h, win_h - 32.0);
@@ -144,11 +132,9 @@ pub fn bar(ui: &Ui, r: Rect, d: &dyn Dialog) -> El {
     let used = 76.0;
     let bar = Bar::new(ui, [r.x + 12.0, r.y], [r.w - 24.0 - used, r.h - 1.0]);
     let icon = ui.s.tools.tool.icon();
-    let ok = ui
-        .icon_btn("dialog-ok", &icons::CHECK, "Apply (Enter)", Look::enabled(d.can_confirm(ui.s)))
-        .on_press(|st: &mut AppState| {
-            st.confirm_dialog();
-        });
+    let ok = ui.icon_btn("dialog-ok", &icons::CHECK, "Apply (Enter)", Look::enabled(d.can_confirm(ui.s))).on_press(|st: &mut AppState| {
+        st.confirm_dialog();
+    });
     row()
         .w(r.w - 24.0)
         .items_center()

@@ -9,8 +9,21 @@ use crate::rt_core::raster::Surface;
 use crate::studio5::outline::{FillRule, Outline, Seg};
 
 pub const WARP_STYLES: [&str; 15] = [
-    "arc", "arcLower", "arcUpper", "arch", "bulge", "shellLower", "shellUpper", "flag", "wave", "fish", "rise", "fisheye", "inflate",
-    "squeeze", "twist",
+    "arc",
+    "arcLower",
+    "arcUpper",
+    "arch",
+    "bulge",
+    "shellLower",
+    "shellUpper",
+    "flag",
+    "wave",
+    "fish",
+    "rise",
+    "fisheye",
+    "inflate",
+    "squeeze",
+    "twist",
 ];
 
 /// Outlines of one color, in document pixels.
@@ -154,7 +167,9 @@ struct Track {
 impl Track {
     fn new(p: &PathFrame) -> Option<Self> {
         let mut points = p.points.clone();
-        if p.closed && let Some(&first) = points.first() {
+        if p.closed
+            && let Some(&first) = points.first()
+        {
             points.push(first);
         }
         if p.flip {
@@ -264,7 +279,14 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
             for (k, (on, position, thickness)) in lines_of(g, style.underline, style.strikethrough).into_iter().enumerate() {
                 if on {
                     // In a column, the underline is on the left side and the other line in the middle.
-                    let y = line.baseline - if !layout.vertical { position } else if k == 0 { -style.size * 0.55 } else { 0.0 };
+                    let y = line.baseline
+                        - if !layout.vertical {
+                            position
+                        } else if k == 0 {
+                            -style.size * 0.55
+                        } else {
+                            0.0
+                        };
                     let mut r = Outline::new();
                     r.move_to(g.left, y - thickness / 2.0);
                     r.line_to(g.left + g.advance, y - thickness / 2.0);

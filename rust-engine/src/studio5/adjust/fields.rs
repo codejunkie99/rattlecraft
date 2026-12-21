@@ -117,7 +117,9 @@ fn build(kind: &str) -> Vec<Field> {
         }
         "colorBalance" => {
             for (p, _) in REGIONS {
-                for (i, (k, l)) in [("cyanRed", "Cyan to red"), ("magentaGreen", "Magenta to green"), ("yellowBlue", "Yellow to blue")].iter().enumerate() {
+                for (i, (k, l)) in
+                    [("cyanRed", "Cyan to red"), ("magentaGreen", "Magenta to green"), ("yellowBlue", "Yellow to blue")].iter().enumerate()
+                {
                     f.push(int(key(p, k), label(p, l), Plain, (-100, 100, 0), format!("/{p}/{i}")));
                 }
             }
@@ -635,7 +637,10 @@ mod tests {
 
     #[test]
     fn old_parameter_names_keep_their_meaning() {
-        let Adjustment::Levels(l) = made("levels", json!({"in_black": 12, "in_white": 240, "gamma_x100": 125, "out_black": 5, "out_white": 250})) else { panic!() };
+        let Adjustment::Levels(l) = made("levels", json!({"in_black": 12, "in_white": 240, "gamma_x100": 125, "out_black": 5, "out_white": 250}))
+        else {
+            panic!()
+        };
         assert_eq!(l.channels[0], LevelsChannel { input_black: 12, gamma: 1.25, input_white: 240, output_black: 5, output_white: 250 });
         // The old dialog could send crossed values.
         let Adjustment::Levels(l) = made("levels", json!({"in_black": 250, "in_white": 5, "direct": true})) else { panic!() };
@@ -661,7 +666,9 @@ mod tests {
         use crate::rt_core::color::Rgba8;
         use crate::rt_core::doc::AdjustmentParams;
         let old = AdjustmentParams::Curves { shadows: -20, midtones: 30, highlights: 10, black_pt: 15, white_pt: 240 };
-        let Adjustment::Curves(c) = made("curves", json!({"shadows": -20, "midtones": 30, "highlights": 10, "black_pt": 15, "white_pt": 240})) else { panic!() };
+        let Adjustment::Curves(c) = made("curves", json!({"shadows": -20, "midtones": 30, "highlights": 10, "black_pt": 15, "white_pt": 240})) else {
+            panic!()
+        };
         for (i, v) in c.channels[0].sample(c.interpolation).iter().enumerate() {
             let want = eval_adjustment_pixel(Rgba8::new(i as u8, 0, 0, 255), old).r as f32;
             assert!((v - want).abs() <= 3.0, "{i}: {v} and {want}");
@@ -671,13 +678,18 @@ mod tests {
 
     #[test]
     fn lists_and_nested_values_work() {
-        let Adjustment::Curves(c) = made("curves", json!({"points": [[0, 10], [128, 140.5], [255, 250]], "bluePencil": vec![7; 256]})) else { panic!() };
+        let Adjustment::Curves(c) = made("curves", json!({"points": [[0, 10], [128, 140.5], [255, 250]], "bluePencil": vec![7; 256]})) else {
+            panic!()
+        };
         assert_eq!(c.channels[0].points[1], [128.0, 140.5]);
         assert_eq!(c.channels[3].pencil.as_ref().unwrap()[9], 7.0);
         let mut a = Adjustment::Curves(c);
         apply(&mut a, &json!({"bluePoints": [[0, 0], [255, 200]]}), &io(), Options::default()).unwrap();
         assert!(matches!(&a, Adjustment::Curves(c) if c.channels[3].pencil.is_none()), "points replace the pencil values");
-        let g = made("gradientMap", json!({"stops": [{"pos": 1, "color": "#ff0000"}, {"pos": 0, "color": [0, 0, 9]}], "opacityStops": [{"pos": 0, "opacity": 0.5}]}));
+        let g = made(
+            "gradientMap",
+            json!({"stops": [{"pos": 1, "color": "#ff0000"}, {"pos": 0, "color": [0, 0, 9]}], "opacityStops": [{"pos": 0, "opacity": 0.5}]}),
+        );
         let Adjustment::GradientMap(g) = g else { panic!() };
         assert_eq!((g.gradient.colors[0].color, g.gradient.colors[1].color), ([0, 0, 9], [255, 0, 0]));
         assert_eq!(g.gradient.opacities[0].opacity, 0.5);

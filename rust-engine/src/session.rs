@@ -9,27 +9,25 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::io_policy::IoPolicy;
-use crate::studio5::Studio5State;
-use crate::studio5::project::clipboard::Clipboard;
-use crate::studio5::project::history::{History, HistoryEntry};
-use crate::rt_core::algo::{
-    Histogram, add_noise, compute_histogram, emboss_filter, find_edges_filter, gaussian_blur,
-    high_pass, pixelate_mosaic, render_clouds, select_ellipse, select_magic_wand, select_rect,
-    twirl_filter, unsharp_mask, vignette_filter,
-};
 use crate::color_modes::{DataSet, SmartObjectData, TemplateVar};
 use crate::formats_pro::{
-    BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings, default_brushes,
-    default_gradients, default_patterns, default_plugins, default_swatches, encode_abr, encode_aco,
-    encode_grd_preset, encode_pat_preset, decode_raw_bytes,
+    BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings, decode_raw_bytes, default_brushes, default_gradients, default_patterns,
+    default_plugins, default_swatches, encode_abr, encode_aco, encode_grd_preset, encode_pat_preset,
 };
+use crate::io_policy::IoPolicy;
 use crate::pro_tools::{BrushDynamics, TransformParams, VectorPath};
+use crate::rt_core::algo::{
+    Histogram, add_noise, compute_histogram, emboss_filter, find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, render_clouds,
+    select_ellipse, select_magic_wand, select_rect, twirl_filter, unsharp_mask, vignette_filter,
+};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8, lerp_u8};
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{AdjustmentParams, Document, FillSpec, Layer, LayerKind};
 use crate::rt_core::geom::{Anchor, Rect};
 use crate::rt_core::raster::{Mask8, Surface};
+use crate::studio5::Studio5State;
+use crate::studio5::project::clipboard::Clipboard;
+use crate::studio5::project::history::{History, HistoryEntry};
 use crate::text_engine::TypeLayerSpec;
 
 pub use crate::studio5::project::automation::{NamedAction, RecordedAction, default_action_sets};
@@ -177,11 +175,7 @@ impl StudioSession {
     }
 
     pub fn active_layer_idx(&self) -> usize {
-        if self.doc.layers.is_empty() {
-            0
-        } else {
-            self.doc.active_layer.min(self.doc.layers.len() - 1)
-        }
+        if self.doc.layers.is_empty() { 0 } else { self.doc.active_layer.min(self.doc.layers.len() - 1) }
     }
 
     /// Flattens the document for the canvas, with the view settings: soft proof, gamut
@@ -203,33 +197,31 @@ impl StudioSession {
         let h = flat.h as usize;
         let csz = cell.max(2) as usize;
         let mut out = vec![0u8; w * h * 4];
-        out.par_chunks_mut(w * 4)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let src_row = &flat.data[y * w * 4..(y + 1) * w * 4];
-                for x in 0..w {
-                    let light = ((x / csz) + (y / csz)) % 2 == 0;
-                    let bg = if light { 204u8 } else { 153u8 };
-                    let o = x * 4;
-                    let sa = src_row[o + 3];
-                    if sa == 255 {
-                        row[o] = src_row[o];
-                        row[o + 1] = src_row[o + 1];
-                        row[o + 2] = src_row[o + 2];
-                        row[o + 3] = 255;
-                    } else if sa == 0 {
-                        row[o] = bg;
-                        row[o + 1] = bg;
-                        row[o + 2] = bg;
-                        row[o + 3] = 255;
-                    } else {
-                        row[o] = lerp_u8(bg, src_row[o], sa);
-                        row[o + 1] = lerp_u8(bg, src_row[o + 1], sa);
-                        row[o + 2] = lerp_u8(bg, src_row[o + 2], sa);
-                        row[o + 3] = 255;
-                    }
+        out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+            let src_row = &flat.data[y * w * 4..(y + 1) * w * 4];
+            for x in 0..w {
+                let light = ((x / csz) + (y / csz)) % 2 == 0;
+                let bg = if light { 204u8 } else { 153u8 };
+                let o = x * 4;
+                let sa = src_row[o + 3];
+                if sa == 255 {
+                    row[o] = src_row[o];
+                    row[o + 1] = src_row[o + 1];
+                    row[o + 2] = src_row[o + 2];
+                    row[o + 3] = 255;
+                } else if sa == 0 {
+                    row[o] = bg;
+                    row[o + 1] = bg;
+                    row[o + 2] = bg;
+                    row[o + 3] = 255;
+                } else {
+                    row[o] = lerp_u8(bg, src_row[o], sa);
+                    row[o + 1] = lerp_u8(bg, src_row[o + 1], sa);
+                    row[o + 2] = lerp_u8(bg, src_row[o + 2], sa);
+                    row[o + 3] = 255;
                 }
-            });
+            }
+        });
         out
     }
 
@@ -239,11 +231,7 @@ impl StudioSession {
     }
 
     pub fn layer_name(&self, idx: usize) -> String {
-        self.doc
-            .layers
-            .get(idx)
-            .map(|l| String::from_utf8_lossy(&l.name).into_owned())
-            .unwrap_or_default()
+        self.doc.layers.get(idx).map(|l| String::from_utf8_lossy(&l.name).into_owned()).unwrap_or_default()
     }
 
     /// The commands that no Studio v5 area implements. Use [`Self::dispatch`] to run a command.
@@ -304,7 +292,8 @@ impl StudioSession {
                 let w = get_u32("w", self.doc.w);
                 let h = get_u32("h", self.doc.h);
                 self.push_history("Crop");
-                let ok = crate::rt_core::engine::apply_command(&mut self.doc, crate::rt_core::engine::CommandOp::Crop { rect: Rect::new(x, y, w, h) });
+                let ok =
+                    crate::rt_core::engine::apply_command(&mut self.doc, crate::rt_core::engine::CommandOp::Crop { rect: Rect::new(x, y, w, h) });
                 Ok(json!({"ok": ok, "width": self.doc.w, "height": self.doc.h}))
             }
             "image.trim" => {
@@ -435,7 +424,13 @@ impl StudioSession {
             }
             "image.autoTone" => {
                 let h = self.histogram();
-                let adj = AdjustmentParams::Levels { in_black: h.min_luma, in_white: h.max_luma.max(h.min_luma.saturating_add(1)), gamma_x100: 100, out_black: 0, out_white: 255 };
+                let adj = AdjustmentParams::Levels {
+                    in_black: h.min_luma,
+                    in_white: h.max_luma.max(h.min_luma.saturating_add(1)),
+                    gamma_x100: 100,
+                    out_black: 0,
+                    out_white: 255,
+                };
                 self.apply_direct_adj("Auto Tone", adj);
                 Ok(json!({"ok": true, "min": h.min_luma, "max": h.max_luma}))
             }
@@ -536,11 +531,27 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.colorBalance" => {
-                self.add_adj_layer("Color Balance", AdjustmentParams::ColorBalance { shadows_r: 0, shadows_g: 2, shadows_b: 12, mid_r: 10, mid_g: 0, mid_b: -6, hi_r: 14, hi_g: 6, hi_b: -8 });
+                self.add_adj_layer(
+                    "Color Balance",
+                    AdjustmentParams::ColorBalance {
+                        shadows_r: 0,
+                        shadows_g: 2,
+                        shadows_b: 12,
+                        mid_r: 10,
+                        mid_g: 0,
+                        mid_b: -6,
+                        hi_r: 14,
+                        hi_g: 6,
+                        hi_b: -8,
+                    },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.blackAndWhite" => {
-                self.add_adj_layer("Black & White", AdjustmentParams::BlackWhite { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 });
+                self.add_adj_layer(
+                    "Black & White",
+                    AdjustmentParams::BlackWhite { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.photoFilter" => {
@@ -560,7 +571,10 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.gradientMap" => {
-                self.add_adj_layer("Gradient Map", AdjustmentParams::GradientMap { dark: Rgba8::new(15, 23, 62, 255), light: Rgba8::new(253, 224, 128, 255) });
+                self.add_adj_layer(
+                    "Gradient Map",
+                    AdjustmentParams::GradientMap { dark: Rgba8::new(15, 23, 62, 255), light: Rgba8::new(253, 224, 128, 255) },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.colorLookup" => {
@@ -575,7 +589,11 @@ impl StudioSession {
             }
             "layer.newFillLayer.gradient" => {
                 self.push_history("New Gradient Fill Layer");
-                let l = Layer::new_fill(self.doc.next_layer_id, b"Gradient Fill", FillSpec::LinearGradient { start: self.foreground, end: self.background, angle_deg: 45 });
+                let l = Layer::new_fill(
+                    self.doc.next_layer_id,
+                    b"Gradient Fill",
+                    FillSpec::LinearGradient { start: self.foreground, end: self.background, angle_deg: 45 },
+                );
                 self.doc.add_layer(l);
                 Ok(json!({"ok": true}))
             }
@@ -792,21 +810,27 @@ impl StudioSession {
             "image.adjustments.autoContrast" => {
                 self.push_history("Auto Contrast");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::auto_contrast_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::auto_contrast_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "image.adjustments.autoColor" => {
                 self.push_history("Auto Color");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::auto_color_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::auto_color_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "image.adjustments.equalize" => {
                 self.push_history("Equalize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::equalize_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::equalize_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -889,7 +913,9 @@ impl StudioSession {
                 let ang = get_i32("angle", 0);
                 self.push_history("Motion Blur");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::motion_blur_filter(&l.pixels, dist, ang); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::motion_blur_filter(&l.pixels, dist, ang);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -897,14 +923,18 @@ impl StudioSession {
                 let strength = get_u32("strength", 8);
                 self.push_history("Radial Blur");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::radial_blur_filter(&l.pixels, strength); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::radial_blur_filter(&l.pixels, strength);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.noise.median" => {
                 self.push_history("Median (3x3)");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::median_filter_3x3(&l.pixels); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::median_filter_3x3(&l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -912,7 +942,9 @@ impl StudioSession {
                 let amt = get_i32("amount", 60);
                 self.push_history("Spherize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, amt); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, amt);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -920,7 +952,9 @@ impl StudioSession {
                 let amt = get_i32("amount", 60);
                 self.push_history("Pinch");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, -amt.abs()); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, -amt.abs());
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -928,21 +962,27 @@ impl StudioSession {
                 let thr = get_u32("threshold", 128).min(255) as u8;
                 self.push_history("Solarize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::solarize_filter(&l.pixels, thr); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::solarize_filter(&l.pixels, thr);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.sharpen.sharpen" => {
                 self.push_history("Sharpen");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = unsharp_mask(&l.pixels, 1, 80, 0); }
+                    if l.has_pixels {
+                        l.pixels = unsharp_mask(&l.pixels, 1, 80, 0);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.blur.blurMore" => {
                 self.push_history("Blur More");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = gaussian_blur(&l.pixels, 3); }
+                    if l.has_pixels {
+                        l.pixels = gaussian_blur(&l.pixels, 3);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -970,8 +1010,14 @@ impl StudioSession {
                 self.reorder_layer(from, to);
                 Ok(json!({"ok": true}))
             }
-            "layer.smartObjects.convertToSmartObject" => { self.convert_active_to_smart_object(); Ok(json!({"ok": true})) }
-            "layer.smartObjects.rasterize" => { self.rasterize_active_smart_object(); Ok(json!({"ok": true})) }
+            "layer.smartObjects.convertToSmartObject" => {
+                self.convert_active_to_smart_object();
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.rasterize" => {
+                self.rasterize_active_smart_object();
+                Ok(json!({"ok": true}))
+            }
             "layer.smartObjects.addFilter" => {
                 let fid = params.get("filter").and_then(|v| v.as_str()).unwrap_or("gaussianBlur").to_string();
                 let pval = params.get("param").and_then(|v| v.as_i64()).unwrap_or(4) as i32;
@@ -1007,7 +1053,9 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "paths.toggleClosed" => {
-                if let Some(vp) = self.paths.get_mut(self.active_path_idx) { vp.closed = !vp.closed; }
+                if let Some(vp) = self.paths.get_mut(self.active_path_idx) {
+                    vp.closed = !vp.closed;
+                }
                 Ok(json!({"ok": true}))
             }
             "paths.stroke" => {
@@ -1015,11 +1063,20 @@ impl StudioSession {
                 self.stroke_active_path(r);
                 Ok(json!({"ok": true}))
             }
-            "paths.fill" => { self.fill_active_path(); Ok(json!({"ok": true})) }
-            "paths.makeSelection" => { self.active_path_to_selection(); Ok(json!({"ok": true})) }
+            "paths.fill" => {
+                self.fill_active_path();
+                Ok(json!({"ok": true}))
+            }
+            "paths.makeSelection" => {
+                self.active_path_to_selection();
+                Ok(json!({"ok": true}))
+            }
             "channels.toggleVisibility" => {
                 let ci = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                if ci < 4 { self.channel_vis[ci] = !self.channel_vis[ci]; self.solo_channel = None; }
+                if ci < 4 {
+                    self.channel_vis[ci] = !self.channel_vis[ci];
+                    self.solo_channel = None;
+                }
                 Ok(json!({"ok": true}))
             }
             "channels.solo" => {
@@ -1028,7 +1085,11 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "presets.addSwatch" => {
-                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", self.foreground.r, self.foreground.g, self.foreground.b));
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", self.foreground.r, self.foreground.g, self.foreground.b));
                 self.swatches.push((name, self.foreground));
                 Ok(json!({"ok": true, "count": self.swatches.len()}))
             }
@@ -1068,11 +1129,26 @@ impl StudioSession {
                 let p = self.io.write(&p, &bytes)?;
                 Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
-            "filter.plugin.ortonGlow" => { self.apply_plugin_id("orton_glow")?; Ok(json!({"ok": true})) }
-            "filter.plugin.filmGrain" => { self.apply_plugin_id("film_grain")?; Ok(json!({"ok": true})) }
-            "filter.plugin.tealOrange" => { self.apply_plugin_id("teal_orange")?; Ok(json!({"ok": true})) }
-            "filter.plugin.duotone" => { self.apply_plugin_id("duotone_split")?; Ok(json!({"ok": true})) }
-            "filter.plugin.edgeSketch" => { self.apply_plugin_id("edge_sketch")?; Ok(json!({"ok": true})) }
+            "filter.plugin.ortonGlow" => {
+                self.apply_plugin_id("orton_glow")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.filmGrain" => {
+                self.apply_plugin_id("film_grain")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.tealOrange" => {
+                self.apply_plugin_id("teal_orange")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.duotone" => {
+                self.apply_plugin_id("duotone_split")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.edgeSketch" => {
+                self.apply_plugin_id("edge_sketch")?;
+                Ok(json!({"ok": true}))
+            }
             "image.variables.define" => {
                 let vn = params.get("name").and_then(|v| v.as_str()).unwrap_or("var1").to_string();
                 let is_vis = params.get("visibility").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1082,7 +1158,8 @@ impl StudioSession {
                 Ok(json!({"ok": true, "count": self.variables.len()}))
             }
             "image.variables.addDataSet" => {
-                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Set {}", self.data_sets.len() + 1));
+                let name =
+                    params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Set {}", self.data_sets.len() + 1));
                 let mut values = std::collections::BTreeMap::new();
                 for v in &self.variables {
                     values.insert(v.var_name.clone(), format!("{name}"));
@@ -1157,9 +1234,7 @@ impl StudioSession {
                 Ok(json!({"ok": true, "count": files.len(), "files": files}))
             }
             "edit.contentAwareFill" => {
-                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false)
-                    || params.get("mode").is_some()
-                {
+                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false) || params.get("mode").is_some() {
                     let mode_s = get_str("mode").unwrap_or_else(|| "diffusion".into());
                     let mode = match mode_s.as_str() {
                         "exemplar" => crate::studio_pro2::ContentAwareMode::PatchExemplar,
@@ -1186,10 +1261,7 @@ impl StudioSession {
                         for (i, item) in arr.iter().take(4).enumerate() {
                             if let Some(xy) = item.as_array() {
                                 if xy.len() >= 2 {
-                                    quad.corners[i] = (
-                                        xy[0].as_f64().unwrap_or(0.0) as f32,
-                                        xy[1].as_f64().unwrap_or(0.0) as f32,
-                                    );
+                                    quad.corners[i] = (xy[0].as_f64().unwrap_or(0.0) as f32, xy[1].as_f64().unwrap_or(0.0) as f32);
                                 }
                             }
                         }
@@ -1214,15 +1286,33 @@ impl StudioSession {
                     } else {
                         crate::studio_pro2::CameraRawParams::default()
                     };
-                    if let Some(v) = params.get("exposure").and_then(|v| v.as_f64()) { p.exposure_ev = v as f32; }
-                    if params.get("contrast").is_some() { p.contrast = get_i32("contrast", p.contrast); }
-                    if params.get("highlights").is_some() { p.highlights = get_i32("highlights", p.highlights); }
-                    if params.get("shadows").is_some() { p.shadows = get_i32("shadows", p.shadows); }
-                    if params.get("temperature").is_some() { p.temperature = get_i32("temperature", p.temperature); }
-                    if params.get("vibrance").is_some() { p.vibrance = get_i32("vibrance", p.vibrance); }
-                    if params.get("saturation").is_some() { p.saturation = get_i32("saturation", p.saturation); }
-                    if params.get("clarity").is_some() { p.clarity = get_i32("clarity", p.clarity); }
-                    if params.get("dehaze").is_some() { p.dehaze = get_i32("dehaze", p.dehaze); }
+                    if let Some(v) = params.get("exposure").and_then(|v| v.as_f64()) {
+                        p.exposure_ev = v as f32;
+                    }
+                    if params.get("contrast").is_some() {
+                        p.contrast = get_i32("contrast", p.contrast);
+                    }
+                    if params.get("highlights").is_some() {
+                        p.highlights = get_i32("highlights", p.highlights);
+                    }
+                    if params.get("shadows").is_some() {
+                        p.shadows = get_i32("shadows", p.shadows);
+                    }
+                    if params.get("temperature").is_some() {
+                        p.temperature = get_i32("temperature", p.temperature);
+                    }
+                    if params.get("vibrance").is_some() {
+                        p.vibrance = get_i32("vibrance", p.vibrance);
+                    }
+                    if params.get("saturation").is_some() {
+                        p.saturation = get_i32("saturation", p.saturation);
+                    }
+                    if params.get("clarity").is_some() {
+                        p.clarity = get_i32("clarity", p.clarity);
+                    }
+                    if params.get("dehaze").is_some() {
+                        p.dehaze = get_i32("dehaze", p.dehaze);
+                    }
                     self.push_history("Camera Raw Filter");
                     let cur = self.active_or_composite_surface();
                     let graded = crate::studio_pro2::apply_camera_raw(&cur, &p);
@@ -1337,7 +1427,12 @@ impl StudioSession {
             "select.saveToAlpha" => {
                 let nm = get_str("name").unwrap_or_else(|| format!("Alpha {}", self.alpha_channels.len() + 1));
                 let m = if self.doc.has_selection { self.doc.selection.clone_mask() } else { Mask8::new(self.doc.w, self.doc.h, 255) };
-                self.alpha_channels.push(crate::studio_pro3::AlphaChannel { name: nm.clone(), mask: m, visible: false, tint: Rgba8::new(235, 45, 75, 160) });
+                self.alpha_channels.push(crate::studio_pro3::AlphaChannel {
+                    name: nm.clone(),
+                    mask: m,
+                    visible: false,
+                    tint: Rgba8::new(235, 45, 75, 160),
+                });
                 Ok(json!({"ok": true, "name": nm, "count": self.alpha_channels.len()}))
             }
             "select.loadFromAlpha" => {
@@ -1371,7 +1466,10 @@ impl StudioSession {
             "layer.layerMask.invert" => {
                 self.push_history("Invert Mask");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_mask { l.mask.invert(); self.dirty = true; }
+                    if l.has_mask {
+                        l.mask.invert();
+                        self.dirty = true;
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1507,7 +1605,13 @@ impl StudioSession {
             }
             "image.colorLab" => Ok(json!({"ui_action": "colorLab"})),
             "image.hdrMerge" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().collect();
                 let merged = crate::studio_pro3::hdr_exposure_merge(&refs, self.doc.w, self.doc.h);
                 self.push_history("HDR Exposure Merge");
@@ -1515,7 +1619,13 @@ impl StudioSession {
                 Ok(json!({"ok": true, "layers": rasters.len()}))
             }
             "image.focusStack" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().collect();
                 let stacked = crate::studio_pro3::focus_stack_merge(&refs, self.doc.w, self.doc.h);
                 self.push_history("Focus Stack");
@@ -1523,7 +1633,13 @@ impl StudioSession {
                 Ok(json!({"ok": true, "layers": rasters.len()}))
             }
             "image.panoramaStitch" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().take(4).collect();
                 let pano = crate::studio_pro3::panorama_stitch_horizontal(&refs, 25);
                 self.push_history("Panorama Stitch");

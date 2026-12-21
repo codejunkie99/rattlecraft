@@ -54,15 +54,7 @@ const P_REC2020: [[f64; 2]; 3] = [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]
 
 /// The inverse of a camera curve `y = alpha x^0.45 - (alpha - 1)` with the slope 4.5 below `beta`.
 fn video_curve(alpha: f64, beta: f64) -> Curve {
-    Curve::Param(Param {
-        g: 1.0 / 0.45,
-        a: 1.0 / alpha,
-        b: (alpha - 1.0) / alpha,
-        c: 1.0 / 4.5,
-        d: 4.5 * beta,
-        e: 0.0,
-        f: 0.0,
-    })
+    Curve::Param(Param { g: 1.0 / 0.45, a: 1.0 / alpha, b: (alpha - 1.0) / alpha, c: 1.0 / 4.5, d: 4.5 * beta, e: 0.0, f: 0.0 })
 }
 
 /// The luminance of paper with a black ink. A 50 % tint prints as `50 % + gain`.
