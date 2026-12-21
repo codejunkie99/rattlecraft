@@ -67,6 +67,15 @@ impl<'a> Reader<'a> {
         Ok(String::from_utf16_lossy(&units).trim_end_matches('\0').to_string())
     }
 
+    /// Data with its length. The next item starts at a multiple of 4.
+    fn item(&mut self) -> Result<&'a [u8], String> {
+        let len = self.u32()? as usize;
+        let item = self.take(len)?;
+        let pad = ((4 - len % 4) % 4).min(self.rest());
+        self.p += pad;
+        Ok(item)
+    }
+
     fn pascal(&mut self) -> Result<String, String> {
         let n = self.u8()? as usize;
         Ok(self.take(n)?.iter().map(|b| *b as char).collect())
@@ -317,13 +326,7 @@ fn read_blocks(r: &mut Reader, stem: &str) -> Result<Imported, String> {
 fn samples(data: &[u8], minor: i16, files: &mut Files, warnings: &mut Vec<String>) {
     let mut r = Reader::new(data);
     while r.rest() > 4 {
-        let mut next = || -> Result<&[u8], String> {
-            let len = r.u32()? as usize;
-            let item = r.take(len)?;
-            r.take(((4 - len % 4) % 4).min(r.rest()))?;
-            Ok(item)
-        };
-        let item = match next() {
+        let item = match r.item() {
             Ok(i) => i,
             Err(e) => {
                 warnings.push(format!("Brush images: {e}"));
@@ -397,13 +400,10 @@ fn plane_list(r: &mut Reader) -> Result<Vec<Option<Plane>>, String> {
 fn patterns(data: &[u8], files: &mut Files, warnings: &mut Vec<String>) {
     let mut r = Reader::new(data);
     while r.rest() > 4 {
-        let Ok(len) = r.u32() else { return };
-        let Ok(item) = r.take(len as usize) else {
+        let Ok(item) = r.item() else {
             warnings.push(format!("Textures: {DAMAGED}"));
             return;
         };
-        let pad = ((4 - len as usize % 4) % 4).min(r.rest());
-        r.p += pad;
         match pattern(item) {
             Ok((id, p)) => {
                 files.patterns.insert(id, Arc::new(p));

@@ -817,7 +817,7 @@ fn export(session: &mut StudioSession, p: &Params, default: &str) -> Result<Valu
     let (bytes, warnings) = if json_file {
         let mut out = Library::default();
         for (g, b) in &list {
-            out.group_mut(if g.is_empty() { "Brushes" } else { g }).brushes.push((*b).clone());
+            out.group_mut(if g.is_empty() { "Brushes" } else { *g }).brushes.push((*b).clone());
         }
         let groups: Vec<Value> = out.groups.iter().map(|g| json!({"name": g.name, "brushes": g.brushes.iter().map(|b| json!(**b)).collect::<Vec<_>>()})).collect();
         (serde_json::to_vec(&json!({"rattlecraftBrushes": 1, "groups": groups})).map_err(|e| e.to_string())?, Vec::new())
