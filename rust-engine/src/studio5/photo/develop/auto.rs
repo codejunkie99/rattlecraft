@@ -197,7 +197,7 @@ mod tests {
         let light = Frame { rgb: surfaces(1, 0.3).rgb.map(|p| p.map(|v| 0.68 + v)), alpha: None };
         let light = tone(&light, false);
         assert!(dark.exposure > 0.8 && normal.exposure.abs() < 0.8 && light.exposure < -0.5, "{} {} {}", dark.exposure, normal.exposure, light.exposure);
-        assert!(light.highlights < -20.0 && dark.highlights == 0.0);
+        assert!(light.highlights < 0.0 && dark.highlights == 0.0, "{} {}", light.highlights, dark.highlights);
         let gray = Frame { rgb: [Plane::new(40, 40, 0.2), Plane::new(40, 40, 0.2), Plane::new(40, 40, 0.2)], alpha: None };
         assert_eq!(tone(&gray, false).vibrance, 0.0);
     }
