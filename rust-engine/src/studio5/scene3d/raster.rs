@@ -471,7 +471,7 @@ fn light_view(eye: Vec3, back: Vec3, size: u32, half: Vec2, near: f32, far: f32,
     // `basis` returns two axes at right angles. The third axis needs the correct side.
     let up = if right.cross(up).dot(back) < 0.0 { -up } else { up };
     let proj = if ortho { Mat4::orthographic_reversed(half.x, half.y, near, far) } else { Mat4::perspective_reversed(half.y, half.x / half.y, near) };
-    View { w: size, h: size, eye, right, up, back, ortho, half, near, far, view_proj: proj.mul(&Mat4::view(eye, right, up, back)), distance: 1.0 }
+    View { w: size, h: size, eye, right, up, back, ortho, half, near, far, view_proj: proj.mul(&Mat4::view(eye, right, up, back)), distance: 1.0, shift: Vec2::ZERO }
 }
 
 /// The size of a map for a soft shadow: the filter keeps its radius, so a softer shadow needs
@@ -1243,11 +1243,67 @@ pub fn render(scene: &Scene, layers: &LayerTextures, w: u32, h: u32) -> Surface 
     let clip = Clip::new(&stage, &view);
     let backdrop = if shaded { scene.environment.backdrop } else { Backdrop::Transparent };
     let r = Renderer { stage, view, clip, shadows, occlusion, set, exposure: set.exposure.exp2(), backdrop };
+    let c = &scene.camera;
+    if shaded && c.aperture > 0.0 && !view.ortho {
+        let focus = c.focus_distance().max(1e-4);
+        return depth_of_field(r, focus * c.aperture / 200.0, focus, set.lens_samples.max(1));
+    }
     match set.samples {
         0..=1 => picture(&r, &ONE),
         2..=4 => picture(&r, &FOUR),
         _ => picture(&r, &EIGHT),
     }
+}
+
+/// Depth of field: the mean of pictures from many points of the lens. An object that is not in
+/// the sharp plane has another place in each picture, so it becomes soft.
+fn depth_of_field(mut r: Renderer, radius: f32, focus: f32, count: u32) -> Surface {
+    let center = r.view;
+    let (w, h) = (center.w as usize, center.h as usize);
+    let reach = r.stage.bounds.radius() * 2.0 * r.set.occlusion_radius / 100.0;
+    let mut sum = vec![[0.0f32; 4]; w * h];
+    for i in 0..count {
+        // A sunflower spiral puts the points evenly on the lens.
+        let d = radius * ((i as f32 + 0.5) / count as f32).sqrt();
+        let (s, c) = (i as f32 * 2.399_963).sin_cos();
+        // Each picture uses another place in the pixel. This makes smooth edges.
+        let jitter = vec2((i as f32 * 0.754_877_7 + 0.5).fract() - 0.5, (i as f32 * 0.569_840_3 + 0.5).fract() - 0.5);
+        r.view = center.through_lens(vec2(c * d, s * d), focus, jitter);
+        r.clip = Clip::new(&r.stage, &r.view);
+        if r.occlusion.is_some() {
+            r.occlusion = Some(Occlusion::new(&r.stage, &r.view, reach));
+        }
+        add_picture(&r, &mut sum);
+    }
+    let e = Encoder::get();
+    let mut out = Surface::blank(center.w, center.h);
+    out.data.par_chunks_exact_mut(4).zip(&sum).for_each(|(o, p)| {
+        if p[3] > 0.0 {
+            for c in 0..3 {
+                o[c] = (e.encode(p[c] / p[3]) * 255.0 + 0.5) as u8;
+            }
+            o[3] = ((p[3] / count as f32).min(1.0) * 255.0 + 0.5) as u8;
+        }
+    });
+    out
+}
+
+/// Adds a picture with one sample for each pixel.
+fn add_picture(r: &Renderer, sum: &mut [[f32; 4]]) {
+    let (w, h) = (r.view.w as i32, r.view.h as i32);
+    let opaque = bin(&r.stage, &r.clip, w, h, &ONE, false, |_, m| m.class() == Class::Opaque);
+    let layered = bin(&r.stage, &r.clip, w, h, &ONE, false, |_, m| m.class() == Class::Layered);
+    let row = w as usize;
+    sum.par_chunks_mut(row * TILE as usize).enumerate().for_each(|(ty, rows)| {
+        let tiles: Vec<Vec<[f32; 4]>> = (0..opaque.cols).into_par_iter().map(|tx| r.tile(&opaque, &layered, ty * opaque.cols + tx, &ONE)).collect();
+        for (i, o) in rows.iter_mut().enumerate() {
+            let (x, y) = (i % row, i / row);
+            let p = &tiles[x / TILE as usize][y * TILE as usize + x % TILE as usize];
+            for k in 0..4 {
+                o[k] += p[k];
+            }
+        }
+    });
 }
 
 fn picture<const S: usize>(r: &Renderer, pattern: &[[i32; 2]; S]) -> Surface {

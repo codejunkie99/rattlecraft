@@ -574,8 +574,8 @@ pub struct MapRef {
     pub wrap: [Wrap; 2],
     pub nearest: bool,
     pub invert: bool,
-    /// For the base color: where the image is transparent, the color of the material shows.
-    /// If this is false, the alpha of the image changes the opacity.
+    /// Where the image is transparent, the color or the number of the material shows. If this
+    /// is false, the image multiplies the material, and the alpha changes the opacity.
     pub over: bool,
 }
 

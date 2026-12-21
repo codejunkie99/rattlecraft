@@ -142,11 +142,15 @@ pub struct Camera {
     /// Vertical field of view. An orthographic view shows the height that a perspective view
     /// shows at the target, so a change of the projection keeps the size of the object.
     pub fov: f32,
+    /// Diameter of the lens in percent of the focus distance. 0 makes all objects sharp.
+    pub aperture: f32,
+    /// The distance of the sharp plane. 0 is the distance of the target.
+    pub focus: f32,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { target: Vec3::ZERO, yaw: 25.0, pitch: 18.0, roll: 0.0, distance: 5.0, projection: Projection::Perspective, fov: 35.0 }
+        Camera { target: Vec3::ZERO, yaw: 25.0, pitch: 18.0, roll: 0.0, distance: 5.0, projection: Projection::Perspective, fov: 35.0, aperture: 0.0, focus: 0.0 }
     }
 }
 
@@ -169,6 +173,11 @@ impl Camera {
 
     pub fn eye(&self) -> Vec3 {
         self.target + self.axes().2 * self.distance
+    }
+
+    /// The distance of the sharp plane from the camera.
+    pub fn focus_distance(&self) -> f32 {
+        if self.focus > 0.0 { self.focus } else { self.distance }
     }
 
     pub fn tan_half_fov(&self) -> f32 {
@@ -196,7 +205,7 @@ impl Camera {
 
     /// Moves values into their range. `false` means that a number is not finite.
     pub fn check(&mut self) -> bool {
-        let ok = self.target.is_finite() && [self.yaw, self.pitch, self.roll, self.distance, self.fov].iter().all(|v| v.is_finite());
+        let ok = self.target.is_finite() && [self.yaw, self.pitch, self.roll, self.distance, self.fov, self.aperture, self.focus].iter().all(|v| v.is_finite());
         if !ok {
             *self = Camera::default();
         }
@@ -204,6 +213,8 @@ impl Camera {
         self.pitch = self.pitch.clamp(-90.0, 90.0);
         self.distance = self.distance.clamp(1e-4, 1e7);
         self.fov = self.fov.clamp(FOV_RANGE.0, FOV_RANGE.1);
+        self.aperture = self.aperture.clamp(0.0, 50.0);
+        self.focus = self.focus.clamp(0.0, 1e7);
         ok
     }
 
@@ -223,7 +234,7 @@ impl Camera {
             u.x.atan2(u.z)
         }
         .to_degrees();
-        let mut c = Camera { target: eye - back * distance, yaw, pitch, roll: 0.0, distance, projection, fov };
+        let mut c = Camera { target: eye - back * distance, yaw, pitch, roll: 0.0, distance, projection, fov, aperture: 0.0, focus: 0.0 };
         let (r0, u0, _) = c.axes();
         c.roll = (-up.dot(r0)).atan2(up.dot(u0)).to_degrees();
         c
@@ -246,6 +257,8 @@ pub struct View {
     pub far: f32,
     pub view_proj: Mat4,
     pub distance: f32,
+    /// Moves the picture for a point of the lens that is not in the middle.
+    pub shift: Vec2,
 }
 
 impl View {
@@ -261,15 +274,29 @@ impl View {
         let (near, far) = if ortho { (-reach, reach) } else { (c.distance * 1e-3, f32::INFINITY) };
         let proj = if ortho { Mat4::orthographic_reversed(half.x, half.y, near, far) } else { Mat4::perspective_reversed(t, aspect, near) };
         let view_proj = proj.mul(&Mat4::view(eye, right, up, back));
-        View { w, h, eye, right, up, back, ortho, half, near, far, view_proj, distance: c.distance }
+        View { w, h, eye, right, up, back, ortho, half, near, far, view_proj, distance: c.distance, shift: Vec2::ZERO }
+    }
+
+    /// The view from another point of the lens. Objects at the distance `focus` stay at their
+    /// place in the picture. `jitter` moves the picture by a part of a pixel.
+    pub fn through_lens(&self, lens: Vec2, focus: f32, jitter: Vec2) -> View {
+        let mut v = *self;
+        v.eye = self.eye + self.right * lens.x + self.up * lens.y;
+        let pixel = vec2(2.0 * self.half.x / self.w as f32, 2.0 * self.half.y / self.h as f32);
+        v.shift = vec2(lens.x / focus + jitter.x * pixel.x, lens.y / focus + jitter.y * pixel.y);
+        let axis = |x: f32, y: f32, z: f32, w: f32| Vec4 { x, y, z, w };
+        let shear = Mat4 { cols: [axis(1.0, 0.0, 0.0, 0.0), axis(0.0, 1.0, 0.0, 0.0), axis(-v.shift.x, -v.shift.y, 1.0, 0.0), axis(0.0, 0.0, 0.0, 1.0)] };
+        let proj = Mat4::perspective_reversed(self.half.y, self.half.x / self.half.y, self.near);
+        v.view_proj = proj.mul(&shear.mul(&Mat4::view(v.eye, v.right, v.up, v.back)));
+        v
     }
 
     /// The ray through a position of the image in pixels. The length of the direction is 1
     /// along the view axis, so `t` is the depth.
     #[inline]
     pub fn ray(&self, x: f32, y: f32) -> Ray {
-        let nx = (x / self.w as f32 * 2.0 - 1.0) * self.half.x;
-        let ny = (1.0 - y / self.h as f32 * 2.0) * self.half.y;
+        let nx = (x / self.w as f32 * 2.0 - 1.0) * self.half.x - self.shift.x;
+        let ny = (1.0 - y / self.h as f32 * 2.0) * self.half.y - self.shift.y;
         if self.ortho {
             Ray { origin: self.eye + self.right * nx + self.up * ny - self.back * self.near, dir: -self.back }
         } else {
@@ -292,8 +319,8 @@ impl View {
         if !self.ortho && d <= self.near {
             return None;
         }
-        let x = v.dot(self.right) / (k * self.half.x);
-        let y = v.dot(self.up) / (k * self.half.y);
+        let x = (v.dot(self.right) + d * self.shift.x) / (k * self.half.x);
+        let y = (v.dot(self.up) + d * self.shift.y) / (k * self.half.y);
         Some((vec2((x * 0.5 + 0.5) * self.w as f32, (0.5 - y * 0.5) * self.h as f32), d))
     }
 
@@ -402,6 +429,8 @@ pub struct RenderSettings {
     pub occlusion_radius: f32,
     /// Adds less than one 8-bit step of a fixed pattern, so that soft gradients show no steps.
     pub dither: bool,
+    /// The number of points on the lens for a camera with an aperture.
+    pub lens_samples: u32,
 }
 
 impl Default for RenderSettings {
@@ -415,6 +444,7 @@ impl Default for RenderSettings {
             occlusion: 0.7,
             occlusion_radius: 8.0,
             dither: true,
+            lens_samples: 32,
         }
     }
 }
@@ -426,6 +456,7 @@ impl RenderSettings {
         fix(&mut self.exposure, -16.0, 16.0, d.exposure);
         fix(&mut self.occlusion, 0.0, 1.0, d.occlusion);
         fix(&mut self.occlusion_radius, 0.1, 100.0, d.occlusion_radius);
+        self.lens_samples = self.lens_samples.clamp(4, 256);
         self.samples = match self.samples {
             0..=1 => 1,
             2..=4 => 4,
