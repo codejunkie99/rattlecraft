@@ -228,10 +228,18 @@ fn the_press_profile_obeys_the_ink_limit_and_reproduces_colors_in_the_gamut() {
     assert!(sum / n < 0.6, "mean difference {}", sum / n);
     // A gray ramp stays neutral, and black ink only increases.
     let mut black = -1.0;
+    let mut darkest = [100.0, 0.0, 0.0];
     for l in (5..=100).rev().step_by(5) {
         let ink = write.eval(&[l as f64, 0.0, 0.0]);
         let back = read.eval3_ink(&ink);
-        assert!(back[1].hypot(back[2]) < 1.5, "{l} {back:?}");
+        if l >= 10 {
+            assert!(back[1].hypot(back[2]) < 1.5, "{l} {back:?}");
+            darkest = back;
+        } else {
+            // No ink mix is so dark. The result is the nearest printable color, and that is not the neutral black.
+            let want = [l as f64, 0.0, 0.0];
+            assert!(delta_e_76(want, back) <= delta_e_76(want, darkest), "{l} {back:?} {darkest:?}");
+        }
         assert!(ink[3] >= black - 0.01, "{l}");
         black = ink[3];
     }
