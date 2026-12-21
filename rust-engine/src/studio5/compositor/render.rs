@@ -240,7 +240,8 @@ impl<'a> Renderer<'a> {
                 let all: Vec<Tile> = all.into_iter().collect();
                 self.prepare(children, &all, work);
                 if !pass {
-                    let done: Vec<_> = all.par_iter().map(|t| (*t, self.group_tile(children, *t, work))).collect();
+                    let shared: &Work = work;
+                    let done: Vec<_> = all.par_iter().map(|t| (*t, self.group_tile(children, *t, shared))).collect();
                     work.groups.extend(done.into_iter().map(|(t, b)| ((n.index, t.0, t.1), b)));
                 }
             }
