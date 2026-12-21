@@ -400,8 +400,8 @@ fn is_linked(s: &StudioSession, id: u32) -> bool {
     s.v5.compositor.links.iter().any(|g| g.len() > 1 && g.contains(&id))
 }
 
-/// Changes the list of chosen layers after a press on the row of the layer `id`.
-fn choose(st: &mut AppState, id: u32, pick: Pick) {
+/// Changes the list of chosen layers after a press on the layer `id`, in the list or on the stage.
+pub fn choose(st: &mut AppState, id: u32, pick: Pick) {
     let Some(old) = st.active_layer_id() else { return };
     let mut list = selection(st);
     let mut active = id;
@@ -1030,13 +1030,16 @@ fn mask_row(ui: &Ui, l: &Layer, depth: usize) -> El {
     let button = eye(ui, "flg-mask".into(), on, "mask").on_press(move |st: &mut AppState| change(st, "Mask Visibility", id, |l| l.flags.mask_enabled ^= true));
     let right = row()
         .gap(2.0)
+        .child(ui.icon_btn_sm("ly-mask-link", &icons::LINK, "Link or unlink the mask and the layer", Look::Idle).on_press(|st: &mut AppState| {
+            st.cmd("layer.linkMask");
+        }))
         .child(ui.icon_btn_sm("ly-mask-invert", &icons::INVERT, "Invert mask", Look::Idle).on_press(|st: &mut AppState| {
             st.cmd("layer.layerMask.invert");
         }))
         .child(ui.icon_btn_sm("ly-mask-delete", &icons::TRASH, "Delete mask", Look::Idle).on_press(|st: &mut AppState| {
             st.cmd("layer.layerMask.delete");
         }));
-    child_row(ui, "ly-mask-row".into(), depth, on, Some(button), Some(&icons::MASK), "Layer mask", right, 56.0)
+    child_row(ui, "ly-mask-row".into(), depth, on, Some(button), Some(&icons::MASK), "Layer mask", right, 82.0)
 }
 
 fn vector_mask_row(ui: &Ui, _l: &Layer, depth: usize) -> El {

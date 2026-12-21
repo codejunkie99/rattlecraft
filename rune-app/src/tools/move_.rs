@@ -11,7 +11,7 @@ use crate::app::AppState;
 use crate::commands;
 use crate::geometry::{Rect, ViewXform};
 use crate::layers;
-use crate::panels::layers::{moving, selection};
+use crate::panels::layers::{Pick, choose, moving, selection};
 use crate::ui::{Bar, Look, Ui, icons};
 
 /// Distance on the stage at which an edge sticks.
@@ -91,7 +91,8 @@ fn begin(st: &mut AppState, e: &StageInput) {
         // A press on one of the chosen layers keeps the others.
         && !selection(st).contains(&st.session().doc.layers[i].id)
     {
-        st.select_layer(i);
+        let id = st.session().doc.layers[i].id;
+        choose(st, id, Pick::One);
     }
     let Some(l) = st.active_layer() else { return };
     if fixed(l) {
@@ -248,6 +249,17 @@ mod tests {
     fn the_nearest_edge_sticks() {
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 58.0, 200.0], 6.0), Some((-2.0, 58.0)));
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 200.0], 6.0), None);
+    }
+
+    #[test]
+    fn linked_layers_move_with_the_arrow_keys() {
+        let mut s = AppState::new(true);
+        choose(&mut s, 4, Pick::One);
+        choose(&mut s, 5, Pick::Toggle);
+        let at = |s: &AppState, i: usize| layers::position(&s.session().doc.layers[i])[0];
+        let before = [at(&s, 3), at(&s, 4), at(&s, 5)];
+        assert!(s.nudge(3, 0));
+        assert_eq!([at(&s, 3), at(&s, 4), at(&s, 5)], [before[0] + 3, before[1] + 3, before[2]]);
     }
 
     #[test]

@@ -19,9 +19,9 @@ use crate::ui::tokens::*;
 use crate::ui::{Button, Look, Ui, icons, measure};
 
 /// The side of a picture and the number of pictures in one line.
-const TILE: f32 = 58.0;
+const TILE: f32 = 59.0;
 const COLUMNS: usize = 4;
-const SAMPLE: u32 = 52;
+const SAMPLE: u32 = 53;
 
 #[derive(Default)]
 pub struct State {
