@@ -128,6 +128,31 @@ fn exact_list(list: &[f64]) -> Value {
     list.iter().map(|v| exact(*v)).collect()
 }
 
+/// The numbers in the settings of a filter that the JSON reader would change: a list of a JSON
+/// pointer and a text. `None` when the file gives back all numbers without a change.
+fn exact_values(values: &Value) -> Option<Vec<Value>> {
+    fn collect(v: &Value, path: &str, out: &mut Vec<Value>) {
+        match v {
+            Value::Number(n) if n.is_f64() => {
+                let text = n.as_f64().map_or(Value::Null, exact);
+                if text.is_string() {
+                    out.push(json!([path, text]));
+                }
+            }
+            Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| collect(v, &format!("{path}/{i}"), out)),
+            Value::Object(o) => o.iter().for_each(|(k, v)| collect(v, &format!("{path}/{}", k.replace('~', "~0").replace('/', "~1")), out)),
+            _ => {}
+        }
+    }
+    let read: Option<Value> = serde_json::from_str(&values.to_string()).ok();
+    if read.as_ref() == Some(values) {
+        return None;
+    }
+    let mut out = Vec::new();
+    collect(values, "", &mut out);
+    Some(out)
+}
+
 fn color(c: Rgba8) -> Value {
     json!([c.r, c.g, c.b, c.a])
 }
@@ -139,7 +164,8 @@ fn object_json(layer: u32, o: &SmartObject, blobs: &mut Blobs) -> Value {
         .iter()
         .map(|f| {
             json!({
-                "id": f.id, "label": f.label, "values": f.values, "enabled": f.enabled, "blend": blend::name(f.blend),
+                "id": f.id, "label": f.label, "values": f.values, "exact": exact_values(&f.values),
+                "enabled": f.enabled, "blend": blend::name(f.blend),
                 "opacity": f.opacity, "seed": f.seed, "foreground": color(f.foreground), "background": color(f.background),
                 "native": f.native.as_ref().map(|n| blobs.add(n.to_vec())),
                 "image": f.image.as_ref().map(|i| json!({
@@ -211,6 +237,16 @@ fn signed(v: &Value) -> Option<i32> {
 /// Reads a number of [`exact`].
 fn float(v: &Value) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|v| v.is_finite())
+}
+
+/// Reads the settings of a filter with the list of [`exact_values`].
+fn filter_values(v: &Value, exact: &Value) -> Option<Value> {
+    let mut values = Value::Object(v.as_object()?.clone());
+    for e in exact.as_array().into_iter().flatten() {
+        let number = values.pointer_mut(e[0].as_str()?).filter(|n| n.is_number())?;
+        *number = json!(float(&e[1])?);
+    }
+    Some(values)
 }
 
 fn points(v: &Value) -> Option<Vec<Point>> {
@@ -318,7 +354,7 @@ impl Reader<'_> {
             filters.push(SmartFilter {
                 id: f["id"].as_str()?.into(),
                 label: f["label"].as_str()?.into(),
-                values: f["values"].as_object().map(|m| Value::Object(m.clone()))?,
+                values: filter_values(&f["values"], &f["exact"])?,
                 enabled: f["enabled"].as_bool()?,
                 blend: blend::from_name(f["blend"].as_str()?)?,
                 opacity: f["opacity"].as_f64().filter(|v| (0.0..=100.0).contains(v))? as f32,
@@ -377,5 +413,21 @@ mod tests {
         }
         assert_eq!(float(&json!(3)), Some(3.0));
         assert!(float(&json!("NaN")).is_none() && float(&json!("x")).is_none() && float(&Value::Null).is_none());
+    }
+
+    #[test]
+    fn the_file_keeps_the_settings_of_a_filter() {
+        assert_eq!(exact_values(&json!({"radius": 2.5, "name": "1", "list": [1, 0.1]})), None);
+        let v = json!({"a/b": {"~": [1, 30.254986445275254, "30.254986445275254"]}, "size": 30.254986445275254});
+        let list = json!(exact_values(&v));
+        assert_eq!(list.as_array().map(Vec::len), Some(2));
+        let read: Value = serde_json::from_str(&v.to_string()).unwrap();
+        assert_eq!(filter_values(&read, &list), Some(v.clone()));
+        // Damaged data must not replace the object or a text.
+        for path in ["", "/a~1b", "/a~1b/~0/2", "/none"] {
+            assert_eq!(filter_values(&read, &json!([[path, "1"]])), None, "{path}");
+        }
+        assert_eq!(filter_values(&read, &json!([3])), None);
+        assert_eq!(filter_values(&json!(3), &Value::Null), None);
     }
 }
