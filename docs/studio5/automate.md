@@ -128,6 +128,8 @@ Keys without a `ParamSpec`:
 - `onError`: `undo` returns to the document before the action. `stop` keeps the steps that ran.
   `continue` goes on. The error has the number of the step.
 - `undoSteps`: `one` makes one undo step for the action. `each` makes one for each command.
+  With `each`, an action keeps at most 50 steps and 512 MB for them. The first commands of a
+  longer action are one step.
 - An action stops with an error at the step limit (default 10,000, largest 1,000,000) or at the depth
   limit (default 16, largest 64). An action that plays itself stops at the depth limit.
 - A message or a dialog pauses the action. The result has `paused`. `actions.resume` continues.
