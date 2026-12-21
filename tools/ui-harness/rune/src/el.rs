@@ -12,7 +12,7 @@ use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
 use crate::motion::{Anim, Transition};
 use crate::shape::{Icon, Pixels, Shape};
-use crate::style::{Cursor, ImageFilter, ImagePlace, ScrollSpec, SurfaceFit, TextStyle};
+use crate::style::{Cursor, ImageFilter, ImagePlace, PixelsWrap, ScrollSpec, SurfaceFit, TextStyle};
 
 /// An element of the user interface.
 #[must_use = "an element has an effect only as a child of another element or as the result of a view"]
@@ -455,6 +455,12 @@ impl El {
     /// Fills the element with copies of an image. `tile` is the size of a copy in points.
     pub fn pixels_tile(mut self, pixels: &Pixels, tile: [f32; 2]) -> Self {
         self.0.style.image = Some((pixels.clone(), ImagePlace::Repeat(tile)));
+        self
+    }
+
+    /// Draws an image at `rect` (x, y, width and height in points from the top left corner). The element cuts it.
+    pub fn pixels_wrap(mut self, pixels: &Pixels, rect: [f32; 4], wrap: PixelsWrap) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Wrap(rect, wrap)));
         self
     }
 

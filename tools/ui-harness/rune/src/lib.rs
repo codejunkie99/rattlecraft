@@ -36,7 +36,7 @@ pub use event::{ClipboardContent, ClipboardImage, Drag, FileDialogOptions, Key, 
 pub use motion::{Anim, Curve, Easing, Transition};
 pub use runtime::{Cx, Env, Runtime};
 pub use shape::{Icon, Pixels, Shape};
-pub use style::{ColorScheme, Cursor, ImageFilter, LineCap, ScrollSpec, SurfaceFit, TextStyle};
+pub use style::{ColorScheme, Cursor, ImageFilter, LineCap, PixelsWrap, ScrollSpec, SurfaceFit, TextStyle};
 
 /// The clock of the framework. On the desktop it is the clock of the standard library.
 pub mod time {

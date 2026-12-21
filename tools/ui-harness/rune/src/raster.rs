@@ -521,6 +521,28 @@ mod tests {
     }
 
     #[test]
+    fn two_textures_with_a_border_look_like_one_picture() {
+        let picture = |from: u32, to: u32| {
+            let line = (from..to).flat_map(|x| [(x * 37 % 256) as u8, (x * 91 % 256) as u8, 0, 255]);
+            PixelData { width: to - from, height: 1, rgba: line.collect() }
+        };
+        // 40 columns at 150 % are 60 pixels. The edge between the two textures is at column 20, pixel 30.
+        let mut one = Surface::new(60, 1, [0.0, 0.0, 0.0, 1.0]);
+        let all = open(&one);
+        one.draw_image(&picture(0, 40), [0.0, 0.0, 60.0, 1.0], ImageFilter::Linear, &all);
+        let difference = |border: u32| {
+            let mut two = Surface::new(60, 1, [0.0, 0.0, 0.0, 1.0]);
+            for (from, to, x0, x1) in [(0, 20 + border, 0, 30), (20 - border, 40, 30, 60)] {
+                let clip = Clip { area: Area { x0, y0: 0, x1, y1: 1 }, rounded: Vec::new() };
+                two.draw_image(&picture(from, to), [from as f32 * 1.5, 0.0, to as f32 * 1.5, 1.0], ImageFilter::Linear, &clip);
+            }
+            (0..60).flat_map(|x| (0..3).map(move |k| (x, k))).map(|(x, k)| one.pixel(x, 0)[k].abs_diff(two.pixel(x, 0)[k])).max()
+        };
+        assert!(difference(4) <= Some(1), "{:?}", difference(4));
+        assert!(difference(0) > Some(10), "without a border the seam is visible");
+    }
+
+    #[test]
     fn blending_uses_encoded_values_and_rounds_like_an_eight_bit_surface() {
         // Values from `docs/screenshots/default.png`: the active chip and the green button.
         let mut s = Surface::new(4, 1, [83.0 / 255.0, 83.0 / 255.0, 83.0 / 255.0, 1.0]);

@@ -20,15 +20,36 @@ use crate::geometry::{Rect, ViewXform};
 const GRID: [u8; 2] = [255, 214];
 pub const GRID_CELL: f32 = 8.0;
 
-/// The largest side of a tile. Each GPU can hold a texture of this size.
-const TILE: u32 = 2048;
+/// The largest side of a texture. Each GPU can hold it, and all its smaller copies have whole sizes.
+const TEXTURE: u32 = 2048;
+
+/// A texture also has this many pixels of each neighbour. Smooth sampling at the edge of a tile then reads the same
+/// pixels as the next tile, so no seam is visible. The renderer scales down with copies of 1/2, 1/4 and so on: 32
+/// pixels are enough down to a zoom of 3 %.
+const BORDER: u32 = 32;
+const TILE: u32 = TEXTURE - 2 * BORDER;
 
 /// A part of a picture that the renderer keeps as one texture.
 #[derive(Clone)]
 pub struct Tile {
     pub px: Pixels,
-    /// The place in the document: x, y, width and height.
+    /// The place in the document: x, y, width and height. Tiles do not overlap.
     pub at: [u32; 4],
+    /// The part of the document that the texture has. It is larger than the tile where the tile has neighbours.
+    pub texture: [u32; 4],
+}
+
+/// Cuts one side of a picture into tiles: the start and the length of each tile, and of its texture.
+fn spans(side: u32) -> Vec<[u32; 4]> {
+    if side <= TEXTURE {
+        return vec![[0, side, 0, side]];
+    }
+    let span = |at: u32| {
+        let end = (at + TILE).min(side);
+        let from = at.saturating_sub(BORDER);
+        [at, end - at, from, (end + BORDER).min(side) - from]
+    };
+    (0..side).step_by(TILE as usize).map(span).collect()
 }
 
 /// A picture for the stage.
@@ -41,10 +62,10 @@ pub struct Tiles {
 impl Tiles {
     fn new(s: &Surface) -> Self {
         let mut list = Vec::new();
-        for y in (0..s.h).step_by(TILE as usize) {
-            for x in (0..s.w).step_by(TILE as usize) {
-                let at = [x, y, TILE.min(s.w - x), TILE.min(s.h - y)];
-                list.push(Tile { px: Pixels::from_rgba(at[2], at[3], crop(s, at).into_owned()), at });
+        for [y, h, from_y, rows] in spans(s.h) {
+            for [x, w, from_x, cols] in spans(s.w) {
+                let texture = [from_x, from_y, cols, rows];
+                list.push(Tile { px: Pixels::from_rgba(cols, rows, crop(s, texture).into_owned()), at: [x, y, w, h], texture });
             }
         }
         Self { size: [s.w, s.h], list }
@@ -57,14 +78,14 @@ impl Tiles {
             return;
         }
         for t in &self.list {
-            if let Some(part) = changed(old, new, t.at) {
-                t.px.update_rects(t.at[2], t.at[3], &crop(new, t.at), &[part]);
+            if let Some(part) = changed(old, new, t.texture) {
+                t.px.update_rects(t.texture[2], t.texture[3], &crop(new, t.texture), &[part]);
             }
         }
     }
 }
 
-/// The pixels of a tile. A tile with the width of the picture needs no copy.
+/// The pixels of a part of a picture. A part with the full width needs no copy.
 fn crop(s: &Surface, at: [u32; 4]) -> Cow<'_, [u8]> {
     let [x, y, w, h] = at.map(|v| v as usize);
     let width = s.w as usize;
@@ -78,8 +99,8 @@ fn crop(s: &Surface, at: [u32; 4]) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// The smallest rectangle of a tile with all differences between two pictures of the same size. The position is
-/// from the top left corner of the tile.
+/// The smallest rectangle of a part with all differences between two pictures of the same size. The position is
+/// from the top left corner of the part.
 fn changed(old: &Surface, new: &Surface, at: [u32; 4]) -> Option<[u32; 4]> {
     let [x, y, w, h] = at.map(|v| v as usize);
     let width = new.w as usize;
@@ -177,7 +198,7 @@ impl AppState {
     pub fn mask_tiles(&self) -> Option<Tiles> {
         let px = crate::tools::paint::quick_mask_picture(self)?;
         let [w, h] = self.doc_size();
-        Some(Tiles { size: [w, h], list: vec![Tile { px, at: [0, 0, w, h] }] })
+        Some(Tiles { size: [w, h], list: vec![Tile { px, at: [0, 0, w, h], texture: [0, 0, w, h] }] })
     }
 
     /// The state before the open preview or before the last step, for the compare view.
@@ -461,15 +482,31 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_becomes_tiles_that_cover_it() {
-        let mut s = Surface::new(TILE + 10, 5, Rgba8::new(10, 20, 30, 255));
-        let last = s.data.len() - 4;
-        s.data[last] = 99;
-        let t = Tiles::new(&s);
-        assert_eq!(t.list.iter().map(|t| t.at).collect::<Vec<_>>(), [[0, 0, TILE, 5], [TILE, 0, 10, 5]]);
-        let part = crop(&s, t.list[1].at);
-        assert_eq!(part.len(), 10 * 5 * 4);
-        assert_eq!(part[part.len() - 4], 99, "the last pixel is in the second tile");
+    fn tiles_cover_the_picture_and_share_the_pixels_at_their_edges() {
+        let (w, h) = (2 * TILE + 10, 3);
+        let mut s = Surface::new(w, h, Rgba8::new(0, 0, 0, 255));
+        let color = |x: u32| [(x % 251) as u8, (x / 251) as u8];
+        for (i, p) in s.data.chunks_exact_mut(4).enumerate() {
+            p[..2].copy_from_slice(&color(i as u32 % w));
+        }
+        let tiles = Tiles::new(&s).list;
+        assert_eq!(tiles.iter().map(|t| t.at).collect::<Vec<_>>(), [[0, 0, TILE, h], [TILE, 0, TILE, h], [2 * TILE, 0, 10, h]]);
+        assert!(tiles.iter().all(|t| t.texture[2] <= TEXTURE));
+        let pixel = |t: &Tile, x: u32| crop(&s, t.texture)[(x - t.texture[0]) as usize * 4..][..2].to_vec();
+        for pair in tiles.windows(2) {
+            let edge = pair[1].at[0];
+            // The last picture has less than a border of its own pixels after the edge.
+            for x in edge - BORDER..(edge + BORDER).min(w) {
+                assert_eq!(pixel(&pair[0], x), color(x), "left texture, column {x}");
+                assert_eq!(pixel(&pair[1], x), color(x), "right texture, column {x}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_of_the_size_of_a_texture_is_one_tile() {
+        assert_eq!(spans(TEXTURE), [[0, TEXTURE, 0, TEXTURE]]);
+        assert_eq!(spans(TEXTURE + 1).len(), 2);
     }
 
     #[test]
