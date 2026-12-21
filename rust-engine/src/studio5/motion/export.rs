@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -34,6 +34,7 @@ pub struct Plan {
     pub from: Ticks,
     /// Set when all frames have the same duration.
     pub rate: Option<FrameRate>,
+    job: Option<Arc<Job>>,
 }
 
 impl Plan {
@@ -88,12 +89,97 @@ pub fn plan(session: &StudioSession, state: &State, p: Params, constant: bool) -
     if max > 0 && size.0 > max {
         size = scaled_size(size.0, size.1, max as f64 / size.0 as f64);
     }
-    Ok(Plan { frames, size, plays, from, rate })
+    Ok(Plan { frames, size, plays, from, rate, job: state.job.clone() })
 }
 
-fn draw(session: &StudioSession, plan: &Plan, sink: impl FnMut(usize, Surface) -> Result<(), String>) -> Result<(), String> {
+fn draw(session: &StudioSession, plan: &Plan, mut sink: impl FnMut(usize, Surface) -> Result<(), String>) -> Result<(), String> {
     let list: Vec<At> = plan.frames.iter().map(|f| f.0).collect();
-    render_frames(session, &list, Some(plan.size), sink)
+    let Some(job) = &plan.job else { return render_frames(session, &list, Some(plan.size), sink) };
+    job.total.store(list.len(), Ordering::Relaxed);
+    render_frames(session, &list, Some(plan.size), |i, s| {
+        job.check()?;
+        sink(i, s)?;
+        job.done.store(i + 1, Ordering::Relaxed);
+        Ok(())
+    })
+}
+
+/// The progress of an export that runs in the background.
+#[derive(Default)]
+pub struct Job {
+    done: AtomicUsize,
+    total: AtomicUsize,
+    cancel: AtomicBool,
+}
+
+const CANCELLED: &str = "The export was cancelled";
+
+impl Job {
+    /// Gives an error after the caller cancelled the export.
+    pub fn check(&self) -> Result<(), String> {
+        if self.cancel.load(Ordering::Relaxed) { Err(CANCELLED.into()) } else { Ok(()) }
+    }
+}
+
+/// A copy of the session for [`run_job`], without the undo steps. Another thread can use it while
+/// the user continues to edit.
+pub fn snapshot(session: &StudioSession) -> StudioSession {
+    let mut s = *super::render::tables_of(session);
+    s.doc = session.doc.clone_doc();
+    s.v5.motion = session.v5.motion.synced(session);
+    (s.io, s.title, s.path) = (session.io.clone(), session.title.clone(), session.path.clone());
+    s.timeline.out_path = session.timeline.out_path.clone();
+    s
+}
+
+/// The command of a job: the parameter `command`, or the command for the ending of `path`.
+fn job_command(p: Params) -> Result<&'static str, String> {
+    const LIST: &[(&str, &[&str])] = &[
+        ("file.export.exportGif", &["gif"]),
+        ("file.export.exportApng", &["apng", "png"]),
+        ("file.export.exportWebpAnimation", &["webp"]),
+        ("file.export.exportAvi", &["avi"]),
+        ("file.export.exportMov", &["mov"]),
+        ("file.export.exportY4m", &["y4m"]),
+        ("file.export.exportVideo", &["mp4", "webm"]),
+        ("file.export.exportAudio", &["wav"]),
+        ("file.export.exportImageSequence", &[]),
+        ("file.export.exportSpriteSheet", &[]),
+    ];
+    if let Some(id) = p.str("command")? {
+        return LIST.iter().map(|c| c.0).find(|c| *c == id).ok_or_else(|| format!("`{id}` is not an export of the timeline"));
+    }
+    let path = p.str("path")?.ok_or("The export needs `path` or `command`")?;
+    let ending = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    LIST.iter().find(|c| c.1.contains(&ending.as_str())).map(|c| c.0).ok_or_else(|| format!("No export of the timeline writes `.{ending}` files"))
+}
+
+/// Runs one export command to its end. `progress` gets the number of finished frames and of all
+/// frames on the thread of the caller. It cancels the export with `false`. The total is 0 until
+/// the export knows it. The parameters are the parameters of the command, and `command` with its
+/// id. A cancelled export of one file leaves no file, because the file gets its name at the end.
+pub fn run_job(mut session: StudioSession, params: Value, progress: &mut dyn FnMut(usize, usize) -> bool) -> Result<Value, String> {
+    let id = job_command(Params(&params))?;
+    if !progress(0, 0) {
+        return Err(CANCELLED.into());
+    }
+    let job = Arc::new(Job::default());
+    session.v5.motion.job = Some(job.clone());
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| super::commands::dispatch(&mut session, id, Params(&params)));
+        while !worker.is_finished() {
+            if !progress(job.done.load(Ordering::Relaxed), job.total.load(Ordering::Relaxed)) {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let result = worker.join().unwrap_or_else(|_| Err("The export stopped because of an internal error".into()));
+        if result.is_ok() {
+            let total = job.total.load(Ordering::Relaxed);
+            progress(total, total);
+        }
+        result
+    })
 }
 
 /// Draws the frames and encodes them in parallel, in groups.
@@ -175,7 +261,7 @@ fn sound(state: &State, plan: &Plan, p: Params) -> Result<Option<files::Pcm>, St
         return Ok(None);
     }
     let rate = p.u32("sampleRate", 48_000, 8_000..=65_535)?;
-    let mut s = audio::mix(&state.audio, |id| state.sounds.get(&id).cloned(), plan.from, plan.from + plan.duration(), rate);
+    let mut s = audio::mix(state, plan.from, plan.from + plan.duration(), rate)?;
     audio::limit(&mut s, 2, rate, 0.989);
     Ok(Some(files::Pcm { rate, data: audio::to_bytes(&s, Format::I16, true) }))
 }
@@ -317,11 +403,12 @@ pub fn wav(session: &mut StudioSession, state: &State, p: Params) -> Result<Valu
     let rate = p.u32("sampleRate", 48_000, 8_000..=192_000)?;
     let format = [Format::I16, Format::I24, Format::F32][choice(p, "format", &["16", "24", "float"], 0)?];
     let end = state.audio.iter().map(|c| c.start + c.duration).max().unwrap_or(0).max(state.duration());
-    let mut s = audio::mix(&state.audio, |id| state.sounds.get(&id).cloned(), 0, end, rate);
+    let mut s = audio::mix(state, 0, end, rate)?;
     if p.bool("limiter", true)? {
         audio::limit(&mut s, 2, rate, 0.989);
     }
     let bytes = audio::write_wav(&s, rate, 2, format, p.bool("dither", true)?)?;
+    state.check_job()?;
     let written = session.io.write(path, &bytes)?;
     Ok(json!({"path": written.display().to_string(), "bytes": bytes.len(), "sampleRate": rate, "channels": 2, "duration": to_seconds(end)}))
 }
@@ -398,7 +485,14 @@ pub const VIDEO_FORMATS: &[&str] = &["mp4", "webm", "prores"];
 
 pub fn ffmpeg_export(session: &mut StudioSession, state: &State, p: Params) -> Result<Value, String> {
     external(session)?;
-    let format = choice(p, "format", VIDEO_FORMATS, 0)?;
+    // Without `format`, the ending of the file name decides.
+    let ending = p.str("path")?.and_then(|s| Path::new(s).extension()).and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let usual = match ending.as_str() {
+        "webm" => 1,
+        "mov" => 2,
+        _ => 0,
+    };
+    let format = choice(p, "format", VIDEO_FORMATS, usual)?;
     let ext = ["mp4", "webm", "mov"][format];
     let target = session.output_path(p.0, &format!("video.{ext}"));
     session.io.resolve_write(&target)?;

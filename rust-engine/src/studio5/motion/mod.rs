@@ -5,6 +5,7 @@ pub mod codec;
 mod commands;
 pub mod eval;
 pub mod export;
+pub mod follow;
 pub mod frames;
 pub mod interp;
 pub mod media;
@@ -28,6 +29,7 @@ use super::{Area, SaveRequest};
 use crate::session::{CommandSpec, StudioSession};
 
 pub use commands::{items, playback_frame};
+pub use follow::{prepare, transform_document, transform_layer};
 pub use render::{At, render_frame, render_frames};
 pub use state::State;
 
