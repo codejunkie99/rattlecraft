@@ -422,7 +422,7 @@ impl Scene {
 
     fn text(&self, on_x: bool, px: f64) -> String {
         let scale = if on_x { self.scale_x } else { self.scale_y };
-        format!("{} {}", self.unit.format(px, scale), self.unit.name())
+        self.unit.format(px, scale)
     }
 }
 
