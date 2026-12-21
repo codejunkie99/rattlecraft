@@ -9,4 +9,5 @@ pub mod Compose
 pub mod Format
 pub mod ProParity
 pub mod StudioV2
+pub mod StudioV3
 pub mod All

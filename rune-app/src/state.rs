@@ -27,6 +27,7 @@ pub enum Tool {
     Lasso,
     MagneticLasso,
     MagicWand,
+    QuickSelect,
     Crop,
     Eyedropper,
     Ruler,
@@ -67,6 +68,7 @@ impl Tool {
             Tool::Lasso => "Lasso",
             Tool::MagneticLasso => "Magnetic Lasso",
             Tool::MagicWand => "Magic Wand",
+            Tool::QuickSelect => "Quick Select",
             Tool::Crop => "Crop",
             Tool::Eyedropper => "Eyedropper",
             Tool::Ruler => "Ruler",
@@ -104,7 +106,7 @@ impl Tool {
             Tool::Move => "V",
             Tool::MarqueeRect | Tool::MarqueeEllipse => "M",
             Tool::Lasso | Tool::MagneticLasso => "L",
-            Tool::MagicWand => "W",
+            Tool::MagicWand | Tool::QuickSelect => "W",
             Tool::Crop => "C",
             Tool::Eyedropper | Tool::Ruler => "I",
             Tool::SpotHealing | Tool::HealingBrush | Tool::PatchTool | Tool::RedEye => "J",
@@ -140,6 +142,7 @@ impl Tool {
             Tool::ColorReplace => "Drag to shift hue/sat while preserving luminance",
             Tool::FreeTransform => "Drag corners to scale, top knob to rotate, body to move",
             Tool::MagicWand => "Click to select matching colors",
+            Tool::QuickSelect => "Drag to grow edge-aware selection region",
             Tool::Crop => "Drag crop box · Click Apply Crop",
             Tool::Eyedropper => "Click to sample pixel into active color",
             Tool::Ruler => "Drag to measure distance and angle",
@@ -298,6 +301,11 @@ pub enum ActiveModal {
     BlendIf,
     ColorLab,
     WebSlices,
+    Timeline,
+    Studio3d,
+    AiStudio,
+    ShaderLab,
+    PrintQueue,
 }
 
 #[derive(Clone, Debug)]
@@ -476,6 +484,19 @@ pub struct AppState {
     pub cl_preview_pixels: Pixels,
     pub slices_dir_edit: TextEdit,
     pub workspace_preset: u8,
+    // Studio v4 (Timeline/GIF, 3D, Local AI, Shader VM, Print Queue, Autosave)
+    pub tl_preview_pixels: Pixels,
+    pub gif_path_edit: TextEdit,
+    pub s3d_preview_pixels: Pixels,
+    pub ai_preview_mode: String,
+    pub ai_expand_pct: u8,
+    pub ai_denoise_str: u8,
+    pub ai_preview_pixels: Pixels,
+    pub shader_edit: TextEdit,
+    pub shader_err: Option<String>,
+    pub sh_preview_pixels: Pixels,
+    pub last_autosave: Instant,
+    pub autosave_interval_s: u64,
     pub toasts: Vec<Toast>,
     #[allow(dead_code)]
     pub headless: bool,
@@ -639,6 +660,18 @@ impl AppState {
             cl_preview_pixels: Pixels::new(),
             slices_dir_edit: TextEdit::new("/tmp/rattlecraft_slices"),
             workspace_preset: 0,
+            tl_preview_pixels: Pixels::new(),
+            gif_path_edit: TextEdit::new("/tmp/rattlecraft_anim.gif"),
+            s3d_preview_pixels: Pixels::new(),
+            ai_preview_mode: "expand".into(),
+            ai_expand_pct: 20,
+            ai_denoise_str: 36,
+            ai_preview_pixels: Pixels::new(),
+            shader_edit: TextEdit::new(rattlecraft_engine::studio_pro4::shader_plugin_presets()[0].code),
+            shader_err: None,
+            sh_preview_pixels: Pixels::new(),
+            last_autosave: Instant::now(),
+            autosave_interval_s: 45,
             toasts: Vec::new(),
             headless,
         };
@@ -962,6 +995,31 @@ impl AppState {
             }
             "file.export.webSlices" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
                 self.modal = Some(ActiveModal::WebSlices);
+                return;
+            }
+            "window.timeline" => {
+                self.open_timeline();
+                return;
+            }
+            "window.studio3d" => {
+                self.open_studio_3d();
+                return;
+            }
+            "image.ai.studio" => {
+                self.open_ai_studio();
+                return;
+            }
+            "filter.shaderPluginLab" => {
+                self.open_shader_lab();
+                return;
+            }
+            "file.printQueue" => {
+                self.modal = Some(ActiveModal::PrintQueue);
+                return;
+            }
+            "select.quickSelect" => {
+                self.tool = Tool::QuickSelect;
+                self.toast("Quick Select active — drag to grow edge-aware selection", false);
                 return;
             }
             "filter.blur.gaussianBlur" if params.get("direct").is_none() => {
@@ -1977,5 +2035,154 @@ impl AppState {
         };
         let nm = ["Essentials", "Photography", "Painting", "Vector"][self.workspace_preset as usize];
         self.toast(format!("Workspace: {nm}"), false);
+    }
+
+    // ---- Studio v4: Timed Crash-Recovery Autosave ----
+    pub fn maybe_autosave(&mut self) {
+        if self.headless || !self.session().dirty {
+            return;
+        }
+        if self.last_autosave.elapsed().as_secs() >= self.autosave_interval_s {
+            let p = self.session().autosave_path.clone();
+            if rattlecraft_engine::studio_pro3::write_autosave(&self.session().doc, &p).is_ok() {
+                self.last_autosave = Instant::now();
+            }
+        }
+    }
+
+    // ---- Studio v4: Video / GIF Animation Timeline ----
+    pub fn open_timeline(&mut self) {
+        self.gif_path_edit = TextEdit::new(&self.session().timeline.out_path);
+        self.modal = Some(ActiveModal::Timeline);
+        self.refresh_tl_preview();
+    }
+
+    pub fn refresh_tl_preview(&mut self) {
+        let sess = self.session();
+        let tl = &sess.timeline;
+        let idx = tl.active_frame.min(tl.frames.len().saturating_sub(1));
+        let mut d = sess.doc.clone_doc();
+        if let Some(fr) = tl.frames.get(idx) {
+            let n_layers = d.layers.len();
+            for (i, l) in d.layers.iter_mut().enumerate() {
+                if let Some(&vis) = fr.layer_vis.get(i) {
+                    l.flags.visible = vis;
+                }
+                if i + 1 == n_layers || l.kind == LayerKind::Text {
+                    l.offset_y += fr.offset_y;
+                }
+            }
+            let flat = rattlecraft_engine::studio_pro3::composite_document_fast(
+                &d,
+                &std::collections::HashMap::new(),
+                &std::collections::HashMap::new(),
+            );
+            let mut thumb = Self::preview_thumb(&flat, 410);
+            if fr.opacity_pct < 100 {
+                let op = fr.opacity_pct as u32;
+                for px in thumb.data.chunks_exact_mut(4) {
+                    px[3] = ((px[3] as u32 * op) / 100) as u8;
+                }
+            }
+            self.tl_preview_pixels = Pixels::from_rgba(thumb.w, thumb.h, thumb.data);
+        }
+    }
+
+    // ---- Studio v4: 3D Scene & Mesh Studio ----
+    pub fn open_studio_3d(&mut self) {
+        self.modal = Some(ActiveModal::Studio3d);
+        self.refresh_s3d_preview();
+    }
+
+    pub fn refresh_s3d_preview(&mut self) {
+        let tex = Self::preview_thumb(&self.session().composite_rgba(), 256);
+        let st = self.session().scene_3d;
+        let out = rattlecraft_engine::studio_pro4::render_3d_scene(&tex, 416, 280, &st);
+        self.s3d_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+    }
+
+    pub fn apply_s3d_stamp(&mut self) {
+        let tex = self.session().composite_rgba();
+        let (w, h) = (self.session().doc.w, self.session().doc.h);
+        let st = self.session().scene_3d;
+        let rendered = rattlecraft_engine::studio_pro4::render_3d_scene(&tex, w, h, &st);
+        self.session_mut().push_history("Stamp 3D Layer");
+        let nid = self.session().doc.next_layer_id;
+        let mut l = rattlecraft_engine::doc::Layer::new_raster(
+            nid,
+            format!("3D {}", st.mesh.label()).as_bytes(),
+            1,
+            1,
+            Rgba8::transparent(),
+        );
+        l.pixels = rendered;
+        l.has_pixels = true;
+        self.session_mut().doc.add_layer(l);
+        self.session_mut().dirty = true;
+        self.modal = None;
+        self.recomposite();
+        self.toast(format!("Stamped 3D {} layer", st.mesh.label()), false);
+    }
+
+    // ---- Studio v4: Local On-Device AI / Compute Studio ----
+    pub fn open_ai_studio(&mut self) {
+        self.modal = Some(ActiveModal::AiStudio);
+        self.refresh_ai_preview();
+    }
+
+    pub fn refresh_ai_preview(&mut self) {
+        let src = Self::preview_thumb(&self.session().composite_rgba(), 320);
+        let out = match self.ai_preview_mode.as_str() {
+            "subject" => {
+                let m = rattlecraft_engine::studio_pro4::ai_auto_subject_mask(&src);
+                let mut vis = src.clone_surface();
+                for y in 0..vis.h {
+                    for x in 0..vis.w {
+                        let a = m.get(x, y);
+                        let p = vis.get_pixel(x, y);
+                        let tint = 255u8.saturating_sub(a) / 2;
+                        vis.set_pixel(
+                            x,
+                            y,
+                            Rgba8::new(
+                                rattlecraft_engine::color::lerp_u8(p.r, 56, tint / 2),
+                                rattlecraft_engine::color::lerp_u8(p.g, 189, tint / 2),
+                                rattlecraft_engine::color::lerp_u8(p.b, 248, tint),
+                                255,
+                            ),
+                        );
+                    }
+                }
+                vis
+            }
+            "superres" => rattlecraft_engine::studio_pro4::ai_super_res_2x(&src),
+            "denoise" => rattlecraft_engine::studio_pro4::ai_denoise_bilateral(&src, self.ai_denoise_str),
+            _ => rattlecraft_engine::studio_pro4::ai_generative_expand(&src, self.ai_expand_pct),
+        };
+        let thumb = Self::preview_thumb(&out, 400);
+        self.ai_preview_pixels = Pixels::from_rgba(thumb.w, thumb.h, thumb.data);
+    }
+
+    // ---- Studio v4: Sandboxed Pixel-Shader Plugin VM Lab ----
+    pub fn open_shader_lab(&mut self) {
+        self.shader_edit = TextEdit::new(&self.session().shader_code);
+        self.shader_err = None;
+        self.modal = Some(ActiveModal::ShaderLab);
+        self.refresh_sh_preview();
+    }
+
+    pub fn refresh_sh_preview(&mut self) {
+        let src = Self::preview_thumb(&self.session().active_or_composite_surface(), 396);
+        let code = self.shader_edit.text.clone();
+        match rattlecraft_engine::studio_pro4::run_shader_vm(&src, &code) {
+            Ok(out) => {
+                self.shader_err = None;
+                self.sh_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+            }
+            Err(e) => {
+                self.shader_err = Some(e);
+                self.sh_preview_pixels = Pixels::from_rgba(src.w, src.h, src.data);
+            }
+        }
     }
 }

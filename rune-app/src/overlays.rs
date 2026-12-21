@@ -39,10 +39,13 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("file.export.exportSvg", "Export Vector SVG", ""),
             ("file.export.webSlices", "Save for Web / Slices…", ""),
             ("file.autosave", "Write Autosave Snapshot", ""),
+            ("file.restoreAutosave", "Restore Autosave Snapshot", ""),
             ("file.scripts.deleteAllEmptyLayers", "Delete Empty Layers", ""),
             ("file.scripts.flattenAllMasks", "Flatten All Masks", ""),
             ("file.openRaw", "Open RAW / DNG…", ""),
             ("file.print", "Print / Export PDF…", "⌘P"),
+            ("file.printQueue", "Print Queue / Spooler…", ""),
+            ("file.export.exportGif", "Export Animated GIF…", ""),
         ],
         ActiveMenu::Edit => &[
             ("edit.undo", "Undo", "⌘Z"),
@@ -88,6 +91,9 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("image.hdrMerge", "HDR Exposure Merge", ""),
             ("image.focusStack", "Focus Stack Layers", ""),
             ("image.panoramaStitch", "Panorama Stitch", ""),
+            ("image.ai.studio", "AI / Compute Studio…", ""),
+            ("image.ai.generativeExpand", "AI: Generative Expand", ""),
+            ("image.ai.superRes2x", "AI: 2× Super-Resolution", ""),
             ("image.adjustments.vibrance", "Vibrance…", ""),
             ("image.adjustments.hueSaturation", "Hue / Saturation…", "⌘U"),
             ("image.adjustments.blackAndWhite", "Black & White", ""),
@@ -159,6 +165,8 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("select.deselect", "Deselect", "⌘D"),
             ("select.inverse", "Inverse Selection", "⇧⌘I"),
             ("select.selectAndMask", "Select and Mask…", "⌥⌘R"),
+            ("select.quickSelect", "Quick Selection Tool", "W"),
+            ("image.ai.autoSubject", "AI: Select Subject", ""),
             ("select.colorRange", "Color Range…", ""),
             ("select.grow", "Grow Selection", ""),
             ("select.similar", "Similar Colors", ""),
@@ -178,6 +186,8 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("filter.cameraRaw", "Camera Raw Filter…", "⇧⌘A"),
             ("filter.liquify", "Liquify Studio…", "⇧⌘X"),
             ("filter.blurGallery", "Blur & Lens Gallery…", ""),
+            ("filter.shaderPluginLab", "Shader Plugin VM Lab…", ""),
+            ("image.ai.denoise", "AI: Bilateral Denoise", ""),
             ("filter.blur.gaussianBlur", "Gaussian Blur…", ""),
             ("filter.blur.tiltShift", "Tilt-Shift Blur", ""),
             ("filter.blur.blurMore", "Blur More", ""),
@@ -214,6 +224,8 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("view.zoomOut", "Zoom Out", "⌘-"),
             ("view.fitOnScreen", "Fit on Screen", "⌘0"),
             ("view.actualPixels", "100% Actual Pixels", "⌘1"),
+            ("window.timeline", "Video / GIF Timeline…", ""),
+            ("window.studio3d", "3D Scene & Mesh Studio…", ""),
             ("view.toggleRulers", "Toggle Rulers", "⌘R"),
             ("view.toggleGrid", "Toggle Pixel Grid", "⌘'"),
             ("view.toggleGuides", "Show Guides", "⌘;"),
@@ -222,13 +234,14 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("view.clearGuides", "Clear Guides", ""),
             ("view.toggleSnap", "Snap to Guides / Grid", "⇧⌘;"),
             ("view.cycleSymmetry", "Cycle Symmetry Painting", ""),
+            ("view.cyclePressureCurve", "Cycle Pressure Curve", ""),
             ("view.toggleCompare", "Before / After Compare", "\\"),
             ("view.toggleNavigator", "Navigator Minimap", ""),
             ("view.toggleQuickMask", "Toggle Quick Mask", "Q"),
             ("view.toggleTheme", "Cycle Brightness Theme", ""),
         ],
         ActiveMenu::Help => &[
-            ("help.proofs", "AnTT Formal Proofs (90)", ""),
+            ("help.proofs", "AnTT Formal Proofs (100)", ""),
             ("help.shortcuts", "Keyboard Shortcuts…", "⌘/"),
             ("edit.search", "Search Commands…", "⌘K"),
         ],
@@ -411,6 +424,11 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
         ActiveModal::BlendIf => crate::panels_studio3::blend_if_modal_card(s, t),
         ActiveModal::ColorLab => crate::panels_studio3::color_lab_modal_card(s, t),
         ActiveModal::WebSlices => crate::panels_studio3::web_slices_modal_card(s, t, kit),
+        ActiveModal::Timeline => crate::panels_studio4::timeline_modal_card(s, t, kit),
+        ActiveModal::Studio3d => crate::panels_studio4::studio_3d_modal_card(s, t),
+        ActiveModal::AiStudio => crate::panels_studio4::ai_studio_modal_card(s, t),
+        ActiveModal::ShaderLab => crate::panels_studio4::shader_lab_modal_card(s, t, kit),
+        ActiveModal::PrintQueue => crate::panels_studio4::print_queue_modal_card(s, t),
     };
     let modal_key = format!("modal-card-{modal:?}");
     Some(
@@ -983,13 +1001,14 @@ fn proofs_card(t: &StudioTheme) -> El {
         ("Format.antt", "6", "BMP stride mod 4, RFC 1950 FCHECK mod 31, DEFLATE len+nlen, RCRF header"),
         ("ProParity.antt", "17", "Solarize, Equalize CDF, PackBits disjoint headers, Pattern wrap, Bayer, CMYK, HDR, PDF"),
         ("StudioV2.antt", "10", "Symmetry involution, Blend-If gate, triple opacity, vector mask, boolean paths, 3D LUT"),
+        ("StudioV3.antt", "10", "Timeline wrap, GIF opacity, 3D Z-buffer/Phong, 2× SR area, Shader VM, Print, Pressure"),
     ];
-    let mut rows = col().w_full().gap(5.0);
+    let mut rows = col().w_full().gap(4.0);
     for &(name, count, desc) in pillars {
         rows = rows.child(
             col()
                 .w_full()
-                .padding(8.0)
+                .padding(7.0)
                 .gap(2.0)
                 .radius(7.0)
                 .fill(t.card_bg)
@@ -1005,9 +1024,9 @@ fn proofs_card(t: &StudioTheme) -> El {
         );
     }
     col()
-        .w(520.0)
-        .padding(18.0)
-        .gap(10.0)
+        .w(540.0)
+        .padding(16.0)
+        .gap(9.0)
         .radius(12.0)
         .fill(t.panel_bg)
         .border(1.0, t.border_strong)
@@ -1037,7 +1056,7 @@ fn proofs_card(t: &StudioTheme) -> El {
                         .child(icon(&IC_CLOSE, 14.0).color(t.text_muted)),
                 ),
         )
-        .child(text("117/117 admitted · 90 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
+        .child(text("127/127 admitted · 100 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
         .child(rows)
 }
 

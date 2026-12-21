@@ -6,7 +6,7 @@ RattleCraft is a full-fledged layered photo editor inspired by `storytold/photoc
 
 ```text
 L7  rune-app/            Native GPU desktop UI (`anomalyco/rune`, #![forbid(unsafe_code)])
-                         35 tools, 10 inspector tabs, 9 menus (178 commands), 4 Photoshop 2026 palettes,
+                         36 tools, 10 inspector tabs, 9 menus (240 commands), 4 Photoshop 2026 palettes,
                          editable cubic Bézier Pen, Free Transform gizmo, inline canvas Type editing,
                          interactive Curves Spline modal, Print/PDF 1.4 modal, RAW/DNG modal,
                          Layer Style (fx) modal, Liquify Studio modal, Color Range modal, 2D HSV Color Picker,
@@ -18,12 +18,14 @@ L7  rune-app/            Native GPU desktop UI (`anomalyco/rune`, #![forbid(unsa
     rune-app/panels_fx   LayerStyle, Liquify, ColorRange, ColorPicker, Shortcuts, Navigator
     rune-app/panels_studio2 ContentAwareFill, PerspectiveWarp, PuppetWarp, CameraRaw, GradientMap, SelectiveColor
     rune-app/panels_studio3 SelectAndMask, WarpCage (4×4), BlurGallery, BlendIf, ColorLab (.cube/Proof), WebSlices
+    rune-app/panels_studio4 Timeline (GIF89a), Studio3D (Phong Z-buffer), AiStudio (Local), ShaderLab VM, PrintQueue
 L6  rust-engine/bin/     Native CLI (`rattlecraft-cli`: commands, demo, info, run, batch, mcp)
     rust-engine/src/mcp  Root-confined stdio JSON-RPC 2.0 MCP server (requires explicit R/W roots)
 L5  crates/engine/       CommandOp (incl. 14 pro ops), HistoryStack, apply_command (pure Rattle, #![total])
-    rust-engine/session  StudioSession, 223 PhotoCraft-compatible CommandIds (0 missing), Named Actions CRUD + JSON I/O,
+    rust-engine/session  StudioSession, 240 PhotoCraft-compatible CommandIds (0 missing), Named Actions CRUD + JSON I/O,
                          Variables/Data Sets (+ batch `export_all_data_sets`), Smart Objects/Filters,
-                         Channels/Alpha Channels, Paths/Vector Masks, Guides/Snap, Symmetry, Soft-Proof/LUT
+                         Channels/Alpha Channels, Paths/Vector Masks, Guides/Snap, Symmetry, Soft-Proof/LUT,
+                         Timeline, 3D Scene, Shader Plugin VM script, Print Queue, Stylus Pressure Curve
 L4  rust-engine/text     Embedded SIL OFL TrueType type engine (`fontdue`: Inter + JetBrains Mono)
 L3  crates/compose/      Pure Rattle document compositor
     rust-engine/studio_pro3 `composite_document_fast` (multi-core `rayon` + bbox shadow culling: 210.6 ms → 60.4 ms),
@@ -31,6 +33,10 @@ L3  crates/compose/      Pure Rattle document compositor
                          Text Warp/on-Path, Boolean Path Ops, SVG export, 4×4 Warp Cage, Blur/Lens Gallery,
                          Polar/Wave/Kuwahara/Voronoi, `.cube` 3D LUTs, ICC soft-proof/gamut warning, Replace/Match Color,
                          HDR Merge/Focus Stack/Panorama, OpenRaster `.ora` ZIP codec, Web Slices, Symmetry, Autosave
+    rust-engine/studio_pro4 TimelineState + real GIF89a encoder, 3D Z-buffer Phong UV rasterizer (5 primitives),
+                         Local On-Device AI (Expand, Auto Subject, 2× Super-Res, Bilateral Denoise),
+                         Safe Sandboxed Pixel-Shader AST VM (zero `unsafe`/no `dlopen`), Local PDF Print Queue,
+                         Velocity-sensitive Stylus Pressure Curve
     crates/format/       `.rcraft` (`RCRF` v1), PPM, BMP24, RFC 1950/1951 stored-block PNG
     crates/psd/          Clean-room layered Adobe Photoshop `8BPS` v1 reader/writer (28 blend keys,
                          PackBits RLE, `0x03ED` DPI, Pascal + UTF-16BE `luni` names) [pure Rattle]
@@ -72,8 +78,8 @@ L0  crates/geom/         Fixed-point geometry, rect clamp, tiles, Bhaskara trig,
 ## Single Source of Truth & Dual Compilation
 
 1. **Pure Rattle Core (`crates/**/*.rt`, `8,834` LOC across `17` crates)**: authored with `#![total]`, zero libc, zero `std`/`String`/floats (integer fixed-point throughout). `crates/cli/src/main.rt` (v`0.2.0`) links against `crates/os` and compiles directly via the Stage-0 Rattle compiler (`stage0.sh --unproved`) to a standalone **`1.7 MB`** x86-64 Linux ELF (`bin/rattle-craft`, `0` functions uncompiled, `0` NEEDED shared libraries / zero libc).
-2. **AnTT Formal Proofs (`verification/src/*.antt`, `683` LOC across `10` modules)**: **`90` machine-checked theorems across 8 pillars** (including `ProParity.antt` and `StudioV2.antt`) verified by `antt check` (`117/117` admitted, `0` rejected, `0` holes, `0` warnings) and `antt-core --kernel both --allow-native-ext nat` (`passed`, `1,435` kernel items, `176` native `nat` answers, `axioms: none`).
-3. **Transpiled Core + Safe-Rust Pro Extensions (`rust-engine/`, `rune-app/`)**: `tools/rattle_to_rust.py` mechanically emits `rust-engine/src/rt_core/*.rs` (`8,358` LOC generated, `16` files). Hand-written safe Rust engine adapters + `studio_fx.rs` + `studio_pro2.rs` + `studio_pro3.rs` + `session.rs` + `mcp.rs` total `8,333` LOC (`14` files), and the Rune GPU UI totals `9,750` LOC (`9` files) — **51.5%** of the engine (`8,834 / 17,167`) and **32.8%** of the full app (`8,834 / 26,917`) are pure Rattle (`.rt`).
+2. **AnTT Formal Proofs (`verification/src/*.antt`, `740` LOC across `11` modules)**: **`100` machine-checked theorems across 9 pillars** (including `ProParity.antt`, `StudioV2.antt`, and `StudioV3.antt`) verified by `antt check` (`127/127` admitted, `0` rejected, `0` holes, `0` warnings) and `antt-core --kernel both --allow-native-ext nat` (`passed`, `1,444` kernel items, `182` native `nat` answers, `axioms: none`).
+3. **Transpiled Core + Safe-Rust Pro Extensions (`rust-engine/`, `rune-app/`)**: `tools/rattle_to_rust.py` mechanically emits `rust-engine/src/rt_core/*.rs` (`8,358` LOC generated, `16` files). Hand-written safe Rust engine adapters + `studio_fx.rs` + `studio_pro2.rs` + `studio_pro3.rs` + `studio_pro4.rs` + `session.rs` + `mcp.rs` total `9,367` LOC (`15` files), and the Rune GPU UI totals `10,647` LOC (`10` files) — **48.5%** of the engine (`8,834 / 18,201`) and **30.6%** of the full app (`8,834 / 28,848`) are pure Rattle (`.rt`).
 
 ## Platform Compatibility (macOS / Linux / Windows)
 
@@ -82,12 +88,13 @@ L0  crates/geom/         Fixed-point geometry, rect clamp, tiles, Bhaskara trig,
 
 ## Security Model
 
-- **Zero `unsafe` outside `crates/os`**: all image math, parsing, codecs, session management, safe deterministic plugin ABI (zero `dlopen`/arbitrary code), MCP handling, and GPU UI run with `#![forbid(unsafe_code)]`.
+- **Zero `unsafe` outside `crates/os`**: all image math, parsing, codecs, session management, safe deterministic plugin ABI & sandboxed pixel-shader AST VM (zero `dlopen`/arbitrary code), MCP handling, and GPU UI run with `#![forbid(unsafe_code)]`.
 - **Root-confined MCP Server**: `rattlecraft-cli mcp` refuses to start unless both `--automation-read-root <abs-dir>` and `--automation-write-root <abs-dir>` are passed explicitly; all filesystem paths are canonicalized and confined strictly inside those roots.
 - **Bounded Buffers**: raster dimensions are clamped to `1..=16384`, with `16384 × 16384 × 4 < u32::MAX` formally proved in `Raster.antt`.
 
 ## Honest Architecture Notes
 
-- `storytold/photocraft` spans `5,280` `.rs` files / `1,455,861` LOC across 24 crates (including niche subsystems such as video timeline, 3D, IPP hardware printing, cloud generative AI, and arbitrary native plugin loading). RattleCraft delivers the full interactive layered photo editor workflow cleanly end-to-end with **223 live commands (0 missing)** and **35 interactive tools**.
-- The standalone Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`); the 90 mathematical invariants are proved separately in AnTT.
-- Pure `.rt` covers the L0–L5 core plus retouch, pro tools, color modes, PSD, and presets (`8,834` LOC); interactive studio FX (`studio_fx.rs`, `studio_pro2.rs`, `studio_pro3.rs`), thin Rust/codec/font/session/MCP adapters (`8,333` LOC total hand Rust engine), and the Rune GPU UI (`9,750` LOC) are safe Rust (`#![forbid(unsafe_code)]`).
+- RattleCraft delivers the full interactive layered photo editor workflow end-to-end with **240 live commands (0 missing)** and **36 interactive tools**, including Timeline/GIF89a, 3D Z-buffer Phong Studio, Local On-Device AI tools, Sandboxed Shader Plugin VM, Local PDF Print Queue, Symmetry Brush Mirroring + axis guides, Quick Selection tool, velocity-sensitive Stylus Pressure Curve, and timed crash-recovery Autosave.
+- Heavy cloud/unsafe subsystems use honest local safe equivalents: local algorithmic AI (no cloud diffusion keys or multi-GB weights), safe AST Shader VM (no unsafe native `.so`/`.dylib` `dlopen`), and PDF 1.4 local spool queue (ready for system `lp`/IPP).
+- The standalone Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`); the 100 mathematical invariants are proved separately in AnTT.
+- Pure `.rt` covers the L0–L5 core plus retouch, pro tools, color modes, PSD, and presets (`8,834` LOC); interactive studio FX (`studio_fx.rs`, `studio_pro2.rs`, `studio_pro3.rs`, `studio_pro4.rs`), thin Rust/codec/font/session/MCP adapters (`9,367` LOC total hand Rust engine), and the Rune GPU UI (`10,647` LOC) are safe Rust (`#![forbid(unsafe_code)]`).

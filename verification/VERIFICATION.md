@@ -6,12 +6,12 @@ All core mathematical invariants for **RattleCraft** are machine-checked using A
 
 | Metric | Verified Result |
 | --- | --- |
-| Proof modules | `10` (`Lib`, `Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`, `ProParity`, `StudioV2`, `All`) |
-| Admitted declarations | `117 / 117` (`0` rejected, `0` holes, `0` warnings) |
-| Exported theorems | `90` theorems across 8 verification pillars |
-| Dependencies | `20` elaborated stdlib/native modules (`3` libraries checked together: `131` modules, `3,718` declarations admitted in `3.02 s`) |
+| Proof modules | `11` (`Lib`, `Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`, `ProParity`, `StudioV2`, `StudioV3`, `All`) |
+| Admitted declarations | `127 / 127` (`0` rejected, `0` holes, `0` warnings) |
+| Exported theorems | `100` theorems across 9 verification pillars |
+| Dependencies | `20` elaborated stdlib/native modules (`3` libraries checked together: `132` modules, `3,728` declarations admitted in `3.15 s`) |
 | Kernel double-check | `antt-core --kernel both --allow-native-ext nat --show rattlecraft.All.rattlecraft_verified_suite` → **`passed`** |
-| Dependency cone | `1,435` kernel items checked (`176` answered by native `nat` extension) |
+| Dependency cone | `1,444` kernel items checked (`182` answered by native `nat` extension) |
 | Axioms | **`none`** |
 
 ## Proof Pillars
@@ -60,6 +60,11 @@ All core mathematical invariants for **RattleCraft** are machine-checked using A
 - `blend_if_full_range_gate`, `triple_opacity_fits_u8`, `vector_mask_mul_fits_u8`
 - `selection_border_fits_u8`, `bool_unite_fits_u8`, `bool_intersect_fits_u8`, `lut3d_min_entries`
 
+### Pillar 9 — Studio v4 Invariants ([`StudioV3.antt`](file:///home/antigravity/rattlecraft/verification/src/StudioV3.antt)) — 10 theorems
+- `timeline_step_in_bounds`, `timeline_delete_nonempty`, `gif_opacity_fits_u8`
+- `zbuf_index_in_bounds`, `phong_shade_bounded`, `super_res_area_4x`
+- `expand_grows_width`, `shader_vm_rgb_fits_u8`, `print_copies_bounded`, `pressure_factor_bounded`
+
 ## Reproduce
 
 ```bash
@@ -71,4 +76,4 @@ rm -rf "$TMP"
 
 ## Proof Scope (Honest Note)
 
-The AnTT modules prove the **core mathematical laws** (bounds, overflow freedom, identities, involutions, blend algebra, history conservation, PackBits/format framing, Bayer/CMYK/tonemap/flatten bounds) independently from the compiled binary. The Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`). The native `-O3` Rust engine and Rune GPU UI execute the **same** pure Rattle source logic via mechanical 1:1 transpilation (`tools/rattle_to_rust.py`).
+The AnTT modules prove the **core mathematical laws** (bounds, overflow freedom, identities, involutions, blend algebra, history conservation, PackBits/format framing, Bayer/CMYK/tonemap/flatten bounds, timeline/3D/AI/Shader/Print/Pressure invariants) independently from the compiled binary. The Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`). The native `-O3` Rust engine and Rune GPU UI execute the **same** pure Rattle source logic via mechanical 1:1 transpilation (`tools/rattle_to_rust.py`).

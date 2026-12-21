@@ -44,6 +44,10 @@ pub from rattlecraft.StudioV2 use
     blend_if_full_range_gate, bool_intersect_fits_u8, bool_unite_fits_u8, dual_sym_area_pos,
     lut3d_min_entries, selection_border_fits_u8, symmetry_reflect_in_bounds,
     symmetry_reflect_involution, triple_opacity_fits_u8, vector_mask_mul_fits_u8
+pub from rattlecraft.StudioV3 use
+    expand_grows_width, gif_opacity_fits_u8, phong_shade_bounded, pressure_factor_bounded,
+    print_copies_bounded, shader_vm_rgb_fits_u8, super_res_area_4x, timeline_delete_nonempty,
+    timeline_step_in_bounds, zbuf_index_in_bounds
 
 pub record RattleCraftProofSuite : Type 0 where
   pub p1_clamp : (v lo hi : ℕ) → lo ≤ hi → (lo ≤ clamp_n v lo hi) × (clamp_n v lo hi ≤ hi)
@@ -89,6 +93,9 @@ pub record RattleCraftProofSuite : Type 0 where
   pub p8_sym_inv : (w x : ℕ) → x < w → (w - 1) - ((w - 1) - x) ≡ x
   pub p8_triple_op : (op m g : ℕ) → op ≤ 255 → m ≤ 255 → g ≤ 255 → (op * m * g) / (255 * 255) ≤ 255
   pub p8_lut_min : (n : ℕ) → 2 ≤ n → 8 ≤ n * n * n
+  pub p9_tl_step : (idx n : ℕ) → 0 < n → (idx + 1) % n < n
+  pub p9_zbuf : (w h x y : ℕ) → x < w → y < h → y * w + x < w * h
+  pub p9_sr4x : (w h : ℕ) → (2 * w) * (2 * h) ≡ 4 * (w * h)
 
 pub rattlecraft_verified_suite : RattleCraftProofSuite
 rattlecraft_verified_suite = record {
@@ -127,4 +134,7 @@ rattlecraft_verified_suite = record {
   p8_sym_inv = symmetry_reflect_involution;
   p8_triple_op = triple_opacity_fits_u8;
   p8_lut_min = lut3d_min_entries;
+  p9_tl_step = timeline_step_in_bounds;
+  p9_zbuf = zbuf_index_in_bounds;
+  p9_sr4x = super_res_area_4x;
 }

@@ -596,7 +596,7 @@ pub fn shortcuts_modal_card(t: &StudioTheme) -> El {
         ("P / U / T", "Pen / Shape / Inline Type"),
     ];
     let right: &[(&str, &str)] = &[
-        ("⌘K", "Command Palette (223 cmds)"),
+        ("⌘K", "Command Palette (240 cmds)"),
         ("⌘T", "Free Transform Gizmo"),
         ("⌘⇧A", "Camera Raw Filter Studio"),
         ("⌘⇧X", "Liquify Warp Studio"),

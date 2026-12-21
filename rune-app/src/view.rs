@@ -172,7 +172,7 @@ fn top_menu_bar(s: &AppState, t: &StudioTheme) -> El {
                 .hit()
                 .on_press(|st: &mut AppState| st.modal = Some(ActiveModal::Proofs))
                 .child(icon(&IC_SHIELD, 12.0).color(t.success))
-                .child(text("90 Proofs").font(TY_TINY).color(t.success)),
+                .child(text("100 Proofs").font(TY_TINY).color(t.success)),
         )
         .child(
             row()
@@ -203,6 +203,21 @@ fn top_menu_bar(s: &AppState, t: &StudioTheme) -> El {
                 .help("Cycle Symmetry Painting (Off/V/H/Dual/R6/R8)")
                 .on_press(|st: &mut AppState| st.dispatch("view.cycleSymmetry", json!({})))
                 .child(text(s.session().symmetry_mode.label()).font(TY_TINY).color(if s.session().symmetry_mode != rattlecraft_engine::studio_pro3::SymmetryMode::Off { t.accent } else { t.text_secondary })),
+        )
+        .child(
+            row()
+                .key("btn-pen")
+                .h(24.0)
+                .px(7.0)
+                .radius(4.0)
+                .center()
+                .fill(if s.session().pressure_curve != rattlecraft_engine::studio_pro4::PressureCurve::Off { t.active_tint } else { t.input_bg })
+                .border(1.0, if s.session().pressure_curve != rattlecraft_engine::studio_pro4::PressureCurve::Off { t.accent } else { t.border_strong })
+                .hover(t.hover)
+                .hit()
+                .help("Cycle Velocity-Sensitive Stylus Pressure Curve")
+                .on_press(|st: &mut AppState| st.dispatch("view.cyclePressureCurve", json!({})))
+                .child(text(s.session().pressure_curve.label()).font(TY_TINY).color(if s.session().pressure_curve != rattlecraft_engine::studio_pro4::PressureCurve::Off { t.accent } else { t.text_secondary })),
         )
         .child(
             row()
@@ -349,13 +364,19 @@ fn tool_options_bar(s: &AppState, t: &StudioTheme) -> El {
                 bar = bar.child(text(s.tool.hint()).font(TY_MICRO).color(t.text_muted));
             }
         }
-        Tool::MagicWand | Tool::MarqueeRect | Tool::MarqueeEllipse => {
+        Tool::MagicWand | Tool::QuickSelect | Tool::MarqueeRect | Tool::MarqueeEllipse => {
             bar = bar
                 .child(text(format!("Tol {}", s.wand_tolerance)).font(TY_MICRO).color(t.text_muted))
                 .child(chip("wt-dec", "−", false, t).on_press(|st: &mut AppState| st.wand_tolerance = st.wand_tolerance.saturating_sub(8)))
                 .child(chip("wt-inc", "+", false, t).on_press(|st: &mut AppState| st.wand_tolerance = st.wand_tolerance.saturating_add(8)));
             if s.tool == Tool::MagicWand {
                 bar = bar.child(chip("wand-contig", "Contiguous", s.wand_contiguous, t).on_press(|st: &mut AppState| st.wand_contiguous = !st.wand_contiguous));
+            }
+            if s.tool == Tool::QuickSelect {
+                bar = bar
+                    .child(text(format!("Size {}", s.brush_radius)).font(TY_MICRO).color(t.text_muted))
+                    .child(chip("qs-dec", "−", false, t).on_press(|st: &mut AppState| st.brush_radius = st.brush_radius.saturating_sub(6).max(4)))
+                    .child(chip("qs-inc", "+", false, t).on_press(|st: &mut AppState| st.brush_radius = (st.brush_radius + 6).min(120)));
             }
             bar = bar
                 .child(chip("sel-all", "Select All", false, t).on_press(|st: &mut AppState| st.dispatch("select.all", json!({}))))
@@ -539,6 +560,7 @@ fn left_toolbar(s: &AppState, t: &StudioTheme) -> El {
             (Tool::Lasso, &IC_LASSO),
             (Tool::MagneticLasso, &IC_MAG_LASSO),
             (Tool::MagicWand, &IC_WAND),
+            (Tool::QuickSelect, &IC_SPARKLES),
             (Tool::Crop, &IC_CROP),
             (Tool::Eyedropper, &IC_EYEDROP),
             (Tool::Ruler, &IC_RULER),
@@ -779,6 +801,34 @@ fn doc_overlay_shape(s: &AppState, disp_w: f32, disp_h: f32) -> Shape {
                     sh = sh.line([gx, 0.0], [gx, disp_h], 1.0, LineCap::Butt, guide_col);
                 }
             }
+        }
+    }
+
+    let sym = s.session().symmetry_mode;
+    if sym != rattlecraft_engine::studio_pro3::SymmetryMode::Off {
+        let sym_col = rgba(167, 139, 250, 0.78);
+        let cx = disp_w * 0.5;
+        let cy = disp_h * 0.5;
+        match sym {
+            rattlecraft_engine::studio_pro3::SymmetryMode::Vertical => {
+                sh = sh.line([cx, 0.0], [cx, disp_h], 1.5, LineCap::Butt, sym_col);
+            }
+            rattlecraft_engine::studio_pro3::SymmetryMode::Horizontal => {
+                sh = sh.line([0.0, cy], [disp_w, cy], 1.5, LineCap::Butt, sym_col);
+            }
+            rattlecraft_engine::studio_pro3::SymmetryMode::Dual => {
+                sh = sh.line([cx, 0.0], [cx, disp_h], 1.5, LineCap::Butt, sym_col);
+                sh = sh.line([0.0, cy], [disp_w, cy], 1.5, LineCap::Butt, sym_col);
+            }
+            rattlecraft_engine::studio_pro3::SymmetryMode::Radial6 | rattlecraft_engine::studio_pro3::SymmetryMode::Radial8 => {
+                let n = if sym == rattlecraft_engine::studio_pro3::SymmetryMode::Radial6 { 6 } else { 8 };
+                let r = disp_w.hypot(disp_h) * 0.55;
+                for k in 0..n {
+                    let ang = (k as f32) * std::f32::consts::TAU / (n as f32);
+                    sh = sh.line([cx, cy], [cx + ang.cos() * r, cy + ang.sin() * r], 1.2, LineCap::Butt, sym_col);
+                }
+            }
+            rattlecraft_engine::studio_pro3::SymmetryMode::Off => {}
         }
     }
 
@@ -1155,6 +1205,11 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                             );
                             st.recomposite();
                         }
+                        Tool::QuickSelect => {
+                            let (r, tol) = (st.brush_radius.max(8), st.wand_tolerance.max(24));
+                            st.session_mut().quick_select_at(dx, dy, r, tol, true);
+                            st.recomposite();
+                        }
                         Tool::Bucket => {
                             let fg = st.session().foreground;
                             let tol = st.wand_tolerance;
@@ -1183,6 +1238,11 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                         ly.clamp(0.0, st.session().doc.h.saturating_sub(1) as f32) as u32,
                     ));
                     match st.tool {
+                        Tool::QuickSelect => {
+                            let (r, tol) = (st.brush_radius.max(8), st.wand_tolerance.max(24));
+                            st.session_mut().quick_select_at(dx, dy, r, tol, true);
+                            st.recomposite();
+                        }
                         Tool::Brush | Tool::Pencil | Tool::Eraser | Tool::Dodge | Tool::Burn => {
                             if st.quick_mask && matches!(st.tool, Tool::Brush | Tool::Eraser) {
                                 let r = st.brush_radius;
@@ -1190,8 +1250,17 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                                 st.session_mut().paint_quick_mask(dx, dy, r, add);
                                 st.recomposite();
                             } else if let Some((px, py)) = st.drag_last_doc {
-                                let bp = st.current_brush_params();
-                                st.session_mut().paint_stroke(px, py, dx, dy, bp);
+                                let dist = ((dx - px) as f32).hypot((dy - py) as f32);
+                                let pfac = st.session().pressure_curve.factor_from_velocity(dist);
+                                let mut bp = st.current_brush_params();
+                                bp.radius = ((bp.radius as f32 * pfac).round() as u32).max(1);
+                                bp.opacity = ((bp.opacity as f32 * (0.45 + 0.55 * pfac)).round() as u8).max(8);
+                                let (sym, dw, dh) = (st.session().symmetry_mode, st.session().doc.w, st.session().doc.h);
+                                let p0s = rattlecraft_engine::studio_pro3::symmetry_points(sym, px as f32, py as f32, dw, dh);
+                                let p1s = rattlecraft_engine::studio_pro3::symmetry_points(sym, dx as f32, dy as f32, dw, dh);
+                                for ((ax, ay), (bx, by)) in p0s.into_iter().zip(p1s.into_iter()) {
+                                    st.session_mut().paint_stroke(ax.round() as i32, ay.round() as i32, bx.round() as i32, by.round() as i32, bp);
+                                }
                                 st.recomposite();
                             }
                         }
@@ -1372,6 +1441,7 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                     st.drag_origin = None;
                     st.drag_current = None;
                     st.drag_last_doc = None;
+                    st.maybe_autosave();
                 }
             }
         })
@@ -1385,6 +1455,7 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
             el().w_full()
                 .h_full()
                 .absolute(0.0, 0.0)
+                .clip_rounded(0.0)
                 .inert()
                 .child(canvas(doc_overlay_shape(s, disp_w, disp_h))),
         );

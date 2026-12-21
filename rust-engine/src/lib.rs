@@ -15,6 +15,7 @@ pub mod session;
 pub mod studio_fx;
 pub mod studio_pro2;
 pub mod studio_pro3;
+pub mod studio_pro4;
 pub mod text_engine;
 pub mod tools_ext;
 
@@ -345,5 +346,55 @@ mod tests {
         let rec = studio_pro3::load_autosave(as_path).unwrap();
         assert_eq!((rec.w, rec.h), (64, 48));
         let _ = std::fs::remove_file(as_path);
+    }
+
+    #[test]
+    fn studio_v4_timeline_3d_ai_shader_print_suite() {
+        assert!(session::COMMAND_CATALOG.len() >= 240);
+        let mut s = session::StudioSession::new_blank("v4", 64, 48, rt_core::color::Rgba8::new(50, 100, 180, 255));
+        s.doc.layers[0].pixels.set_pixel(32, 24, rt_core::color::Rgba8::new(250, 180, 60, 255));
+
+        // 1. Real animated GIF89a timeline export
+        let gif = studio_pro4::export_animated_gif(&s.doc, &s.timeline, 64).expect("GIF encode");
+        assert!(gif.starts_with(b"GIF89a") || gif.starts_with(b"GIF87a"));
+        assert!(gif.len() > 80);
+
+        // 2. Real Z-buffered Phong 3D mesh render across all 5 primitives
+        for mesh in [
+            studio_pro4::MeshKind::Sphere,
+            studio_pro4::MeshKind::Cube,
+            studio_pro4::MeshKind::Torus,
+            studio_pro4::MeshKind::Cylinder,
+            studio_pro4::MeshKind::Plane,
+        ] {
+            let st = studio_pro4::Scene3DState { mesh, ..Default::default() };
+            let r = studio_pro4::render_3d_scene(&s.doc.layers[0].pixels, 64, 48, &st);
+            assert_eq!((r.w, r.h), (64, 48));
+        }
+
+        // 3. Local AI Studio (Expand, Auto Subject, 2x Super-Res, Bilateral Denoise)
+        let exp = studio_pro4::ai_generative_expand(&s.doc.layers[0].pixels, 20);
+        assert!(exp.w > 64 && exp.h > 48);
+        let subj = studio_pro4::ai_auto_subject_mask(&s.doc.layers[0].pixels);
+        assert_eq!((subj.w, subj.h), (64, 48));
+        let sr = studio_pro4::ai_super_res_2x(&s.doc.layers[0].pixels);
+        assert_eq!((sr.w, sr.h), (128, 96));
+        let dn = studio_pro4::ai_denoise_bilateral(&s.doc.layers[0].pixels, 40);
+        assert_eq!((dn.w, dn.h), (64, 48));
+
+        // 4. Safe Sandboxed Pixel Shader Plugin VM
+        let vm_out = studio_pro4::run_shader_vm(&s.doc.layers[0].pixels, studio_pro4::shader_plugin_presets()[0].code).unwrap();
+        assert_eq!((vm_out.w, vm_out.h), (64, 48));
+        assert!(vm_out.get_pixel(32, 24).r >= s.doc.layers[0].pixels.get_pixel(32, 24).r);
+
+        // 5. Local Print Queue PDF Spooler & Pressure Curve
+        let job = s.print_queue.submit_pdf_job(&s.composite_rgba(), "v4", &s.print_settings).unwrap();
+        assert!(job.bytes > 100 && std::path::Path::new(&job.spool_path).exists());
+        let _ = std::fs::remove_file(&job.spool_path);
+        s.print_queue.cancel_job(job.id);
+        assert_eq!(s.print_queue.jobs[0].status, studio_pro4::PrintJobStatus::Cancelled);
+        let f_slow = studio_pro4::PressureCurve::Linear.factor_from_velocity(1.0);
+        let f_fast = studio_pro4::PressureCurve::Linear.factor_from_velocity(60.0);
+        assert!(f_slow > f_fast && f_fast >= 0.25 && f_slow <= 1.0);
     }
 }

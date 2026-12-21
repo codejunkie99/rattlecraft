@@ -350,6 +350,24 @@ pub const COMMAND_CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "file.export.webSlices", label: "Save for Web / Slices…", menu: "File", shortcut: None, description: "Export multi-slice web assets, .ora, or .svg" },
     CommandSpec { id: "view.cycleSymmetry", label: "Cycle Symmetry Painting", menu: "View", shortcut: None, description: "Toggle Off/V/H/Dual/Radial6/Radial8 brush symmetry" },
     CommandSpec { id: "file.autosave", label: "Write Crash-Recovery Autosave", menu: "File", shortcut: None, description: "Save recovery snapshot to disk" },
+    // Studio v4: Restore Autosave, Video/GIF Timeline, 3D Studio, Local AI Studio, Shader Plugin VM, Print Queue, Pressure
+    CommandSpec { id: "file.restoreAutosave", label: "Restore Crash-Recovery Autosave", menu: "File", shortcut: None, description: "Reload latest autosave recovery snapshot" },
+    CommandSpec { id: "window.timeline", label: "Video / GIF Timeline…", menu: "View", shortcut: None, description: "Open multi-frame keyframe animation timeline" },
+    CommandSpec { id: "file.export.exportGif", label: "Export Animated GIF…", menu: "File", shortcut: None, description: "Encode looping animated GIF89a from Timeline frames" },
+    CommandSpec { id: "timeline.addFrame", label: "Timeline: New Frame", menu: "View", shortcut: None, description: "Append keyframe to animation timeline" },
+    CommandSpec { id: "timeline.dupFrame", label: "Timeline: Duplicate Frame", menu: "View", shortcut: None, description: "Duplicate active animation frame" },
+    CommandSpec { id: "window.studio3d", label: "3D Scene & Mesh Studio…", menu: "View", shortcut: None, description: "Z-buffered Phong 3D viewer textured from document" },
+    CommandSpec { id: "image.ai.studio", label: "AI / Compute Studio…", menu: "Image", shortcut: None, description: "Local Generative Expand, Subject Mask, 2× Super-Res, Denoise" },
+    CommandSpec { id: "image.ai.generativeExpand", label: "AI: Generative Expand (+20%)", menu: "Image", shortcut: None, description: "Local texture-synthesis outpainting on all 4 borders" },
+    CommandSpec { id: "image.ai.autoSubject", label: "AI: Select Subject", menu: "Select", shortcut: None, description: "Saliency + border-background subject cutout mask" },
+    CommandSpec { id: "image.ai.superRes2x", label: "AI: 2× Super-Resolution", menu: "Image", shortcut: None, description: "Edge-directed 2× upscale with Laplacian refinement" },
+    CommandSpec { id: "image.ai.denoise", label: "AI: Bilateral Denoise", menu: "Filter", shortcut: None, description: "Edge-preserving noise reduction" },
+    CommandSpec { id: "filter.shaderPluginLab", label: "Shader Plugin VM Lab…", menu: "Filter", shortcut: None, description: "Sandboxed programmable pixel-shader plugin editor" },
+    CommandSpec { id: "filter.shaderPluginRun", label: "Run Active Shader Plugin", menu: "Filter", shortcut: None, description: "Execute sandboxed shader expression across active layer" },
+    CommandSpec { id: "file.printQueue", label: "Print Queue / Spooler…", menu: "File", shortcut: None, description: "Local PDF/IPP-ready print job queue manager" },
+    CommandSpec { id: "file.submitPrintJob", label: "Queue PDF Print Job", menu: "File", shortcut: None, description: "Render PDF 1.4 job into local print spooler" },
+    CommandSpec { id: "view.cyclePressureCurve", label: "Cycle Stylus Pressure Curve", menu: "View", shortcut: None, description: "Cycle velocity-sensitive brush pressure (Off/Soft/Lin/Firm)" },
+    CommandSpec { id: "select.quickSelect", label: "Quick Selection Tool", menu: "Select", shortcut: None, description: "Edge-aware region-growing selection brush" },
 ];
 
 pub struct StudioSession {
@@ -405,12 +423,20 @@ pub struct StudioSession {
     pub gamut_warning: bool,
     pub symmetry_mode: crate::studio_pro3::SymmetryMode,
     pub autosave_path: String,
+    // Studio v4 (Timeline/GIF, 3D, AI, Shader VM, Print Queue, Stylus Pressure)
+    pub timeline: crate::studio_pro4::TimelineState,
+    pub scene_3d: crate::studio_pro4::Scene3DState,
+    pub shader_code: String,
+    pub print_queue: crate::studio_pro4::PrintQueueState,
+    pub pressure_curve: crate::studio_pro4::PressureCurve,
 }
 
 impl StudioSession {
     pub fn new_blank(title: impl Into<String>, w: u32, h: u32, bg: Rgba8) -> Self {
+        let doc = Document::new(w, h, bg);
+        let timeline = crate::studio_pro4::TimelineState::from_doc(&doc);
         Self {
-            doc: Document::new(w, h, bg),
+            doc,
             path: None,
             title: title.into(),
             dirty: false,
@@ -460,6 +486,11 @@ impl StudioSession {
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
             autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
+            timeline,
+            scene_3d: crate::studio_pro4::Scene3DState::default(),
+            shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
+            print_queue: crate::studio_pro4::PrintQueueState::new(),
+            pressure_curve: crate::studio_pro4::PressureCurve::Linear,
         }
     }
 
@@ -609,7 +640,7 @@ impl StudioSession {
 
         // Layer 8: Subtitle Type Layer
         let sub_spec = TypeLayerSpec {
-            text: "Pure Rattle core · 80 AnTT proofs · Native Rune GPU".into(),
+            text: "Pure Rattle core · 100 AnTT proofs · Native Rune GPU".into(),
             font: TypeFont::JetBrainsMono,
             size_px: 13.5,
             color: Rgba8::new(125, 211, 252, 235),
@@ -635,6 +666,7 @@ impl StudioSession {
         doc.add_layer(adj);
 
         let art_history_snap = composite_document(&doc);
+        let timeline = crate::studio_pro4::TimelineState::from_doc(&doc);
         Self {
             doc,
             path: None,
@@ -698,6 +730,11 @@ impl StudioSession {
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
             autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
+            timeline,
+            scene_3d: crate::studio_pro4::Scene3DState::default(),
+            shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
+            print_queue: crate::studio_pro4::PrintQueueState::new(),
+            pressure_curve: crate::studio_pro4::PressureCurve::Linear,
         }
     }
 
@@ -2449,8 +2486,113 @@ impl StudioSession {
                 let b = crate::studio_pro3::write_autosave(&self.doc, &p)?;
                 Ok(json!({"ok": true, "path": p, "bytes": b}))
             }
+            // Studio v4: Restore Autosave, Timeline/GIF, 3D Studio, Local AI Studio, Shader VM, Print Queue, Pressure, Quick Select
+            "file.restoreAutosave" => {
+                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
+                let restored = crate::studio_pro3::load_autosave(&p)?;
+                self.push_history("Restore Autosave");
+                self.doc = restored;
+                self.timeline = crate::studio_pro4::TimelineState::from_doc(&self.doc);
+                self.dirty = true;
+                Ok(json!({"ok": true, "path": p, "w": self.doc.w, "h": self.doc.h}))
+            }
+            "window.timeline" => Ok(json!({"ui_action": "timeline"})),
+            "file.export.exportGif" => {
+                let p = get_str("path").unwrap_or_else(|| self.timeline.out_path.clone());
+                let max_w = get_i32("max_w", 640).clamp(64, 1920) as u32;
+                let bytes = crate::studio_pro4::export_animated_gif(&self.doc, &self.timeline, max_w)?;
+                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+                self.timeline.out_path = p.clone();
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len(), "frames": self.timeline.frames.len()}))
+            }
+            "timeline.addFrame" => {
+                self.timeline.add_frame(&self.doc);
+                Ok(json!({"ok": true, "frames": self.timeline.frames.len(), "active": self.timeline.active_frame}))
+            }
+            "timeline.dupFrame" => {
+                self.timeline.dup_frame();
+                Ok(json!({"ok": true, "frames": self.timeline.frames.len(), "active": self.timeline.active_frame}))
+            }
+            "window.studio3d" => Ok(json!({"ui_action": "studio3d"})),
+            "image.ai.studio" => Ok(json!({"ui_action": "aiStudio"})),
+            "image.ai.generativeExpand" => {
+                let pad_pct = get_i32("pad_pct", 20).clamp(5, 50) as u8;
+                let flat = self.composite_rgba();
+                let expanded = crate::studio_pro4::ai_generative_expand(&flat, pad_pct);
+                self.push_history("AI Generative Expand");
+                let mut d = Document::new(expanded.w, expanded.h, Rgba8::transparent());
+                d.layers[0].pixels = expanded;
+                d.layers[0].has_pixels = true;
+                d.layers[0].name = b"Expanded Canvas".to_vec();
+                self.doc = d;
+                self.dirty = true;
+                Ok(json!({"ok": true, "w": self.doc.w, "h": self.doc.h}))
+            }
+            "image.ai.autoSubject" => {
+                let flat = self.composite_rgba();
+                let mask = crate::studio_pro4::ai_auto_subject_mask(&flat);
+                self.push_history("AI Select Subject");
+                self.doc.selection = mask;
+                self.doc.has_selection = true;
+                self.dirty = true;
+                Ok(json!({"ok": true, "has_selection": true}))
+            }
+            "image.ai.superRes2x" => {
+                let flat = self.composite_rgba();
+                let up = crate::studio_pro4::ai_super_res_2x(&flat);
+                self.push_history("AI 2x Super-Res");
+                let mut d = Document::new(up.w, up.h, Rgba8::transparent());
+                d.layers[0].pixels = up;
+                d.layers[0].has_pixels = true;
+                d.layers[0].name = b"Super-Res 2x".to_vec();
+                self.doc = d;
+                self.dirty = true;
+                Ok(json!({"ok": true, "w": self.doc.w, "h": self.doc.h}))
+            }
+            "image.ai.denoise" => {
+                let strength = get_i32("strength", 36).clamp(5, 100) as u8;
+                let src = self.active_or_composite_surface();
+                let clean = crate::studio_pro4::ai_denoise_bilateral(&src, strength);
+                self.push_history("AI Bilateral Denoise");
+                self.replace_or_add_raster_pixels("Denoised", clean);
+                Ok(json!({"ok": true, "strength": strength}))
+            }
+            "filter.shaderPluginLab" => Ok(json!({"ui_action": "shaderLab"})),
+            "filter.shaderPluginRun" => {
+                let code = get_str("code").unwrap_or_else(|| self.shader_code.clone());
+                let src = self.active_or_composite_surface();
+                let out = crate::studio_pro4::run_shader_vm(&src, &code)?;
+                self.shader_code = code;
+                self.push_history("Shader Plugin VM");
+                self.replace_or_add_raster_pixels("Shader Output", out);
+                Ok(json!({"ok": true}))
+            }
+            "file.printQueue" => Ok(json!({"ui_action": "printQueue"})),
+            "file.submitPrintJob" => {
+                if let Some(c) = params.get("copies").and_then(|v| v.as_i64()) {
+                    self.print_queue.copies = c.clamp(1, 99) as u8;
+                }
+                let flat = self.composite_rgba();
+                let job = self.print_queue.submit_pdf_job(&flat, &self.title, &self.print_settings)?;
+                Ok(json!({"ok": true, "id": job.id, "path": job.spool_path, "bytes": job.bytes, "copies": job.copies}))
+            }
+            "view.cyclePressureCurve" => {
+                self.pressure_curve = self.pressure_curve.next();
+                Ok(json!({"ok": true, "mode": self.pressure_curve.label()}))
+            }
+            "select.quickSelect" => Ok(json!({"ui_action": "quickSelect"})),
             _ => Err(format!("Unknown command id: {id}")),
         }
+    }
+
+    pub fn quick_select_at(&mut self, x: i32, y: i32, radius: u32, tol: u8, add: bool) {
+        let flat = self.composite_rgba();
+        if !self.doc.has_selection || self.doc.selection.w != self.doc.w || self.doc.selection.h != self.doc.h {
+            self.doc.selection = Mask8::new(self.doc.w, self.doc.h, 0);
+        }
+        crate::studio_pro3::quick_select_stroke(&flat, &mut self.doc.selection, x, y, radius, tol, add);
+        self.doc.has_selection = true;
+        self.dirty = true;
     }
 
     pub fn active_or_composite_surface(&self) -> Surface {

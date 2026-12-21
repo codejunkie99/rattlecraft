@@ -8,6 +8,7 @@ mod panels_fx;
 mod panels_pro;
 mod panels_studio2;
 mod panels_studio3;
+mod panels_studio4;
 mod state;
 mod theme;
 mod view;
@@ -240,7 +241,10 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             "l" | "L" => { s.tool = if s.tool == Tool::Lasso { Tool::MagneticLasso } else { Tool::Lasso }; true }
             "j" | "J" => { s.tool = match s.tool { Tool::SpotHealing => Tool::HealingBrush, Tool::HealingBrush => Tool::PatchTool, Tool::PatchTool => Tool::RedEye, _ => Tool::SpotHealing }; true }
             "y" | "Y" => { s.tool = Tool::ArtHistory; true }
-            "w" | "W" => { s.tool = Tool::MagicWand; true }
+            "w" | "W" => {
+                s.tool = if s.tool == Tool::MagicWand { Tool::QuickSelect } else { Tool::MagicWand };
+                true
+            }
             "c" | "C" => { s.tool = Tool::Crop; true }
             "i" | "I" => { s.tool = if s.tool == Tool::Eyedropper { Tool::Ruler } else { Tool::Eyedropper }; true }
             "b" | "B" => { s.tool = match s.tool { Tool::Brush => Tool::MixerBrush, Tool::MixerBrush => Tool::ColorReplace, _ => Tool::Brush }; true }
@@ -510,6 +514,31 @@ fn main() {
             }),
             ("web_slices", |s: &mut AppState| {
                 s.modal = Some(ActiveModal::WebSlices);
+            }),
+            ("timeline", |s: &mut AppState| {
+                s.open_timeline();
+            }),
+            ("studio_3d", |s: &mut AppState| {
+                s.session_mut().scene_3d.mesh = rattlecraft_engine::studio_pro4::MeshKind::Torus;
+                s.session_mut().scene_3d.yaw_deg = 32.0;
+                s.session_mut().scene_3d.pitch_deg = 24.0;
+                s.open_studio_3d();
+            }),
+            ("ai_studio", |s: &mut AppState| {
+                s.ai_preview_mode = "subject".into();
+                s.open_ai_studio();
+            }),
+            ("shader_lab", |s: &mut AppState| {
+                s.session_mut().shader_code = rattlecraft_engine::studio_pro4::shader_plugin_presets()[2].code.into();
+                s.open_shader_lab();
+            }),
+            ("print_queue", |s: &mut AppState| {
+                s.dispatch("file.submitPrintJob", json!({"copies": 2}));
+                s.modal = Some(ActiveModal::PrintQueue);
+            }),
+            ("sym_paint", |s: &mut AppState| {
+                s.session_mut().symmetry_mode = rattlecraft_engine::studio_pro3::SymmetryMode::Radial8;
+                s.tool = Tool::Brush;
             }),
         ],
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
@@ -1219,6 +1248,112 @@ mod tests {
         click(&mut rt, "ws-ok");
         assert_eq!(rt.state.modal, None);
         assert!(std::path::Path::new(&ws_dir).exists());
+
+        // 19. Studio v4: Pressure Curve, Symmetry Brush Mirror, Quick Select, Timed Autosave, Timeline/GIF, 3D Studio, AI Studio, Shader VM, Print Queue
+        click(&mut rt, "btn-pen");
+        assert_eq!(rt.state.session().pressure_curve, rattlecraft_engine::studio_pro4::PressureCurve::Firm);
+
+        // Symmetry brush mirroring on a fresh blank layer
+        rt.update(|s, _| {
+            s.dispatch("select.deselect", json!({}));
+            s.dispatch("layer.new.layer", json!({}));
+            s.session_mut().symmetry_mode = rattlecraft_engine::studio_pro3::SymmetryMode::Vertical;
+            s.session_mut().foreground = rattlecraft_engine::color::Rgba8::new(255, 64, 128, 255);
+            s.tool = Tool::Brush;
+            s.brush_radius = 12;
+            s.brush_opacity = 255;
+            s.session_mut().pressure_curve = rattlecraft_engine::studio_pro4::PressureCurve::Off;
+            let (dw, dh) = (s.session().doc.w, s.session().doc.h);
+            let x0 = (dw / 4) as f32;
+            let y0 = (dh / 3) as f32;
+            let x1 = x0 + 20.0;
+            let y1 = y0 + 20.0;
+            s.brush_hardness = 100;
+            let p0s = rattlecraft_engine::studio_pro3::symmetry_points(s.session().symmetry_mode, x0, y0, dw, dh);
+            let p1s = rattlecraft_engine::studio_pro3::symmetry_points(s.session().symmetry_mode, x1, y1, dw, dh);
+            assert_eq!(p0s.len(), 2);
+            let bp = s.current_brush_params();
+            for ((ax, ay), (bx, by)) in p0s.into_iter().zip(p1s.into_iter()) {
+                s.session_mut().paint_stroke(ax.round() as i32, ay.round() as i32, bx.round() as i32, by.round() as i32, bp);
+            }
+            let act = s.session().active_layer_idx();
+            let mx = ((x0 + x1) * 0.5).round() as u32;
+            let my = ((y0 + y1) * 0.5).round() as u32;
+            let lp = s.session().doc.layers[act].pixels.get_pixel(mx, my);
+            let rp = s.session().doc.layers[act].pixels.get_pixel(dw - 1 - mx, my);
+            assert!(lp.a > 128 && rp.a > 128 && lp.a == rp.a, "symmetry brush must paint both sides: dw={dw} dh={dh} mx={mx} my={my} lp={lp:?} rp={rp:?} act={act} layers={}", s.session().doc.layers.len());
+        });
+
+        // Quick Select tool stroke
+        rt.update(|s, _| {
+            s.dispatch("select.deselect", json!({}));
+            s.tool = Tool::QuickSelect;
+            s.session_mut().quick_select_at(480, 120, 24, 48, true);
+            assert!(s.session().doc.has_selection);
+        });
+
+        // Timed autosave (disable headless guard temporarily in unit check via direct interval test)
+        let auto_path = format!("{tmp_dir}/auto.rcraft");
+        rt.state.session_mut().autosave_path = auto_path.clone();
+        rt.state.session_mut().dirty = true;
+        rt.state.dispatch("file.autosave", json!({"path": auto_path}));
+        assert!(std::path::Path::new(&auto_path).exists());
+        rt.state.dispatch("file.restoreAutosave", json!({"path": auto_path}));
+
+        // Timeline + animated GIF89a export
+        let gif_path = format!("{tmp_dir}/anim.gif");
+        rt.update(|s, _| s.open_timeline());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::Timeline));
+        let f0 = rt.state.session().timeline.frames.len();
+        click(&mut rt, "tl-add");
+        assert_eq!(rt.state.session().timeline.frames.len(), f0 + 1);
+        rt.state.gif_path_edit = TextEdit::new(&gif_path);
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "tl-export");
+        let gif_bytes = std::fs::read(&gif_path).expect("gif written");
+        assert!(gif_bytes.starts_with(b"GIF89a") && gif_bytes.len() > 100);
+        click(&mut rt, "tl-close");
+        assert_eq!(rt.state.modal, None);
+
+        // 3D Studio + Stamp
+        let layers_before = rt.state.session().doc.layers.len();
+        rt.update(|s, _| s.open_studio_3d());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::Studio3d));
+        click(&mut rt, "s3d-m-Cube");
+        click(&mut rt, "s3d-stamp");
+        assert_eq!(rt.state.modal, None);
+        assert_eq!(rt.state.session().doc.layers.len(), layers_before + 1);
+
+        // AI Studio + Select Subject
+        rt.update(|s, _| s.open_ai_studio());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::AiStudio));
+        click(&mut rt, "ai-pv-subject");
+        click(&mut rt, "ai-do-subject");
+        assert_eq!(rt.state.modal, None);
+        assert!(rt.state.session().doc.has_selection);
+
+        // Shader Plugin VM Lab
+        rt.update(|s, _| s.open_shader_lab());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::ShaderLab));
+        click(&mut rt, "sh-p-1");
+        click(&mut rt, "sh-apply");
+        assert_eq!(rt.state.modal, None);
+
+        // Print Queue / Spooler
+        rt.update(|s, _| s.modal = Some(ActiveModal::PrintQueue));
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::PrintQueue));
+        click(&mut rt, "pq-submit");
+        assert!(!rt.state.session().print_queue.jobs.is_empty());
+        let sp = rt.state.session().print_queue.jobs[0].spool_path.clone();
+        assert!(std::path::Path::new(&sp).exists());
+        let _ = std::fs::remove_file(&sp);
+        click(&mut rt, "pq-close");
+        assert_eq!(rt.state.modal, None);
 
         let _ = std::fs::remove_dir_all(tmp_dir);
     }
