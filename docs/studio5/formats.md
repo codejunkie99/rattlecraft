@@ -31,6 +31,9 @@ A parameter in *italics* is mandatory. All other parameters have a default value
 | `file.export.saveForWeb` | `path`, web settings | `path`, `bytes`, `format`, `w`, `h`, `quality`, `colors` |
 | `file.export.webPreview` | `variant` (0 to 3), web settings | `variant`, `bytes`, `format`, `w`, `h`, `quality`, `colors` |
 | `file.export.webSlices` | `dir`, `html` (true), `autoSlices` (same as `html`), web settings | `count`, `files`, `slices`, `html`, `bytes`. Without `dir`: `ui_action` |
+| `file.export.assets` | *`dir`* | `count`, `files`, `skipped` |
+| `file.export.favicons` | *`dir`*, `name` (default: title) | `count`, `files`, `html` |
+| `file.export.spriteSheet` | `path`, `padding` (0 to 256 px, 2), `maxWidth` (16 to 16,384 px, 2048) | `path`, `json`, `count`, `w`, `h`, `bytes` |
 | `slices.list` | none | `count`, `slices` |
 | `slices.add` | `x` (0), `y` (0), `w` (100), `h` (100), `name`, `url`, `target`, `alt` | `count`, `index` |
 | `slices.set` | `index` (0) and the parameters of `slices.add` | `count`, `index` |
@@ -75,6 +78,7 @@ The project file keeps the slices and the metadata.
 | PAT (Photoshop), PAT (GIMP) | yes | yes |
 | Gradients as SVG and CSS | no | yes |
 | EXIF, XMP and IPTC in JPEG, PNG, WebP and TIFF | yes | yes (IPTC only in JPEG and TIFF) |
+| ICO with PNG pictures (favicon set) | no | yes |
 | AVIF, HEIC, JPEG XL | no. The error names the format. | no |
 
 A file without a preset that the program can read gives an error. The reader never makes a
@@ -92,7 +96,7 @@ These checks ran:
   to the expected picture was 0.0025 on a scale from 0 to 1.
 - Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
 
-The code for gradients, patterns, the library, web export, slices and metadata has tests, but
+The code for gradients, patterns, the library, web export, slices, assets and metadata has tests, but
 they did not run yet. No independent program read these files yet.
 
 ## Performance
@@ -115,6 +119,7 @@ Not measured.
 - `mergedimage.png` in an OpenRaster file shows groups and clipping only if the compositor of the
   program does.
 - These parts of the plan do not exist: ASL, CSH and SHC files, CUBE and 3DL export, ACV, AHU,
-  ALV and CHA files, XCF and KRA readers, own ICO, CUR, ICNS, PCX, DDS, WBMP, XBM and XPM code,
-  image maps, asset generation from layer names, the favicon set, the sprite sheet, and CSS export
-  of layer styles.
+  ALV and CHA files, XCF and KRA readers, an ICO reader, CUR, ICNS, PCX, DDS, WBMP, XBM and
+  XPM code, image maps, and CSS export of layer styles.
+- Asset export does not accept groups. A layer name can give a size in percent or pixels, not in
+  inches or centimeters.

@@ -9,6 +9,7 @@ use super::{Area, AreaState, Chunk, SaveRequest};
 use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod assets;
 pub mod bytes;
 pub mod colors;
 pub mod fileinfo;
@@ -30,7 +31,7 @@ pub mod swatches;
 pub mod web;
 pub mod xml;
 
-const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, fileinfo::COMMANDS];
+const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
 
 const fn count(lists: &[&[CommandSpec]]) -> usize {
     let (mut n, mut i) = (0, 0);
@@ -179,6 +180,7 @@ impl Area for Module {
             "file.export.exportOra" => const { &[ParamSpec::file("path", "OpenRaster file", &["ora"], true)] },
             _ if id.starts_with("presets.") => presets::params(id),
             "file.fileInfo" | "file.metadata.remove" => fileinfo::params(id),
+            "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::params(id),
             _ => web::params(id),
         }
     }
@@ -202,6 +204,7 @@ impl Area for Module {
             }
             _ if id.starts_with("presets.") => presets::dispatch(session, id, params),
             "file.fileInfo" | "file.metadata.remove" => fileinfo::dispatch(session, id, params),
+            "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::dispatch(session, id, params),
             _ => web::dispatch(session, id, params).unwrap_or_else(|| Err(format!("Unknown command: {id}"))),
         }
     }

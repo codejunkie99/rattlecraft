@@ -441,7 +441,14 @@ pub fn file_name(name: &str, used: &mut HashSet<String>) -> String {
     out
 }
 
-fn crop(s: &Surface, (x, y, w, h): (u32, u32, u32, u32)) -> Surface {
+/// Encodes a picture with the default web settings. Returns the bytes and the extension.
+pub fn encode_file(s: &Surface, format: &'static str, quality: u8) -> Result<(Vec<u8>, &'static str), String> {
+    let mut o = Settings::read(&Params(&Value::Null), None)?;
+    (o.format, o.quality) = (format, quality);
+    Ok((encode(s, &o)?.bytes, o.extension()))
+}
+
+pub fn crop(s: &Surface, (x, y, w, h): (u32, u32, u32, u32)) -> Surface {
     let mut data = Vec::with_capacity(w as usize * h as usize * 4);
     for row in y..y + h {
         let at = (row as usize * s.w as usize + x as usize) * 4;
