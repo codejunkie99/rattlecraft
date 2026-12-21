@@ -1,13 +1,10 @@
 //! The commands that join several photos: panorama, automatic alignment and automatic blending.
 
-use std::sync::Arc;
-
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
 use super::align::{Model, align_direct, phase_shift};
 use super::blend::{Placed, largest_rectangle, seams};
-use super::commands::is_linear;
 use super::develop::Frame;
 use super::linalg::Mat3;
 use super::pano::{self, Layout, Projection};
@@ -84,10 +81,17 @@ pub fn layer_pixels(f: &Frame, depth: BitDepth) -> (Surface, Option<DeepBuffer>)
     (e.to_surface(), deep)
 }
 
-/// Makes a new document from frames. The first frame is the lowest layer.
-pub fn new_document(session: &mut StudioSession, title: &str, w: u32, h: u32, depth: BitDepth, layers: Vec<NewLayer>) {
+/// Shows a new document. The first layer is the lowest one.
+///
+/// The result of a command with files replaces the document, as for an opened file. The result of
+/// a command with layers has an undo step: the layer ids are new, so the deep pixels of the old
+/// layers stay available.
+pub fn new_document(session: &mut StudioSession, title: &str, from_files: bool, w: u32, h: u32, depth: BitDepth, layers: Vec<NewLayer>) {
     let mut doc = Document::new(w, h, Rgba8::transparent());
     doc.layers.clear();
+    if !from_files {
+        doc.next_layer_id = session.doc.next_layer_id.max(1);
+    }
     let mut deep = Vec::new();
     for l in layers {
         let mut n = Layer::new_raster(0, l.name.as_bytes(), l.pixels.w, l.pixels.h, Rgba8::transparent());
@@ -104,9 +108,14 @@ pub fn new_document(session: &mut StudioSession, title: &str, w: u32, h: u32, de
         }
     }
     doc.depth = depth;
-    session.replace_document(doc, title, None);
+    if from_files {
+        session.replace_document(doc, title, None);
+        session.v5.deep.layers.clear();
+    } else {
+        session.push_history(title);
+        session.doc = doc;
+    }
     session.bit_depth = depth;
-    session.v5.deep.layers.clear();
     session.v5.deep.layers.extend(deep);
     session.dirty = true;
 }
@@ -178,7 +187,7 @@ pub fn panorama(session: &mut StudioSession, params: &Value) -> Result<Value, St
         layers = blended_layers(&l, &whole, &masks, &ids, &names, depth, area);
     }
     let transparent = solid.data.par_iter().filter(|v| **v < 0.999).count();
-    new_document(session, "Panorama", w, h, depth, layers);
+    new_document(session, "Panorama", q.has("paths"), w, h, depth, layers);
     let filled = fill && !crop && output == "merged" && transparent > 0 && fill_transparent(session)?;
     let unused: Vec<&String> = (0..names.len()).filter(|i| !report.used.contains(i)).map(|i| &names[i]).collect();
     Ok(json!({
@@ -222,7 +231,7 @@ fn blended_layers(l: &Layout, whole: &Frame, masks: &[Plane], ids: &[usize], nam
 }
 
 /// The image of one layer with the blended colors where its mask is white.
-fn own_frame(p: &Placed, whole: &Frame, mask: &Plane, w: usize) -> Frame {
+pub fn own_frame(p: &Placed, whole: &Frame, mask: &Plane, w: usize) -> Frame {
     let pick = |own: &Plane, all: &Plane| {
         Plane::from_fn(own.w, own.h, |x, y| {
             let i = (y + p.y) * w + x + p.x;
@@ -422,27 +431,18 @@ pub fn auto_blend(session: &mut StudioSession, params: &Value) -> Result<Value, 
 }
 
 /// Adds a new pixel layer above all layers.
-pub fn add_result(session: &mut StudioSession, label: &str, name: &str, f: &Frame) -> u32 {
+pub fn add_result(session: &mut StudioSession, label: &str, name: &str, f: &Frame, offset: (i32, i32)) -> u32 {
     let depth = if session.v5.deep.layers.is_empty() { BitDepth::U8 } else { session.bit_depth };
     let (pixels, deep) = layer_pixels(f, depth);
     session.push_history(label);
     let mut l = Layer::new_raster(0, name.as_bytes(), pixels.w, pixels.h, Rgba8::transparent());
     l.pixels = pixels;
     l.has_pixels = true;
+    (l.offset_x, l.offset_y) = offset;
     let i = session.doc.add_layer(l);
     let id = session.doc.layers[i].id;
     if let Some(d) = deep {
         session.v5.deep.layers.insert(id, d);
     }
     id
-}
-
-/// A deep buffer with the pixels of an 8-bit surface.
-pub fn surface_deep(s: &Surface) -> DeepBuffer {
-    DeepBuffer { w: s.w, h: s.h, rgba: Arc::new(s.data.iter().map(|v| *v as f32 / 255.0).collect()) }
-}
-
-/// True when the session has linear light. Used by the merge commands to select the output.
-pub fn linear_session(session: &StudioSession) -> bool {
-    is_linear(session)
 }

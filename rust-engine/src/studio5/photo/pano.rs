@@ -577,6 +577,7 @@ pub fn assemble_with(
         return Ok((layout(frames, maps)?, Report { projection, reference, used: group.clone(), focal: None, error, view_angle: 0.0 }));
     }
     let cameras = find_cameras(&group, &edges, &sizes, known_focal);
+    // A larger error shows that the camera did not only turn.
     let limit = 0.006 * sizes.iter().map(|s| s.r).fold(0.0, f64::max);
     let Some(mut cam) = cameras.filter(|c| c.error < limit.max(4.0)) else {
         // Photos of a flat object from different places do not fit to a camera that only turns.
