@@ -723,7 +723,8 @@ fn hidden_colors_do_not_become_visible() {
         }
     }
     let averages = all().filter(|f| ["Blur", "Blur Gallery", "Distort", "Pixelate"].contains(&f.category));
-    let skip = ["filter.pixelate.pointillize", "filter.pixelate.mezzotint", "filter.pixelate.colorHalftone"];
+    // These filters give new colors to the visible pixels: ink colors, or a glow in the background color.
+    let skip = ["filter.pixelate.pointillize", "filter.pixelate.mezzotint", "filter.pixelate.colorHalftone", "filter.distort.diffuseGlow"];
     for f in averages.filter(|f| f.id.starts_with("filter.") && !skip.contains(&f.id)) {
         let ctx = FilterContext { map: Some(&s), ..Default::default() };
         let out = (f.run)(&s, &f.values(&json!({})).unwrap(), &ctx).unwrap();
