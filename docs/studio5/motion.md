@@ -100,7 +100,7 @@ Without `value`, the command uses the current value.
 
 The range of a clip, scale, rotation, text warp, transitions and video frames show only in these functions. They do not change the layers of the document.
 
-Undo restores the timeline and the sound. The frame cache and the playback state are not a part of undo.
+The state supplies `restore_from`, `save_chunks` and `load_chunks`. The history of the session and the project file must call them. The base history does not store `session.v5`: with it, undo restores the layers but not the timeline. The frame cache and the playback state are not a part of undo.
 
 ## File formats
 
@@ -119,7 +119,7 @@ Undo restores the timeline and the sound. The frame cache and the playback state
 
 The program ffmpeg starts without a shell, with a time limit, and only when the file policy of the session permits other programs.
 
-The project file has the chunks `timeline` (compressed JSON), `tile/<n>` (pattern pixels), `sound/<id>` (compressed samples) and `media/<id>` (PNG frames of a video layer).
+For the project file, the area supplies the chunks `timeline` (compressed JSON), `tile/<n>` (pattern pixels), `sound/<id>` (compressed samples) and `media/<id>` (PNG frames of a video layer).
 
 ## Checks
 
