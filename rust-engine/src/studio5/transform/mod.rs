@@ -1,5 +1,10 @@
 //! Geometry: resampling, free transform, perspective, warp, crop and straighten.
 
+pub mod matrix;
+pub mod resample;
+mod upscale;
+pub mod warp;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
