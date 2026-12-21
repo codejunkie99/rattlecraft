@@ -22,6 +22,8 @@ use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio5::outline::{FillRule, fill_polygons};
 
+pub mod float;
+
 /// The decoded pixels of a source with data that speeds up the work.
 pub struct SourceImage {
     pub surface: Surface,
@@ -30,13 +32,15 @@ pub struct SourceImage {
     opaque: bool,
     /// Copies with 1/2, 1/4, 1/8 … of the size, for previews.
     mips: OnceLock<Vec<Surface>>,
+    /// True when the content has no more precision than `surface`. The float path sets it.
+    pub(super) only_8_bits: OnceLock<bool>,
 }
 
 impl SourceImage {
     pub fn new(surface: Surface) -> Self {
         let key = surface_key(&surface);
         let opaque = surface.data.par_chunks(1 << 20).all(|c| c.iter().skip(3).step_by(4).all(|&a| a == 255));
-        Self { surface, key, opaque, mips: OnceLock::new() }
+        Self { surface, key, opaque, mips: OnceLock::new(), only_8_bits: OnceLock::new() }
     }
 
     pub fn w(&self) -> u32 {

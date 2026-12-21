@@ -3,14 +3,18 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use rayon::prelude::*;
 use serde_json::json;
 
 use super::hash::Key;
 use super::nested::{self, Context};
 use super::resample::SourceImage;
 use crate::io_policy::IoPolicy;
+use crate::rt_core::color::BitDepth;
 use crate::session::StudioSession;
 use crate::studio5::SaveRequest;
+use crate::studio5::deep::pixels::{Transfer, decode as to_linear, encode as to_encoded};
+use crate::studio5::deep::{self, DeepBuffer};
 
 /// The content of one or more smart objects. Layers with the same source id show the same
 /// content, and a change of the content updates all of them.
@@ -118,6 +122,16 @@ impl Link {
         };
         self.status
     }
+}
+
+/// Applies a transfer curve to the colors.
+fn with_curve(mut b: DeepBuffer, f: fn(f32) -> f32) -> DeepBuffer {
+    Arc::make_mut(&mut b.rgba).par_chunks_mut(1 << 14).for_each(|part| {
+        for p in part.chunks_exact_mut(4) {
+            p[..3].iter_mut().for_each(|v| *v = f(*v));
+        }
+    });
+    b
 }
 
 fn absolute(p: &Path) -> PathBuf {
@@ -301,6 +315,53 @@ impl SmartSource {
         n.title = self.name.clone();
         n.dirty = false;
         Ok(n)
+    }
+
+    /// A number for the content. It changes also when the 8-bit pixels stay the same.
+    pub fn revision(&self) -> u64 {
+        match &self.data {
+            SourceData::File(b) => file_key(b),
+            SourceData::Document(d) => Arc::as_ptr(&d.0) as usize as u64,
+            SourceData::Linked(l) => l.key,
+        }
+    }
+
+    /// The content as float pixels for a document with this depth. `img` is the 8-bit image of
+    /// the content. It replaces content that the engine cannot decode with more precision.
+    /// Nothing keeps the float pixels, so the caller frees them.
+    pub fn float_pixels(&self, img: &SourceImage, ctx: &Context, project: Option<&Path>, depth: BitDepth) -> DeepBuffer {
+        let to = Transfer::of(depth);
+        let fine = if self.from_preview || img.only_8_bits.get() == Some(&true) { None } else { self.flat(ctx, project) };
+        match fine {
+            Some((from, b)) if from != BitDepth::U8 && (b.w, b.h) == (img.w(), img.h()) => {
+                let from = Transfer::of(from);
+                if from == to { b } else { with_curve(b, if to == Transfer::Linear { to_linear } else { to_encoded }) }
+            }
+            other => {
+                if other.is_some_and(|o| o.0 == BitDepth::U8) {
+                    // The next drawing does not decode the content again.
+                    img.only_8_bits.get_or_init(|| true);
+                }
+                DeepBuffer::from_surface_as(&img.surface, to)
+            }
+        }
+    }
+
+    /// The depth and the float pixels of the content.
+    fn flat(&self, ctx: &Context, project: Option<&Path>) -> Option<(BitDepth, DeepBuffer)> {
+        let read = |s: &StudioSession| Some((deep::depth_of(s), deep::flat_pixels(s).ok()?));
+        match &self.data {
+            SourceData::Document(d) => read(&d.lock()),
+            SourceData::File(_) => read(&self.open(ctx, project).ok()?),
+            SourceData::Linked(l) => {
+                // A file that changed after the last update must not change the object.
+                let bytes = l.read(&ctx.io, project).ok()?.1;
+                if file_key(&bytes) != l.key {
+                    return None;
+                }
+                read(&nested::open_bytes(&self.name, &bytes, ctx).ok()?)
+            }
+        }
     }
 
     /// Decodes the pixels when this did not happen before.

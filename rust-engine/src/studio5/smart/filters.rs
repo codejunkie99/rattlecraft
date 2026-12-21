@@ -20,19 +20,23 @@ use super::geom::{Homography, PixelRect, Quad, rect_quad};
 use super::hash::surface_key;
 use super::legacy::{self, LegacyFilter};
 use super::render::embed;
-use super::resample::Raster;
+use super::resample::{Raster, float as float_pixels};
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::{BlendMode, Rgba8, blend_rgb, coord_hash_u8};
 use crate::rt_core::doc::Layer;
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{StudioSession, command_catalog};
+use crate::rt_core::color::BitDepth;
 use crate::studio5::adjust::PixelAdjustment;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::edit::mix;
 use crate::studio5::filters::registry::{FilterContext, FilterSpec, MapRequest, Reach};
 use crate::studio5::params::{ParamKind, ParamSpec, Unit};
 use crate::studio5::photo::develop;
 use crate::studio5::photo::lens::LensProfile;
+
+mod float;
 
 /// Largest number of filters on one smart object.
 pub const MAX_FILTERS: usize = 100;
@@ -249,12 +253,19 @@ impl SmartFilter {
     }
 
     fn run_command(&self, input: &Surface, stage: &Stage) -> Result<Surface, String> {
+        Ok(self.run_on(input.clone_surface(), None, stage)?.0)
+    }
+
+    /// Runs the command in a temporary document. With `fine`, the document has this depth and
+    /// these float pixels, and the result has float pixels too.
+    fn run_on(&self, input: Surface, fine: Option<(&DeepBuffer, BitDepth)>, stage: &Stage) -> Result<(Surface, Option<DeepBuffer>), String> {
+        let (w, h) = (input.w, input.h);
         if self.image.is_none()
             && let Some(Wanted::Layer(id)) = self.wanted()
         {
             return Err(format!("There is no pixel layer with the id {id} for {}", self.label));
         }
-        let mut s = self.scratch(input.clone_surface(), stage.io);
+        let mut s = self.scratch(input, stage.io);
         let mut values = self.values.clone();
         let mut at = (0, 0);
         let in_document = IN_DOCUMENT.contains(&self.id.as_str());
@@ -265,12 +276,17 @@ impl SmartFilter {
             let place = |area: i32, i: usize| area.saturating_sub(now[i]).saturating_add(then[i]);
             at = (place(stage.area.x, 0), place(stage.area.y, 1));
             let side = |start: i32, len: u32| (start as i64 + len as i64).clamp(1, MAX_DIM as i64) as u32;
-            (s.doc.w, s.doc.h) = (side(at.0, input.w), side(at.1, input.h));
+            (s.doc.w, s.doc.h) = (side(at.0, w), side(at.1, h));
             if let Some(l) = s.doc.layers.first_mut() {
                 (l.offset_x, l.offset_y) = at;
             }
         }
         let canvas = (s.doc.w, s.doc.h);
+        if let Some((pixels, depth)) = fine {
+            (s.bit_depth, s.doc.depth) = (depth, depth);
+            let id = s.doc.layers.first().map_or(0, |l| l.id);
+            deep::store(&mut s, id, pixels.clone())?;
+        }
         if let Some(p) = values.get(LENS_DATA).and_then(|v| serde_json::from_value::<LensProfile>(v.clone()).ok()) {
             s.v5.photo.lens_profiles.push(p);
         }
@@ -289,11 +305,15 @@ impl SmartFilter {
             return Err(format!("{} opens a dialog ({name}), so it cannot be a smart filter", self.label));
         }
         s.doc.layers.retain(|l| second != Some(l.id));
+        let fine = fine.and_then(|_| deep::resolve(&s, s.doc.layers.first()?.id));
         match s.doc.layers.as_mut_slice() {
             [l] if l.has_pixels && (s.doc.w, s.doc.h) == canvas && (in_document || (l.offset_x, l.offset_y) == at) => {
-                let r = Raster { pixels: std::mem::replace(&mut l.pixels, Surface::blank(1, 1)), x: l.offset_x, y: l.offset_y };
+                let from = PixelRect::new(l.offset_x, l.offset_y, l.pixels.w, l.pixels.h);
+                let fine = fine.filter(|f| (f.w, f.h) == (from.w, from.h));
+                let r = Raster { pixels: std::mem::replace(&mut l.pixels, Surface::blank(1, 1)), x: from.x, y: from.y };
                 // A command in document coordinates can make the layer larger.
-                Ok(if in_document { embed(r, PixelRect::new(at.0, at.1, input.w, input.h)).pixels } else { r.pixels })
+                let to = PixelRect::new(at.0, at.1, w, h);
+                Ok(if in_document { (embed(r, to).pixels, fine.map(|f| float_pixels::embed(f, from, to))) } else { (r.pixels, fine) })
             }
             _ => Err(format!("{} changes more than the pixels of one layer, so it cannot be a smart filter", self.label)),
         }
