@@ -16,12 +16,14 @@ use crate::tools::{StageInput, Tool};
 use crate::ui::{Bar, Ui};
 
 pub mod about;
+pub mod batch;
 pub mod blur_gallery;
 pub mod camera_raw;
 pub mod close;
 pub mod color_picker;
 pub mod color_range;
 pub mod command;
+pub mod comps;
 pub mod content_fill;
 pub mod export;
 pub mod filter_gallery;
