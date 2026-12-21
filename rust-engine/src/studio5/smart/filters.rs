@@ -94,6 +94,9 @@ enum Wanted {
 /// Commands that read another layer, with the parameter that has the id of the layer.
 const LAYER_KEYS: &[(&str, &str)] = &[("image.adjustments.matchColor", "sourceLayer"), ("filter.filterGallery", "textureLayer")];
 
+/// Commands that only open their window when this setting is missing.
+const NEEDS: &[(&str, &str)] = &[("filter.filterGallery", "entries")];
+
 /// Commands with points or an origin in document coordinates.
 const IN_DOCUMENT: &[&str] = &["filter.liquify", "filter.faceLiquify", "filter.shaderPluginRun"];
 
@@ -305,6 +308,11 @@ impl SmartFilter {
             s.doc.next_layer_id = s.doc.next_layer_id.max(id + 1);
             values[*key] = json!(id);
             second = Some(id);
+        }
+        if let Some((_, key)) = NEEDS.iter().find(|n| n.0 == self.id)
+            && values.get(key).is_none_or(Value::is_null)
+        {
+            return Err(format!("{} needs the setting `{key}`", self.label));
         }
         let result = s.dispatch(&self.id, &values)?;
         if let Some(name) = result.get("ui_action") {

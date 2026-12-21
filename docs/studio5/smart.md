@@ -151,6 +151,8 @@ Functions in `studio5::smart`:
 The project file has these chunks in the area `smart`:
 
 - `objects.json`: version 1. Objects, sources, filters, corner points.
+  A coordinate is a JSON number. If the JSON reader would change the last bit of the number, the file has the
+  coordinate as a text, so a load gives the same bits.
 - `blob/<n>`: file bytes, compressed pixels (RGBA) and compressed masks. An image starts with its width and
   height (32 bits, little endian).
 

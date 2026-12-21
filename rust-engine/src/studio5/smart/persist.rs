@@ -15,7 +15,7 @@ use flate2::write::ZlibEncoder;
 use serde_json::{Value, json};
 
 use super::filters::{FilterMask, FilterStack, MAX_FILTERS, SecondImage, SmartFilter};
-use super::geom::{Quad, WarpMesh, check_quad};
+use super::geom::{Point, Quad, WarpMesh, check_quad};
 use super::hash::surface_key;
 use super::render::Rendered;
 use super::resample::{Sampling, SourceImage};
@@ -112,6 +112,22 @@ fn source_json(s: &SmartSource, blobs: &mut Blobs) -> Value {
     v
 }
 
+/// A number that the file gives back without a change. The JSON reader can change the last bit
+/// of a number with 17 digits, so such a number becomes a text. See [`float`].
+fn exact(v: f64) -> Value {
+    let plain = json!(v);
+    let read: Option<Value> = serde_json::from_str(&plain.to_string()).ok();
+    if read.and_then(|r| r.as_f64()).is_some_and(|r| r.to_bits() == v.to_bits()) { plain } else { json!(v.to_string()) }
+}
+
+fn exact_points(list: &[Point]) -> Value {
+    list.iter().map(|p| json!([exact(p[0]), exact(p[1])])).collect()
+}
+
+fn exact_list(list: &[f64]) -> Value {
+    list.iter().map(|v| exact(*v)).collect()
+}
+
 fn color(c: Rgba8) -> Value {
     json!([c.r, c.g, c.b, c.a])
 }
@@ -135,15 +151,15 @@ fn object_json(layer: u32, o: &SmartObject, blobs: &mut Blobs) -> Value {
     json!({
         "layer": layer,
         "source": o.source,
-        "quad": o.quad,
-        "mesh": o.mesh.as_ref().map(|m| json!({"x": m.x_stops, "y": m.y_stops, "points": *m.points})),
+        "quad": exact_points(&o.quad),
+        "mesh": o.mesh.as_ref().map(|m| json!({"x": exact_list(&m.x_stops), "y": exact_list(&m.y_stops), "points": exact_points(&m.points)})),
         "sampling": o.sampling.name(),
         "stackMode": o.stack_mode.map(StackMode::name),
         "filters": filters,
         "filtersEnabled": o.filters.enabled,
         "mask": o.filters.mask.as_ref().map(|m| json!({
             "blob": blobs.add(pack(m.mask.w, m.mask.h, &m.mask.data)),
-            "x": m.x, "y": m.y, "quad": m.quad, "linked": m.linked, "enabled": m.enabled, "outside": m.outside,
+            "x": m.x, "y": m.y, "quad": exact_points(&m.quad), "linked": m.linked, "enabled": m.enabled, "outside": m.outside,
         })),
         "rendered": o.rendered.map(|r| json!([r.key, r.x, r.y, r.w, r.h, r.pixels])),
         "extra": o.extra.as_ref().map(|e| blobs.add(e.to_vec())),
@@ -192,14 +208,27 @@ fn signed(v: &Value) -> Option<i32> {
     i32::try_from(v.as_i64()?).ok()
 }
 
+/// Reads a number of [`exact`].
+fn float(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str()?.parse().ok()).filter(|v| v.is_finite())
+}
+
+fn points(v: &Value) -> Option<Vec<Point>> {
+    let point = |p: &Value| match p.as_array()?.as_slice() {
+        [x, y] => Some([float(x)?, float(y)?]),
+        _ => None,
+    };
+    v.as_array()?.iter().map(point).collect()
+}
+
 fn quad(v: &Value) -> Option<Quad> {
-    let q: Quad = serde_json::from_value(v.clone()).ok()?;
+    let q: Quad = points(v)?.try_into().ok()?;
     check_quad(&q).ok()?;
     Some(q)
 }
 
 fn numbers(v: &Value) -> Option<Vec<f64>> {
-    v.as_array()?.iter().map(Value::as_f64).collect()
+    v.as_array()?.iter().map(float).collect()
 }
 
 fn rgba(v: &Value) -> Option<Rgba8> {
@@ -263,8 +292,7 @@ impl Reader<'_> {
         let mut o = SmartObject::new(v["source"].as_str()?.into(), quad(&v["quad"])?);
         if v["mesh"].is_object() {
             let m = &v["mesh"];
-            let points = serde_json::from_value(m["points"].clone()).ok()?;
-            match WarpMesh::new(numbers(&m["x"])?, numbers(&m["y"])?, points) {
+            match WarpMesh::new(numbers(&m["x"])?, numbers(&m["y"])?, points(&m["points"])?) {
                 Ok(m) => o.mesh = Some(m),
                 Err(e) => return Some(Err(e)),
             }
@@ -331,5 +359,23 @@ impl Reader<'_> {
             o.extra = Some(Arc::new(self.blob(&v["extra"])?.to_vec()));
         }
         Some(Ok((small(&v["layer"])?, o)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_keeps_each_bit_of_a_number() {
+        let mut v = 0.1f64;
+        for i in 0..20_000 {
+            v = (v * 1.618_033_988_749_895 + i as f64 * 0.577).rem_euclid(9000.0) - 4000.0;
+            let text = exact(v).to_string();
+            let read: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(float(&read).map(f64::to_bits), Some(v.to_bits()), "{text}");
+        }
+        assert_eq!(float(&json!(3)), Some(3.0));
+        assert!(float(&json!("NaN")).is_none() && float(&json!("x")).is_none() && float(&Value::Null).is_none());
     }
 }
