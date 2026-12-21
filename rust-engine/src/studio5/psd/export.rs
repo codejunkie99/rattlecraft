@@ -20,7 +20,7 @@ use super::model::{
 };
 use super::path::{PathData, split_name};
 use super::pattern::{self, Patterns};
-use super::type_layer;
+use super::{placed, type_layer};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
@@ -100,6 +100,8 @@ struct Changes {
     adjustment: bool,
     /// Characters, styles or the transform of a type layer.
     typed: bool,
+    /// Place, warp or content of a smart object.
+    placed: bool,
     options: bool,
     mask_options: bool,
     comps: bool,
@@ -141,6 +143,7 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
         adjustment: new.kind == LayerKind::Adjustment
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
         typed: new.kind == LayerKind::Text && base.types.get(id) != typography::model_of(s, *id).ok().as_ref(),
+        placed: new.kind == LayerKind::SmartObject && placed::changed(&base.smart, &s.v5.smart, *id),
         options: json(&base.options.get(id)) != json(&s.v5.compositor.options.get(id)),
         mask_options: base.masks.get(id) != s.v5.compositor.masks.get(id),
         comps: comp_settings(&base.comps, old) != comp_settings(&s.v5.automate.comps, new),
@@ -438,11 +441,16 @@ impl Writer<'_> {
             _ => {
                 let vector = l.kind == LayerKind::Shape;
                 let typed = (l.kind == LayerKind::Text && (ch.typed || ch.kind)).then(|| typography::model_of(self.s, l.id).ok()).flatten();
-                if ch.pixels || ch.kind || typed.is_some() || self.force || (vector && ch != Changes::default()) {
+                let smart = &self.s.v5.smart;
+                let object = smart.objects.get(&l.id).filter(|_| l.kind == LayerKind::SmartObject && (ch.placed || ch.kind));
+                let object = object.and_then(|o| Some((o, smart.sources.get(&o.source)?)));
+                if ch.pixels || ch.kind || typed.is_some() || object.is_some() || self.force || (vector && ch != Changes::default()) {
                     let live = LIVE.iter().any(|k| rec.blocks.block(k).is_some());
                     if let Some(m) = &typed {
                         let old = rec.blocks.block(b"TySh").map(|d| d.to_vec());
                         rec.blocks.set_block(b"TySh", type_layer::write(old.as_deref(), m, |s| self.font_name(s))?, wide);
+                    } else if let Some((o, source)) = object {
+                        placed::write_layer(&mut rec, o, source, wide);
                     } else if live && ch.pixels {
                         rec.blocks.retain(|b| !LIVE.contains(&&b.key));
                         warning = Some(format!("The layer \"{name}\" has new pixels, so the file has it as a pixel layer."));
@@ -1049,6 +1057,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             }
         }
         add_patterns(&mut file, &patterns, wide);
+        placed::write_files(s, base.map(|b| &b.smart), &mut file, wide)?;
         structure |= was_flat || records.len() != original.map_or(0, |f| f.records().len());
         if structure {
             let r = &mut file.resources;

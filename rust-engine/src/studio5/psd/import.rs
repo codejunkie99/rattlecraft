@@ -18,7 +18,7 @@ use super::mask::{MaskInfo, flags};
 use super::model::{Blocks, File, LayerRecord, Mode, Rect};
 use super::path::PathData;
 use super::pattern::Patterns;
-use super::type_layer;
+use super::{placed, type_layer};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
@@ -33,7 +33,8 @@ use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{Descriptor, Item};
 use crate::studio5::typography::model::{Align, TextModel};
-use crate::studio5::{AreaState, Chunk, typography};
+use crate::studio5::smart::interchange::{PlacedLayer, PlacedSource};
+use crate::studio5::{AreaState, Chunk, smart, typography};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 
 /// The largest size of all decoded layers together.
@@ -55,6 +56,10 @@ pub struct Import {
     pub text: HashMap<u32, String>,
     /// The type layers that the typography area can edit.
     pub types: HashMap<u32, TextModel>,
+    /// The contents and the places of the smart objects in the file.
+    pub placed: (Vec<PlacedSource>, Vec<PlacedLayer>),
+    /// The smart objects after the file is open.
+    pub smart: smart::State,
     pub alpha_channels: Vec<AlphaChannel>,
     pub paths: Vec<VectorPath>,
     pub profile: Option<Arc<Vec<u8>>>,
@@ -578,6 +583,8 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         adjustments: HashMap::new(),
         text: HashMap::new(),
         types: HashMap::new(),
+        placed: Default::default(),
+        smart: Default::default(),
         alpha_channels: Vec::new(),
         paths: Vec::new(),
         profile: file.resources.get(1039).filter(|d| !d.is_empty()).map(|d| Arc::new(d.to_vec())),
@@ -702,6 +709,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         }
     }
     out.comps = Arc::new(read_comps(file, &out));
+    out.placed = placed::read(file, &out.records);
     out.doc.guides = guides(file);
     for r in &file.resources.items {
         if (2000..=2997).contains(&r.id) || r.id == 1025 {
@@ -778,6 +786,13 @@ impl Import {
         session.v5.psd.text = Arc::new(take(&mut self.text));
         session.v5.psd.warnings = take(&mut self.warnings);
         add_types(session, &take(&mut self.types));
+        let (sources, layers) = take(&mut self.placed);
+        if !layers.is_empty() {
+            match smart::interchange::import(session, sources, layers) {
+                Ok(notes) => session.v5.psd.warnings.extend(notes),
+                Err(e) => session.v5.psd.warnings.push(e),
+            }
+        }
     }
 
     /// Takes the document of a session that [`Import::apply`] and the other areas changed.
@@ -793,6 +808,7 @@ impl Import {
         self.masks = v5.compositor.masks;
         self.global_light = v5.compositor.global_light;
         self.comps = v5.automate.comps;
+        self.smart = v5.smart;
         self.deep = v5.deep.layers;
         self.profile = v5.color.document_profile;
         self.adjustments = (*v5.psd.adjustments).clone();
