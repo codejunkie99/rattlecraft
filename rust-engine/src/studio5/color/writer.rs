@@ -279,3 +279,9 @@ pub fn lab_profile(version: Version, name: &str) -> Vec<u8> {
     }
     w.finish()
 }
+
+/// An RGB profile with the curve of a gray profile, for gray pixels in an RGB file.
+pub fn gray_as_rgb(name: &str, trc: &Curve) -> Option<Vec<u8>> {
+    const SRGB: [[f64; 2]; 3] = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]];
+    rgb_profile(Version::V4, name, SRGB, super::spaces::D65, trc)
+}

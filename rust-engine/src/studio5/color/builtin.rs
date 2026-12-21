@@ -40,6 +40,9 @@ pub const SRGB: usize = 0;
 pub const DISPLAY_P3: usize = 1;
 pub const ADOBE_RGB: usize = 2;
 pub const PRO_PHOTO: usize = 3;
+pub const REC_709: usize = 4;
+pub const REC_2020: usize = 5;
+pub const LINEAR: usize = 6;
 pub const GRAY_GAMMA: usize = 7;
 pub const COATED: usize = 10;
 
