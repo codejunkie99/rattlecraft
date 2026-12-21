@@ -144,8 +144,7 @@ fn recursive<const N: usize>(row: &mut [f32], filter: &Recursive) {
     let w = row.len() / N;
     let input: Vec<[f64; N]> = row.chunks_exact(N).map(|p| std::array::from_fn(|c| p[c] as f64)).collect();
     let mut sum = vec![[0.0f64; N]; w];
-    let run = |s: &Section, edge: [f64; N], x: [f64; N], state: &mut ([f64; N], [f64; N], [f64; N]), out: &mut [f64; N]| {
-        let _ = edge;
+    let run = |s: &Section, x: [f64; N], state: &mut ([f64; N], [f64; N], [f64; N]), out: &mut [f64; N]| {
         for c in 0..N {
             let y = s.b0 * x[c] + s.b1 * state.0[c] - s.a1 * state.1[c] - s.a2 * state.2[c];
             state.2[c] = state.1[c];
@@ -159,7 +158,7 @@ fn recursive<const N: usize>(row: &mut [f32], filter: &Recursive) {
         let start = first.map(|v| v * s.gain);
         let mut state = (first, start, start);
         for (x, out) in input.iter().zip(sum.iter_mut()) {
-            run(s, first, *x, &mut state, out);
+            run(s, *x, &mut state, out);
         }
     }
     for s in &filter.backward {
@@ -167,7 +166,7 @@ fn recursive<const N: usize>(row: &mut [f32], filter: &Recursive) {
         let mut state = (last, start, start);
         let mut next = last;
         for (x, out) in input.iter().zip(sum.iter_mut()).rev() {
-            run(s, last, next, &mut state, out);
+            run(s, next, &mut state, out);
             next = *x;
         }
     }
