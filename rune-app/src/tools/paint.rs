@@ -1,5 +1,6 @@
 //! Tools that paint with a tip: brush, pencil, eraser, blur, sharpen, smudge, dodge, burn, sponge and the history brushes.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use rattlecraft_engine::doc::Layer;
@@ -7,7 +8,8 @@ use rattlecraft_engine::paint::{BrushMode, BrushParams};
 use rattlecraft_engine::studio_pro3::{SymmetryMode, symmetry_points};
 use rattlecraft_engine::studio_pro4::PressureCurve;
 use rattlecraft_engine::tools_ext::RetouchMode;
-use rune::{El, Shape};
+use rayon::prelude::*;
+use rune::{El, Pixels, Shape};
 
 use super::{StageInput, Tool, handles};
 use crate::app::AppState;
@@ -51,6 +53,8 @@ pub struct State {
     pub contiguous: bool,
     pub desaturate: bool,
     stroke: Option<Stroke>,
+    /// The red picture of the quick mask, with the document and the revision that it belongs to.
+    mask_picture: RefCell<Option<((usize, u64), Pixels)>>,
 }
 
 impl Default for State {
@@ -64,6 +68,7 @@ impl Default for State {
             contiguous: true,
             desaturate: false,
             stroke: None,
+            mask_picture: RefCell::default(),
         }
     }
 }
@@ -88,6 +93,42 @@ struct Stroke {
     /// The position of the tip. With smoothing it is behind the pointer.
     tip: [f32; 2],
     seed: u64,
+}
+
+/// The longest side of the quick mask picture. The stage scales it to the size of the document.
+const MASK_SIDE: u32 = 2048;
+
+/// In quick mask mode: a red picture of the complete document, half transparent where nothing is selected. The stage puts
+/// it above the canvas. The picture is calculated one time for each change of the document.
+pub fn quick_mask_picture(st: &AppState) -> Option<Pixels> {
+    if !st.quick_mask {
+        return None;
+    }
+    let key = (st.active, st.revision);
+    let cache = &st.tools.paint.mask_picture;
+    if let Some((k, px)) = &*cache.borrow()
+        && *k == key
+    {
+        return Some(px.clone());
+    }
+    let doc = &st.session().doc;
+    let (w, h) = (doc.w.max(1), doc.h.max(1));
+    let shrink = w.max(h).div_ceil(MASK_SIDE).max(1);
+    let (pw, ph) = (w.div_ceil(shrink), h.div_ceil(shrink));
+    let selected = |x: u32, y: u32| if doc.has_selection { doc.selection.get(x.min(w - 1), y.min(h - 1)) as u32 } else { 0 };
+    let mut rgba = vec![0u8; pw as usize * ph as usize * 4];
+    rgba.par_chunks_exact_mut(pw as usize * 4).enumerate().for_each(|(y, line)| {
+        for (x, p) in line.chunks_exact_mut(4).enumerate() {
+            // The mean of four samples is enough for a picture that is smaller than the document.
+            let (x0, y0) = (x as u32 * shrink, y as u32 * shrink);
+            let half = shrink / 2;
+            let sum = selected(x0, y0) + selected(x0 + half, y0) + selected(x0, y0 + half) + selected(x0 + half, y0 + half);
+            p.copy_from_slice(&[255, 0, 0, ((255 * 4 - sum) * 128 / (255 * 4)) as u8]);
+        }
+    });
+    let px = Pixels::from_rgba(pw, ph, rgba);
+    *cache.borrow_mut() = Some((key, px.clone()));
+    Some(px)
 }
 
 /// The reason why a layer cannot be painted, for the person.
