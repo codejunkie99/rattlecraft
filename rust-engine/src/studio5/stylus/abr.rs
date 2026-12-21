@@ -276,7 +276,10 @@ fn read_blocks(r: &mut Reader, stem: &str) -> Result<Imported, String> {
             out.warnings.push("The file ends too early".into());
         }
         let data = r.take(len.min(r.rest()))?;
-        r.take(((4 - len % 4) % 4).min(r.rest()))?;
+        // Most writers start each block at a multiple of 4.
+        if !r.d[r.p..].starts_with(b"8BIM") {
+            r.take(((4 - len % 4) % 4).min(r.rest()))?;
+        }
         match tag {
             b"samp" => samples(data, minor, &mut files, &mut out.warnings),
             b"patt" => patterns(data, &mut files, &mut out.warnings),

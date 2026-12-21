@@ -7,7 +7,7 @@ use serde_json::{Map as Object, Value, json};
 use super::brush::{Brush, SampledTip, Tip};
 use super::curve::PressureCurve;
 use super::dabs::MouseRule;
-use super::library::{Library, built_in};
+use super::library::Library;
 use super::pen::{PenSample, PointerType, RecordedStroke, Recording, statistics};
 use super::preview::stroke_preview;
 use super::stroke::{PaintTarget, StrokeOptions, StrokeReport, Tool, paint_stroke};
@@ -103,8 +103,8 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             const P: &[ParamSpec] = &[
                 ParamSpec::choice("mode", "Mode", SYMMETRIES, 0),
                 ParamSpec::int("count", "Segments", Unit::None, 1, 12, 6),
-                ParamSpec::float("centerX", "Centre X", Unit::Pixels, -100000.0, 100000.0, 0.0),
-                ParamSpec::float("centerY", "Centre Y", Unit::Pixels, -100000.0, 100000.0, 0.0),
+                ParamSpec::float("centerPercentX", "Centre X", Unit::Percent, -100.0, 200.0, 50.0),
+                ParamSpec::float("centerPercentY", "Centre Y", Unit::Percent, -100.0, 200.0, 50.0),
                 ParamSpec::float("angle", "Angle", Unit::Degrees, -360.0, 360.0, 0.0),
                 ParamSpec::float("distance", "Radius or Distance", Unit::Pixels, 0.0, 100000.0, 0.0),
                 ParamSpec::float("spiralScale", "Spiral Scale", Unit::Percent, 10.0, 200.0, 82.0),
@@ -256,10 +256,14 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
         }
         "paint.symmetry" => {
             let old = session.v5.stylus.symmetry;
-            let next = symmetry(params, old)?;
+            let (w, h) = (session.doc.w, session.doc.h);
+            let mut next = symmetry(params, old)?;
+            if p.has("centerPercentX") || p.has("centerPercentY") {
+                let (x, y) = (p.f32("centerPercentX", 50.0, -100.0..=200.0)?, p.f32("centerPercentY", 50.0, -100.0..=200.0)?);
+                next.center = if (x, y) == (50.0, 50.0) { None } else { Some((w as f32 * x / 100.0, h as f32 * y / 100.0)) };
+            }
             next.validate()?;
             set_symmetry(session, next);
-            let (w, h) = (session.doc.w, session.doc.h);
             Ok(json!({"symmetry": next, "copies": next.maps(w, h).len(), "center": next.center_in(w, h), "guides": next.guides(w, h).len()}))
         }
         "paint.pressureCurve" => {
@@ -608,6 +612,7 @@ fn recording(session: &StudioSession, p: &Params) -> Result<Recording, String> {
 
 fn points(v: &Value) -> Result<Vec<PenSample>, String> {
     let list = match v {
+        Value::String(s) if s.trim_start().starts_with('[') => return points(&serde_json::from_str(s).map_err(|e| format!("Invalid `points`: {e}"))?),
         Value::Array(a) => a.iter().map(PenSample::from_json).collect::<Result<Vec<_>, _>>()?,
         Value::String(s) => s
             .split([' ', ';', '\n'])
@@ -688,10 +693,28 @@ fn paint(session: &mut StudioSession, settings: &Value, samples: &[PenSample]) -
         live: false,
         predict_ms: 0.0,
     };
+    let current = st.brush();
+    let known = st.library().get(&current.name).is_some_and(|b| **b == *current);
+    let rgb = |c: crate::rt_core::color::Rgba8| json!([c.r, c.g, c.b]);
+    let fixed = if st.recording_on {
+        vec![
+            ("brush", if known { json!(current.name) } else { json!(*current) }),
+            ("color", rgb(options.color)),
+            ("background", rgb(options.background)),
+            ("symmetry", json!(options.symmetry)),
+        ]
+    } else {
+        Vec::new()
+    };
     let report = paint_stroke(session, brush, options, &samples)?;
     if session.v5.stylus.recording_on {
-        let settings = settings.as_object().map(|o| o.iter().filter(|(k, _)| *k != "points").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-        session.v5.stylus.record((session.doc.w, session.doc.h), RecordedStroke { settings: Value::Object(settings), samples });
+        let mut o: Object<String, Value> = settings.as_object().cloned().unwrap_or_default();
+        o.remove("points");
+        // The stroke must look the same when the current brush or color is different.
+        for (key, value) in fixed {
+            o.entry(key).or_insert(value);
+        }
+        session.v5.stylus.record((session.doc.w, session.doc.h), RecordedStroke { settings: Value::Object(o), samples });
     }
     Ok(report)
 }
@@ -782,7 +805,7 @@ fn export(session: &mut StudioSession, p: &Params, default: &str) -> Result<Valu
         (Some(n), _) => list.push(("", lib.get(n).ok_or_else(|| format!("The brush `{n}` does not exist"))?)),
         (None, Some(g)) => {
             let g = lib.groups.iter().find(|x| x.name == g).ok_or_else(|| format!("The group `{g}` does not exist"))?;
-            list.extend(g.brushes.iter().map(|b| (g.name.as_str(), b)));
+            list.extend(g.brushes.iter().map(move |b| (g.name.as_str(), b)));
         }
         (None, None) => list.extend(lib.iter()),
     }
@@ -803,9 +826,4 @@ fn export(session: &mut StudioSession, p: &Params, default: &str) -> Result<Valu
     };
     let path = session.io.write(path, &bytes)?;
     Ok(json!({"path": path.display().to_string(), "bytes": bytes.len(), "brushes": list.len(), "warnings": warnings}))
-}
-
-/// The library after the start of the application.
-pub fn default_library() -> Arc<Library> {
-    built_in()
 }
