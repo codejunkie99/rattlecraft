@@ -1,5 +1,20 @@
 //! Pen telemetry and the brush engine.
 
+pub mod bristle;
+pub mod brush;
+pub mod curve;
+pub mod dabs;
+pub mod erodible;
+pub mod library;
+pub mod mixer;
+pub mod painter;
+pub mod pen;
+pub mod stamp;
+pub mod stroke;
+pub mod symmetry;
+pub mod tip;
+pub mod util;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
@@ -8,7 +23,10 @@ use crate::session::{CommandSpec, StudioSession};
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
-pub struct State {}
+pub struct State {
+    /// The shape of worn erodible tips, by the name of the brush.
+    pub wear: std::collections::HashMap<String, erodible::Wear>,
+}
 
 impl AreaState for State {}
 
