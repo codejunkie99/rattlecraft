@@ -118,7 +118,7 @@ pub(super) fn mask_bounds(m: &Mask8, empty: u8) -> Option<Box4> {
     let w = m.w as usize;
     let rows: Vec<Option<(usize, usize)>> = m
         .data
-        .par_chunks(w)
+        .par_chunks(w.max(1))
         .map(|r| Some((r.iter().position(|v| *v != empty)?, r.iter().rposition(|v| *v != empty)?)))
         .collect();
     let y0 = rows.iter().position(|r| r.is_some())?;
@@ -412,7 +412,7 @@ impl Channel for f32 {
 /// Multiplies the alpha of an image at `(ox, oy)` with the selection, or with its inverse.
 fn select_alpha<C: Channel>(data: &[C], w: usize, ox: i32, oy: i32, selection: &Mask8, inverse: bool) -> Vec<C> {
     let mut out = data.to_vec();
-    out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+    out.par_chunks_mut((w * 4).max(4)).enumerate().for_each(|(y, row)| {
         for (x, p) in row.chunks_exact_mut(4).enumerate() {
             let (dx, dy) = (x as i64 + ox as i64, y as i64 + oy as i64);
             let s = if dx < 0 || dy < 0 { 0 } else { selection.get(dx.min(1 << 20) as u32, dy.min(1 << 20) as u32) };
@@ -436,7 +436,7 @@ struct Part<'a, C> {
 /// Puts `top` over `bottom` on an area of `w` x `h` pixels at `(x, y)`.
 fn stack<C: Channel>(bottom: &Part<C>, top: &Part<C>, x: i32, y: i32, w: usize, h: usize) -> Vec<C> {
     let mut out = vec![C::default(); w * h * 4];
-    out.par_chunks_mut(w * 4).enumerate().for_each(|(r, row)| {
+    out.par_chunks_mut((w * 4).max(4)).enumerate().for_each(|(r, row)| {
         let at = |p: &Part<C>, c: usize| -> [f32; 4] {
             let (px, py) = (c as i64 + x as i64 - p.x as i64, r as i64 + y as i64 - p.y as i64);
             if px < 0 || py < 0 || px >= p.w as i64 || py >= p.h as i64 {
