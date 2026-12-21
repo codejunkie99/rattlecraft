@@ -12,15 +12,18 @@ use crate::session::{CommandSpec, StudioSession};
 pub mod assets;
 pub mod bytes;
 pub mod colors;
+pub mod dds;
 pub mod fileinfo;
 pub mod gif;
 pub mod gradients;
 pub mod groups;
+pub mod icons;
 pub mod kra;
 pub mod library;
 pub mod metadata;
 pub mod ora;
 pub mod patterns;
+pub mod pictures;
 pub mod png;
 pub mod presets;
 #[cfg(test)]
@@ -223,6 +226,9 @@ impl Area for Module {
     fn open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         if ora::is_ora(name, bytes) {
             return Some(ora::import(bytes).map(|f| install(session, name, f)));
+        }
+        if let Some(result) = pictures::read(name, bytes) {
+            return Some(result.map(|list| install(session, name, pictures::document(list))));
         }
         let format = decoder_missing(bytes)?;
         Some(Err(format!("This is a {format} file. This program has no decoder for {format}. Save the image as PNG, TIFF or JPEG in another program first.")))
