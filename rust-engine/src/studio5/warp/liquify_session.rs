@@ -322,8 +322,8 @@ fn mesh_param(session: &StudioSession, p: &Params) -> Result<Option<Field>, Stri
 mod tests {
     use super::super::geom::v2;
     use super::*;
-    use crate::rt_core::color::Rgba8;
-    use crate::studio5::deep::DeepBuffer;
+    use crate::rt_core::color::{BitDepth, Rgba8};
+    use crate::studio5::deep;
 
     fn session() -> StudioSession {
         let mut s = StudioSession::new_blank("t", 160, 120, Rgba8::new(0, 0, 0, 255));
@@ -427,7 +427,9 @@ mod tests {
         let l = &mut s.doc.layers[0];
         l.pixels = Surface::new(40, 30, Rgba8::new(200, 10, 20, 255));
         (l.offset_x, l.offset_y) = (50, 40);
-        s.v5.deep.layers.insert(1, DeepBuffer::from_surface(&s.doc.layers[0].pixels));
+        // A layer of a 16-bit document that has only 8-bit values and no float pixels.
+        (s.bit_depth, s.doc.depth) = (BitDepth::U16, BitDepth::U16);
+        assert!(s.v5.deep.layers.is_empty());
         let out = s.dispatch("filter.liquify", &json!({"strokes": [{"size": 40, "points": [[85, 55], [110, 55]]}]})).unwrap();
         let l = &s.doc.layers[0];
         // The brush reaches the rows 35 to 75, but the content moves only to the right. The
@@ -441,8 +443,10 @@ mod tests {
             }
         }
         assert_eq!(l.pixels.get_pixel(105 - 50, (55 - top) as u32), Rgba8::new(200, 10, 20, 255));
-        let d = &s.v5.deep.layers[&1];
+        let d = deep::resolve(&s, 1).unwrap();
         assert_eq!((d.w, d.h), (l.pixels.w, l.pixels.h));
+        // The new soft edge has values between the 8-bit steps.
+        assert!(d.rgba.iter().any(|v| (v * 255.0 - (v * 255.0).round()).abs() > 0.1));
         // The 8-bit pixels and the deep pixels have the same shape.
         for (a, b) in l.pixels.data.chunks(4).zip(d.rgba.chunks(4)) {
             assert!((a[3] as f32 / 255.0 - b[3]).abs() < 0.01);

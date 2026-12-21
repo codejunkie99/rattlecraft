@@ -857,6 +857,23 @@ fn a_channel_protects_pixels_in_a_content_aware_scale() {
     assert!(e.contains("protectChannel"), "{e}");
 }
 
+#[test]
+fn a_content_aware_scale_keeps_the_values_of_a_16_bit_layer() {
+    use crate::studio5::deep;
+    let mut s = StudioSession::new_blank("c", 60, 20, Rgba8::white());
+    (s.bit_depth, s.doc.depth) = (BitDepth::U16, BitDepth::U16);
+    // 1200 different values in the red channel. An 8-bit image can store only 256 of them.
+    let rgba: Vec<f32> = (0..1200).flat_map(|i| [(i as f32 * 50.0 + 100.0) / 65535.0, 0.5, 0.25, 1.0]).collect();
+    deep::store(&mut s, 1, DeepBuffer { w: 60, h: 20, rgba: std::sync::Arc::new(rgba) }).unwrap();
+    run(&mut s, "edit.contentAwareScale", json!({"width": 45}));
+    let d = deep::resolve(&s, 1).unwrap();
+    assert_eq!((d.w, d.h, s.doc.layers[0].pixels.w), (45, 20, 45));
+    let mut red: Vec<u32> = d.rgba.iter().step_by(4).map(|v| (v * 65535.0).round() as u32).collect();
+    red.sort_unstable();
+    red.dedup();
+    assert_eq!(red.len(), 900);
+}
+
 /// Release timings: `cargo test --release --lib studio5::transform -- --ignored --nocapture`.
 #[test]
 #[ignore]

@@ -11,7 +11,7 @@ use crate::rt_core::color::PixelFormat;
 use crate::rt_core::doc::LayerKind;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 
 /// A warp that can draw any image.
 pub trait Warp: Sync {
@@ -302,8 +302,10 @@ pub fn apply<W: Warp>(
     });
     // The estimate of the area can be too large.
     let rect = t.rect.union(&visible(&img));
-    let deep = session.v5.deep.layers.get(&t.id);
-    let new_deep = deep.filter(|d| d.w == t.rect.w() && d.h == t.rect.h() && d.rgba.len() == old.len() * 4).map(|d| {
+    // In a document with 16 or 32 bits, this gives the float pixels of each layer, also of a
+    // layer that has only 8-bit values at this time. The warp makes new values between them.
+    let deep = deep::resolve(session, t.id);
+    let new_deep = deep.as_ref().filter(|d| d.w == t.rect.w() && d.h == t.rect.h() && d.rgba.len() == old.len() * 4).map(|d| {
         let buffer = |data: Vec<[f32; 4]>| DeepBuffer { w: d.w, h: d.h, rgba: std::sync::Arc::new(data.into_flattened()) };
         new_pixels(d.rgba.as_chunks::<4>().0, t, selection, |part| match part {
             Some(data) => warp.render(&DeepTexture::new(&buffer(data), t.rect.x0, t.rect.y0, edge), region),
@@ -312,7 +314,6 @@ pub fn apply<W: Warp>(
         .crop(rect)
         .into_deep()
     });
-    let stale_deep = deep.is_some() && new_deep.is_none();
     let floats = sel.is_some() && mode == SelectionMode::Float;
     let mask = (layer.has_mask && link_mask && !floats && mask_is_valid(&layer.mask)).then(|| {
         let mut m = warped_mask(warp, &layer.mask, border_value(&layer.mask), Edge::Clamp);
@@ -328,8 +329,18 @@ pub fn apply<W: Warp>(
 
     session.push_history(label);
     let (mask_warped, selection_warped) = (mask.is_some(), moved_selection.is_some());
+    match new_deep {
+        // This also writes the 8-bit image of the layer. The old image is still in the layer,
+        // so the ink values of the pixels that do not change stay exact.
+        Some(d) => deep::store(session, t.id, d)?,
+        None => {
+            session.v5.deep.layers.remove(&t.id);
+            session.doc.layers[t.index].pixels = if rect == img.rect { img } else { img.crop(rect) }.into_surface();
+        }
+    }
+    // The old high dynamic range copy does not agree with the new pixels.
+    session.hdr_buffers.remove(&t.id);
     let l = &mut session.doc.layers[t.index];
-    l.pixels = if rect == img.rect { img } else { img.crop(rect) }.into_surface();
     (l.offset_x, l.offset_y) = (rect.x0, rect.y0);
     if let Some(m) = mask {
         l.mask = m;
@@ -341,11 +352,6 @@ pub fn apply<W: Warp>(
     }
     if let Some(s) = moved_selection {
         session.doc.selection = s;
-    }
-    if let Some(d) = new_deep {
-        session.v5.deep.layers.insert(t.id, d);
-    } else if stale_deep {
-        session.v5.deep.layers.remove(&t.id);
     }
     session.dirty = true;
     Ok(json!({
