@@ -1474,6 +1474,7 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                 .child(chip("ctb-inv", "Invert", false, t).on_press(|st: &mut AppState| st.dispatch("select.inverse", json!({}))))
                 .child(chip("ctb-fth", "Feather", false, t).on_press(|st: &mut AppState| st.dispatch("select.modify.feather", json!({"radius": 5}))))
                 .child(chip("ctb-cr", "Color Range", false, t).on_press(|st: &mut AppState| st.open_color_range()))
+                .child(chip("ctb-caf", "CA Fill", false, t).on_press(|st: &mut AppState| st.open_content_aware_fill()))
                 .child(chip("ctb-fill", "Fill FG", false, t).on_press(|st: &mut AppState| st.dispatch("edit.fill", json!({}))))
                 .child(chip("ctb-msk", "Mask", false, t).on_press(|st: &mut AppState| st.dispatch("layer.layerMask.revealAll", json!({}))))
                 .child(chip("ctb-tf", "Transform", false, t).on_press(|st: &mut AppState| st.dispatch("edit.freeTransform", json!({}))))
@@ -1732,9 +1733,11 @@ fn adjustment_editor(adj: AdjustmentParams, t: &StudioTheme) -> El {
         AdjustmentParams::GradientMap { .. } => {
             c = c.child(
                 row()
+                    .flex_wrap()
                     .gap(5.0)
                     .child(chip("adj-gmd", "Dark → BG", false, t).on_press(|st: &mut AppState| { let bg = st.session().background; st.mutate_active_adjustment(|a| if let AdjustmentParams::GradientMap { dark, .. } = a { *dark = bg; }); }))
-                    .child(chip("adj-gml", "Light → FG", false, t).on_press(|st: &mut AppState| { let fg = st.session().foreground; st.mutate_active_adjustment(|a| if let AdjustmentParams::GradientMap { light, .. } = a { *light = fg; }); })),
+                    .child(chip("adj-gml", "Light → FG", false, t).on_press(|st: &mut AppState| { let fg = st.session().foreground; st.mutate_active_adjustment(|a| if let AdjustmentParams::GradientMap { light, .. } = a { *light = fg; }); }))
+                    .child(chip("adj-gm-dlg", "Edit Multi-Stop…", true, t).on_press(|st: &mut AppState| st.open_gradient_map_dialog())),
             );
         }
         AdjustmentParams::SelectiveColor { cyan, magenta, yellow, black } => {
@@ -1742,7 +1745,8 @@ fn adjustment_editor(adj: AdjustmentParams, t: &StudioTheme) -> El {
                 .child(prop_stepper("adj-scc", "Cyan", format!("{cyan}"), t, |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { cyan, .. } = a { *cyan = (*cyan - 10).clamp(-100, 100); }), |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { cyan, .. } = a { *cyan = (*cyan + 10).clamp(-100, 100); })))
                 .child(prop_stepper("adj-scm", "Magenta", format!("{magenta}"), t, |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { magenta, .. } = a { *magenta = (*magenta - 10).clamp(-100, 100); }), |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { magenta, .. } = a { *magenta = (*magenta + 10).clamp(-100, 100); })))
                 .child(prop_stepper("adj-scy", "Yellow", format!("{yellow}"), t, |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { yellow, .. } = a { *yellow = (*yellow - 10).clamp(-100, 100); }), |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { yellow, .. } = a { *yellow = (*yellow + 10).clamp(-100, 100); })))
-                .child(prop_stepper("adj-scb", "Black", format!("{black}"), t, |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { black, .. } = a { *black = (*black - 10).clamp(-100, 100); }), |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { black, .. } = a { *black = (*black + 10).clamp(-100, 100); })));
+                .child(prop_stepper("adj-scb", "Black", format!("{black}"), t, |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { black, .. } = a { *black = (*black - 10).clamp(-100, 100); }), |st| st.mutate_active_adjustment(|a| if let AdjustmentParams::SelectiveColor { black, .. } = a { *black = (*black + 10).clamp(-100, 100); })))
+                .child(chip("adj-sc-dlg", "Edit All 9 Ranges…", true, t).on_press(|st: &mut AppState| st.open_selective_color_dialog()));
         }
         AdjustmentParams::ColorLookup { warmth, contrast, fade } => {
             c = c
@@ -2022,46 +2026,162 @@ fn history_panel(s: &AppState, t: &StudioTheme) -> El {
         .child(list)
 }
 
-fn actions_panel(s: &AppState, t: &StudioTheme) -> El {
-    let rec = s.session().recording;
-    let acts = &s.session().recorded_actions;
-    let mut list = col().w_full().gap(2.0);
-    for (i, a) in acts.iter().enumerate() {
-        list = list.child(
-            row()
-                .key(format!("act-item-{i}"))
-                .w_full()
-                .h(22.0)
-                .px(6.0)
-                .radius(4.0)
-                .items_center()
-                .fill(t.card_bg)
-                .child(text(format!("{}. {}", i + 1, a.id)).font(TY_MONO).color(t.text_secondary)),
+fn actions_panel(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
+    let sess = s.session();
+    let rec = sess.recording;
+    let active_i = sess.active_action_idx.min(sess.action_sets.len().saturating_sub(1));
+    let cursor = sess.action_step_cursor;
+
+    let mut set_chips = row().w_full().flex_wrap().gap(3.0);
+    for (i, a) in sess.action_sets.iter().enumerate() {
+        set_chips = set_chips.child(
+            chip(&format!("act-set-{i}"), &a.name, i == active_i, t).on_press(move |st: &mut AppState| {
+                st.session_mut().active_action_idx = i;
+                st.session_mut().action_step_cursor = 0;
+            }),
         );
     }
+
+    let mut list = col().w_full().gap(2.0);
+    if let Some(act) = sess.action_sets.get(active_i) {
+        for (i, step) in act.steps.iter().enumerate() {
+            let is_cur = i == cursor && !act.steps.is_empty();
+            list = list.child(
+                row()
+                    .key(format!("act-step-{i}"))
+                    .w_full()
+                    .h(24.0)
+                    .px(4.0)
+                    .gap(3.0)
+                    .radius(4.0)
+                    .items_center()
+                    .fill(if is_cur { t.active_tint } else { t.card_bg })
+                    .border(1.0, if is_cur { t.accent } else { t.border })
+                    .child(
+                        row()
+                            .key(format!("act-chk-{i}"))
+                            .size(18.0, 18.0)
+                            .radius(4.0)
+                            .center()
+                            .fill(if step.enabled { t.accent } else { t.input_bg })
+                            .border(1.0, if step.enabled { t.accent } else { t.border_strong })
+                            .hit()
+                            .on_press(move |st: &mut AppState| st.session_mut().toggle_action_step(i))
+                            .child(text(if step.enabled { "✓" } else { "" }).font(TY_TINY).color(Color::WHITE)),
+                    )
+                    .child(
+                        row()
+                            .grow(1.0)
+                            .clip_rounded(2.0)
+                            .child(text(format!("{}. {}", i + 1, step.id)).font(TY_MICRO).color(if step.enabled { t.text } else { t.text_muted })),
+                    )
+                    .child(chip(&format!("act-up-{i}"), "↑", false, t).on_press(move |st: &mut AppState| st.session_mut().move_action_step(i, true)))
+                    .child(chip(&format!("act-dn-{i}"), "↓", false, t).on_press(move |st: &mut AppState| st.session_mut().move_action_step(i, false)))
+                    .child(chip(&format!("act-del-{i}"), "×", false, t).on_press(move |st: &mut AppState| st.session_mut().delete_action_step(i))),
+            );
+        }
+    }
+
+    let quick_cmds: &[(&str, &str)] = &[
+        ("Auto Tone", "image.autoTone"),
+        ("Sharpen", "filter.sharpen.sharpen"),
+        ("Vignette", "filter.lens.vignette"),
+        ("Tilt-Shift", "filter.blur.tiltShift"),
+        ("Film Grain", "filter.plugin.filmGrain"),
+        ("Halftone", "filter.stylize.halftone"),
+    ];
+    let mut quick_row = row().w_full().flex_wrap().gap(3.0);
+    for &(lbl, cid) in quick_cmds {
+        let cmd_s = cid.to_string();
+        quick_row = quick_row.child(chip(&format!("act-add-{cid}"), &format!("+{lbl}"), false, t).on_press(move |st: &mut AppState| {
+            st.session_mut().add_step_to_active_action(cmd_s.clone(), json!({}));
+            st.toast(format!("Added {lbl} step"), false);
+        }));
+    }
+
     col()
         .w_full()
-        .gap(8.0)
+        .gap(3.5)
+        .child(set_chips)
         .child(
             row()
-                .gap(6.0)
-                .child(chip("act-rec", if rec { "■ Stop" } else { "● Record" }, rec, t).on_press(|st: &mut AppState| {
+                .w_full()
+                .gap(4.0)
+                .items_center()
+                .child(el().w(148.0).child(TextInput::new(&s.action_name_edit).placeholder("Action name").on_edit(|st: &mut AppState| &mut st.action_name_edit).build(kit).key("act-name-input")))
+                .child(chip("act-new", "New", false, t).on_press(|st: &mut AppState| {
+                    let nm = st.action_name_edit.text.trim().to_string();
+                    let name = if nm.is_empty() { format!("Action {}", st.session().action_sets.len() + 1) } else { nm };
+                    st.session_mut().new_action_set(name.clone());
+                    st.toast(format!("Created action '{name}'"), false);
+                }))
+                .child(chip("act-dup", "Dup", false, t).on_press(|st: &mut AppState| st.session_mut().duplicate_active_action()))
+                .child(chip("act-rm", "Del", false, t).on_press(|st: &mut AppState| {
+                    let i = st.session().active_action_idx;
+                    st.session_mut().delete_action_set(i);
+                })),
+        )
+        .child(
+            row()
+                .w_full()
+                .gap(4.0)
+                .child(chip("act-rec", if rec { "■ Stop" } else { "● Rec" }, rec, t).on_press(|st: &mut AppState| {
                     let s = st.session_mut();
                     s.recording = !s.recording;
                 }))
-                .child(chip("act-play", "▶ Play", false, t).on_press(|st: &mut AppState| {
-                    let acts = st.session().recorded_actions.clone();
-                    for a in acts {
-                        let _ = st.session_mut().dispatch(&a.id, &a.params);
+                .child(chip("act-play", "▶ Play", true, t).on_press(|st: &mut AppState| {
+                    let i = st.session().active_action_idx;
+                    match st.session_mut().play_action_set(i) {
+                        Ok(n) => {
+                            st.recomposite();
+                            st.toast(format!("Played {n} step(s)"), false);
+                        }
+                        Err(e) => st.toast(e, true),
                     }
-                    st.recomposite();
                 }))
-                .child(chip("act-clr", "Clear", false, t).on_press(|st: &mut AppState| {
+                .child(chip("act-step", "Step", false, t).on_press(|st: &mut AppState| {
+                    match st.session_mut().step_active_action() {
+                        Ok(Some(cid)) => {
+                            st.recomposite();
+                            st.toast(format!("Ran {cid}"), false);
+                        }
+                        Ok(None) => st.toast("No enabled steps", false),
+                        Err(e) => st.toast(e, true),
+                    }
+                }))
+                .child(chip("act-clr", "Clear Rec", false, t).on_press(|st: &mut AppState| {
                     st.session_mut().recorded_actions.clear();
                 })),
         )
-        .child(text(format!("{} recorded command(s)", acts.len())).font(TY_TINY).color(t.text_muted))
+        .child(text(format!("Steps ({} · {} recorded)", sess.action_sets.get(active_i).map_or(0, |a| a.steps.len()), sess.recorded_actions.len())).font(TY_TINY).color(t.text_muted))
         .child(list)
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .items_center()
+                .child(text("Quick-Add Step").font(TY_TINY).color(t.text_muted))
+                .child(
+                    row()
+                        .gap(3.0)
+                        .child(chip("act-exp", "Save JSON", false, t).on_press(|st: &mut AppState| {
+                            let p = st.action_json_path_edit.text.clone();
+                            match st.session().export_actions_json(&p) {
+                                Ok(b) => st.toast(format!("Saved actions ({b}B)"), false),
+                                Err(e) => st.toast(e, true),
+                            }
+                        }))
+                        .child(chip("act-imp", "Load JSON", false, t).on_press(|st: &mut AppState| {
+                            let p = st.action_json_path_edit.text.clone();
+                            match st.session_mut().import_actions_json(&p) {
+                                Ok(n) => st.toast(format!("Loaded {n} action(s)"), false),
+                                Err(e) => st.toast(e, true),
+                            }
+                        })),
+                ),
+        )
+        .child(quick_row)
+        .child(el().w_full().child(TextInput::new(&s.action_json_path_edit).placeholder("/tmp/actions.json").on_edit(|st: &mut AppState| &mut st.action_json_path_edit).build(kit).key("act-json-input")))
 }
 
 fn layers_panel(s: &AppState, t: &StudioTheme) -> El {
@@ -2339,7 +2459,7 @@ fn right_dock(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
         RightTab::Presets => crate::panels_pro::presets_panel(s, t),
         RightTab::Vars => crate::panels_pro::variables_panel(s, t, kit),
         RightTab::History => history_panel(s, t),
-        RightTab::Actions => actions_panel(s, t),
+        RightTab::Actions => actions_panel(s, t, kit),
     };
 
     col()

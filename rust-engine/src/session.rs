@@ -48,10 +48,57 @@ pub struct CommandSpec {
     pub description: &'static str,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RecordedAction {
     pub id: String,
     pub params: Value,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct NamedAction {
+    pub name: String,
+    pub steps: Vec<RecordedAction>,
+}
+
+pub fn default_action_sets() -> Vec<NamedAction> {
+    vec![
+        NamedAction {
+            name: "Warm Sunset Grade".into(),
+            steps: vec![
+                RecordedAction { id: "image.autoTone".into(), params: json!({}), enabled: true },
+                RecordedAction { id: "image.adjustments.vibrance".into(), params: json!({"vibrance": 28, "saturation": 10, "direct": true}), enabled: true },
+                RecordedAction { id: "filter.lens.vignette".into(), params: json!({"strength": 38}), enabled: true },
+            ],
+        },
+        NamedAction {
+            name: "Crisp Web Prep".into(),
+            steps: vec![
+                RecordedAction { id: "image.adjustments.autoContrast".into(), params: json!({}), enabled: true },
+                RecordedAction { id: "filter.sharpen.sharpen".into(), params: json!({}), enabled: true },
+            ],
+        },
+        NamedAction {
+            name: "B&W Editorial".into(),
+            steps: vec![
+                RecordedAction { id: "image.adjustments.blackAndWhite".into(), params: json!({"direct": true}), enabled: true },
+                RecordedAction { id: "image.adjustments.autoContrast".into(), params: json!({}), enabled: true },
+                RecordedAction { id: "filter.plugin.filmGrain".into(), params: json!({}), enabled: true },
+            ],
+        },
+        NamedAction {
+            name: "Orton Dream".into(),
+            steps: vec![
+                RecordedAction { id: "filter.plugin.ortonGlow".into(), params: json!({}), enabled: true },
+                RecordedAction { id: "filter.lens.vignette".into(), params: json!({"strength": 28}), enabled: true },
+            ],
+        },
+    ]
 }
 
 pub const COMMAND_CATALOG: &[CommandSpec] = &[
@@ -235,6 +282,24 @@ pub const COMMAND_CATALOG: &[CommandSpec] = &[
     // Print PDF & RAW
     CommandSpec { id: "file.print", label: "Print / Export PDF…", menu: "File", shortcut: Some("Cmd+P"), description: "Export print-ready PDF 1.4 with crop marks" },
     CommandSpec { id: "file.openRaw", label: "Open RAW / DNG…", menu: "File", shortcut: None, description: "Load TIFF/DNG or RCRAW RGGB Bayer image" },
+    // Flagship Studio v2: Content-Aware Fill, Perspective Warp, Puppet Warp, Camera Raw, Gradient Map, Selective Color, Creative FX, Actions
+    CommandSpec { id: "edit.contentAwareFill", label: "Content-Aware Fill…", menu: "Edit", shortcut: Some("Shift+Backspace"), description: "Fill active selection via exemplar + harmonic diffusion" },
+    CommandSpec { id: "edit.perspectiveWarp", label: "Perspective Warp / Vanishing Pt…", menu: "Edit", shortcut: None, description: "4-corner DLT homography warp with foreshortening grid" },
+    CommandSpec { id: "edit.puppetWarp", label: "Puppet Warp…", menu: "Edit", shortcut: None, description: "Multi-pin smooth RBF mesh deformation" },
+    CommandSpec { id: "filter.cameraRaw", label: "Camera Raw Filter…", menu: "Filter", shortcut: Some("Shift+Cmd+A"), description: "12-slider optical/tonal studio grade with presets" },
+    CommandSpec { id: "image.adjustments.gradientMapDialog", label: "Gradient Map Editor…", menu: "Image", shortcut: None, description: "Multi-stop luminance-to-color ramp editor" },
+    CommandSpec { id: "image.adjustments.selectiveColorDialog", label: "Selective Color (9 Ranges)…", menu: "Image", shortcut: None, description: "Per-range CMYK ink editor across 9 hue/tonal zones" },
+    CommandSpec { id: "image.adjustments.shadowsHighlights", label: "Shadows / Highlights", menu: "Image", shortcut: None, description: "Recover shadow detail and tame bright highlights" },
+    CommandSpec { id: "filter.blur.tiltShift", label: "Tilt-Shift Blur", menu: "Filter", shortcut: None, description: "Miniature shallow depth-of-field horizontal band blur" },
+    CommandSpec { id: "filter.lens.chromaticAberration", label: "Chromatic Aberration", menu: "Filter", shortcut: None, description: "Radial lateral red/blue optical color fringe" },
+    CommandSpec { id: "filter.stylize.halftone", label: "Halftone Screen", menu: "Filter", shortcut: None, description: "Classic 45° angled dot-screen halftone pattern" },
+    CommandSpec { id: "actions.play", label: "Play Active Action", menu: "Edit", shortcut: None, description: "Run enabled steps of active Named Action" },
+    CommandSpec { id: "actions.new", label: "New Action", menu: "Edit", shortcut: None, description: "Create a new named macro Action" },
+    CommandSpec { id: "actions.delete", label: "Delete Active Action", menu: "Edit", shortcut: None, description: "Remove currently selected Action" },
+    CommandSpec { id: "actions.duplicate", label: "Duplicate Active Action", menu: "Edit", shortcut: None, description: "Clone currently selected Action and its steps" },
+    CommandSpec { id: "actions.addStep", label: "Add Step to Action", menu: "Edit", shortcut: None, description: "Append command step to active Action" },
+    CommandSpec { id: "actions.exportJson", label: "Export Actions JSON", menu: "File", shortcut: None, description: "Save named Action sets to JSON file" },
+    CommandSpec { id: "actions.importJson", label: "Import Actions JSON", menu: "File", shortcut: None, description: "Load named Action sets from JSON file" },
 ];
 
 pub struct StudioSession {
@@ -251,6 +316,9 @@ pub struct StudioSession {
     pub background: Rgba8,
     pub recording: bool,
     pub recorded_actions: Vec<RecordedAction>,
+    pub action_sets: Vec<NamedAction>,
+    pub active_action_idx: usize,
+    pub action_step_cursor: usize,
     // Pro editing state: color mode, HDR depth, channels, Smart Objects, Bezier paths, presets, plugins, variables, print
     pub color_mode: ColorMode,
     pub bit_depth: BitDepth,
@@ -294,6 +362,9 @@ impl StudioSession {
             background: Rgba8::new(15, 23, 42, 255),
             recording: false,
             recorded_actions: Vec::new(),
+            action_sets: default_action_sets(),
+            active_action_idx: 0,
+            action_step_cursor: 0,
             color_mode: ColorMode::Rgb,
             bit_depth: BitDepth::U8,
             hdr_ev_stops: 0.0,
@@ -507,6 +578,9 @@ impl StudioSession {
             background: Rgba8::new(15, 23, 42, 255),
             recording: false,
             recorded_actions: Vec::new(),
+            action_sets: default_action_sets(),
+            active_action_idx: 0,
+            action_step_cursor: 0,
             color_mode: ColorMode::Rgb,
             bit_depth: BitDepth::U8,
             hdr_ev_stops: 0.0,
@@ -829,11 +903,16 @@ impl StudioSession {
 
     /// Dispatches any command in `COMMAND_CATALOG` using JSON parameters.
     pub fn dispatch(&mut self, id: &str, params: &Value) -> Result<Value, String> {
-        if self.recording && id != "edit.undo" && id != "edit.redo" {
-            self.recorded_actions.push(RecordedAction {
+        if self.recording && id != "edit.undo" && id != "edit.redo" && !id.starts_with("actions.") {
+            let rec = RecordedAction {
                 id: id.into(),
                 params: params.clone(),
-            });
+                enabled: true,
+            };
+            self.recorded_actions.push(rec.clone());
+            if let Some(act) = self.action_sets.get_mut(self.active_action_idx) {
+                act.steps.push(rec);
+            }
         }
         let get_u32 = |k: &str, def: u32| params.get(k).and_then(|v| v.as_u64()).map_or(def, |v| v as u32);
         let get_i32 = |k: &str, def: i32| params.get(k).and_then(|v| v.as_i64()).map_or(def, |v| v as i32);
@@ -1882,8 +1961,338 @@ impl StudioSession {
                 let files = self.export_all_data_sets(out_dir)?;
                 Ok(json!({"ok": true, "count": files.len(), "files": files}))
             }
+            "edit.contentAwareFill" => {
+                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false)
+                    || params.get("mode").is_some()
+                {
+                    let mode_s = get_str("mode").unwrap_or_else(|| "diffusion".into());
+                    let mode = match mode_s.as_str() {
+                        "exemplar" => crate::studio_pro2::ContentAwareMode::PatchExemplar,
+                        "colorAdapt" => crate::studio_pro2::ContentAwareMode::ColorAdapt,
+                        _ => crate::studio_pro2::ContentAwareMode::DiffusionBlend,
+                    };
+                    let p = crate::studio_pro2::ContentAwareParams {
+                        mode,
+                        sample_margin_px: get_u32("margin", 20),
+                        color_adapt_pct: get_u32("colorAdapt", 65).min(100) as u8,
+                        grain_pct: get_u32("grain", 25).min(100) as u8,
+                        new_layer: get_bool("newLayer", false),
+                    };
+                    self.apply_content_aware_fill(p);
+                    Ok(json!({"ok": true, "mode": mode.label()}))
+                } else {
+                    Ok(json!({"ui_action": "contentAwareFill"}))
+                }
+            }
+            "edit.perspectiveWarp" => {
+                if params.get("corners").is_some() {
+                    let mut quad = crate::studio_pro2::PerspectiveQuad::default();
+                    if let Some(arr) = params.get("corners").and_then(|v| v.as_array()) {
+                        for (i, item) in arr.iter().take(4).enumerate() {
+                            if let Some(xy) = item.as_array() {
+                                if xy.len() >= 2 {
+                                    quad.corners[i] = (
+                                        xy[0].as_f64().unwrap_or(0.0) as f32,
+                                        xy[1].as_f64().unwrap_or(0.0) as f32,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    self.push_history("Perspective Warp");
+                    let src = self.composite_rgba();
+                    let warped = crate::studio_pro2::apply_perspective_warp(&src, &quad);
+                    self.replace_or_add_raster_pixels("Perspective Warped", warped);
+                    Ok(json!({"ok": true}))
+                } else {
+                    Ok(json!({"ui_action": "perspectiveWarp"}))
+                }
+            }
+            "edit.puppetWarp" => Ok(json!({"ui_action": "puppetWarp"})),
+            "filter.cameraRaw" => {
+                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false)
+                    || params.get("preset").is_some()
+                    || params.get("exposure").is_some()
+                {
+                    let mut p = if let Some(preset) = get_str("preset") {
+                        crate::studio_pro2::CameraRawParams::preset(&preset)
+                    } else {
+                        crate::studio_pro2::CameraRawParams::default()
+                    };
+                    if let Some(v) = params.get("exposure").and_then(|v| v.as_f64()) { p.exposure_ev = v as f32; }
+                    if params.get("contrast").is_some() { p.contrast = get_i32("contrast", p.contrast); }
+                    if params.get("highlights").is_some() { p.highlights = get_i32("highlights", p.highlights); }
+                    if params.get("shadows").is_some() { p.shadows = get_i32("shadows", p.shadows); }
+                    if params.get("temperature").is_some() { p.temperature = get_i32("temperature", p.temperature); }
+                    if params.get("vibrance").is_some() { p.vibrance = get_i32("vibrance", p.vibrance); }
+                    if params.get("saturation").is_some() { p.saturation = get_i32("saturation", p.saturation); }
+                    if params.get("clarity").is_some() { p.clarity = get_i32("clarity", p.clarity); }
+                    if params.get("dehaze").is_some() { p.dehaze = get_i32("dehaze", p.dehaze); }
+                    self.push_history("Camera Raw Filter");
+                    let cur = self.active_or_composite_surface();
+                    let graded = crate::studio_pro2::apply_camera_raw(&cur, &p);
+                    self.replace_or_add_raster_pixels("Camera Raw", graded);
+                    Ok(json!({"ok": true}))
+                } else {
+                    Ok(json!({"ui_action": "cameraRaw"}))
+                }
+            }
+            "image.adjustments.gradientMapDialog" => Ok(json!({"ui_action": "gradientMapDialog"})),
+            "image.adjustments.selectiveColorDialog" => Ok(json!({"ui_action": "selectiveColorDialog"})),
+            "image.adjustments.shadowsHighlights" => {
+                let sh = get_i32("shadows", 35);
+                let hi = get_i32("highlights", 25);
+                self.push_history("Shadows / Highlights");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro2::shadows_highlights(&cur, sh, hi);
+                self.replace_or_add_raster_pixels("Shadows/Highlights", out);
+                Ok(json!({"ok": true, "shadows": sh, "highlights": hi}))
+            }
+            "filter.blur.tiltShift" => {
+                let focus = get_u32("focus", 55).min(100) as u8;
+                let band = get_u32("band", 24).min(80) as u8;
+                let radius = get_u32("radius", 6).clamp(1, 20);
+                self.push_history("Tilt-Shift Blur");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro2::tilt_shift_blur(&cur, focus, band, radius);
+                self.replace_or_add_raster_pixels("Tilt-Shift", out);
+                Ok(json!({"ok": true, "focus": focus, "radius": radius}))
+            }
+            "filter.lens.chromaticAberration" => {
+                let strength = params.get("strength").and_then(|v| v.as_f64()).unwrap_or(5.0) as f32;
+                self.push_history("Chromatic Aberration");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro2::chromatic_aberration(&cur, strength);
+                self.replace_or_add_raster_pixels("Chromatic Aberration", out);
+                Ok(json!({"ok": true, "strength": strength}))
+            }
+            "filter.stylize.halftone" => {
+                let cell = get_u32("cell", 8).clamp(4, 32);
+                self.push_history("Halftone Screen");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro2::halftone_screen(&cur, cell);
+                self.replace_or_add_raster_pixels("Halftone", out);
+                Ok(json!({"ok": true, "cell": cell}))
+            }
+            "actions.play" => {
+                let i = params.get("index").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(self.active_action_idx);
+                let ran = self.play_action_set(i)?;
+                Ok(json!({"ok": true, "stepsRan": ran}))
+            }
+            "actions.new" => {
+                let name = get_str("name").unwrap_or_else(|| format!("Action {}", self.action_sets.len() + 1));
+                self.new_action_set(name.clone());
+                Ok(json!({"ok": true, "name": name, "count": self.action_sets.len()}))
+            }
+            "actions.delete" => {
+                let i = params.get("index").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(self.active_action_idx);
+                self.delete_action_set(i);
+                Ok(json!({"ok": true, "count": self.action_sets.len()}))
+            }
+            "actions.duplicate" => {
+                self.duplicate_active_action();
+                Ok(json!({"ok": true, "count": self.action_sets.len()}))
+            }
+            "actions.addStep" => {
+                let cmd_id = get_str("command").unwrap_or_else(|| "image.autoTone".into());
+                let step_params = params.get("params").cloned().unwrap_or_else(|| json!({}));
+                self.add_step_to_active_action(cmd_id.clone(), step_params);
+                Ok(json!({"ok": true, "command": cmd_id}))
+            }
+            "actions.exportJson" => {
+                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let bytes = self.export_actions_json(&path)?;
+                Ok(json!({"ok": true, "path": path, "bytes": bytes}))
+            }
+            "actions.importJson" => {
+                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let count = self.import_actions_json(&path)?;
+                Ok(json!({"ok": true, "path": path, "actions": count}))
+            }
             _ => Err(format!("Unknown command id: {id}")),
         }
+    }
+
+    pub fn active_or_composite_surface(&self) -> Surface {
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get(idx) {
+            if l.has_pixels && l.kind == LayerKind::Raster {
+                return l.pixels.clone_surface();
+            }
+        }
+        self.composite_rgba()
+    }
+
+    pub fn replace_or_add_raster_pixels(&mut self, fallback_name: &str, surf: Surface) {
+        let idx = self.active_layer_idx();
+        if self.doc.layers.get(idx).map_or(false, |l| l.has_pixels && l.kind == LayerKind::Raster) {
+            self.doc.layers[idx].pixels = surf;
+            self.doc.layers[idx].offset_x = 0;
+            self.doc.layers[idx].offset_y = 0;
+        } else {
+            let nid = self.doc.next_layer_id;
+            let mut l = Layer::new_raster(nid, fallback_name.as_bytes(), 1, 1, Rgba8::transparent());
+            l.pixels = surf;
+            l.has_pixels = true;
+            self.doc.add_layer(l);
+        }
+        self.dirty = true;
+    }
+
+    pub fn apply_content_aware_fill(&mut self, p: crate::studio_pro2::ContentAwareParams) {
+        self.push_history("Content-Aware Fill");
+        let w = self.doc.w;
+        let h = self.doc.h;
+        let mask = if self.doc.has_selection && self.doc.selection.w == w && self.doc.selection.h == h {
+            self.doc.selection.clone_mask()
+        } else {
+            // Auto-select central 28% region when invoked directly without an active marquee
+            let mut m = Mask8::new(w, h, 0);
+            let x0 = (w as f32 * 0.36) as u32;
+            let x1 = (w as f32 * 0.64) as u32;
+            let y0 = (h as f32 * 0.36) as u32;
+            let y1 = (h as f32 * 0.64) as u32;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    m.set(x, y, 255);
+                }
+            }
+            m
+        };
+        let src = self.active_or_composite_surface();
+        let filled = crate::studio_pro2::content_aware_fill(&src, &mask, p);
+        if p.new_layer {
+            let nid = self.doc.next_layer_id;
+            let mut l = Layer::new_raster(nid, b"Content-Aware Fill", 1, 1, Rgba8::transparent());
+            l.pixels = filled;
+            l.has_pixels = true;
+            self.doc.add_layer(l);
+        } else {
+            self.replace_or_add_raster_pixels("Content-Aware Fill", filled);
+        }
+        self.dirty = true;
+    }
+
+    pub fn new_action_set(&mut self, name: String) {
+        self.action_sets.push(NamedAction { name, steps: Vec::new() });
+        self.active_action_idx = self.action_sets.len().saturating_sub(1);
+        self.action_step_cursor = 0;
+    }
+
+    pub fn delete_action_set(&mut self, idx: usize) {
+        if idx < self.action_sets.len() {
+            self.action_sets.remove(idx);
+            if self.active_action_idx >= self.action_sets.len() {
+                self.active_action_idx = self.action_sets.len().saturating_sub(1);
+            }
+            self.action_step_cursor = 0;
+        }
+    }
+
+    pub fn duplicate_active_action(&mut self) {
+        if let Some(a) = self.action_sets.get(self.active_action_idx).cloned() {
+            self.action_sets.push(NamedAction {
+                name: format!("{} Copy", a.name),
+                steps: a.steps,
+            });
+            self.active_action_idx = self.action_sets.len().saturating_sub(1);
+            self.action_step_cursor = 0;
+        }
+    }
+
+    pub fn add_step_to_active_action(&mut self, cmd_id: String, params: Value) {
+        if self.action_sets.is_empty() {
+            self.new_action_set("Action 1".into());
+        }
+        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
+            a.steps.push(RecordedAction { id: cmd_id, params, enabled: true });
+        }
+    }
+
+    pub fn toggle_action_step(&mut self, step_idx: usize) {
+        if let Some(step) = self.action_sets.get_mut(self.active_action_idx).and_then(|a| a.steps.get_mut(step_idx)) {
+            step.enabled = !step.enabled;
+        }
+    }
+
+    pub fn move_action_step(&mut self, step_idx: usize, up: bool) {
+        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
+            if up && step_idx > 0 && step_idx < a.steps.len() {
+                a.steps.swap(step_idx, step_idx - 1);
+            } else if !up && step_idx + 1 < a.steps.len() {
+                a.steps.swap(step_idx, step_idx + 1);
+            }
+        }
+    }
+
+    pub fn delete_action_step(&mut self, step_idx: usize) {
+        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
+            if step_idx < a.steps.len() {
+                a.steps.remove(step_idx);
+                if self.action_step_cursor >= a.steps.len() {
+                    self.action_step_cursor = 0;
+                }
+            }
+        }
+    }
+
+    pub fn play_action_set(&mut self, idx: usize) -> Result<usize, String> {
+        let Some(act) = self.action_sets.get(idx).cloned() else {
+            return Err("Action index out of range".into());
+        };
+        let was_rec = self.recording;
+        self.recording = false;
+        let mut ran = 0usize;
+        for step in act.steps {
+            if step.enabled && !step.id.starts_with("actions.") {
+                self.dispatch(&step.id, &step.params)?;
+                ran += 1;
+            }
+        }
+        self.recording = was_rec;
+        self.action_step_cursor = 0;
+        Ok(ran)
+    }
+
+    pub fn step_active_action(&mut self) -> Result<Option<String>, String> {
+        let Some(act) = self.action_sets.get(self.active_action_idx).cloned() else {
+            return Ok(None);
+        };
+        if act.steps.is_empty() {
+            return Ok(None);
+        }
+        let mut i = self.action_step_cursor % act.steps.len();
+        for _ in 0..act.steps.len() {
+            let st = &act.steps[i];
+            i = (i + 1) % act.steps.len();
+            if st.enabled && !st.id.starts_with("actions.") {
+                let was_rec = self.recording;
+                self.recording = false;
+                self.dispatch(&st.id, &st.params)?;
+                self.recording = was_rec;
+                self.action_step_cursor = i;
+                return Ok(Some(st.id.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn export_actions_json(&self, path: &str) -> Result<usize, String> {
+        let bytes = serde_json::to_vec_pretty(&self.action_sets).map_err(|e| e.to_string())?;
+        std::fs::write(path, &bytes).map_err(|e| format!("Failed writing {path}: {e}"))?;
+        Ok(bytes.len())
+    }
+
+    pub fn import_actions_json(&mut self, path: &str) -> Result<usize, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("Failed reading {path}: {e}"))?;
+        let parsed: Vec<NamedAction> = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid actions JSON: {e}"))?;
+        let n = parsed.len();
+        if n > 0 {
+            self.action_sets = parsed;
+            self.active_action_idx = 0;
+            self.action_step_cursor = 0;
+        }
+        Ok(n)
     }
 
     pub fn export_all_data_sets(&mut self, out_dir: &str) -> Result<Vec<String>, String> {

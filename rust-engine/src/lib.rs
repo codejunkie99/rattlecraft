@@ -13,6 +13,7 @@ pub mod psd;
 pub mod rt_core;
 pub mod session;
 pub mod studio_fx;
+pub mod studio_pro2;
 pub mod text_engine;
 pub mod tools_ext;
 
@@ -218,6 +219,53 @@ mod tests {
         for cid in ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"] {
             s2.dispatch(cid, &json!({})).unwrap();
         }
-        assert!(session::COMMAND_CATALOG.len() >= 158);
+        assert!(session::COMMAND_CATALOG.len() >= 178);
+    }
+
+    #[test]
+    fn studio_v2_engines_and_actions_roundtrip() {
+        let mut s = session::StudioSession::new_blank("v2", 64, 48, rt_core::color::Rgba8::new(40, 120, 200, 255));
+        // Paint a high-contrast spot in the center and remove it with Content-Aware Fill
+        s.doc.layers[0].pixels.set_pixel(32, 24, rt_core::color::Rgba8::new(255, 20, 20, 255));
+        s.dispatch("select.rect", &json!({"x": 28, "y": 20, "w": 8, "h": 8})).unwrap();
+        s.dispatch("edit.contentAwareFill", &json!({"apply": true, "mode": "diffusion", "grain": 0})).unwrap();
+        let healed = s.doc.layers[0].pixels.get_pixel(32, 24);
+        assert!(healed.r < 120 && healed.b > 140, "expected blue surround fill, got {:?}", healed);
+
+        // Perspective Warp homography & Puppet Warp
+        s.dispatch("edit.perspectiveWarp", &json!({"corners": [[0.15, 0.05], [0.85, 0.05], [0.95, 0.95], [0.05, 0.95]]})).unwrap();
+        let pins = vec![
+            studio_pro2::PuppetPin { rest_x: 0.2, rest_y: 0.8, cur_x: 0.2, cur_y: 0.8, locked: true },
+            studio_pro2::PuppetPin { rest_x: 0.8, rest_y: 0.8, cur_x: 0.8, cur_y: 0.8, locked: true },
+            studio_pro2::PuppetPin { rest_x: 0.5, rest_y: 0.3, cur_x: 0.6, cur_y: 0.2, locked: false },
+        ];
+        let warped = studio_pro2::apply_puppet_warp(&s.doc.layers[0].pixels, &pins, studio_pro2::PuppetRigidity::Normal);
+        assert_eq!((warped.w, warped.h), (64, 48));
+
+        // Camera Raw, Gradient Map, Selective Color 9-range, Shadows/Highlights, Tilt-Shift, CA, Halftone
+        s.dispatch("filter.cameraRaw", &json!({"preset": "Golden Hour"})).unwrap();
+        let gm = studio_pro2::apply_gradient_map_stops(&s.doc.layers[0].pixels, &studio_pro2::gradient_map_palettes()[0].stops);
+        assert_eq!((gm.w, gm.h), (64, 48));
+        let mut sc = studio_pro2::SelectiveColorState::default();
+        sc.ranges[4] = [30, -20, -10, 10];
+        let sc_out = studio_pro2::apply_selective_color_9(&s.doc.layers[0].pixels, &sc);
+        assert_eq!((sc_out.w, sc_out.h), (64, 48));
+        s.dispatch("image.adjustments.shadowsHighlights", &json!({"shadows": 30, "highlights": 20})).unwrap();
+        s.dispatch("filter.blur.tiltShift", &json!({"focus": 50, "band": 20, "radius": 3})).unwrap();
+        s.dispatch("filter.lens.chromaticAberration", &json!({"strength": 3.0})).unwrap();
+        s.dispatch("filter.stylize.halftone", &json!({"cell": 6})).unwrap();
+
+        // Actions CRUD & JSON save/load
+        let path = "/tmp/rc_test_actions.json";
+        s.dispatch("actions.new", &json!({"name": "Test Macro"})).unwrap();
+        s.dispatch("actions.addStep", &json!({"command": "image.autoTone"})).unwrap();
+        s.dispatch("actions.play", &json!({})).unwrap();
+        s.dispatch("actions.exportJson", &json!({"path": path})).unwrap();
+        let n_before = s.action_sets.len();
+        s.dispatch("actions.delete", &json!({})).unwrap();
+        assert_eq!(s.action_sets.len(), n_before - 1);
+        s.dispatch("actions.importJson", &json!({"path": path})).unwrap();
+        assert_eq!(s.action_sets.len(), n_before);
+        let _ = std::fs::remove_file(path);
     }
 }

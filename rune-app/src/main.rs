@@ -6,6 +6,7 @@
 mod overlays;
 mod panels_fx;
 mod panels_pro;
+mod panels_studio2;
 mod state;
 mod theme;
 mod view;
@@ -40,6 +41,18 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
                 s.cancel_layer_style();
             } else if s.modal == Some(ActiveModal::Liquify) {
                 s.cancel_liquify();
+            } else if s.modal == Some(ActiveModal::ContentAwareFill) {
+                s.cancel_caf_modal();
+            } else if s.modal == Some(ActiveModal::PerspectiveWarp) {
+                s.cancel_perspective_warp_modal();
+            } else if s.modal == Some(ActiveModal::PuppetWarp) {
+                s.cancel_puppet_warp_modal();
+            } else if s.modal == Some(ActiveModal::CameraRaw) {
+                s.cancel_camera_raw_modal();
+            } else if s.modal == Some(ActiveModal::GradientMapDialog) {
+                s.cancel_gm_modal();
+            } else if s.modal == Some(ActiveModal::SelectiveColorDialog) {
+                s.cancel_sc_modal();
             } else if s.tool == Tool::FreeTransform {
                 s.cancel_free_transform();
             } else if s.inline_type_active {
@@ -180,8 +193,16 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             s.dispatch("select.deselect", json!({}));
             true
         }
+        Key::Backspace if ev.mods.shift && s.modal.is_none() && !s.inline_type_active => {
+            s.dispatch("edit.contentAwareFill", json!({}));
+            true
+        }
         Key::Command('a') => {
-            s.dispatch("select.all", json!({}));
+            if ev.mods.shift {
+                s.dispatch("filter.cameraRaw", json!({}));
+            } else {
+                s.dispatch("select.all", json!({}));
+            }
             true
         }
         Key::Command('r') => {
@@ -419,6 +440,44 @@ fn main() {
                 s.dispatch("select.ellipse", json!({"x": 260, "y": 100, "w": 440, "h": 340}));
                 s.show_guides = true;
                 s.recomposite();
+            }),
+            ("content_aware", |s: &mut AppState| {
+                s.dispatch("select.ellipse", json!({"x": 380, "y": 180, "w": 200, "h": 180}));
+                s.caf_params.mode = rattlecraft_engine::studio_pro2::ContentAwareMode::DiffusionBlend;
+                s.open_content_aware_fill();
+            }),
+            ("perspective", |s: &mut AppState| {
+                s.open_perspective_warp();
+                s.pw_quad.corners = [(0.22, 0.08), (0.92, 0.05), (0.95, 0.92), (0.06, 0.84)];
+                s.refresh_pw_preview();
+            }),
+            ("puppet", |s: &mut AppState| {
+                s.open_puppet_warp();
+                s.pup_pins = vec![
+                    rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.18, rest_y: 0.74, cur_x: 0.18, cur_y: 0.74, locked: true },
+                    rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.82, rest_y: 0.74, cur_x: 0.82, cur_y: 0.74, locked: true },
+                    rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.50, rest_y: 0.36, cur_x: 0.58, cur_y: 0.18, locked: false },
+                ];
+                s.refresh_puppet_preview();
+            }),
+            ("camera_raw", |s: &mut AppState| {
+                s.open_camera_raw();
+                s.acr_params = rattlecraft_engine::studio_pro2::CameraRawParams::preset("Golden Hour");
+                s.refresh_acr_preview();
+            }),
+            ("gradient_map", |s: &mut AppState| {
+                s.open_gradient_map_dialog();
+                s.gm_stops = rattlecraft_engine::studio_pro2::gradient_map_palettes()[1].stops.clone();
+                s.refresh_gm_preview();
+            }),
+            ("selective_color", |s: &mut AppState| {
+                s.open_selective_color_dialog();
+                s.sc_range_idx = 4; // Blues
+                s.sc_state.ranges[4] = [30, -25, -40, 20];
+                s.refresh_sc_preview();
+            }),
+            ("actions", |s: &mut AppState| {
+                s.right_tab = RightTab::Actions;
             }),
         ],
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
@@ -1006,6 +1065,76 @@ mod tests {
             s.dispatch("image.variables.exportAll", json!({"dir": ds_dir}));
         });
         assert!(std::path::Path::new(&ds_dir).exists());
+
+        // 17. Studio v2: Content-Aware Fill, Perspective Warp, Puppet Warp, Camera Raw, Gradient Map, Selective Color, Actions Editor
+        rt.update(|s, _| { s.dispatch("select.ellipse", json!({"x": 280, "y": 180, "w": 160, "h": 140})); });
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "ctb-caf");
+        assert_eq!(rt.state.modal, Some(ActiveModal::ContentAwareFill));
+        click(&mut rt, "caf-m-col");
+        click(&mut rt, "caf-ok");
+        assert_eq!(rt.state.modal, None);
+        rt.update(|s, _| { s.dispatch("select.deselect", json!({})); });
+        rt.frame(1.0 / 60.0);
+
+        rt.update(|s, _| s.open_perspective_warp());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::PerspectiveWarp));
+        click(&mut rt, "pw-p-key");
+        click(&mut rt, "pw-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_puppet_warp());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::PuppetWarp));
+        click(&mut rt, "pup-wave");
+        click(&mut rt, "pup-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, tx| {
+            let ev = KeyEvent { key: Key::Command('a'), mods: Mods { shift: true, ..Mods::default() } };
+            assert!(on_key(s, &ev, tx));
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::CameraRaw));
+        click(&mut rt, "acr-p-Golden Hour");
+        click(&mut rt, "acr-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_gradient_map_dialog());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::GradientMapDialog));
+        click(&mut rt, "gm-pal-1");
+        click(&mut rt, "gm-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_selective_color_dialog());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::SelectiveColorDialog));
+        click(&mut rt, "sc-r-4");
+        click(&mut rt, "sc-c-i");
+        click(&mut rt, "sc-ok");
+        assert_eq!(rt.state.modal, None);
+
+        click(&mut rt, "rtab-Actions");
+        let base_sets = rt.state.session().action_sets.len();
+        click(&mut rt, "act-new");
+        assert_eq!(rt.state.session().action_sets.len(), base_sets + 1);
+        click(&mut rt, "act-add-image.autoTone");
+        click(&mut rt, "act-add-filter.sharpen.sharpen");
+        click(&mut rt, "act-chk-0");
+        assert!(!rt.state.session().action_sets.last().unwrap().steps[0].enabled);
+        click(&mut rt, "act-up-1");
+        click(&mut rt, "act-step");
+        let act_json = format!("{tmp_dir}/actions.json");
+        rt.state.action_json_path_edit = TextEdit::new(&act_json);
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "act-exp");
+        assert!(std::path::Path::new(&act_json).exists());
+        click(&mut rt, "act-rm");
+        assert_eq!(rt.state.session().action_sets.len(), base_sets);
+        click(&mut rt, "act-imp");
+        assert_eq!(rt.state.session().action_sets.len(), base_sets + 1);
 
         let _ = std::fs::remove_dir_all(tmp_dir);
     }

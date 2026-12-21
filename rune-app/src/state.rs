@@ -286,6 +286,12 @@ pub enum ActiveModal {
     ColorRange,
     ColorPicker,
     Shortcuts,
+    ContentAwareFill,
+    PerspectiveWarp,
+    PuppetWarp,
+    CameraRaw,
+    GradientMapDialog,
+    SelectiveColorDialog,
 }
 
 #[derive(Clone, Debug)]
@@ -420,6 +426,36 @@ pub struct AppState {
     pub cp_sv_pixels: Pixels,
     pub cp_hue_pixels: Pixels,
     pub cp_for_bg: bool,
+    // Studio v2 modals: Content-Aware Fill, Perspective Warp, Puppet Warp, Camera Raw, Gradient Map, Selective Color, Actions
+    pub caf_params: rattlecraft_engine::studio_pro2::ContentAwareParams,
+    pub caf_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub caf_preview_pixels: Pixels,
+    pub pw_quad: rattlecraft_engine::studio_pro2::PerspectiveQuad,
+    pub pw_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub pw_drag_corner: Option<usize>,
+    pub pw_preview_pixels: Pixels,
+    pub pup_pins: Vec<rattlecraft_engine::studio_pro2::PuppetPin>,
+    pub pup_rigidity: rattlecraft_engine::studio_pro2::PuppetRigidity,
+    pub pup_show_mesh: bool,
+    pub pup_drag_idx: Option<usize>,
+    pub pup_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub pup_preview_pixels: Pixels,
+    pub acr_params: rattlecraft_engine::studio_pro2::CameraRawParams,
+    pub acr_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub acr_compare: bool,
+    pub acr_preview_pixels: Pixels,
+    pub acr_hist: Histogram,
+    pub gm_stops: Vec<rattlecraft_engine::studio_pro2::GradientMapStop>,
+    pub gm_selected: usize,
+    pub gm_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub gm_bar_pixels: Pixels,
+    pub gm_preview_pixels: Pixels,
+    pub sc_state: rattlecraft_engine::studio_pro2::SelectiveColorState,
+    pub sc_range_idx: usize,
+    pub sc_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub sc_preview_pixels: Pixels,
+    pub action_name_edit: TextEdit,
+    pub action_json_path_edit: TextEdit,
     pub toasts: Vec<Toast>,
     #[allow(dead_code)]
     pub headless: bool,
@@ -541,6 +577,35 @@ impl AppState {
             cp_sv_pixels: Pixels::new(),
             cp_hue_pixels: Pixels::new(),
             cp_for_bg: false,
+            caf_params: rattlecraft_engine::studio_pro2::ContentAwareParams::default(),
+            caf_orig: None,
+            caf_preview_pixels: Pixels::new(),
+            pw_quad: rattlecraft_engine::studio_pro2::PerspectiveQuad::default(),
+            pw_orig: None,
+            pw_drag_corner: None,
+            pw_preview_pixels: Pixels::new(),
+            pup_pins: Vec::new(),
+            pup_rigidity: rattlecraft_engine::studio_pro2::PuppetRigidity::Normal,
+            pup_show_mesh: true,
+            pup_drag_idx: None,
+            pup_orig: None,
+            pup_preview_pixels: Pixels::new(),
+            acr_params: rattlecraft_engine::studio_pro2::CameraRawParams::default(),
+            acr_orig: None,
+            acr_compare: false,
+            acr_preview_pixels: Pixels::new(),
+            acr_hist: compute_histogram(&rattlecraft_engine::raster::Surface::blank(1, 1)),
+            gm_stops: rattlecraft_engine::studio_pro2::gradient_map_palettes()[0].stops.clone(),
+            gm_selected: 0,
+            gm_orig: None,
+            gm_bar_pixels: Pixels::new(),
+            gm_preview_pixels: Pixels::new(),
+            sc_state: rattlecraft_engine::studio_pro2::SelectiveColorState::default(),
+            sc_range_idx: 0,
+            sc_orig: None,
+            sc_preview_pixels: Pixels::new(),
+            action_name_edit: TextEdit::new("My Action"),
+            action_json_path_edit: TextEdit::new("/tmp/rattlecraft_actions.json"),
             toasts: Vec::new(),
             headless,
         };
@@ -816,6 +881,30 @@ impl AppState {
             }
             "help.shortcuts" => {
                 self.modal = Some(ActiveModal::Shortcuts);
+                return;
+            }
+            "edit.contentAwareFill" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.open_content_aware_fill();
+                return;
+            }
+            "edit.perspectiveWarp" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.open_perspective_warp();
+                return;
+            }
+            "edit.puppetWarp" => {
+                self.open_puppet_warp();
+                return;
+            }
+            "filter.cameraRaw" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.open_camera_raw();
+                return;
+            }
+            "image.adjustments.gradientMapDialog" => {
+                self.open_gradient_map_dialog();
+                return;
+            }
+            "image.adjustments.selectiveColorDialog" => {
+                self.open_selective_color_dialog();
                 return;
             }
             "filter.blur.gaussianBlur" if params.get("direct").is_none() => {
@@ -1422,5 +1511,264 @@ impl AppState {
             if (y - gy).abs() <= thresh { sy = gy; }
         }
         (sx, sy)
+    }
+
+    fn preview_thumb(src: &rattlecraft_engine::raster::Surface, max_dim: u32) -> rattlecraft_engine::raster::Surface {
+        if src.w <= max_dim && src.h <= max_dim {
+            return src.clone_surface();
+        }
+        let scale = (max_dim as f32) / src.w.max(src.h).max(1) as f32;
+        let nw = (src.w as f32 * scale).round().max(16.0) as u32;
+        let nh = (src.h as f32 * scale).round().max(16.0) as u32;
+        src.resample_bilinear(nw, nh)
+    }
+
+    // ---- Content-Aware Fill ----
+    pub fn open_content_aware_fill(&mut self) {
+        let src = self.session().active_or_composite_surface();
+        self.caf_orig = Some(Self::preview_thumb(&src, 420));
+        self.modal = Some(ActiveModal::ContentAwareFill);
+        self.refresh_caf_preview();
+    }
+
+    pub fn refresh_caf_preview(&mut self) {
+        let Some(orig) = self.caf_orig.as_ref() else { return; };
+        let sess = self.session();
+        let mask = if sess.doc.has_selection && sess.doc.selection.w == sess.doc.w && sess.doc.selection.h == sess.doc.h {
+            // Resample selection mask to preview size
+            let mut m = rattlecraft_engine::raster::Mask8::new(orig.w, orig.h, 0);
+            for y in 0..orig.h {
+                let sy = ((y as u64 * sess.doc.h as u64) / orig.h.max(1) as u64) as u32;
+                for x in 0..orig.w {
+                    let sx = ((x as u64 * sess.doc.w as u64) / orig.w.max(1) as u64) as u32;
+                    m.set(x, y, sess.doc.selection.get(sx, sy));
+                }
+            }
+            m
+        } else {
+            let mut m = rattlecraft_engine::raster::Mask8::new(orig.w, orig.h, 0);
+            let x0 = (orig.w as f32 * 0.36) as u32;
+            let x1 = (orig.w as f32 * 0.64) as u32;
+            let y0 = (orig.h as f32 * 0.36) as u32;
+            let y1 = (orig.h as f32 * 0.64) as u32;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    m.set(x, y, 255);
+                }
+            }
+            m
+        };
+        let filled = rattlecraft_engine::studio_pro2::content_aware_fill(orig, &mask, self.caf_params);
+        self.caf_preview_pixels = Pixels::from_rgba(filled.w, filled.h, filled.data);
+    }
+
+    pub fn apply_caf_modal(&mut self) {
+        let p = self.caf_params;
+        self.session_mut().apply_content_aware_fill(p);
+        self.caf_orig = None;
+        self.modal = None;
+        self.recomposite();
+        self.toast(format!("Content-Aware Fill ({})", p.mode.label()), false);
+    }
+
+    pub fn cancel_caf_modal(&mut self) {
+        self.caf_orig = None;
+        self.modal = None;
+    }
+
+    // ---- Perspective Warp / Vanishing Point ----
+    pub fn open_perspective_warp(&mut self) {
+        let src = self.session().composite_rgba();
+        self.pw_orig = Some(Self::preview_thumb(&src, 420));
+        self.pw_quad = rattlecraft_engine::studio_pro2::PerspectiveQuad::default();
+        self.pw_drag_corner = None;
+        self.modal = Some(ActiveModal::PerspectiveWarp);
+        self.refresh_pw_preview();
+    }
+
+    pub fn refresh_pw_preview(&mut self) {
+        let Some(orig) = self.pw_orig.as_ref() else { return; };
+        let warped = rattlecraft_engine::studio_pro2::apply_perspective_warp(orig, &self.pw_quad);
+        self.pw_preview_pixels = Pixels::from_rgba(warped.w, warped.h, warped.data);
+    }
+
+    pub fn apply_perspective_warp_modal(&mut self) {
+        let quad = self.pw_quad;
+        self.session_mut().push_history("Perspective Warp");
+        let full = self.session().composite_rgba();
+        let warped = rattlecraft_engine::studio_pro2::apply_perspective_warp(&full, &quad);
+        self.session_mut().replace_or_add_raster_pixels("Perspective Warped", warped);
+        self.pw_orig = None;
+        self.pw_drag_corner = None;
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied Perspective Warp homography", false);
+    }
+
+    pub fn cancel_perspective_warp_modal(&mut self) {
+        self.pw_orig = None;
+        self.pw_drag_corner = None;
+        self.modal = None;
+    }
+
+    // ---- Puppet Warp ----
+    pub fn open_puppet_warp(&mut self) {
+        let src = self.session().composite_rgba();
+        self.pup_orig = Some(Self::preview_thumb(&src, 384));
+        if self.pup_pins.is_empty() {
+            self.pup_pins = vec![
+                rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.22, rest_y: 0.72, cur_x: 0.22, cur_y: 0.72, locked: true },
+                rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.78, rest_y: 0.72, cur_x: 0.78, cur_y: 0.72, locked: true },
+                rattlecraft_engine::studio_pro2::PuppetPin { rest_x: 0.50, rest_y: 0.30, cur_x: 0.50, cur_y: 0.30, locked: false },
+            ];
+        }
+        self.pup_drag_idx = None;
+        self.modal = Some(ActiveModal::PuppetWarp);
+        self.refresh_puppet_preview();
+    }
+
+    pub fn refresh_puppet_preview(&mut self) {
+        let Some(orig) = self.pup_orig.as_ref() else { return; };
+        let warped = rattlecraft_engine::studio_pro2::apply_puppet_warp(orig, &self.pup_pins, self.pup_rigidity);
+        self.pup_preview_pixels = Pixels::from_rgba(warped.w, warped.h, warped.data);
+    }
+
+    pub fn apply_puppet_warp_modal(&mut self) {
+        let pins = self.pup_pins.clone();
+        let rig = self.pup_rigidity;
+        self.session_mut().push_history("Puppet Warp");
+        let full = self.session().composite_rgba();
+        let warped = rattlecraft_engine::studio_pro2::apply_puppet_warp(&full, &pins, rig);
+        self.session_mut().replace_or_add_raster_pixels("Puppet Warped", warped);
+        self.pup_orig = None;
+        self.pup_drag_idx = None;
+        self.modal = None;
+        self.recomposite();
+        self.toast(format!("Applied Puppet Warp ({} pins)", pins.len()), false);
+    }
+
+    pub fn cancel_puppet_warp_modal(&mut self) {
+        self.pup_orig = None;
+        self.pup_drag_idx = None;
+        self.modal = None;
+    }
+
+    // ---- Camera Raw Filter ----
+    pub fn open_camera_raw(&mut self) {
+        let src = self.session().active_or_composite_surface();
+        self.acr_orig = Some(Self::preview_thumb(&src, 420));
+        self.acr_compare = false;
+        self.modal = Some(ActiveModal::CameraRaw);
+        self.refresh_acr_preview();
+    }
+
+    pub fn refresh_acr_preview(&mut self) {
+        let Some(orig) = self.acr_orig.as_ref() else { return; };
+        let out = if self.acr_compare {
+            orig.clone_surface()
+        } else {
+            rattlecraft_engine::studio_pro2::apply_camera_raw(orig, &self.acr_params)
+        };
+        self.acr_hist = compute_histogram(&out);
+        self.acr_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+    }
+
+    pub fn apply_camera_raw_modal(&mut self) {
+        let p = self.acr_params;
+        self.session_mut().push_history("Camera Raw Filter");
+        let full = self.session().active_or_composite_surface();
+        let graded = rattlecraft_engine::studio_pro2::apply_camera_raw(&full, &p);
+        self.session_mut().replace_or_add_raster_pixels("Camera Raw", graded);
+        self.acr_orig = None;
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied Camera Raw Filter", false);
+    }
+
+    pub fn cancel_camera_raw_modal(&mut self) {
+        self.acr_orig = None;
+        self.modal = None;
+    }
+
+    // ---- Multi-Stop Gradient Map Editor ----
+    pub fn open_gradient_map_dialog(&mut self) {
+        let src = self.session().composite_rgba();
+        self.gm_orig = Some(Self::preview_thumb(&src, 384));
+        if self.gm_stops.len() < 2 {
+            self.gm_stops = rattlecraft_engine::studio_pro2::gradient_map_palettes()[0].stops.clone();
+        }
+        self.gm_selected = self.gm_selected.min(self.gm_stops.len().saturating_sub(1));
+        self.modal = Some(ActiveModal::GradientMapDialog);
+        self.refresh_gm_preview();
+    }
+
+    pub fn refresh_gm_preview(&mut self) {
+        let bar = rattlecraft_engine::studio_pro2::render_gradient_bar_rgba(&self.gm_stops, 320, 26);
+        self.gm_bar_pixels = Pixels::from_rgba(320, 26, bar);
+        if let Some(orig) = self.gm_orig.as_ref() {
+            let mapped = rattlecraft_engine::studio_pro2::apply_gradient_map_stops(orig, &self.gm_stops);
+            self.gm_preview_pixels = Pixels::from_rgba(mapped.w, mapped.h, mapped.data);
+        }
+    }
+
+    pub fn apply_gm_modal(&mut self, as_layer: bool) {
+        let mut sorted = self.gm_stops.clone();
+        sorted.sort_by_key(|s| s.pos);
+        if as_layer {
+            let dark = sorted.first().map(|s| s.color).unwrap_or(Rgba8::black());
+            let light = sorted.last().map(|s| s.color).unwrap_or(Rgba8::white());
+            self.session_mut().push_history("Gradient Map Layer");
+            let nid = self.session().doc.next_layer_id;
+            let l = rattlecraft_engine::doc::Layer::new_adjustment(nid, b"Gradient Map", AdjustmentParams::GradientMap { dark, light });
+            self.session_mut().doc.add_layer(l);
+            // Also attach exact multi-stop LUT look if > 2 stops by baking a subtle raster option on demand
+            self.toast("Added Gradient Map adjustment layer", false);
+        } else {
+            self.session_mut().push_history("Gradient Map");
+            let full = self.session().active_or_composite_surface();
+            let mapped = rattlecraft_engine::studio_pro2::apply_gradient_map_stops(&full, &sorted);
+            self.session_mut().replace_or_add_raster_pixels("Gradient Map", mapped);
+            self.toast("Baked multi-stop Gradient Map", false);
+        }
+        self.gm_orig = None;
+        self.modal = None;
+        self.recomposite();
+    }
+
+    pub fn cancel_gm_modal(&mut self) {
+        self.gm_orig = None;
+        self.modal = None;
+    }
+
+    // ---- Selective Color 9-Range Editor ----
+    pub fn open_selective_color_dialog(&mut self) {
+        let src = self.session().composite_rgba();
+        self.sc_orig = Some(Self::preview_thumb(&src, 384));
+        self.modal = Some(ActiveModal::SelectiveColorDialog);
+        self.refresh_sc_preview();
+    }
+
+    pub fn refresh_sc_preview(&mut self) {
+        if let Some(orig) = self.sc_orig.as_ref() {
+            let out = rattlecraft_engine::studio_pro2::apply_selective_color_9(orig, &self.sc_state);
+            self.sc_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+        }
+    }
+
+    pub fn apply_sc_modal(&mut self) {
+        let st = self.sc_state;
+        self.session_mut().push_history("Selective Color (9 Ranges)");
+        let full = self.session().active_or_composite_surface();
+        let out = rattlecraft_engine::studio_pro2::apply_selective_color_9(&full, &st);
+        self.session_mut().replace_or_add_raster_pixels("Selective Color", out);
+        self.sc_orig = None;
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied 9-range Selective Color", false);
+    }
+
+    pub fn cancel_sc_modal(&mut self) {
+        self.sc_orig = None;
+        self.modal = None;
     }
 }

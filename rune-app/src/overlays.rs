@@ -49,9 +49,13 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("edit.copyMerged", "Copy Merged", "⇧⌘C"),
             ("edit.paste", "Paste", "⌘V"),
             ("edit.fill", "Fill Foreground", "⇧F5"),
+            ("edit.contentAwareFill", "Content-Aware Fill…", "⇧⌫"),
             ("edit.clear", "Clear", "⌫"),
             ("edit.freeTransform", "Free Transform…", "⌘T"),
+            ("edit.perspectiveWarp", "Perspective Warp…", ""),
+            ("edit.puppetWarp", "Puppet Warp…", ""),
             ("presets.fillPattern", "Fill Pattern Preset", ""),
+            ("actions.play", "Play Active Action", ""),
             ("edit.colorPicker", "Color Picker…", ""),
             ("edit.search", "Command Palette…", "⌘K"),
         ],
@@ -72,6 +76,9 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("image.adjustments.levels", "Levels…", "⌘L"),
             ("image.adjustments.curves", "Curves…", "⌘M"),
             ("image.adjustments.curvesSpline", "Curves Spline Editor…", "⇧⌘M"),
+            ("image.adjustments.shadowsHighlights", "Shadows / Highlights", ""),
+            ("image.adjustments.gradientMapDialog", "Gradient Map Editor…", ""),
+            ("image.adjustments.selectiveColorDialog", "Selective Color (9 Ranges)…", ""),
             ("image.adjustments.vibrance", "Vibrance…", ""),
             ("image.adjustments.hueSaturation", "Hue / Saturation…", "⌘U"),
             ("image.adjustments.blackAndWhite", "Black & White", ""),
@@ -143,8 +150,10 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("paths.makeSelection", "Path: Make Selection", ""),
         ],
         ActiveMenu::Filter => &[
+            ("filter.cameraRaw", "Camera Raw Filter…", "⇧⌘A"),
             ("filter.liquify", "Liquify Studio…", "⇧⌘X"),
             ("filter.blur.gaussianBlur", "Gaussian Blur…", ""),
+            ("filter.blur.tiltShift", "Tilt-Shift Blur", ""),
             ("filter.blur.blurMore", "Blur More", ""),
             ("filter.blur.motionBlur", "Motion Blur", ""),
             ("filter.blur.radialBlur", "Radial Blur", ""),
@@ -155,11 +164,13 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("filter.stylize.emboss", "Emboss", ""),
             ("filter.stylize.findEdges", "Find Edges", ""),
             ("filter.stylize.solarize", "Solarize", ""),
+            ("filter.stylize.halftone", "Halftone Screen", ""),
             ("filter.noise.addNoise", "Add Noise…", ""),
             ("filter.noise.median", "Median (3×3)", ""),
             ("filter.distort.twirl", "Twirl…", ""),
             ("filter.distort.spherize", "Spherize", ""),
             ("filter.distort.pinch", "Pinch", ""),
+            ("filter.lens.chromaticAberration", "Chromatic Aberration", ""),
             ("filter.lens.vignette", "Vignette…", ""),
             ("filter.render.clouds", "Render Clouds", ""),
             ("filter.plugin.ortonGlow", "Plugin: Orton Glow", ""),
@@ -357,6 +368,12 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
         ActiveModal::ColorRange => crate::panels_fx::color_range_modal_card(s, t),
         ActiveModal::ColorPicker => crate::panels_fx::color_picker_modal_card(s, t),
         ActiveModal::Shortcuts => crate::panels_fx::shortcuts_modal_card(t),
+        ActiveModal::ContentAwareFill => crate::panels_studio2::content_aware_modal_card(s, t),
+        ActiveModal::PerspectiveWarp => crate::panels_studio2::perspective_warp_modal_card(s, t),
+        ActiveModal::PuppetWarp => crate::panels_studio2::puppet_warp_modal_card(s, t),
+        ActiveModal::CameraRaw => crate::panels_studio2::camera_raw_modal_card(s, t),
+        ActiveModal::GradientMapDialog => crate::panels_studio2::gradient_map_modal_card(s, t),
+        ActiveModal::SelectiveColorDialog => crate::panels_studio2::selective_color_modal_card(s, t),
     };
     let modal_key = format!("modal-card-{modal:?}");
     Some(
@@ -376,6 +393,18 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
                     st.cancel_layer_style();
                 } else if st.modal == Some(ActiveModal::Liquify) {
                     st.cancel_liquify();
+                } else if st.modal == Some(ActiveModal::ContentAwareFill) {
+                    st.cancel_caf_modal();
+                } else if st.modal == Some(ActiveModal::PerspectiveWarp) {
+                    st.cancel_perspective_warp_modal();
+                } else if st.modal == Some(ActiveModal::PuppetWarp) {
+                    st.cancel_puppet_warp_modal();
+                } else if st.modal == Some(ActiveModal::CameraRaw) {
+                    st.cancel_camera_raw_modal();
+                } else if st.modal == Some(ActiveModal::GradientMapDialog) {
+                    st.cancel_gm_modal();
+                } else if st.modal == Some(ActiveModal::SelectiveColorDialog) {
+                    st.cancel_sc_modal();
                 } else {
                     st.modal = None;
                 }
