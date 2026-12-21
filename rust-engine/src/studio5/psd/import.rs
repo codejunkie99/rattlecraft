@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use rayon::prelude::*;
+use serde_json::json;
 
 use super::adjust::Adjustment;
 use super::bytes::{Blob, Reader, from_code_page};
@@ -17,6 +18,7 @@ use super::mask::{MaskInfo, flags};
 use super::model::{Blocks, File, LayerRecord, Mode, Rect};
 use super::path::PathData;
 use super::pattern::Patterns;
+use super::type_layer;
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
@@ -30,6 +32,9 @@ use crate::studio5::compositor::options::{BlendOptions, GlobalLight, Knockout, M
 use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{Descriptor, Item};
+use crate::studio5::typography::model::{Align, TextModel};
+use crate::studio5::{AreaState, Chunk, typography};
+use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 
 /// The largest size of all decoded layers together.
 const BUDGET: u64 = 4 << 30;
@@ -48,6 +53,8 @@ pub struct Import {
     pub adjustments: HashMap<u32, Adjustment>,
     /// The text of the type layers.
     pub text: HashMap<u32, String>,
+    /// The type layers that the typography area can edit.
+    pub types: HashMap<u32, TextModel>,
     pub alpha_channels: Vec<AlphaChannel>,
     pub paths: Vec<VectorPath>,
     pub profile: Option<Arc<Vec<u8>>>,
@@ -321,6 +328,7 @@ struct Part {
     vector: Option<Mask8>,
     adjustment: Option<Adjustment>,
     text: Option<String>,
+    typed: Option<TextModel>,
     options: Option<BlendOptions>,
     masks: Option<MaskOptions>,
     warning: Option<String>,
@@ -503,7 +511,8 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
     if let Some(s) = &style {
         layer.effects = effects::to_base(s);
     }
-    Ok(Part { layer, deep, style, fill, vector, adjustment, text, options, masks, warning })
+    let typed = rec.blocks.block(b"TySh").filter(|_| layer.kind == LayerKind::Text).and_then(|d| type_layer::read(d));
+    Ok(Part { layer, deep, style, fill, vector, adjustment, text, typed, options, masks, warning })
 }
 
 fn vector_block(rec: &LayerRecord) -> Option<&Blob> {
@@ -568,6 +577,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         vector_masks: HashMap::new(),
         adjustments: HashMap::new(),
         text: HashMap::new(),
+        types: HashMap::new(),
         alpha_channels: Vec::new(),
         paths: Vec::new(),
         profile: file.resources.get(1039).filter(|d| !d.is_empty()).map(|d| Arc::new(d.to_vec())),
@@ -649,6 +659,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         out.vector_masks.extend(p.vector.map(|v| (id, v)));
         out.adjustments.extend(p.adjustment.map(|v| (id, v)));
         out.text.extend(p.text.map(|v| (id, v)));
+        out.types.extend(p.typed.map(|v| (id, v)));
         out.options.extend(p.options.map(|v| (id, v)));
         out.masks.extend(p.masks.map(|v| (id, v)));
         out.warnings.extend(p.warning);
@@ -766,6 +777,7 @@ impl Import {
         session.v5.psd.adjustments = Arc::new(take(&mut self.adjustments));
         session.v5.psd.text = Arc::new(take(&mut self.text));
         session.v5.psd.warnings = take(&mut self.warnings);
+        add_types(session, &take(&mut self.types));
     }
 
     /// Takes the document of a session that [`Import::apply`] and the other areas changed.
@@ -789,6 +801,52 @@ impl Import {
     }
 }
 
+/// The hash that the typography area uses to find the text of some pixels.
+fn pixel_hash(s: &Surface) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325u64 ^ (u64::from(s.w) << 32 | u64::from(s.h));
+    for c in s.data.chunks(8) {
+        let mut b = [0u8; 8];
+        b[..c.len()].copy_from_slice(c);
+        h = (h ^ u64::from_le_bytes(b)).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29);
+    }
+    h
+}
+
+/// Gives the text of the file to the typography area. The pixels of the file stay until the
+/// text changes, so a font that is not installed is not a problem before that.
+fn add_types(session: &mut StudioSession, types: &HashMap<u32, TextModel>) {
+    let mut list = Vec::new();
+    for l in &session.doc.layers {
+        let Some(m) = types.get(&l.id) else { continue };
+        let s = m.style_at(0);
+        let paragraph = m.paragraphs.first().cloned().unwrap_or_default();
+        let spec = TypeLayerSpec {
+            text: m.text.clone(),
+            font: TypeFont::InterRegular,
+            size_px: s.size,
+            color: Rgba8::new(s.color[0], s.color[1], s.color[2], s.color[3]),
+            x: m.transform[4].round() as i32,
+            y: m.transform[5].round() as i32,
+            line_height: s.leading.map_or(paragraph.auto_leading / 100.0, |v| v / s.size),
+            tracking: s.tracking / 1000.0 * s.size,
+            align: match paragraph.align {
+                Align::Center | Align::JustifyCenter => TextAlign::Center,
+                Align::Right | Align::JustifyRight => TextAlign::Right,
+                _ => TextAlign::Left,
+            },
+        };
+        session.type_specs.insert(l.id, spec);
+        list.push(json!({"id": l.id, "model": m, "hash": pixel_hash(&l.pixels), "offset": [l.offset_x, l.offset_y]}));
+    }
+    if list.is_empty() {
+        return;
+    }
+    let data = json!({"layers": list, "presets": {}}).to_string().into_bytes();
+    if let Err(e) = session.v5.typography.load_chunks(&[Chunk::new("typography", data)]) {
+        session.v5.psd.warnings.push(format!("The type layers are not editable: {e}."));
+    }
+}
+
 /// The document as it was directly after the user opened the file. Other areas also change the
 /// session when a file opens, for example its color profile, so this includes their work.
 pub fn baseline(session: &StudioSession, source: &super::Source) -> Result<Import, String> {
@@ -800,6 +858,9 @@ pub fn baseline(session: &StudioSession, source: &super::Source) -> Result<Impor
     out.apply(&mut s, &session.title);
     s.path = session.path.clone();
     crate::studio5::after_open(&mut s, &source.name, &source.bytes);
+    let ids = s.doc.layers.iter().filter(|l| l.kind == LayerKind::Text).map(|l| l.id);
+    let types = ids.filter_map(|id| Some((id, typography::model_of(&s, id).ok()?))).collect();
+    out.types = types;
     out.collect(s);
     out.converted = profile.is_some() && out.profile.is_some() && out.profile != profile;
     Ok(out)

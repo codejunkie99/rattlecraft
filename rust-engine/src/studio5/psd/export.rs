@@ -20,6 +20,7 @@ use super::model::{
 };
 use super::path::{PathData, split_name};
 use super::pattern::{self, Patterns};
+use super::type_layer;
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
@@ -29,6 +30,7 @@ use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
+use crate::studio5::typography::{self, model::CharStyle};
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -96,6 +98,8 @@ struct Changes {
     style: bool,
     fill: bool,
     adjustment: bool,
+    /// Characters, styles or the transform of a type layer.
+    typed: bool,
     options: bool,
     mask_options: bool,
     comps: bool,
@@ -136,6 +140,7 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
             && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
         adjustment: new.kind == LayerKind::Adjustment
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
+        typed: new.kind == LayerKind::Text && base.types.get(id) != typography::model_of(s, *id).ok().as_ref(),
         options: json(&base.options.get(id)) != json(&s.v5.compositor.options.get(id)),
         mask_options: base.masks.get(id) != s.v5.compositor.masks.get(id),
         comps: comp_settings(&base.comps, old) != comp_settings(&s.v5.automate.comps, new),
@@ -432,9 +437,13 @@ impl Writer<'_> {
             }
             _ => {
                 let vector = l.kind == LayerKind::Shape;
-                if ch.pixels || ch.kind || self.force || (vector && ch != Changes::default()) {
+                let typed = (l.kind == LayerKind::Text && (ch.typed || ch.kind)).then(|| typography::model_of(self.s, l.id).ok()).flatten();
+                if ch.pixels || ch.kind || typed.is_some() || self.force || (vector && ch != Changes::default()) {
                     let live = LIVE.iter().any(|k| rec.blocks.block(k).is_some());
-                    if live && ch.pixels {
+                    if let Some(m) = &typed {
+                        let old = rec.blocks.block(b"TySh").map(|d| d.to_vec());
+                        rec.blocks.set_block(b"TySh", type_layer::write(old.as_deref(), m, |s| self.font_name(s))?, wide);
+                    } else if live && ch.pixels {
                         rec.blocks.retain(|b| !LIVE.contains(&&b.key));
                         warning = Some(format!("The layer \"{name}\" has new pixels, so the file has it as a pixel layer."));
                     } else if matches!(l.kind, LayerKind::Text | LayerKind::Shape | LayerKind::SmartObject) && (is_new || ch.kind) {
@@ -574,6 +583,12 @@ impl Writer<'_> {
             rec.blocks.set_block(key, data, self.wide);
         }
         Ok(())
+    }
+
+    /// The PostScript name of a font. The name of a missing font comes from the file.
+    fn font_name(&self, s: &CharStyle) -> String {
+        let r = typography::library(self.s).resolve(&s.family, &s.style, &s.axis_values());
+        if r.family_found { r.instance.font.info.postscript.clone() } else { s.family.clone() }
     }
 
     fn write_options(&self, rec: &mut LayerRecord, id: u32) {

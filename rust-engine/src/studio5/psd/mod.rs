@@ -12,6 +12,7 @@ pub mod mask;
 pub mod model;
 pub mod path;
 pub mod pattern;
+pub mod type_layer;
 #[cfg(test)]
 mod corpus;
 #[cfg(test)]
