@@ -8,7 +8,7 @@
 
 use rune::time::Instant;
 
-use rune::{Drag, El, Mods, Phase, Shape, Tx};
+use rune::{Drag, El, Phase, Shape, Tx};
 
 use crate::app::AppState;
 use crate::geometry::ViewXform;
@@ -83,14 +83,12 @@ macro_rules! families {
             pub tool: Tool,
             last: [Option<Tool>; GROUPS.len()],
             pub gesture: Option<Gesture>,
-            /// The modifier keys that are down at the last event of the stage.
-            pub mods: Mods,
             $(pub $module: $module::State,)+
         }
 
         impl Default for ToolState {
             fn default() -> Self {
-                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, mods: Mods::default(), $($module: Default::default(),)+ }
+                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, $($module: Default::default(),)+ }
             }
         }
 
@@ -180,7 +178,6 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
     let xf = st.xform();
     let doc = xf.to_doc(at);
     st.hover = Some(at);
-    st.tools.mods = tx.mods();
     if d.phase == Phase::Down {
         st.commit_typing();
         st.controls.open_select = None;

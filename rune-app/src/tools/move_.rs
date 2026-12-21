@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::time::Instant;
 
 use rattlecraft_engine::doc::Layer;
-use rune::{El, Shape};
+use rune::{El, Mods, Shape};
 use serde_json::json;
 
 use super::{StageInput, Tool, handles};
@@ -24,6 +24,8 @@ const MAX_SNAP_LAYERS: usize = 40;
 pub struct State {
     pub auto_select: bool,
     pub show_frame: bool,
+    /// The modifier keys that are down at the last event of the stage.
+    pub mods: Mods,
     drag: Option<Move>,
     /// Lines that the layer sticks to now, in document positions.
     lines: Vec<[[f32; 2]; 2]>,
@@ -33,7 +35,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, artboard: None }
+        Self { auto_select: true, show_frame: true, mods: Mods::default(), drag: None, lines: Vec::new(), last_nudge: None, artboard: None }
     }
 }
 
@@ -104,7 +106,7 @@ fn copy(st: &mut AppState, m: &mut Move) -> bool {
 }
 
 fn begin(st: &mut AppState, e: &StageInput) {
-    let mods = st.tools.mods;
+    let mods = st.tools.move_.mods;
     let command = mods.cmd || mods.ctrl;
     if (st.tools.move_.auto_select || command)
         && let Some(i) = layers::at(&st.session().doc, e.pixel())
@@ -149,7 +151,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         let d = e.delta();
         let mut d = [d[0].round(), d[1].round()];
         // Shift keeps the direction with the larger distance.
-        let still = st.tools.mods.shift.then(|| if d[0].abs() >= d[1].abs() { 1 } else { 0 });
+        let still = st.tools.move_.mods.shift.then(|| if d[0].abs() >= d[1].abs() { 1 } else { 0 });
         if let Some(axis) = still {
             d[axis] = 0.0;
         }
@@ -282,17 +284,11 @@ mod tests {
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 200.0], 6.0), None);
     }
 
-    /// Drags on the stage of the complete window. The positions are document pixels.
-    fn drag(rt: &mut rune::Runtime<AppState>, from: [f32; 2], to: [f32; 2], mods: rune::Mods) {
-        let (r, xf) = (crate::shell::stage_rect(&rt.state), rt.state.xform());
-        let [a, b] = [from, to].map(|p| xf.to_stage(p)).map(|p| (r.x + p[0], r.y + p[1]));
-        rt.set_mods(mods);
-        rt.pointer_down(a.0, a.1);
-        rt.pointer_move((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
-        rt.pointer_move(b.0, b.1);
-        rt.pointer_up(b.0, b.1);
-        rt.set_mods(rune::Mods::default());
-        rt.frame(0.0);
+    /// Drags on the stage while modifier keys are down. The positions are document pixels.
+    fn drag(s: &mut AppState, from: [f32; 2], to: [f32; 2], mods: Mods) {
+        s.tools.move_.mods = mods;
+        crate::tools::simulate(s, &[from, to]);
+        s.tools.move_.mods = Mods::default();
     }
 
     #[test]
@@ -301,27 +297,23 @@ mod tests {
         s.view.snap = false;
         s.tools.move_.auto_select = false;
         s.select_layer(3);
-        let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
-        rt.frame(0.0);
-        let none = rune::Mods::default();
-        let at = |rt: &rune::Runtime<AppState>, i: usize| layers::position(&rt.state.session().doc.layers[i]);
-        let (count, steps, start) = (rt.state.session().doc.layers.len(), rt.state.session().past.len(), at(&rt, 3));
+        let none = Mods::default();
+        let at = |s: &AppState, i: usize| layers::position(&s.session().doc.layers[i]);
+        let (count, steps, start) = (s.session().doc.layers.len(), s.session().past.len(), at(&s, 3));
 
-        drag(&mut rt, [300.0, 300.0], [380.0, 320.0], rune::Mods { shift: true, ..none });
-        assert_eq!(at(&rt, 3)[1], start[1], "Shift keeps the axis");
-        let x = at(&rt, 3)[0];
-        assert!(x > start[0]);
-        assert_eq!(rt.state.session().past.len(), steps + 1);
+        drag(&mut s, [300.0, 300.0], [380.0, 320.0], Mods { shift: true, ..none });
+        assert_eq!(at(&s, 3), [start[0] + 80, start[1]], "Shift keeps the axis");
+        assert_eq!(s.session().past.len(), steps + 1);
 
-        drag(&mut rt, [300.0, 300.0], [380.0, 320.0], rune::Mods { alt: true, ..none });
-        assert_eq!(rt.state.session().doc.layers.len(), count + 1, "Alt makes a copy");
-        assert_eq!(rt.state.session().past.len(), steps + 2, "the copy and the move are one step");
-        assert_eq!(at(&rt, 3), [x, start[1]], "the layer stays");
-        assert!(at(&rt, 4)[0] > x, "the copy moves");
+        drag(&mut s, [300.0, 300.0], [380.0, 320.0], Mods { alt: true, ..none });
+        assert_eq!(s.session().doc.layers.len(), count + 1, "Alt makes a copy");
+        assert_eq!(s.session().past.len(), steps + 2, "the copy and the move are one step");
+        assert_eq!(at(&s, 3), [start[0] + 80, start[1]], "the layer stays");
+        assert_eq!(at(&s, 4), [start[0] + 160, start[1] + 20], "the copy moves");
 
-        let under = layers::at(&rt.state.session().doc, [120, 520]).expect("a layer");
-        drag(&mut rt, [120.0, 520.0], [120.0, 520.0], rune::Mods { ctrl: true, ..none });
-        assert_eq!(rt.state.session().active_layer_idx(), under);
+        let under = layers::at(&s.session().doc, [120, 520]).expect("a layer");
+        drag(&mut s, [120.0, 520.0], [120.0, 520.0], Mods { ctrl: true, ..none });
+        assert_eq!(s.session().active_layer_idx(), under);
     }
 
     #[test]
