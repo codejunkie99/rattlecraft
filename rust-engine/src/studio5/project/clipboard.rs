@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
+use super::container::{BASE_MAGIC, read_document};
 use crate::codecs_io::{ExportFormat, encode_surface_format, open_document_bytes};
 use crate::color_modes::convert_surface_mode;
 use crate::rt_core::color::{BlendMode, ColorMode, Rgba8, lerp_u8};
@@ -55,7 +56,7 @@ impl Clipboard {
 
     /// An image file from the clipboard of the operating system, for example PNG.
     pub fn from_image_bytes(name: &str, bytes: &[u8]) -> Result<Self, String> {
-        let doc = open_document_bytes(bytes, name)?;
+        let doc = if bytes.starts_with(BASE_MAGIC) { read_document(bytes)? } else { open_document_bytes(bytes, name)? };
         Self::from_surface(&composite_document(&doc)).ok_or_else(|| "The image has no visible pixels".into())
     }
 

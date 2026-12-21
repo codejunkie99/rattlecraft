@@ -10,7 +10,7 @@
 use rayon::prelude::*;
 use serde_json::json;
 
-use super::snapshot::{Change, Snapshot, same_chunks};
+use super::snapshot::{Change, Snapshot, same_area_state, same_chunks, undo_changes_area};
 use super::tests::{TempDir, full_session};
 use super::tiles::MemoryMeter;
 use super::transaction::INTERNAL_ERROR;
@@ -109,8 +109,24 @@ fn settings(s: &StudioSession) -> String {
     )
 }
 
+/// Areas that store settings of the application in the project file. Undo keeps these settings,
+/// so the test compares only the data that undo restores. In all other areas each difference
+/// counts, so the test finds an area that forgets to restore something.
+const AREAS_WITH_SETTINGS: [(&str, &str); 3] = [
+    ("layout", "rulers, grid, measurement log and guide presets"),
+    ("print", "page setup and output options"),
+    ("stylus", "paint symmetry"),
+];
+
 fn differs(a: &Snapshot, s: &StudioSession) -> bool {
-    a.change_in(s) == Change::Document || !same_chunks(a.v5().save_chunks(), s.v5.save_chunks())
+    let area_differs = |name: &str| {
+        if AREAS_WITH_SETTINGS.iter().any(|(n, _)| *n == name) {
+            undo_changes_area(name, a.v5(), &s.v5)
+        } else {
+            !same_area_state(name, a.v5(), &s.v5)
+        }
+    };
+    a.change_in(s) == Change::Document || crate::studio5::AREAS.iter().any(|x| area_differs(x.name()))
 }
 
 fn check(id: &str, make: fn() -> StudioSession, fails: &mut Vec<String>) {

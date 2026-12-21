@@ -187,6 +187,7 @@ It measures 10 layers of 1920 x 1080 pixels: the time of `push_history`, undo, r
 ## Limits
 
 - Each command copies the state before it starts. The copy compares all pixels with the last copy, so the time of a command includes one comparison of the complete document.
+- A setting of the application makes no step, also when the project file stores it. The session asks: does undo change the data of this area? `AreaState::restore_from` gives the answer. Examples are the page setup, the paint symmetry, the ruler settings and the guide presets.
 - The state of an area takes part in the check for changes only through `AreaState::save_chunks`. If an area changes other state and does not call `push_history`, the command makes no step.
 - A command that fails restores the document, the history and the state of all areas. It does not restore the lists of the application: swatches, gradients, patterns, brushes, plugins and actions. The sweep test checks these lists.
 - Undo does not change colors, view settings, playback and the clipboard.

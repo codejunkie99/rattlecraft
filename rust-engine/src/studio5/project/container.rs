@@ -235,6 +235,14 @@ pub fn read_base(data: &[u8]) -> Result<(Document, usize), String> {
     Ok((doc, end))
 }
 
+/// Reads the document of a project file without the blocks of the trailer. Code that needs only
+/// the layers must use this function and not the generated `decode_rcraft`: that decoder reserves
+/// memory for the size in the header before it looks at the length of the file. The layers in the
+/// file are not compressed, so here each size must agree with the bytes that are really there.
+pub fn read_document(data: &[u8]) -> Result<Document, String> {
+    read_base(data).map(|(doc, _)| doc)
+}
+
 /// Gives each layer an id that no other layer has, and sets the next free id. The program
 /// connects data to layers with these ids. Returns the number of changed layers.
 pub fn repair_ids(doc: &mut Document) -> usize {
@@ -506,11 +514,20 @@ mod tests {
         assert!(with(4, 2).unwrap_err().contains("version 2"));
         assert!(with(8, 0).is_err() && with(12, 16385).is_err());
         assert!(with(20, 1025).is_err() && with(20, 4).is_err());
-        assert!(with(44, u32::MAX).is_err(), "name length");
-        // A size of 16384 x 16384 with a few bytes of data.
-        let plane = BASE_HEADER + 24 + "Background".len();
+        // The name follows the id, 8 bytes of settings, x and y.
+        let name = BASE_HEADER + 20;
+        assert_eq!(good[name..name + 4], 10u32.to_le_bytes(), "the length of \"Background\"");
+        assert!(with(name, u32::MAX).unwrap_err().contains("cut off"), "name length");
+        assert!(with(name, good.len() as u32).unwrap_err().contains("cut off"), "name length");
+        let plane = name + 4 + "Background".len();
         assert!(with(plane, 16384).unwrap_err().contains("length of the image data"));
         assert!(with(plane, 0).is_err() && with(plane + 8, u32::MAX).is_err());
+        // A correct description of 1 GB of pixels, with a few bytes of data.
+        let mut huge = good.clone();
+        for (i, v) in [16384u32, 16384, 1 << 30].into_iter().enumerate() {
+            huge[plane + 4 * i..plane + 4 * i + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        assert!(read_document(&huge).unwrap_err().contains("cut off"));
     }
 
     #[test]

@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::clipboard::Clipboard;
 use super::history::{HistoryEntry, NamedSnapshot};
-use super::snapshot::{Change, Snapshot, same_area_state};
+use super::snapshot::{Change, Snapshot, undo_changes_area};
 use super::wire::View;
 use crate::rt_core::color::Rgba8;
 use crate::session::{StudioSession, command_catalog};
@@ -229,7 +229,7 @@ fn commit(s: &mut StudioSession, label: &str, merge: Option<String>, area: Optio
             Some(base) if p.maybe_changed => match base.change_in(s) {
                 Change::Document => true,
                 change => {
-                    let area_changed = area.is_some_and(|a| !same_area_state(a, base.v5(), &s.v5));
+                    let area_changed = area.is_some_and(|a| undo_changes_area(a, base.v5(), &s.v5));
                     if !area_changed && (change == Change::Cursor || view != View::capture(s)) {
                         s.history.bump_revision();
                     }

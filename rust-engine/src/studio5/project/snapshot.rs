@@ -478,6 +478,34 @@ pub fn same_area_state(area: &str, a: &Studio5State, b: &Studio5State) -> bool {
     )
 }
 
+/// True when undo would change the document data of one area.
+///
+/// Some areas store settings of the application in the project file, for example the page setup
+/// or the units of the rulers. `AreaState::restore_from` keeps these settings, so an undo step
+/// for them would do nothing. An unknown name compares all areas.
+pub fn undo_changes_area(area: &str, before: &Studio5State, now: &Studio5State) -> bool {
+    macro_rules! compare {
+        ($($field:ident),+ $(,)?) => {
+            match area {
+                $(stringify!($field) => {
+                    let mut undone = now.$field.clone();
+                    undone.restore_from(&before.$field);
+                    !same_chunks(undone.save_chunks(), now.$field.save_chunks())
+                })+
+                _ => {
+                    let mut undone = now.clone();
+                    undone.restore_from(before);
+                    !same_chunks(undone.save_chunks(), now.save_chunks())
+                }
+            }
+        };
+    }
+    compare!(
+        project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus,
+        retouch, typography, vector, motion, scene3d, shader, ai, neural, photo, automate,
+    )
+}
+
 /// Compares chunks without the order of the chunks and without the order of keys in JSON data,
 /// because areas write hash maps.
 pub fn same_chunks(mut a: Vec<Chunk>, mut b: Vec<Chunk>) -> bool {

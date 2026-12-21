@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde_json::{Value, json};
 
 use super::history::StateRef;
-use super::snapshot::{Change, Snapshot, same_chunks};
+use super::snapshot::{Change, Snapshot, same_area_state, same_chunks, undo_changes_area};
 use super::tiles::MemoryMeter;
 use super::transaction::INTERNAL_ERROR;
 use crate::color_modes::SmartObjectData;
@@ -119,6 +119,30 @@ fn undo_restores_the_document_and_all_sidecar_data() {
     assert!(!s.redo());
     assert!(s.undo() && !s.undo());
     assert_eq!(s.history_labels, ["Open Sierra Dusk.rcraft", "Change everything"]);
+}
+
+#[test]
+fn a_setting_that_undo_keeps_makes_no_step() {
+    let mut s = blank(40, 30);
+    run(&mut s, "image.adjustments.invert", json!({"direct": true}));
+    let start = copy_of(&s);
+    for (id, params) in [
+        ("file.pageSetup", json!({"paper": "a4", "orientation": "landscape", "units": "mm", "scaleMode": "fit", "marginLeft": 20})),
+        ("paint.symmetry", json!({"angle": 30})),
+        ("view.rulerSettings", json!({"originX": 20})),
+        ("view.saveGuidePreset", json!({"name": "mine", "columns": 3})),
+    ] {
+        run(&mut s, id, params);
+        assert_eq!(s.past.len(), 1, "{id}");
+    }
+    // The project file stores these settings, but undo does not change them.
+    for area in ["print", "stylus"] {
+        assert!(!same_area_state(area, start.v5(), &s.v5), "{area}: the setting changed");
+        assert!(!undo_changes_area(area, start.v5(), &s.v5), "{area}: undo keeps the setting");
+    }
+    // A guide has a command in the same menu, but it belongs to the document.
+    run(&mut s, "view.newGuide", json!({"position": 5}));
+    assert_eq!(s.past.len(), 2);
 }
 
 #[test]
