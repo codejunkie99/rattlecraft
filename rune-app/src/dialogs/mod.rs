@@ -35,6 +35,7 @@ pub mod palette;
 pub mod path;
 pub mod preferences;
 pub mod print;
+pub mod recovery;
 pub mod select_mask;
 pub mod shader;
 pub mod shortcuts;
@@ -184,6 +185,7 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
         path::scenes(),
         preferences::scenes(),
         print::scenes(),
+        recovery::scenes(),
         select_mask::scenes(),
         shader::scenes(),
         shortcuts::scenes(),

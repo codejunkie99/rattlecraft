@@ -353,7 +353,8 @@ impl<'a> Ui<'a> {
                 .placeholder("")
                 .on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0)
                 .build(self.kit)
-                .key("typing-input"),
+                .key("typing-input")
+                .w(w),
         )
     }
 
@@ -651,7 +652,7 @@ impl<'a> Ui<'a> {
 
     /// A text field. `edit` and `get` must refer to the same text in the state.
     pub fn input(&self, key: &str, edit: &TextEdit, placeholder: &str, w: f32, get: impl Fn(&mut AppState) -> &mut TextEdit + 'static) -> El {
-        el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(self.kit).key(key.to_string()))
+        el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(self.kit).key(key.to_string()).w(w))
     }
 
     // ---- Containers ----
