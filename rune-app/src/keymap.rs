@@ -114,6 +114,8 @@ fn chord(ev: &KeyEvent) -> Option<Chord> {
 
 /// Gets each key that no text field used.
 pub fn on_key(st: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // A person who uses the keys expects the result at once, without motion.
+    tx.instant();
     let used = handle(st, ev);
     st.flush(tx);
     used

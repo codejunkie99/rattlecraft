@@ -1,6 +1,6 @@
 //! Vector shapes, icons and pixel images.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::color::Color;
 use crate::style::LineCap;
@@ -49,7 +49,7 @@ pub struct Icon {
 /// An RGBA image with straight alpha. A copy shares the pixels.
 #[derive(Clone, Debug, Default)]
 pub struct Pixels {
-    pub(crate) image: Option<Arc<PixelData>>,
+    image: Arc<Mutex<Option<Arc<PixelData>>>>,
 }
 
 #[derive(Debug)]
@@ -76,6 +76,32 @@ impl Pixels {
         if width == 0 || height == 0 {
             return Self::new();
         }
-        Self { image: Some(Arc::new(PixelData { width, height, rgba })) }
+        Self { image: Arc::new(Mutex::new(Some(Arc::new(PixelData { width, height, rgba })))) }
+    }
+
+    /// Copies the rectangles `[x, y, width, height]` from `src`, which has the complete picture. All elements with
+    /// this image show the new pixels.
+    pub fn update_rects(&self, width: u32, height: u32, src: &[u8], rects: &[[u32; 4]]) {
+        let (w, h) = (width as usize, height as usize);
+        assert_eq!(src.len(), w * h * 4, "Pixels::update_rects: {width}x{height} needs four bytes for each pixel");
+        let mut image = self.image.lock().unwrap_or_else(|e| e.into_inner());
+        let rgba = match image.as_ref().filter(|old| (old.width, old.height) == (width, height)) {
+            None => src.to_vec(),
+            Some(old) => {
+                let mut rgba = old.rgba.clone();
+                for [x, y, rw, rh] in rects.iter().map(|r| r.map(|v| v as usize)) {
+                    for row in y..(y + rh).min(h) {
+                        let (from, to) = ((row * w + x.min(w)) * 4, (row * w + (x + rw).min(w)) * 4);
+                        rgba[from..to].copy_from_slice(&src[from..to]);
+                    }
+                }
+                rgba
+            }
+        };
+        *image = Some(Arc::new(PixelData { width, height, rgba }));
+    }
+
+    pub(crate) fn data(&self) -> Option<Arc<PixelData>> {
+        self.image.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }

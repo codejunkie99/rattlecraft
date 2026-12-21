@@ -607,7 +607,11 @@ impl AppState {
         if let Some(rest) = self.toasts.iter().map(|t| t.life().saturating_sub(t.created.elapsed())).min() {
             tx.wake_after(rest);
         }
-        changed || self.toasts.len() != count
+        if self.toasts.len() != count {
+            tx.animated();
+            changed = true;
+        }
+        changed
     }
 
     pub fn visible_toasts(&self) -> impl Iterator<Item = (usize, &Toast)> {

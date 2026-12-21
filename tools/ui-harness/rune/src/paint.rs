@@ -8,7 +8,7 @@ use crate::layout::{Rect, Tree};
 use crate::path::{Cap, Join, Polyline, StrokeStyle, stroke};
 use crate::raster::{Area, Clip, Paint, RoundBox, Surface};
 use crate::shape::{Shape, ShapeItem};
-use crate::style::LineCap;
+use crate::style::{ImagePlace, LineCap};
 use crate::{svg, text};
 
 pub(crate) struct Options<'a> {
@@ -36,6 +36,25 @@ struct Painter<'a> {
     surface: Surface,
 }
 
+/// The boxes `x0, y0, x1, y1` in device pixels that show the image.
+fn image_targets(place: ImagePlace, shape: &RoundBox, image: [f32; 2], scale: f32) -> Vec<[f32; 4]> {
+    let (w, h) = (shape.x1 - shape.x0, shape.y1 - shape.y0);
+    match place {
+        ImagePlace::Stretch => vec![[shape.x0, shape.y0, shape.x1, shape.y1]],
+        ImagePlace::Cover => {
+            let k = (w / image[0]).max(h / image[1]);
+            let (dx, dy) = ((image[0] * k - w) * 0.5, (image[1] * k - h) * 0.5);
+            vec![[shape.x0 - dx, shape.y0 - dy, shape.x1 + dx, shape.y1 + dy]]
+        }
+        ImagePlace::Repeat(tile) => {
+            let (tw, th) = ((tile[0] * scale).max(1.0), (tile[1] * scale).max(1.0));
+            let (cols, rows) = ((w / tw).ceil() as usize, (h / th).ceil() as usize);
+            let at = |i: usize| (shape.x0 + (i % cols) as f32 * tw, shape.y0 + (i / cols) as f32 * th);
+            (0..cols * rows).map(at).map(|(x, y)| [x, y, x + tw, y + th]).collect()
+        }
+    }
+}
+
 fn paint_of(color: Color) -> Paint {
     color.encoded()
 }
@@ -48,6 +67,40 @@ impl Painter<'_> {
     }
 
     fn item(&mut self, index: usize, clip: &Clip) {
+        match self.tree.items[index].style.matrix {
+            Some(matrix) => self.turned(index, matrix, clip),
+            None => self.upright(index, clip),
+        }
+    }
+
+    /// Draws a subtree into its own picture and copies this picture through the matrix.
+    fn turned(&mut self, index: usize, [a, b, c, d, tx, ty]: [f32; 6], clip: &Clip) {
+        let item = &self.tree.items[index];
+        let (r, s, origin) = (item.rect, self.options.scale, item.style.origin);
+        let det = a * d - b * c;
+        if det == 0.0 || r.w <= 0.0 || r.h <= 0.0 {
+            return;
+        }
+        let layer = Surface::new((r.right() * s).ceil().max(1.0) as usize, (r.bottom() * s).ceil().max(1.0) as usize, [0.0, 0.0, 0.0, 1.0]);
+        let inside = Clip { area: layer.area(), rounded: Vec::new() };
+        let stage = std::mem::replace(&mut self.surface, layer);
+        self.upright(index, &inside);
+        let layer = std::mem::replace(&mut self.surface, stage);
+        let o = [r.x + origin[0] * r.w, r.y + origin[1] * r.h];
+        let corners = [[r.x, r.y], [r.right(), r.y], [r.x, r.bottom()], [r.right(), r.bottom()]].map(|p| {
+            let (x, y) = (p[0] - o[0], p[1] - o[1]);
+            [(a * x + c * y + tx + o[0]) * s, (b * x + d * y + ty + o[1]) * s]
+        });
+        let edge = |k: usize, f: fn(f32, f32) -> f32| corners.iter().map(|p| p[k]).reduce(f).unwrap_or(0.0);
+        let area = RoundBox::new(edge(0, f32::min), edge(1, f32::min), edge(0, f32::max), edge(1, f32::max), 0.0).area();
+        self.surface.draw_turned(&layer, area, clip, |x, y| {
+            let (x, y) = (x / s - o[0] - tx, y / s - o[1] - ty);
+            let p = [(d * x - c * y) / det + o[0], (a * y - b * x) / det + o[1]];
+            (p[0] >= r.x && p[1] >= r.y && p[0] < r.right() && p[1] < r.bottom()).then(|| p.map(|v| v * s))
+        });
+    }
+
+    fn upright(&mut self, index: usize, clip: &Clip) {
         let tree = self.tree;
         let item = &tree.items[index];
         let style = &item.style;
@@ -63,16 +116,16 @@ impl Painter<'_> {
         if let Some(color) = fill.filter(|c| c.is_visible()) {
             self.surface.fill_box(shape, paint_of(color), clip);
         }
-        if let Some((pixels, _)) = &style.image
-            && let Some(image) = &pixels.image
+        if let Some((pixels, place)) = &style.image
+            && let Some(image) = pixels.data()
         {
-            let target = [shape.x0, shape.y0, shape.x1, shape.y1];
+            let mut inner = clip.clone();
+            inner.area = inner.area.intersect(shape.area());
             if shape.radius > 0.0 {
-                let mut inner = clip.clone();
                 inner.rounded.push(shape);
-                self.surface.draw_image(image, target, style.image_filter, &inner);
-            } else {
-                self.surface.draw_image(image, target, style.image_filter, clip);
+            }
+            for target in image_targets(*place, &shape, [image.width as f32, image.height as f32], scale) {
+                self.surface.draw_image(&image, target, style.image_filter, &inner);
             }
         }
         if let Some((widths, color)) = style.border.filter(|(_, c)| c.is_visible()) {

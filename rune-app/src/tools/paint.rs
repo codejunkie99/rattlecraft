@@ -4,7 +4,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use rattlecraft_engine::doc::Layer;
-use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::studio_pro3::SymmetryMode;
 use rayon::prelude::*;
 use rune::{El, Pixels, Shape};
@@ -111,14 +110,6 @@ pub fn quick_mask_picture(st: &AppState) -> Option<Pixels> {
     let px = Pixels::from_rgba(pw, ph, rgba);
     *cache.borrow_mut() = Some((key, px.clone()));
     Some(px)
-}
-
-/// The quick mask picture with the size of the document. The stage turns it with a turned view.
-pub fn quick_mask_surface(st: &AppState) -> Surface {
-    let (w, h, data) = mask_rgba(st, u32::MAX);
-    let mut s = Surface::blank(w, h);
-    s.data = data;
-    s
 }
 
 /// The red picture of the selection. The longest side has at most `side` pixels.
