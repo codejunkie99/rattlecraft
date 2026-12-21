@@ -6,7 +6,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::studio5::adjust::auto::{self, AutoMode, AutoOptions, Histogram};
@@ -522,11 +521,6 @@ pub fn apply(m: &Model, rgba: &mut [u8], w: usize) {
     for (y, line) in rgba.chunks_exact_mut((w * 4).max(4)).enumerate() {
         p.apply_row_u8(line, 0, y as u32);
     }
-}
-
-/// The swatch color of a pixel, for tests and labels.
-pub fn rgba(c: [u8; 3]) -> Rgba8 {
-    Rgba8::new(c[0], c[1], c[2], 255)
 }
 
 #[cfg(test)]

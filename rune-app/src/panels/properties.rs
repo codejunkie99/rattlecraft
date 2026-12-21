@@ -47,8 +47,7 @@ pub struct State {
 /// Two fields side by side.
 const HALF: f32 = (W - 8.0) * 0.5;
 const FAR: f32 = 32768.0;
-/// The first command that the engine has makes the picture free from its background.
-const REMOVE_BACKGROUND: [&str; 2] = ["ai.removeBackground", "image.ai.removeBackground"];
+const REMOVE_BACKGROUND: &str = "ai.removeBackground";
 
 // ---- Changes ----
 
@@ -171,17 +170,12 @@ fn apply_mask(st: &mut AppState) {
 }
 
 fn remove_background(st: &mut AppState) {
-    match REMOVE_BACKGROUND.iter().find(|id| commands::exists(id)) {
-        Some(id) => {
-            st.cmd(id);
-        }
+    if commands::exists(REMOVE_BACKGROUND) {
+        st.cmd(REMOVE_BACKGROUND);
+    } else if st.cmd(commands::SELECT_SUBJECT) && st.cmd("select.inverse") {
         // Without the command: hide all pixels that are not part of the subject.
-        None => {
-            if st.cmd(commands::SELECT_SUBJECT) && st.cmd("select.inverse") {
-                st.cmd("layer.layerMask.hideSelection");
-                st.cmd("select.deselect");
-            }
-        }
+        st.cmd("layer.layerMask.hideSelection");
+        st.cmd("select.deselect");
     }
 }
 
