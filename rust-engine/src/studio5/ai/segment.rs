@@ -101,6 +101,11 @@ impl ImageModel {
         &self.lab
     }
 
+    /// The usual color difference between two neighbor superpixels.
+    pub fn usual_step(&self) -> f32 {
+        self.step
+    }
+
     /// The part of a superpixel that is not transparent.
     pub fn opacity(&self, region: usize) -> f32 {
         self.opaque[region]
