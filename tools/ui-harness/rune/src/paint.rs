@@ -165,7 +165,9 @@ impl Painter<'_> {
         let s = self.options.scale;
         let paint = paint_of(item.color);
         for (i, line) in layout.lines.iter().enumerate() {
-            let baseline = ((item.rect.y + layout.line_height * i as f32 + layout.baseline) * s).round() as i32;
+            // The small offset makes the result for exact halves stable.
+            let top = ((item.rect.y + layout.line_height * i as f32) * s + 0.001).round();
+            let baseline = (top + layout.baseline(s)) as i32;
             let start = item.rect.x * s;
             for glyph in &line.glyphs {
                 let x = start + glyph.x * s;

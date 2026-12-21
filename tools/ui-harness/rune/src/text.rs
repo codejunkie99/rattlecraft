@@ -10,7 +10,8 @@ use crate::path::{PathBuilder, Point};
 use crate::raster::Mask;
 use crate::style::TextStyle;
 
-/// The height of a line divided by the font size.
+/// The height of a line divided by the font size. The value puts the texts of the screenshots
+/// in `docs/screenshots` at the correct device pixel.
 pub(crate) const LINE_HEIGHT: f32 = 1.25;
 
 struct Font {
@@ -116,12 +117,25 @@ pub(crate) struct TextLayout {
     pub lines: Vec<Line>,
     pub width: f32,
     pub height: f32,
-    /// Distance from the top of a line to its baseline.
-    pub baseline: f32,
+    /// Distances from the baseline to the top and to the bottom of the font.
+    ascent: f32,
+    descent: f32,
     pub line_height: f32,
     pub size: f32,
     /// Characters that no font of the repository has.
     pub missing: Vec<char>,
+}
+
+impl TextLayout {
+    /// Distance from the top of a line to its baseline in device pixels.
+    ///
+    /// The ascent and the descent are rounded first, and the rest of the line height is divided
+    /// between top and bottom. This rule gives the baseline of all 260 texts that were compared
+    /// with the screenshots of the real framework.
+    pub fn baseline(&self, scale: f32) -> f32 {
+        let (up, down) = ((self.ascent * scale).round(), (self.descent * scale).round());
+        up + ((self.line_height * scale - up - down) * 0.5).floor()
+    }
 }
 
 fn shape(text: &str, style: TextStyle, missing: &mut Vec<char>) -> Line {
@@ -172,12 +186,11 @@ pub(crate) fn layout(text: &str, style: TextStyle, wrap: Option<f32>) -> Arc<Tex
     missing.dedup();
     let face = &FONTS[font_for(style)];
     let line_height = style.size * LINE_HEIGHT;
-    let ascent = face.face.ascender() as f32 * face.unit * style.size;
-    let descent = -face.face.descender() as f32 * face.unit * style.size;
     let layout = Arc::new(TextLayout {
         width: lines.iter().map(|l| l.width).fold(0.0, f32::max),
         height: line_height * lines.len() as f32,
-        baseline: (line_height - ascent - descent) * 0.5 + ascent,
+        ascent: face.face.ascender() as f32 * face.unit * style.size,
+        descent: -face.face.descender() as f32 * face.unit * style.size,
         line_height,
         size: style.size,
         lines,
@@ -268,6 +281,15 @@ mod tests {
             let width = layout(text, style, None).width;
             assert!((width - expected).abs() < 0.01, "{text}: {width} instead of {expected}");
         }
+    }
+
+    /// The rows were measured in `docs/screenshots/default.png` (scale 2).
+    #[test]
+    fn baselines_are_at_the_pixels_of_the_reference() {
+        for (size, expected) in [(10.0, 19.0), (11.0, 21.0), (12.0, 23.0), (14.0, 27.0)] {
+            assert_eq!(layout("Ag", TextStyle::new(size, 500.0), None).baseline(2.0), expected, "{size}");
+        }
+        assert_eq!(layout("14", TextStyle::new(11.0, 500.0).mono(), None).baseline(2.0), 21.0);
     }
 
     #[test]

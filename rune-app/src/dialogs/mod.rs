@@ -153,3 +153,8 @@ pub fn open_action(st: &mut AppState, action: &str) -> bool {
     }
     true
 }
+
+/// The scenes of the dialogs. Each module that has scenes adds a line.
+pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
+    vec![]
+}

@@ -11,6 +11,7 @@ name = "ui-harness"
 path = "../../../rune-app/src/main.rs"
 
 [dependencies]
+rayon = "1"
 rattlecraft-engine = { path = "../../../rust-engine" }
 rune = { path = "../rune" }
 rune-kit = { path = "../rune-kit", default-features = false, features = ["menu"] }

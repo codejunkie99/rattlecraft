@@ -13,6 +13,7 @@
 mod app;
 mod cli;
 mod color;
+mod dump;
 mod el;
 mod event;
 mod layout;
