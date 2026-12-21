@@ -112,7 +112,8 @@ them give the same inks. `native::Press` is the only connection to these transfo
 the inks of an RGB color from `native::ink_of`.
 
 A native value changes only when the color of its pixel changes, so repeated conversions do not add errors
-to pixels without a change. A press profile shows one color with many combinations of inks, and its tables
+to pixels without a change. This is also true for the float pixels that a paint tool or a duplicate of a layer
+puts into `State.layers`. A press profile shows one color with many combinations of inks, and its tables
 are not exact inverse functions. For this reason, a conversion from CMYK to RGB or Lab keeps the inks of
 each layer in the state. When the document becomes CMYK again with the same profiles and settings, each
 pixel with an unchanged color gets its old inks. All other pixels get new inks from the press profile. A
@@ -133,7 +134,9 @@ A file opens in its own mode and depth. The parameters go into the parameters of
 
 The base decoders open 8-bit PNG and PNM files, and TIFF files with JPEG, fax or YCbCr data. A
 floating point TIFF file contains linear light. Formats without transparency put the image on white.
-When one plain layer gives the complete image, the file contains the exact values of this layer.
+When one plain layer gives the complete image, the file contains the exact values of this layer. In
+a document with more than 8 bits and more than one visible layer, the float values of the image and of the layer
+must be equal.
 
 The project file stores the float pixels, the native channels, the mode, the inks, the color table
 and the color samplers in the chunks `mode`, `layer/<id>`, `native/<id>` and `copy/<id>`.
@@ -154,8 +157,6 @@ Not measured.
 
 - The project file does not contain the inks that a conversion from CMYK to RGB or Lab keeps. After a
   new start, the conversion back to CMYK uses only the press profile.
-- The print commands calculate the separations of a CMYK document from its RGB pixels, not from its
-  native inks. `deep::flat_native` gives these inks.
 - Each side of an image has 16384 pixels at most.
 - OpenEXR files with PXR24, B44 or DWA compression and with deep data do not open.
 - TIFF files with signed integers do not open, except Lab. A file with several images opens the first image.

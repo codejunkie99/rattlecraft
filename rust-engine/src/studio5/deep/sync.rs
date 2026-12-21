@@ -603,6 +603,9 @@ impl State {
         match (self.links.get(&id), self.layers.get(&id)) {
             (Some(v), Some(d)) if v.deep.as_ref().is_some_and(|own| Arc::ptr_eq(&own.rgba, &d.rgba)) => Some(v.clone()),
             (Some(v), None) if v.deep.is_none() => Some(v.clone()),
+            // A command that duplicates a layer copies only this map. The two layers then share one buffer, so the
+            // native channels of the original are also correct for the copy.
+            (None, Some(d)) if self.owner(d).is_some() => self.owner(d).cloned(),
             (_, Some(d)) if d.check().is_ok() => {
                 // Other code put this buffer into the map. Its 8-bit image can use another
                 // rounding, so a difference of one level is not a change.
@@ -616,6 +619,11 @@ impl State {
             }
             _ => None,
         }
+    }
+
+    /// The stored version that has exactly this float buffer.
+    fn owner(&self, d: &DeepBuffer) -> Option<&Version> {
+        self.links.values().find(|v| v.deep.as_ref().is_some_and(|own| Arc::ptr_eq(&own.rgba, &d.rgba)))
     }
 
     /// The stored version of another layer with the same image. A duplicate of a layer gets
@@ -663,9 +671,14 @@ pub(super) fn current(session: &StudioSession, id: u32) -> Result<Option<Version
     }
     let tools = Tools::of(session);
     let conv = tools.conversion(session);
-    let version = match &base {
-        Some(v) => v.follow(&conv, now)?,
-        None => Version::from_surface(&conv, now)?,
+    let version = match (&base, link) {
+        // A tool stored its own float pixels. The pixels that it did not change keep their native channels.
+        (Some(v), Some(old)) if v.native.is_none() && old.native.is_some() && old.fits(space, depth) => {
+            let next = Version::from_deep(&conv, Some(old.clone()), v.pixels())?;
+            if same(&v.copy, now) { next } else { next.follow(&conv, now)? }
+        }
+        (Some(v), _) => v.follow(&conv, now)?,
+        (None, _) => Version::from_surface(&conv, now)?,
     };
     let seen = if same(&version.copy, now) { version.copy.clone() } else { Arc::new(now.clone()) };
     let hold = (deep.cloned(), link.map(|v| v.copy.clone()));
@@ -1162,6 +1175,43 @@ mod tests {
             let painted: Vec<u8> = (0..4).map(|ch| now.plane_u8(ch)[W as usize]).collect();
             let near = painted.iter().zip(&press).all(|(a, b)| a.abs_diff(*b) <= 1);
             assert!(near, "{depth:?}: the painted color has {painted:?}, the press gives {press:?}");
+        }
+    }
+
+    #[test]
+    fn float_paint_and_a_duplicate_keep_the_inks() {
+        for depth in [BitDepth::U16, BitDepth::F32] {
+            let mut s = session(depth);
+            s.color_mode = ColorMode::Cmyk;
+            let ink = Planes {
+                w: W as usize,
+                h: H as usize,
+                n: 5,
+                data: (0..W * H).flat_map(|i| [0.6, 0.5, 0.4 + (i % 90) as f32 / 255.0, 0.2, 1.0]).collect(),
+            };
+            let native = NativeBuffer::from_planes(&ink, Space::Cmyk, depth);
+            store_native(&mut s, 1, native.clone()).unwrap();
+            // A brush puts its own float pixels into the map and writes the 8-bit copy.
+            let mut d = s.v5.deep.layers[&1].clone();
+            let painted = W as usize + 3;
+            Arc::make_mut(&mut d.rgba)[painted * 4..painted * 4 + 4].copy_from_slice(&[0.5, 0.25, 0.75, 1.0].map(|v| quantize(v, depth)));
+            s.doc.layers[0].pixels = d.to_surface(Transfer::of(depth));
+            s.v5.deep.layers.insert(1, d);
+            sync(&mut s).unwrap();
+            let now = resolve_native(&s, 1).unwrap();
+            for ch in 0..5 {
+                for (i, (a, b)) in native.plane_u16(ch).iter().zip(&now.plane_u16(ch)).enumerate() {
+                    assert!(i == painted || a == b, "{depth:?} channel {ch} at {i}: {a} {b}");
+                }
+            }
+            assert_ne!(native.plane_u16(1)[painted], now.plane_u16(1)[painted]);
+            // A duplicate that has only the float pixels of the original gets its inks too.
+            let copy = s.doc.layers[0].clone_layer(40);
+            s.doc.layers.push(copy);
+            let d = s.v5.deep.layers[&1].clone();
+            s.v5.deep.layers.insert(40, d);
+            sync(&mut s).unwrap();
+            assert_eq!(resolve_native(&s, 40).unwrap(), now);
         }
     }
 
