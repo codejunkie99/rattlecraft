@@ -12,6 +12,15 @@ use crate::rt_core::doc::Document;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
 
+mod buffer;
+mod cache;
+mod effects;
+mod field;
+mod hash;
+pub mod math;
+pub mod options;
+mod paint;
+mod sources;
 pub mod style;
 
 use style::{EffectFill, LayerStyle};
