@@ -8,7 +8,7 @@
 
 use rune::time::Instant;
 
-use rune::{Drag, El, Phase, Shape, Tx};
+use rune::{Drag, El, Mods, Phase, Shape, Tx};
 
 use crate::app::AppState;
 use crate::geometry::ViewXform;
@@ -64,6 +64,47 @@ impl StageInput {
     }
 }
 
+/// The modifier keys of the active drag.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Keys {
+    /// The keys at the start of the drag.
+    pub press: Mods,
+    /// The keys that are down now. A person can press and release keys during the drag.
+    pub now: Mods,
+    /// The keys that are down since the start of the drag.
+    held: Mods,
+    /// 2 for a double press.
+    pub clicks: u32,
+}
+
+impl Keys {
+    pub fn new(press: Mods, clicks: u32) -> Self {
+        Self { press, now: press, held: press, clicks }
+    }
+
+    fn update(&mut self, now: Mods) {
+        self.now = now;
+        let h = &mut self.held;
+        *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl };
+    }
+
+    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and an
+    /// other function later.
+    pub fn later(&self) -> Mods {
+        let (n, h) = (self.now, self.held);
+        Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl }
+    }
+
+    pub fn double(&self) -> bool {
+        self.clicks == 2
+    }
+}
+
+/// Cmd on a Mac, Ctrl on other systems.
+pub fn command(m: Mods) -> bool {
+    m.cmd || m.ctrl
+}
+
 /// The drag that is active now.
 #[derive(Clone, Copy, Debug)]
 pub struct Gesture {
@@ -83,12 +124,13 @@ macro_rules! families {
             pub tool: Tool,
             last: [Option<Tool>; GROUPS.len()],
             pub gesture: Option<Gesture>,
+            pub keys: Keys,
             $(pub $module: $module::State,)+
         }
 
         impl Default for ToolState {
             fn default() -> Self {
-                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, $($module: Default::default(),)+ }
+                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, keys: Keys::default(), $($module: Default::default(),)+ }
             }
         }
 
@@ -182,8 +224,15 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         st.commit_typing();
         st.controls.open_select = None;
         st.tools.gesture = Some(Gesture { tool: st.tools.tool, start: doc, start_at: at, last: doc, moved: false });
+        st.tools.keys = Keys::new(d.press_mods(), d.clicks);
     }
-    let Some(mut g) = st.tools.gesture else { return };
+    st.tools.keys.update(tx.mods());
+    let Some(mut g) = st.tools.gesture else {
+        if d.phase == Phase::Up {
+            end_drag(st);
+        }
+        return;
+    };
     g.moved |= crate::geometry::distance(at, g.start_at) > 3.0;
     let e = StageInput {
         doc,
@@ -216,15 +265,24 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         input_for(st, g.tool, &e);
     }
     if e.up() {
-        st.tools.gesture = None;
-        st.touch();
+        end_drag(st);
         st.autosave_if_due();
     }
     st.flush(tx);
 }
 
+fn end_drag(st: &mut AppState) {
+    st.tools.gesture = None;
+    st.tools.keys = Keys::default();
+    // A polygon keeps its mode until its last point.
+    if !lasso::is_open(st) {
+        st.tools.marquee.by_keys = None;
+    }
+    st.touch();
+}
+
 /// Runs the active tool along positions of the document: press at the first one, release at the last one. Scenes and tests
-/// use it, because only the framework can make a drag event.
+/// use it, because only the framework can make a drag event. The modifier keys are the ones in `st.tools.keys`.
 pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
     let (Some(&start), Some(&end)) = (points.first(), points.last()) else { return };
     let (tool, xf) = (st.tools.tool, st.xform());
@@ -243,8 +301,7 @@ pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
         g.last = doc;
         input_for(st, tool, &e);
     }
-    st.tools.gesture = None;
-    st.touch();
+    end_drag(st);
 }
 
 /// The states of the tools for screenshots.
@@ -431,5 +488,80 @@ mod tests {
                 }
             }
         }
+    }
+
+    const SHIFT: Mods = Mods { shift: true, alt: false, cmd: false, ctrl: false };
+    const ALT: Mods = Mods { shift: false, alt: true, cmd: false, ctrl: false };
+    const BOTH: Mods = Mods { shift: true, alt: true, cmd: false, ctrl: false };
+    const CTRL: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: true };
+
+    /// A drag with keys that are down from the start to the end.
+    fn with_keys(s: &mut AppState, keys: Mods, clicks: u32, points: &[[f32; 2]]) {
+        s.tools.keys = Keys::new(keys, clicks);
+        simulate(s, points);
+    }
+
+    /// A drag in the window. The keys can change between the press and the first move.
+    fn in_window(s: AppState, press: Mods, later: Mods, from: [f32; 2], to: [f32; 2]) -> AppState {
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let (r, xf) = (crate::shell::stage_rect(&rt.state), rt.state.xform());
+        let at = |p: [f32; 2]| {
+            let p = xf.to_stage(p);
+            (r.x + p[0], r.y + p[1])
+        };
+        let (a, b) = (at(from), at(to));
+        rt.set_mods(press);
+        rt.pointer_down(a.0, a.1);
+        rt.set_mods(later);
+        rt.pointer_move(b.0, b.1);
+        rt.pointer_up(b.0, b.1);
+        std::mem::replace(&mut rt.state, AppState::new(true))
+    }
+
+    #[test]
+    fn a_key_at_the_start_is_not_a_later_key() {
+        let mut k = Keys::new(SHIFT, 1);
+        k.update(SHIFT);
+        assert!(k.now.shift && !k.later().shift);
+        k.update(Mods::default());
+        k.update(SHIFT);
+        assert!(k.later().shift, "the person pressed the key again");
+    }
+
+    #[test]
+    fn shift_and_alt_join_selections() {
+        for (keys, want) in [(Mods::default(), 1600), (SHIFT, 1600 + 1600 - 400), (ALT, 1600 - 400), (BOTH, 400)] {
+            let mut s = state(Tool::RectMarquee);
+            simulate(&mut s, &[[20.0, 20.0], [60.0, 60.0]]);
+            let mut s = in_window(s, keys, keys, [40.0, 40.0], [80.0, 80.0]);
+            assert_eq!(selected(&s), want, "{keys:?}");
+            assert_eq!(s.tools.marquee.mode(), marquee::Combine::New, "the keys have no effect after the drag");
+            s.cmd("edit.undo");
+            assert_eq!(selected(&s), 1600);
+        }
+    }
+
+    #[test]
+    fn a_later_key_changes_the_form_of_the_marquee() {
+        for (keys, want) in [(Mods::default(), 60 * 30), (SHIFT, 60 * 60), (ALT, 120 * 60), (BOTH, 120 * 120)] {
+            let s = in_window(state(Tool::RectMarquee), Mods::default(), keys, [100.0, 100.0], [160.0, 130.0]);
+            assert_eq!(selected(&s), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_polygon_keeps_its_mode_and_a_double_press_closes_it() {
+        let mut s = state(Tool::RectMarquee);
+        simulate(&mut s, &[[20.0, 20.0], [120.0, 120.0]]);
+        s.set_tool(Tool::PolyLasso);
+        with_keys(&mut s, ALT, 1, &[[20.0, 20.0]]);
+        assert_eq!(s.tools.marquee.mode(), marquee::Combine::Subtract);
+        for p in [[70.0, 20.0], [70.0, 120.0], [20.0, 120.0]] {
+            simulate(&mut s, &[p]);
+        }
+        with_keys(&mut s, Mods::default(), 2, &[[20.0, 120.0]]);
+        assert!((4500..=5500).contains(&selected(&s)), "{}", selected(&s));
+        assert_eq!(s.tools.marquee.mode(), marquee::Combine::New);
     }
 }

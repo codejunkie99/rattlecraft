@@ -21,17 +21,24 @@ impl Default for State {
     }
 }
 
+/// The polygonal tool has points, but the shape is not closed.
+pub fn is_open(st: &AppState) -> bool {
+    !st.tools.lasso.points.is_empty()
+}
+
 fn finish(st: &mut AppState) {
     let points = std::mem::take(&mut st.tools.lasso.points);
     if points.len() < 3 {
         // A press without an area removes the selection, as with the marquee.
-        if st.session().doc.has_selection && st.tools.marquee.combine == Combine::New && points.len() < 2 {
+        if st.session().doc.has_selection && st.tools.marquee.mode() == Combine::New && points.len() < 2 {
             st.cmd("select.deselect");
         }
+        st.tools.marquee.by_keys = None;
         return;
     }
     let old = st.session().doc.has_selection.then(|| st.session().doc.selection.clone_mask());
-    let combine = st.tools.marquee.combine;
+    let combine = st.tools.marquee.mode();
+    st.tools.marquee.by_keys = None;
     let points: Vec<(f32, f32)> = points.iter().map(|p| (p[0], p[1])).collect();
     st.edit_once("Lasso", |s| {
         s.doc.selection = rattlecraft_engine::tools_ext::rasterize_polygon_mask(s.doc.w, s.doc.h, &points);
@@ -48,13 +55,21 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         st.tools.lasso.points.clear();
         return;
     }
+    // The mode of a polygon comes from the keys at its first point.
+    if e.down() && (tool != Tool::PolyLasso || !is_open(st)) {
+        marquee::read_keys(st);
+    }
     if tool == Tool::PolyLasso {
         if e.up() {
+            let keys = st.tools.keys;
             let near_start = st.tools.lasso.points.first().is_some_and(|p| distance(e.xf.to_stage(*p), e.at) < handles::CATCH);
-            if st.tools.lasso.points.len() > 2 && near_start {
+            if st.tools.lasso.points.len() > 2 && (near_start || keys.double()) {
                 finish(st);
             } else {
-                st.tools.lasso.points.push(e.doc);
+                // Shift gives lines with steps of 45 degrees.
+                let last = st.tools.lasso.points.last().filter(|_| keys.now.shift);
+                let p = last.map_or(e.doc, |l| handles::snap_angle(*l, e.doc, 45.0));
+                st.tools.lasso.points.push(p);
             }
         }
         return;

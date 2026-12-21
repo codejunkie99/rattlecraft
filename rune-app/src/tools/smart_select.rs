@@ -36,6 +36,9 @@ impl Default for State {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    if e.down() {
+        marquee::read_keys(st);
+    }
     match tool {
         Tool::MagicWand => {
             let p = e.pixel();
@@ -48,7 +51,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         }
         Tool::QuickSelect => {
             if e.down() {
-                let new = st.tools.marquee.combine == Combine::New;
+                let new = st.tools.marquee.mode() == Combine::New;
                 st.session_mut().push_history("Quick Selection");
                 if new {
                     st.session_mut().doc.has_selection = false;
@@ -59,7 +62,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
                 st.touch();
                 return;
             }
-            let add = st.tools.marquee.combine != Combine::Subtract;
+            let add = st.tools.marquee.mode() != Combine::Subtract;
             let radius = (st.tools.paint.tip(Tool::QuickSelect).size * 0.5).max(1.0) as u32;
             let tolerance = st.tools.smart_select.tolerance.round() as u8;
             let p = e.pixel();
@@ -68,7 +71,8 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         }
         _ if corrects(st) => correct(st, e),
         _ => {
-            let r = Rect::from_points(e.start, e.doc);
+            let (a, b) = marquee::corners(st, e);
+            let r = Rect::from_points(a, b);
             st.tools.smart_select.frame = (!e.up()).then_some(r);
             if !e.up() || e.cancelled {
                 return;
@@ -102,11 +106,10 @@ fn corrects(st: &AppState) -> bool {
     st.tools.smart_select.correct && st.session().doc.has_selection
 }
 
-/// A stroke adds a part to the object. With the button Subtract of the options bar, it removes a part. The framework does
-/// not tell which keys are down during a drag, so Shift and Alt cannot select the direction.
+/// A stroke adds a part to the object. With Alt, or with the button Subtract of the options bar, it removes a part.
 fn correct(st: &mut AppState, e: &StageInput) {
     let Some(points) = heal::collect(&mut st.tools.smart_select.stroke, e) else { return };
-    let add = st.tools.marquee.combine != Combine::Subtract;
+    let add = st.tools.marquee.mode() != Combine::Subtract;
     st.run(CORRECT, json!({"points": points, "add": add, "radius": correct_radius(st)}));
 }
 
@@ -154,7 +157,7 @@ pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
 pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
     let o = &ui.s.tools.smart_select;
     if !o.stroke.is_empty() {
-        let color = if ui.s.tools.marquee.combine == Combine::Subtract { rgba(255, 64, 96, 0.45) } else { rgba(64, 200, 120, 0.45) };
+        let color = if ui.s.tools.marquee.mode() == Combine::Subtract { rgba(255, 64, 96, 0.45) } else { rgba(64, 200, 120, 0.45) };
         return heal::stroke_shape(shape, xf, &o.stroke, correct_radius(ui.s), color);
     }
     match o.frame {
