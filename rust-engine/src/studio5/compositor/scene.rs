@@ -303,34 +303,21 @@ impl<'a> Builder<'a> {
         MaskSource::new(MaskData::Soft(soft), dw as u32, dh as u32, (dw, dh), density, need)
     }
 
-    fn find_pattern(&self, p: &PatternFill) -> Option<Arc<Surface>> {
-        if let Some(t) = &p.tile {
-            return Some(t.clone());
-        }
-        legacy::builtin_pattern(&p.name).or_else(|| {
-            let t = self.session.patterns.iter().find(|t| t.name == p.name)?;
-            (t.w > 0 && t.h > 0 && t.pixels.len() >= t.w as usize * t.h as usize * 4).then(|| {
-                let mut s = Surface::blank(t.w, t.h);
-                let n = s.data.len().min(t.pixels.len());
-                s.data[..n].copy_from_slice(&t.pixels[..n]);
-                Arc::new(s)
-            })
-        })
-    }
-
     fn node(&mut self, i: usize, need: Rect, clip: bool) -> Option<Node<'a>> {
-        let l = &self.doc.layers[i];
-        let state = &self.session.v5.compositor;
+        // Copies of the references: the closures below must not borrow the builder.
+        let (session, doc, rect) = (self.session, self.doc, self.rect);
+        let l: &'a Layer = &doc.layers[i];
+        let state = &session.v5.compositor;
         let index = self.count;
         self.count += 1;
         let (style, opts) = self.style(l);
         let linear = self.linear;
-        let find = |p: &PatternFill| -> Option<Arc<Surface>> { self.find_pattern(p) };
+        let find = |p: &PatternFill| -> Option<Arc<Surface>> { find_pattern(session, p) };
         let context = |bounds: Rect, linear: bool| FxContext {
             linear,
             light: state.global_light,
             bounds,
-            doc: self.rect,
+            doc: rect,
             origin: (l.offset_x.clamp(-1 << 24, 1 << 24), l.offset_y.clamp(-1 << 24, 1 << 24)),
             find_pattern: &find,
         };
@@ -359,7 +346,7 @@ impl<'a> Builder<'a> {
                 Content::Fill(match state.fills.get(&l.id) {
                     Some(f) => {
                         h.key(of_json(3, f));
-                        context(self.rect, linear).paint(f, self.rect)
+                        context(rect, linear).paint(f, rect)
                     }
                     None => {
                         h.bytes(format!("{:?}", l.fill).as_bytes());
@@ -376,7 +363,7 @@ impl<'a> Builder<'a> {
             _ if !l.has_pixels => return None,
             _ => {
                 let p = &l.pixels;
-                let deep = self.session.v5.deep.layer(l.id).filter(|d| (d.w, d.h) == (p.w, p.h));
+                let deep = session.v5.deep.layer(l.id).filter(|d| (d.w, d.h) == (p.w, p.h));
                 let px = match deep {
                     Some(d) => Pixels::F32(&d.rgba),
                     None => Pixels::U8(&p.data),
@@ -388,8 +375,7 @@ impl<'a> Builder<'a> {
         let mo = state.masks.get(&l.id).copied().unwrap_or_default();
         let mask = (l.has_mask && l.flags.mask_enabled)
             .then(|| self.mask(&l.mask.data, l.mask.w, l.mask.h, mo.density, mo.feather, wide));
-        let vector_mask = self
-            .session
+        let vector_mask = session
             .vector_masks
             .get(&l.id)
             .filter(|_| mo.vector_enabled)
@@ -424,11 +410,15 @@ impl<'a> Builder<'a> {
         for f in style.overlays.iter().map(|o| &o.fill).chain(style.strokes.iter().map(|s| &s.fill)).chain(state.fills.get(&l.id)) {
             // The JSON form of a pattern has no pixels.
             if let super::style::EffectFill::Pattern(p) = f
-                && let Some(t) = self.find_pattern(p)
+                && let Some(t) = find_pattern(session, p)
             {
                 h.word((t.w as u64) << 32 | t.h as u64);
                 h.bytes(&t.data);
             }
+        }
+        if let Some(t) = opts.texture.as_ref().and_then(|t| find_pattern(session, &t.pattern)) {
+            h.word((t.w as u64) << 32 | t.h as u64);
+            h.bytes(&t.data);
         }
         for v in [bounds.x0, bounds.y0, bounds.x1, bounds.y1, l.offset_x, l.offset_y, clip as i32, linear as i32] {
             h.word(v as u64);
@@ -473,6 +463,22 @@ impl<'a> Builder<'a> {
             },
         }
     }
+}
+
+/// The image of a pattern: its own one, a built-in one, or the one in the library.
+fn find_pattern(session: &StudioSession, p: &PatternFill) -> Option<Arc<Surface>> {
+    if let Some(t) = &p.tile {
+        return Some(t.clone());
+    }
+    legacy::builtin_pattern(&p.name).or_else(|| {
+        let t = session.patterns.iter().find(|t| t.name == p.name)?;
+        (t.w > 0 && t.h > 0 && t.pixels.len() >= t.w as usize * t.h as usize * 4).then(|| {
+            let mut s = Surface::blank(t.w, t.h);
+            let n = s.data.len().min(t.pixels.len());
+            s.data[..n].copy_from_slice(&t.pixels[..n]);
+            Arc::new(s)
+        })
+    })
 }
 
 /// The mask settings of a layer, also for a layer without an entry.
