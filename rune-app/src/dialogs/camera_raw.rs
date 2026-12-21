@@ -328,6 +328,29 @@ impl CameraRaw {
         })
     }
 
+    fn presets(&self, ui: &Ui) -> El {
+        let current = PRESETS.iter().position(|p| *p == self.preset).unwrap_or(0);
+        let mut out = col().w(INNER).child(ws::choice(ui, "raw-preset", "Preset", &PRESETS, current, |st, i| {
+            with(st, |d, st| {
+                if let Some(name) = PRESETS.get(i).copied().filter(|n| !n.is_empty()) {
+                    d.set_preset(st, name);
+                }
+            });
+        }));
+        if current != 0 {
+            out = out.child(ui.slider("raw-amount", "Amount", Num::new(self.amount, 0.0, 200.0, "%"), 100.0, INNER, |st, v, phase| {
+                with(st, |d, st| {
+                    if phase != Edit::Begin {
+                        d.amount = v;
+                        d.read();
+                        d.refresh(st, phase);
+                    }
+                });
+            }));
+        }
+        out
+    }
+
     fn histogram(&self, ui: &Ui) -> El {
         const H: f32 = 72.0;
         let t = ui.t;
@@ -345,7 +368,7 @@ impl CameraRaw {
                 }
             }
         }
-        row().w(W).px(size::PAD).pt(12.0).child(el().size(INNER, H).radius(size::R_FIELD).clip_rounded(size::R_FIELD).fill(t.stage).child(canvas(shape)))
+        el().size(INNER, H).radius(size::R_FIELD).clip_rounded(size::R_FIELD).fill(t.stage).child(canvas(shape))
     }
 
     fn light(&self, ui: &Ui) -> El {
@@ -685,7 +708,7 @@ impl Dialog for CameraRaw {
     }
 
     fn view(&self, ui: &Ui) -> El {
-        let mut body = col().w(W).gap(0.0).child(self.histogram(ui)).child(ui.gap(4.0));
+        let mut body = col().w(INNER).child(self.presets(ui)).child(ui.gap(8.0)).child(self.histogram(ui)).child(ui.gap(12.0));
         for (i, name) in SECTIONS.iter().enumerate() {
             let changed = !self.changed(i).is_empty();
             let mut tools = row().gap(4.0).items_center();
@@ -712,34 +735,12 @@ impl Dialog for CameraRaw {
                 body = body.child(content).child(ui.gap(16.0));
             }
         }
-        ui.panel_body("raw-body", body).h_full()
+        body
     }
 
-    fn bar(&self, ui: &Ui, bar: Bar) -> El {
-        let _ = ui;
-        let current = PRESETS.iter().position(|p| *p == self.preset).unwrap_or(0);
-        let bar = bar.title(&icons::CAMERA, "Camera Raw").sep().choice("raw-preset", "Preset", &PRESETS, current, |st, i| {
-            with(st, |d, st| {
-                if let Some(name) = PRESETS.get(i).filter(|n| !n.is_empty()) {
-                    d.set_preset(st, name);
-                }
-            });
-        });
-        let bar = if current == 0 {
-            bar
-        } else {
-            bar.num("raw-amount", "Amount", Num::new(self.amount, 0.0, 200.0, "%"), "200%", |st, v, phase| {
-                with(st, |d, st| {
-                    if phase != Edit::Begin {
-                        d.amount = v;
-                        d.read();
-                        d.refresh(st, phase);
-                    }
-                });
-            })
-        };
-        let bar = bar.sep();
-        if self.picking { bar.note("Press on an area that must be neutral gray.") } else { bar.note("Drag a value, or press a number to type it.") }.finish()
+    fn bar(&self, _ui: &Ui, bar: Bar) -> El {
+        let note = if self.picking { "Press on an area that must be neutral gray." } else { "Drag a value, or press a number to type it." };
+        bar.title(&icons::CAMERA, "Camera Raw").sep().note(note).finish()
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
@@ -805,50 +806,49 @@ impl Dialog for CameraRaw {
     }
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn scene(f: impl FnOnce(&mut CameraRaw, &mut AppState)) -> AppState {
-        let mut st = ws::picture();
-        open(&mut st);
-        with(&mut st, |d, st| {
-            f(d, st);
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn scene(st: &mut AppState, f: impl FnOnce(&mut CameraRaw)) {
+        ws::flatten(st);
+        open(st);
+        with(st, |d, st| {
+            f(d);
             d.read();
             d.refresh(st, Edit::End);
         });
-        st
     }
     vec![
-        ("camera-raw", || {
-            scene(|d, _| {
+        ("camera_raw", |st| {
+            scene(st, |d| {
                 for (k, v) in [("exposure", 0.35), ("contrast", 18.0), ("shadows", 40.0), ("temperature", 14.0), ("vibrance", 26.0)] {
                     d.put(k, json!(v));
                 }
-            })
+            });
         }),
-        ("camera-raw-curve", || {
-            scene(|d, _| {
+        ("camera_raw_curve", |st| {
+            scene(st, |d| {
                 d.open = std::array::from_fn(|i| i == CURVE || i == GRADING);
                 d.set_points(&[[0.0, 14.0], [70.0, 54.0], [180.0, 206.0], [255.0, 250.0]]);
                 d.point = Some(2);
                 for (k, v) in [("gradeShadowsHue", 215.0), ("gradeShadowsSaturation", 42.0), ("gradeHighlightsHue", 38.0), ("gradeHighlightsSaturation", 34.0)] {
                     d.put(k, json!(v));
                 }
-            })
+            });
         }),
-        ("camera-raw-mixer", || {
-            scene(|d, _| {
+        ("camera_raw_mixer", |st| {
+            scene(st, |d| {
                 d.open = std::array::from_fn(|i| i == MIXER || i == DETAIL);
                 d.preset = "Teal and Orange";
                 d.put("hueBlue", json!(-30.0));
                 d.put("saturationOrange", json!(24.0));
                 d.put("sharpenAmount", json!(60.0));
-            })
+            });
         }),
-        ("camera-raw-optics", || {
-            scene(|d, _| {
+        ("camera_raw_optics", |st| {
+            scene(st, |d| {
                 d.open = std::array::from_fn(|i| i == OPTICS || i == GEOMETRY);
                 d.put("transformRotate", json!(3.0));
                 d.put("fillFrame", json!(true));
-            })
+            });
         }),
     ]
 }

@@ -6,17 +6,18 @@ use std::time::{Duration, Instant};
 use rattlecraft_engine::doc::Layer;
 use rattlecraft_engine::raster::{Mask8, Surface};
 use rayon::prelude::*;
-use rune::{El, Icon, Shape, col, el, icon, row, text};
+use rune::{Color, El, Icon, Shape, col, el, icon, row, text};
 
 use crate::app::AppState;
 use crate::geometry::ViewXform;
 use crate::tools::handles;
-use crate::ui::tokens::{TY_MED, size};
-use crate::ui::{Edit, Look, Ui, icons};
+use crate::ui::tokens::{TY, TY_MED, size};
+use crate::ui::{Edit, Look, Ui, icons, measure};
 
-/// The width of a workspace, and of its controls.
+/// The width of a workspace.
 pub const W: f32 = 328.0;
-pub const INNER: f32 = W - 2.0 * size::PAD;
+/// The width of its content: without the line at the left side and the space of the scroll area.
+pub const INNER: f32 = W - 1.0 - 32.0;
 
 /// The active layer at the time when the workspace opened.
 pub struct Source {
@@ -216,9 +217,8 @@ impl DragSize {
 pub fn group_head(ui: &Ui, key: &str, name: &str, open: bool, reset: Option<El>, toggle: impl Fn(&mut AppState) + 'static) -> El {
     let t = ui.t;
     row()
-        .w(W)
+        .w(INNER)
         .h(size::HEADER_H)
-        .px(size::PAD)
         .gap(4.0)
         .items_center()
         .child(
@@ -239,7 +239,7 @@ pub fn group_head(ui: &Ui, key: &str, name: &str, open: bool, reset: Option<El>,
 
 /// The controls of a group below its title.
 pub fn group_body() -> El {
-    col().w(W).px(size::PAD).gap(8.0)
+    col().w(INNER).gap(8.0)
 }
 
 /// The button that sets a group back to its default values.
@@ -247,9 +247,77 @@ pub fn reset_btn(ui: &Ui, key: &str, name: &str, f: impl Fn(&mut AppState) + 'st
     ui.icon_btn_sm(key.to_string(), &icons::RESET, name, Look::Idle).on_press(f)
 }
 
-/// A tool button for the head of a workspace: icon and tooltip.
-pub fn tool_btn(ui: &Ui, key: String, ic: &'static Icon, name: &str, on: bool, f: impl Fn(&mut AppState) + 'static) -> El {
-    ui.icon_btn(key, ic, name, Look::on(on)).on_press(f)
+/// A tool with its name, for a list of tools with two columns.
+pub fn tool_cell(ui: &Ui, key: String, ic: &'static Icon, name: &str, on: bool, w: f32, f: impl Fn(&mut AppState) + 'static) -> El {
+    let t = ui.t;
+    row()
+        .key(key)
+        .role("radio")
+        .w(w)
+        .h(size::BUTTON_H)
+        .px(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(size::R_BUTTON)
+        .fill(if on { t.selection } else { Color::TRANSPARENT })
+        .hover(if on { t.selection } else { t.hover })
+        .hit()
+        .on_press(f)
+        .child(icon(ic, 16.0).color(if on { t.text } else { t.text2 }))
+        .child(text(measure::fit(name, w - 42.0, 12.0, 450.0)).font(TY).color(if on { t.text } else { t.text2 }))
+}
+
+/// Two columns of elements with a width of [`HALF`].
+pub fn two_columns(cells: Vec<El>) -> El {
+    let mut out = col().w(INNER).gap(4.0);
+    let mut cells = cells.into_iter();
+    while let Some(first) = cells.next() {
+        let mut line = row().w(INNER).justify_between().child(first);
+        if let Some(second) = cells.next() {
+            line = line.child(second);
+        }
+        out = out.child(line);
+    }
+    out
+}
+
+pub const HALF: f32 = (INNER - 7.0) / 2.0;
+
+/// The width of a list at the right side of its name.
+pub const LIST: f32 = 184.0;
+
+/// A name with a list of options. The open list pushes the next rows down, because the workspace scrolls.
+pub fn choice(ui: &Ui, key: &str, name: &str, options: &[&str], current: usize, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
+    let options: Vec<String> = options.iter().map(|o| o.to_string()).collect();
+    row()
+        .w(INNER)
+        .py(4.0)
+        .justify_between()
+        .child(row().h(size::FIELD_H).items_center().child(ui.label2(name)))
+        .child(ui.select_inline(key, &options, Some(current), LIST, pick))
+}
+
+/// A button with an icon. It has no effect and looks dim if `on` is false.
+pub fn small_btn(ui: &Ui, key: &str, ic: &'static Icon, name: &str, on: bool, f: impl Fn(&mut AppState) + 'static) -> El {
+    let b = ui.icon_btn(key.to_string(), ic, name, Look::enabled(on));
+    if on { b.on_press(f) } else { b }
+}
+
+/// A line between two sections.
+pub fn divider(ui: &Ui) -> El {
+    col().w(INNER).py(12.0).child(ui.hr())
+}
+
+/// The picture of all layers without the active layer. Its visibility changes only during the calculation.
+pub fn without_active(st: &mut AppState) -> Surface {
+    let i = st.session().active_layer_idx();
+    let s = st.session_mut();
+    let was = s.doc.layers.get_mut(i).map(|l| std::mem::replace(&mut l.flags.visible, false));
+    let out = s.composite_output();
+    if let (Some(l), Some(was)) = (s.doc.layers.get_mut(i), was) {
+        l.flags.visible = was;
+    }
+    out
 }
 
 /// The outline of a round brush at the pointer.
@@ -269,14 +337,21 @@ pub fn start<D: super::Dialog>(st: &mut AppState, make: impl FnOnce(&mut AppStat
     }
 }
 
-/// The showcase document with one flat picture layer, for scenes and tests.
-#[cfg_attr(not(test), allow(dead_code))]
+/// The showcase document with one flat picture layer, for tests.
+#[cfg(test)]
 pub fn picture() -> AppState {
     let mut st = AppState::new(true);
+    flatten(&mut st);
+    st
+}
+
+/// Changes the document to one flat picture layer, for scenes.
+pub fn flatten(st: &mut AppState) {
     let flat = st.session().composite_output();
     let s = st.session_mut();
     s.doc.layers.truncate(1);
     s.doc.active_layer = 0;
+    s.doc.has_selection = false;
     if let Some(l) = s.doc.layers.first_mut() {
         l.name = b"Photo".to_vec();
         l.pixels = flat;
@@ -284,7 +359,6 @@ pub fn picture() -> AppState {
     }
     s.dirty = false;
     st.touch();
-    st
 }
 
 #[cfg(test)]

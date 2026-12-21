@@ -21,7 +21,7 @@ use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::geometry::{Rect, ViewXform};
 use crate::tools::{StageInput, Tool, handles};
-use crate::ui::{Bar, Button, Edit, Look, Num, Ui, icons};
+use crate::ui::{Bar, Button, Edit, Num, Ui, icons};
 
 const VIEWS: [&str; 7] = ["Overlay", "Onion skin", "Marching ants", "On black", "On white", "Black and white", "On layers"];
 const OVERLAY: usize = 0;
@@ -148,18 +148,6 @@ fn over(below: &Surface, top: &Surface, m: &Mask8) -> Surface {
     out
 }
 
-/// The picture of the other layers. The visibility of the active layer changes only during the calculation.
-fn without_active(st: &mut AppState) -> Surface {
-    let i = st.session().active_layer_idx();
-    let s = st.session_mut();
-    let was = s.doc.layers.get_mut(i).map(|l| std::mem::replace(&mut l.flags.visible, false));
-    let out = s.composite_output();
-    if let (Some(l), Some(was)) = (s.doc.layers.get_mut(i), was) {
-        l.flags.visible = was;
-    }
-    out
-}
-
 impl SelectMask {
     fn new(st: &mut AppState) -> Result<Self, String> {
         let s = st.session();
@@ -255,7 +243,7 @@ impl SelectMask {
             return;
         }
         if self.view == LAYERS && self.small.below.is_none() {
-            let below = without_active(st);
+            let below = ws::without_active(st);
             self.small.below = Some(ws::resized(&ws::reduced(&below, SIDE), self.small.img.w, self.small.img.h));
         }
         let out = self.live.time(|| {
@@ -426,6 +414,22 @@ impl SelectMask {
         ui.slider(key, name, n, default, INNER, move |st, v, phase| with(st, |d, st| d.set(st, phase, |values| set(values, v))))
     }
 
+    fn tools(&self, ui: &Ui) -> El {
+        let names = [(&icons::QUICK_SELECT, "Quick selection"), (&icons::SMUDGE, "Refine edge"), (&icons::OBJECT_SELECT, "Object selection"), (&icons::BRUSH, "Brush")];
+        let cells = BRUSHES.iter().zip(names).map(|(b, (ic, name))| {
+            let b = *b;
+            ws::tool_cell(ui, format!("sm-tool-{b:?}"), ic, name, self.brush == b, ws::HALF, move |st| with(st, |d, _| d.brush = b))
+        });
+        let modes = if self.brush == Brush::Edge { ["Refine", "Restore"] } else { ["Add", "Remove"] };
+        let mut out = ws::group_body()
+            .child(ws::two_columns(cells.collect()))
+            .child(ui.segmented("sm-mode", &modes, !self.add as usize, INNER, |st, i| with(st, |d, _| d.add = i == 0)));
+        if self.brush != Brush::Object {
+            out = out.child(ui.slider("sm-size", "Size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), 40.0, INNER, |st, v, _| with(st, |d, _| d.size = v)));
+        }
+        out.child(ui.btn("sm-subject", "Select subject", Button::Secondary).on_press(|st: &mut AppState| with(st, |d, st| d.select_subject(st))))
+    }
+
     fn write(&self, st: &mut AppState, m: Mask8) -> Result<(), String> {
         const LABEL: &str = "Select and Mask";
         if self.output == 0 {
@@ -477,17 +481,13 @@ impl Dialog for SelectMask {
     }
 
     fn view(&self, ui: &Ui) -> El {
-        let names: Vec<String> = VIEWS.map(String::from).to_vec();
-        let mut look = ws::group_body().child(ui.prop_row(
-            "Show",
-            ui.select_inline("sm-view", &names, Some(self.view), 200.0, |st, i| {
-                with(st, |d, st| {
-                    d.view = i;
-                    d.original = false;
-                    d.refresh(st, Edit::End);
-                });
-            }),
-        ));
+        let mut look = ws::group_body().child(ws::choice(ui, "sm-view", "Show", &VIEWS, self.view, |st, i| {
+            with(st, |d, st| {
+                d.view = i;
+                d.original = false;
+                d.refresh(st, Edit::End);
+            });
+        }));
         if matches!(self.view, OVERLAY | ONION | BLACK | WHITE) {
             let name = if self.view == ONION { "Transparency" } else { "Opacity" };
             look = look.child(ui.slider("sm-opacity", name, Num::percent(self.opacity), 60.0, INNER, |st, v, phase| {
@@ -536,68 +536,40 @@ impl Dialog for SelectMask {
                         });
                     })),
             );
-        let outputs: Vec<String> = OUTPUTS.map(String::from).to_vec();
-        let mut output = ws::group_body().child(ui.prop_row(
-            "Output to",
-            ui.select_inline("sm-output", &outputs, Some(self.output), 200.0, |st, i| {
-                with(st, |d, st| {
-                    d.output = i;
-                    d.refresh(st, Edit::End);
-                });
-            }),
-        ));
+        let mut output = ws::group_body().child(ws::choice(ui, "sm-output", "Output to", &OUTPUTS, self.output, |st, i| {
+            with(st, |d, st| {
+                d.output = i;
+                d.refresh(st, Edit::End);
+            });
+        }));
         if self.output > 1 {
             output = output.child(ui.switch_row("sm-clean", "Decontaminate colors", v.clean, |st, on| with(st, |d, st| d.set(st, Edit::End, |v| v.clean = on))));
             if v.clean {
                 output = output.child(self.slider(ui, "sm-clean-amount", "Amount", Num::percent(v.clean_amount), 100.0, |v, x| v.clean_amount = x));
             }
         }
-        let body = rune::col()
-            .w(W)
+        rune::col()
+            .w(INNER)
+            .child(ui.section("Tool"))
+            .child(self.tools(ui))
+            .child(ws::divider(ui))
             .child(ui.section("View"))
             .child(look)
-            .child(ui.gap(12.0))
-            .child(ui.hr())
+            .child(ws::divider(ui))
             .child(ui.section("Edge detection"))
             .child(edge)
-            .child(ui.gap(12.0))
-            .child(ui.hr())
+            .child(ws::divider(ui))
             .child(ui.section("Global refinements"))
             .child(global)
-            .child(ui.gap(12.0))
-            .child(ui.hr())
+            .child(ws::divider(ui))
             .child(ui.section("Output"))
             .child(output)
-            .child(ui.gap(16.0));
-        ui.panel_body("sm-body", body).h_full()
+            .child(ui.gap(16.0))
     }
 
-    fn bar(&self, ui: &Ui, bar: Bar) -> El {
-        let _ = ui;
-        let current = BRUSHES.iter().position(|b| *b == self.brush).unwrap_or(0);
-        let (plus, minus) = if self.brush == Brush::Edge { ("Refine the edge", "Restore the edge") } else { ("Add to the selection", "Remove from the selection") };
-        let bar = bar
-            .title(&icons::MASK, "Select and Mask")
+    fn bar(&self, _ui: &Ui, bar: Bar) -> El {
+        bar.title(&icons::MASK, "Select and Mask")
             .sep()
-            .icons(
-                "sm-tool",
-                &[
-                    (&icons::QUICK_SELECT, "Quick selection brush"),
-                    (&icons::SMUDGE, "Refine edge brush"),
-                    (&icons::OBJECT_SELECT, "Object selection"),
-                    (&icons::BRUSH, "Brush"),
-                ],
-                current,
-                |st, i| with(st, |d, _| d.brush = BRUSHES[i.min(3)]),
-            )
-            .icons("sm-mode", &[(&icons::AREA_ADD, plus), (&icons::AREA_SUBTRACT, minus)], !self.add as usize, |st, i| with(st, |d, _| d.add = i == 0));
-        let bar = if self.brush == Brush::Object {
-            bar
-        } else {
-            bar.num("sm-size", "Size", Num::new(self.size, 1.0, 1000.0, "px").curve(3.0), "1000px", |st, v, _| with(st, |d, _| d.size = v))
-        };
-        bar.sep()
-            .button("sm-subject", "Select subject", Button::Secondary, Look::Idle, |st| with(st, |d, st| d.select_subject(st)))
             .note(match self.brush {
                 Brush::Quick => "Paint on the object. The selection grows to its edges.",
                 Brush::Edge => "Paint on hair, fur or another soft edge.",
@@ -608,18 +580,11 @@ impl Dialog for SelectMask {
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
-        let button = |key: &str, icon, name: &str, on: bool, f: fn(&mut SelectMask, &mut AppState)| {
-            let b = ui.icon_btn(key, icon, name, Look::enabled(on));
-            if on { b.on_press(move |st: &mut AppState| with(st, f)) } else { b }
-        };
-        let changed = self.v != Values::default();
-        Some(row().gap(2.0).items_center().child(button("sm-undo", &icons::UNDO, "Undo the last stroke", !self.undo.is_empty(), |d, st| d.step_back(st))).child(button(
-            "sm-reset",
-            &icons::RESET,
-            "Reset the edge values",
-            changed,
-            |d, st| d.set(st, Edit::End, |v| *v = Values::default()),
-        )))
+        let undo = ws::small_btn(ui, "sm-undo", &icons::UNDO, "Undo the last stroke", !self.undo.is_empty(), |st| with(st, |d, st| d.step_back(st)));
+        let reset = ws::small_btn(ui, "sm-reset", &icons::RESET, "Reset the edge values", self.v != Values::default(), |st| {
+            with(st, |d, st| d.set(st, Edit::End, |v| *v = Values::default()));
+        });
+        Some(row().gap(2.0).items_center().child(undo).child(reset))
     }
 
     fn can_confirm(&self, _st: &AppState) -> bool {
@@ -684,30 +649,28 @@ impl Dialog for SelectMask {
     }
 }
 
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn scene(f: impl FnOnce(&mut SelectMask, &mut AppState)) -> AppState {
-        let mut st = ws::picture();
-        open(&mut st);
-        with(&mut st, |d, st| {
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn scene(st: &mut AppState, f: impl FnOnce(&mut SelectMask)) {
+        ws::flatten(st);
+        open(st);
+        with(st, |d, st| {
             let (w, h) = (d.img.w as f32, d.img.h as f32);
             d.select_object(st, Hint::Rect([w * 0.04, h * 0.48, w * 0.96, h * 0.98]));
-            f(d, st);
+            f(d);
             d.refresh(st, Edit::End);
         });
-        st
     }
     vec![
-        ("select-mask", || scene(|d, _| (d.v.radius, d.v.smart, d.v.contrast) = (6.0, true, 12.0))),
-        ("select-mask-output", || {
-            scene(|d, _| {
+        ("select_mask", |st| scene(st, |d| (d.v.radius, d.v.smart, d.v.contrast) = (6.0, true, 12.0))),
+        ("select_mask_output", |st| {
+            scene(st, |d| {
                 (d.view, d.output, d.v.clean) = (BLACK, 3, true);
                 (d.v.radius, d.brush) = (4.0, Brush::Object);
-            })
+            });
         }),
-        ("select-mask-empty", || {
-            let mut st = ws::picture();
-            open(&mut st);
-            st
+        ("select_mask_empty", |st| {
+            ws::flatten(st);
+            open(st);
         }),
     ]
 }
