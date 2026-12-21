@@ -65,7 +65,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
-| Type layers | [Yes](https://getartcraft.com/apps/photocraft) | `type.*`, [typography.md](studio5/typography.md) | partial: no vertical text in the text engine, no color glyphs, and no correct shaping for Indic scripts, Khmer, Myanmar and Tibetan |
+| Type layers | [Yes](https://getartcraft.com/apps/photocraft) | `type.*`, [typography.md](studio5/typography.md) | partial: no correct shaping for Indic scripts, Khmer, Myanmar and Tibetan, and no vertical text on a path |
 | Brushes | [Yes](https://getartcraft.com/apps/photocraft) | `brush.*`, `paint.*`, 56 brushes, ABR files, [stylus.md](studio5/stylus.md) | partial: the window uses the pressure and the tilt of a pen only if the events of Rune contain them. Nobody checked this with a pen |
 | Vectors | [Yes](https://getartcraft.com/apps/photocraft) | `paths.*`, `layer.shape.*`, `layer.vectorMask.*`, SVG files, [vector.md](studio5/vector.md) | complete |
 
