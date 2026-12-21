@@ -5,6 +5,13 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod bvh;
+pub mod extrude;
+pub mod math;
+pub mod mesh;
+pub mod primitives;
+pub mod triangulate;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
