@@ -754,7 +754,7 @@ pub(super) fn commit(session: &mut StudioSession, id: u32, v: Version) -> Result
 }
 
 impl State {
-    fn keep(&mut self, id: u32, v: Version) {
+    pub(super) fn keep(&mut self, id: u32, v: Version) {
         self.cache.remove(id);
         match &v.deep {
             Some(d) => self.layers.insert(id, d.clone()),

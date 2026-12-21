@@ -10,15 +10,22 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Area, AreaState};
+use super::params::{ParamSpec, Params};
+use super::{Area, AreaState, Chunk, SaveRequest};
 use crate::rt_core::color::{BitDepth, ColorMode, Rgba8};
 use crate::rt_core::doc::Document;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
 
 pub mod bitmap;
+mod chunks;
+pub mod codec;
+pub mod edits;
 pub mod filter;
+mod flat;
 pub mod geometry;
+pub mod info;
+mod mode;
 pub mod native;
 pub mod palette;
 pub mod pixels;
@@ -26,10 +33,42 @@ pub mod resample;
 mod sync;
 pub mod tone;
 
+pub use edits::{adjust_active, edit_active};
+pub use flat::{conform, flat_native, flat_pixels};
+pub use mode::{badge, channel_names};
 pub use native::{Ink, NativeBuffer, Samples, Space};
 pub use sync::{resolve, resolve_native, store, store_native, sync};
 
-pub const COMMANDS: &[CommandSpec] = &[];
+const PARTS: [&[CommandSpec]; 3] = [mode::COMMANDS, edits::COMMANDS, info::COMMANDS];
+
+const fn count_commands() -> usize {
+    let (mut i, mut n) = (0, 0);
+    while i < PARTS.len() {
+        n += PARTS[i].len();
+        i += 1;
+    }
+    n
+}
+
+const fn join_commands() -> [CommandSpec; count_commands()] {
+    const NONE: CommandSpec = CommandSpec { id: "", label: "", menu: "", shortcut: None, description: "" };
+    let mut out = [NONE; count_commands()];
+    let (mut i, mut n) = (0, 0);
+    while i < PARTS.len() {
+        let mut k = 0;
+        while k < PARTS[i].len() {
+            let c = &PARTS[i][k];
+            out[n] = CommandSpec { id: c.id, label: c.label, menu: c.menu, shortcut: c.shortcut, description: c.description };
+            n += 1;
+            k += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The commands of all parts of this area.
+pub const COMMANDS: &[CommandSpec] = &join_commands();
 
 /// Pixels with 32-bit floating point channels: straight-alpha RGBA, row-major.
 ///
@@ -95,6 +134,10 @@ pub struct State {
     links: HashMap<u32, sync::Version>,
     cache: sync::Cache,
     seen: Seen,
+    /// The color samplers of the info panel. Read a color with [`info::sample_color`].
+    pub samplers: Vec<info::Sampler>,
+    /// The state comes from a project file, and the session does not have its mode yet.
+    loaded: bool,
     /// The mode fields of the session before an undo step that changed the mode.
     undone: Option<Seen>,
 }
@@ -116,6 +159,14 @@ impl AreaState for State {
         let before = self.undone.take().unwrap_or_else(|| self.seen.clone());
         *self = snapshot.clone();
         self.undone = (before != self.seen).then_some(before);
+    }
+
+    fn save_chunks(&self) -> Vec<Chunk> {
+        chunks::save(self)
+    }
+
+    fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
+        chunks::load(self, chunks)
     }
 }
 
@@ -222,7 +273,34 @@ impl Area for Module {
         COMMANDS
     }
 
-    fn dispatch(&self, _session: &mut StudioSession, id: &str, _params: &Value) -> Result<Value, String> {
-        Err(format!("Unknown command: {id}"))
+    fn overrides(&self) -> &'static [&'static str] {
+        mode::OVERRIDES
+    }
+
+    fn params(&self, id: &str) -> &'static [ParamSpec] {
+        [mode::params(id), edits::params(id), info::params(id)].into_iter().find(|p| !p.is_empty()).unwrap_or(&[])
+    }
+
+    fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        let p = Params(params);
+        let result = mode::dispatch(session, id, p).or_else(|| edits::dispatch(session, id, p)).or_else(|| info::dispatch(session, id, p));
+        result.unwrap_or_else(|| Err(format!("Unknown command: {id}")))
+    }
+
+    fn open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
+        codec::open(session, name, bytes)
+    }
+
+    fn save(&self, session: &StudioSession, request: &SaveRequest) -> Option<Result<Vec<u8>, String>> {
+        codec::save(session, request)
+    }
+
+    fn after_open(&self, session: &mut StudioSession, _name: &str, _bytes: &[u8]) {
+        // A project file restores the state of this area, but not the mode of the session.
+        if std::mem::take(&mut session.v5.deep.loaded) {
+            let seen = session.v5.deep.seen.clone();
+            (session.color_mode, session.bit_depth, session.indexed_palette) = (seen.color, seen.depth, seen.palette);
+            (session.doc.mode, session.doc.depth) = (session.color_mode, session.bit_depth);
+        }
     }
 }
