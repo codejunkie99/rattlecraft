@@ -4,8 +4,8 @@
 //! step) and `state::select` (the playhead, no undo step). A drag starts from a copy of the timeline at its first event, so
 //! the result depends only on the distance to the start of the drag.
 //!
-//! The interface framework calls the view only after an input event, and it has no timer. So the panel cannot play an
-//! animation. The play button draws the frames of the work area in advance, and then the playhead moves without a delay.
+//! Play moves the playhead with the clock of the framework ([`tick`]). A picture that takes longer than one frame is
+//! drawn later, but the playhead stays at the correct time.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -52,15 +52,13 @@ const HELP: &str = "tl-help";
 /// Memory limit of the pictures for the playhead.
 const PICTURES_LIMIT: usize = 384 << 20;
 /// The longest time that one press of the play button draws frames.
-const PREVIEW_TIME: Duration = Duration::from_secs(6);
 
 const FRAME_W: f32 = 104.0;
 const FRAME_H: f32 = 80.0;
 const FRAME_STEP: f32 = FRAME_W + 14.0;
 
-const LIMIT_TEXT: &str = "Drag the playhead to see each moment of the animation. The panel cannot play at normal speed, because the interface \
-     framework has no timer. Play draws the frames of the work area in advance, so that the playhead moves without a delay. Use Render \
-     video to see the animation at its real speed.";
+const LIMIT_TEXT: &str = "Play shows the work area at its real speed. If a picture takes longer than one frame, the panel leaves frames out, \
+     and the second pass is smooth. Drag the playhead to see one moment. Use Render video to write a file.";
 
 static STOPWATCH: Icon = Icon {
     name: "stopwatch",
@@ -181,6 +179,7 @@ pub struct State {
     base: Option<motion::State>,
     start_keys: Vec<KeyRef>,
     last_press: Option<(KeyRef, Instant)>,
+    playing: Option<Playing>,
     pictures: RefCell<Pictures>,
     /// Waveforms by sound, offset, duration and brightness of the interface.
     waves: RefCell<HashMap<(u32, Ticks, Ticks, bool), Option<Pixels>>>,
@@ -201,6 +200,7 @@ impl Default for State {
             base: None,
             start_keys: Vec::new(),
             last_press: None,
+            playing: None,
             pictures: RefCell::default(),
             waves: RefCell::default(),
         }
@@ -420,46 +420,102 @@ pub fn jump(st: &mut AppState, to: Jump) {
     }
 }
 
-/// Draws the frames of the work area in advance. Then the playhead shows them without a delay.
-pub fn prepare_frames(st: &mut AppState) {
-    let m = synced(st);
-    let Timeline::Video(v) = &m.timeline else {
-        st.info("Select a frame to see it. Use Render video to see the animation at its real speed.");
-        return;
-    };
-    let (first, last) = (v.rate.frame_at(v.work.0), v.rate.frame_at((v.work.1 - 1).max(v.work.0)));
-    let total = (last - first + 1).max(1) as usize;
-    let bytes = (st.session().doc.w as usize * st.session().doc.h as usize * 4).max(1);
-    let room = (PICTURES_LIMIT / bytes).max(1);
-    // Start at the playhead if it is in the work area, and go on at the start of the work area.
-    let from = v.rate.frame_at(v.current).clamp(first, last);
-    let times: Vec<Ticks> = (from..=last).chain(first..from).take(room).map(|n| v.rate.frame_start(n)).collect();
-    let result = {
-        let mut p = st.panels.timeline.pictures.borrow_mut();
-        if p.revision != st.revision {
-            p.clear();
-            p.revision = st.revision;
-        }
-        let todo: Vec<Ticks> = times.iter().copied().filter(|t| !p.moments.contains_key(t)).collect();
-        let list: Vec<At> = todo.iter().map(|t| At::Time(*t)).collect();
-        let started = Instant::now();
-        let mut out_of_time = false;
-        let result = render_frames(st.session(), &list, None, |i, s| {
-            p.put(todo[i], Arc::new(s));
-            out_of_time = started.elapsed() > PREVIEW_TIME && i + 1 < todo.len();
-            if out_of_time { Err(String::new()) } else { Ok(()) }
-        });
-        if out_of_time { Ok(()) } else { result }
-    };
-    let ready = {
-        let p = st.panels.timeline.pictures.borrow();
-        times.iter().filter(|t| p.moments.contains_key(t)).count()
-    };
-    match result {
-        Ok(()) if ready == total => st.info(format!("{ready} frames are ready. Drag the playhead to see them.")),
-        Ok(()) => st.info(format!("{ready} of {total} frames are ready. Press Play again for more frames, or make the work area shorter.")),
-        Err(e) => st.error(format!("The frames could not be drawn. {e}")),
+/// A playback that runs.
+#[derive(Clone, Copy, Debug)]
+struct Playing {
+    /// The time of the framework at the first frame.
+    started: Option<f64>,
+    /// The distance of the playhead from the start of the played area at this time.
+    from: Ticks,
+}
+
+/// The played area: its start, its length and the number of repeats. 0 repeats means forever.
+fn played(m: &motion::State) -> Option<(Ticks, Ticks, u32)> {
+    match &m.timeline {
+        Timeline::Video(v) => Some((v.work.0, (v.work.1 - v.work.0).max(1), v.plays)),
+        Timeline::Frames(a) => Some((0, a.frames.iter().map(|f| f.delay).sum::<Ticks>().max(1), a.plays)),
+        Timeline::None => None,
     }
+}
+
+pub fn is_playing(st: &AppState) -> bool {
+    st.panels.timeline.playing.is_some()
+}
+
+/// Starts the playback, or stops it.
+pub fn toggle_play(st: &mut AppState) {
+    if stop_play(st) {
+        return;
+    }
+    let m = synced(st);
+    let Some((start, length, _)) = played(&m) else { return };
+    let from = match &m.timeline {
+        Timeline::Video(v) => v.current - start,
+        Timeline::Frames(a) => a.frames.iter().take(a.active).map(|f| f.delay).sum(),
+        Timeline::None => 0,
+    };
+    // At the last frame the playback starts again.
+    let last = match &m.timeline {
+        Timeline::Video(v) => length - frame_length(v),
+        Timeline::Frames(a) => length - a.frames.last().map_or(0, |f| f.delay),
+        Timeline::None => length,
+    };
+    let from = if (0..last).contains(&from) { from } else { 0 };
+    st.panels.timeline.playing = Some(Playing { started: None, from });
+}
+
+/// The result is false if nothing plays.
+pub fn stop_play(st: &mut AppState) -> bool {
+    let playing = st.panels.timeline.playing.take().is_some();
+    if playing {
+        rest(st);
+    }
+    playing
+}
+
+/// One step of the playback. `now` is the clock of the framework in seconds. The result is the time to the next frame, or
+/// `None` if nothing plays.
+pub fn tick(st: &mut AppState, now: f64) -> Option<Duration> {
+    let Playing { started, from } = st.panels.timeline.playing?;
+    let busy = st.home || !st.timeline_open || st.dialog.is_some() || st.controls.typing.is_some();
+    let m = synced(st);
+    let Some((start, length, repeats)) = played(&m).filter(|_| !busy) else {
+        stop_play(st);
+        return None;
+    };
+    let started = started.unwrap_or(now);
+    st.panels.timeline.playing = Some(Playing { started: Some(started), from });
+    let at = from + ((now - started).max(0.0) * SECOND as f64) as Ticks;
+    let done = repeats != 0 && at / length >= repeats as Ticks;
+    let at = if done { length - 1 } else { at % length };
+    let next = match &m.timeline {
+        Timeline::Video(v) => {
+            let frame = v.rate.frame_at(start + at);
+            let t = v.rate.frame_start(frame);
+            if t != v.current {
+                scrub(st, t);
+            }
+            v.rate.frame_start(frame + 1) - start
+        }
+        Timeline::Frames(a) => {
+            let mut end = 0;
+            let i = a.frames.iter().position(|f| {
+                end += f.delay;
+                at < end
+            });
+            let i = i.unwrap_or(a.frames.len() - 1);
+            if i != a.active {
+                go_frame(st, i);
+            }
+            end
+        }
+        Timeline::None => return None,
+    };
+    if done {
+        stop_play(st);
+        return None;
+    }
+    Some(Duration::from_secs_f64((next - at).max(1) as f64 / SECOND as f64))
 }
 
 pub fn create(st: &mut AppState, frame_animation: bool) {
@@ -1258,6 +1314,7 @@ fn top_bar(ui: &Ui, m: &motion::State, area: Rect) -> El {
         Timeline::Frames(a) => (true, a.plays),
         Timeline::Video(v) => (false, v.plays),
     };
+    let playing = is_playing(ui.s);
     let button = |key: &str, ic: &'static Icon, name: &str, on: bool, f: fn(&mut AppState)| {
         let b = ui.icon_btn(key, ic, name, if !any { Look::Disabled } else { Look::on(on) });
         if any { b.on_press(f) } else { b }
@@ -1269,7 +1326,7 @@ fn top_bar(ui: &Ui, m: &motion::State, area: Rect) -> El {
         .items_center()
         .child(button("tl-first", &FIRST, "First frame", false, |st| jump(st, Jump::First)))
         .child(button("tl-back", &icons::STEP_BACK, "Previous frame", false, |st| jump(st, Jump::Back)))
-        .child(button("tl-play", &icons::PLAY, "Play: draw the frames of the work area in advance", false, prepare_frames))
+        .child(button("tl-play", if playing { &icons::PAUSE } else { &icons::PLAY }, if playing { "Pause" } else { "Play" }, playing, toggle_play))
         .child(button("tl-forward", &icons::STEP_FORWARD, "Next frame", false, |st| jump(st, Jump::Forward)))
         .child(button("tl-last", &LAST, "Last frame", false, |st| jump(st, Jump::Last)))
         .child(button("tl-loop", &icons::LOOP, "Repeat forever", any && plays == 0, |st| {
@@ -2353,7 +2410,7 @@ mod tests {
                 create(&mut st, frames);
                 let _ = view(&Ui::new(&st, &kit, [1440.0, 900.0]));
                 jump(&mut st, Jump::Forward);
-                prepare_frames(&mut st);
+                play_for(&mut st, 0.5);
                 st.apply("timeline.delete", &json!({}));
             }
         }
@@ -2371,5 +2428,32 @@ mod tests {
         }
         let rate = FrameRate::from_f64(24.0).unwrap();
         assert_eq!((tick_label(rate, 12), tick_label(rate, 48), tick_label(rate, 24 * 3661)), ("12f".into(), "0:02".into(), "1:01:01".into()));
+    }
+
+    /// Runs the clock for `seconds` with 60 steps for each second.
+    fn play_for(st: &mut AppState, seconds: f64) {
+        toggle_play(st);
+        for i in 0..=(seconds * 60.0) as usize {
+            tick(st, i as f64 / 60.0);
+        }
+    }
+
+    #[test]
+    fn play_follows_the_clock_and_stops_at_the_end() {
+        let mut st = AppState::new(true);
+        st.home = false;
+        sample(&mut st);
+        set_plays(&mut st, 1);
+        jump(&mut st, Jump::First);
+        play_for(&mut st, 1.0);
+        let current = |st: &AppState| if let Timeline::Video(v) = &st.session().v5.motion.timeline { v.current } else { -1 };
+        assert!(is_playing(&st) && (current(&st) - SECOND).abs() <= SECOND / 10, "{}", current(&st));
+        assert_eq!(tick(&mut st, 3600.0), None);
+        assert!(!is_playing(&st) && st.override_view.is_none());
+        // A second press on Play starts at the first frame again.
+        toggle_play(&mut st);
+        tick(&mut st, 0.0);
+        assert_eq!(current(&st), 0);
+        assert!(stop_play(&mut st) && tick(&mut st, 1.0).is_none());
     }
 }

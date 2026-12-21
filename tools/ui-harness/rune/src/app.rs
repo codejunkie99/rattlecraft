@@ -11,6 +11,8 @@ pub struct AppSpec<S: 'static> {
     pub min_size: Option<(f32, f32)>,
     /// Gets a key that no text input used. The result `true` means that the key had an effect.
     pub on_key: Option<fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool>,
+    /// Runs at the start of a frame with the seconds since the start. The result `true` means that the state changed.
+    pub poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
     /// Names and functions that change the state to show one part of the user interface.
     pub scenes: &'static [(&'static str, fn(&mut S))],
     /// A struct update needs access to all fields. The names of these fields are not proven.
@@ -26,7 +28,7 @@ pub struct AppSpec<S: 'static> {
 
 impl<S: 'static> AppSpec<S> {
     pub fn new(title: &'static str, size: (f32, f32), init: fn() -> S, view: fn(&S, &mut Cx<S>) -> El) -> Self {
-        Self { min_size: None, on_key: None, scenes: &[], __title: title, __size: size, __init: init, __view: view }
+        Self { min_size: None, on_key: None, poll: None, scenes: &[], __title: title, __size: size, __init: init, __view: view }
     }
 
     pub(crate) fn key_fn(&self) -> Option<KeyFn<S>> {

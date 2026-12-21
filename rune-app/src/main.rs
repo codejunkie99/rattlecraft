@@ -43,6 +43,7 @@ fn main() {
     let spec = AppSpec::<AppState> {
         min_size: Some((1080.0, 680.0)),
         on_key: Some(keymap::on_key),
+        poll: Some(AppState::poll),
         scenes: scenes::all(),
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init, shell::view)
     };
