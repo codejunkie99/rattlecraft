@@ -10,11 +10,13 @@ use serde_json::Value;
 use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod adjust;
 pub mod ai;
 pub mod blend;
 pub mod color;
 pub mod compositor;
 pub mod deep;
+pub mod descriptor;
 pub mod edit;
 pub mod filters;
 pub mod formats;
@@ -27,10 +29,13 @@ pub mod print;
 pub mod project;
 pub mod psd;
 pub mod scene3d;
+pub mod select;
 pub mod shader;
 pub mod stylus;
+pub mod transform;
 pub mod typography;
 pub mod vector;
+pub mod zip;
 
 /// One named block of binary data in the project file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,8 +170,8 @@ macro_rules! areas {
 }
 
 areas!(
-    project, psd, deep, formats, color, print, compositor, motion, scene3d, shader, ai, neural, stylus, filters,
-    typography, vector, photo,
+    project, psd, deep, formats, color, print, compositor, adjust, filters, select, transform, stylus, typography,
+    vector, motion, scene3d, shader, ai, neural, photo,
 );
 
 /// Runs `id` if a Studio v5 area owns this command.
