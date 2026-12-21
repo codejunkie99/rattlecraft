@@ -22,6 +22,7 @@ pub mod camera_raw;
 pub mod close;
 pub mod color_picker;
 pub mod color_range;
+pub mod colorize;
 pub mod command;
 pub mod comps;
 pub mod content_fill;
@@ -123,6 +124,7 @@ pub fn open_for(st: &mut AppState, id: &str) -> bool {
         "file.automate.batch" => batch::open(st),
         "layer.comps.list" | "layer.comps.apply" => comps::open(st),
         "select.transformSelection" => transform::open_selection(st),
+        "ai.colorize" => colorize::open(st),
         _ => return command::open(st, id),
     }
     true
@@ -169,6 +171,7 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
         close::scenes(),
         color_picker::scenes(),
         color_range::scenes(),
+        colorize::scenes(),
         command::scenes(),
         comps::scenes(),
         content_fill::scenes(),
