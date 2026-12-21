@@ -535,7 +535,7 @@ impl Target {
         let idx = session.active_layer_idx();
         let canvas = canvas_bounds(&session.doc);
         let selection = session.doc.has_selection.then(|| Arc::new(session.doc.selection.clone_mask()));
-        let linear = session.bit_depth == BitDepth::F32;
+        let linear = crate::studio5::deep::is_linear(session.bit_depth);
         let layer = session.doc.layers.get_mut(idx).ok_or("The document has no layer")?;
         if layer.flags.locked_all || (plane == Plane::Pixels && layer.flags.locked_pixels) {
             return Err("The active layer is locked".into());
@@ -906,11 +906,9 @@ pub fn merged(session: &mut StudioSession, from: SampleFrom, skip_adjustments: b
             l.flags.visible = false;
         }
     }
-    // A 32-bit composite holds linear light only after the compositor supports it. The 8-bit
-    // composite always has the sRGB curve, so 32-bit documents use the 8-bit composite.
-    let use_deep = matches!(session.bit_depth, BitDepth::U16 | BitDepth::F16) && !session.v5.deep.layers.is_empty();
+    let use_deep = session.bit_depth != BitDepth::U8 && !session.v5.deep.layers.is_empty();
     let image = if use_deep {
-        Image::deep(0, 0, crate::studio5::compositor::composite_output_deep(session), false)
+        Image::deep(0, 0, crate::studio5::compositor::composite_output_deep(session), crate::studio5::deep::is_linear(session.bit_depth))
     } else {
         Image::bytes(0, 0, Arc::new(crate::studio5::compositor::composite_output(session)))
     };
@@ -928,7 +926,7 @@ pub fn layer_image(session: &StudioSession, id: u32) -> Option<Image> {
     }
     let deep = session.v5.deep.layers.get(&id).filter(|d| d.w == l.pixels.w && d.h == l.pixels.h);
     Some(match deep {
-        Some(d) => Image::deep(l.offset_x, l.offset_y, d.clone(), session.bit_depth == BitDepth::F32),
+        Some(d) => Image::deep(l.offset_x, l.offset_y, d.clone(), crate::studio5::deep::is_linear(session.bit_depth)),
         None => Image::bytes(l.offset_x, l.offset_y, Arc::new(l.pixels.clone_surface())),
     })
 }

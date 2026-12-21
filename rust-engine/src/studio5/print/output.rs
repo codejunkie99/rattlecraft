@@ -443,7 +443,7 @@ pub fn pdf(session: &StudioSession, r: &Request, created: Option<DateTime>) -> R
     if color == ColorChoice::Cmyk {
         press_paints(session, &mut layout.pages)?;
     }
-    let linear = session.bit_depth == BitDepth::F32;
+    let linear = crate::studio5::deep::is_linear(session.bit_depth);
     let rasters: Vec<Raster> = parts
         .iter()
         .map(|(px, inks)| match (px, inks) {

@@ -131,7 +131,7 @@ pub(super) fn matting(s: &mut StudioSession, p: &Params, how: &str) -> Res {
         "removeBlackMatte" => Some(0.0),
         _ => return Err(format!("Unknown command: layer.matting.{how}")),
     };
-    let top = if s.bit_depth == BitDepth::F32 { f32::MAX } else { 1.0 };
+    let top = if crate::studio5::deep::is_linear(s.bit_depth) { f32::MAX } else { 1.0 };
     let mut work = Vec::new();
     for id in &ids {
         let l = &s.doc.layers[index(s, *id)?];

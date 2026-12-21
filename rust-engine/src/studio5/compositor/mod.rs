@@ -184,7 +184,7 @@ pub fn composite_output_deep(session: &StudioSession) -> DeepBuffer {
     let flat = composite_output(session);
     // An 8-bit channel has only 256 values, so two tables replace the work for each pixel.
     // The float pixels of a 32-bit document are linear light.
-    let linear = session.bit_depth == BitDepth::F32;
+    let linear = super::deep::is_linear(session.bit_depth);
     let alpha: [f32; 256] = std::array::from_fn(|i| i as f32 / 255.0);
     let color = alpha.map(|v| if linear { paint::decode(v) } else { v });
     let mut rgba = vec![0f32; flat.data.len()];
@@ -232,7 +232,7 @@ pub fn composite_region(session: &StudioSession, x: i32, y: i32, w: u32, h: u32)
 /// crate compare each result with a complete picture.
 pub fn update_view(session: &StudioSession, view: &mut Surface, x: i32, y: i32, w: u32, h: u32) -> bool {
     let doc = &session.doc;
-    let exposure = session.bit_depth == BitDepth::F32 && session.hdr_ev_stops.abs() > 0.01;
+    let exposure = super::deep::is_linear(session.bit_depth) && session.hdr_ev_stops.abs() > 0.01;
     if (view.w, view.h) != (doc.w, doc.h)
         || view.data.len() != doc.w as usize * doc.h as usize * 4
         || exposure
@@ -261,7 +261,7 @@ pub fn update_view(session: &StudioSession, view: &mut Surface, x: i32, y: i32, 
 
 /// Flattens the document for the canvas and applies the view settings.
 pub fn composite_view(session: &StudioSession) -> Surface {
-    let mut s = if session.bit_depth == BitDepth::F32 && session.hdr_ev_stops.abs() > 0.01 {
+    let mut s = if super::deep::is_linear(session.bit_depth) && session.hdr_ev_stops.abs() > 0.01 {
         // The float pixels keep the highlights that the exposure makes visible.
         let d = composite_output_deep(session);
         hdr_to_surface(&d.rgba, d.w, d.h, session.hdr_ev_stops, session.hdr_aces)

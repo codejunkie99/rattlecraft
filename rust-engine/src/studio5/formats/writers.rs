@@ -192,7 +192,7 @@ pub fn encode_pnm(session: &StudioSession, request: &SaveRequest) -> Result<Vec<
         n => return Err(format!("`bits` is {n}, but a PNM file has 8 or 16")),
     };
     // A document with 32 bits has linear light, and the file has encoded values.
-    let linear = session.bit_depth == BitDepth::F32;
+    let linear = crate::studio5::deep::is_linear(session.bit_depth);
     let matte = p.color("matte", Rgba8::white())?;
     let matte = [matte.r, matte.g, matte.b].map(|v| if linear { pixels::decode(v as f32 / 255.0) } else { v as f32 / 255.0 });
     let gray = if request.ext == "pgm" { to_gray(session)? } else { None };

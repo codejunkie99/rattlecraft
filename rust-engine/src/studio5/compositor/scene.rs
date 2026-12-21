@@ -107,7 +107,7 @@ impl Adjuster {
         for i in 0..r.len() {
             let c = [r[i], g[i], b[i]];
             if c != last.0 {
-                let v = if self.depth == BitDepth::F32 {
+                let v = if crate::studio5::deep::is_linear(self.depth) {
                     // The part above 1 is not in the range of the tables. It stays.
                     let e = self.eval(c.map(|v| linear_to_srgb(v.min(1.0))));
                     std::array::from_fn(|k| decode(e[k]) + (c[k] - 1.0).max(0.0))
@@ -145,7 +145,7 @@ impl Adjuster {
                 for (i, p) in row.chunks_exact_mut(4).enumerate() {
                     [p[0], p[1], p[2]] = [r[i], g[i], b[i]];
                 }
-                let top = if self.depth == BitDepth::F32 {
+                let top = if crate::studio5::deep::is_linear(self.depth) {
                     a.apply_row_linear(row);
                     1e9
                 } else {
@@ -268,7 +268,7 @@ impl<'a> Scene<'a> {
             let l = &doc.layers[*i];
             l.kind == LayerKind::Raster && l.name == b"Background"
         });
-        let linear = session.bit_depth == BitDepth::F32;
+        let linear = crate::studio5::deep::is_linear(session.bit_depth);
         let mut b = Builder { session, doc, rect, linear, children, count: 0, pins: Vec::new(), background };
         let nodes = b.list(0, need);
         let knockout = nodes.iter().any(Node::has_knockout);

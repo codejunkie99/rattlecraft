@@ -26,6 +26,11 @@ impl Transfer {
     }
 }
 
+/// True if the float pixels of a document with this depth are linear light.
+pub fn is_linear(depth: BitDepth) -> bool {
+    Transfer::of(depth) == Transfer::Linear
+}
+
 /// sRGB value to linear light. The curve continues below 0 and above 1, so a color outside
 /// the range survives a round trip.
 #[inline]

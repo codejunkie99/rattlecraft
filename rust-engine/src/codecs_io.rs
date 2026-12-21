@@ -98,7 +98,7 @@ impl ExportFormat {
 pub fn open_document_bytes(bytes: &[u8], hint_name: &str) -> Result<Document, String> {
     let lower = hint_name.to_ascii_lowercase();
     if bytes.starts_with(b"RCRF") || lower.ends_with(".rcraft") {
-        return decode_rcraft(bytes).ok_or_else(|| "Failed to decode .rcraft document".into());
+        return crate::studio5::project::container::read_document(bytes);
     }
     if bytes.starts_with(b"8BPS") || lower.ends_with(".psd") {
         return decode_psd(bytes);

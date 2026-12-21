@@ -265,7 +265,7 @@ fn raster(session: &StudioSession, layer: &Layer, base: Option<&Layer>, chunks: 
         !drawn && session.bit_depth != BitDepth::U8 && layer.has_pixels && (b.w, b.h) == (layer.pixels.w, layer.pixels.h) && b.rgba.len() == layer.pixels.data.len()
     });
     if let Some(buffer) = deep {
-        let linear = session.bit_depth == BitDepth::F32;
+        let linear = crate::studio5::deep::is_linear(session.bit_depth);
         let stride = buffer.w as usize * 4;
         let mut rows = vec![0u8; stride * 2 * buffer.h as usize];
         rows.par_chunks_exact_mut(stride * 2).zip(buffer.rgba.par_chunks_exact(stride)).enumerate().for_each(|(row, (dst, src))| {

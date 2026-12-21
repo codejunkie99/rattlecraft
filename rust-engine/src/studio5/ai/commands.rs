@@ -11,7 +11,7 @@ use super::fill::{ColorMatch, Options};
 use super::img::{Area2, Plane, bounds, distance_to};
 use super::segment::{Hint, ImageModel, Object};
 use super::subject::Candidate;
-use super::{denoise, fill, matting, restore, scene, seam, segment, subject, tone};
+use super::{denoise, fill, matting, restore, scene, segment, subject, tone};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::Layer;
 use crate::rt_core::raster::{Mask8, Surface};
