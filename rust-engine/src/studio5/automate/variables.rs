@@ -223,7 +223,7 @@ fn define(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
 
 fn remove(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let name = text_param(p, "name")?;
-    let layer = if p.has("layer") { Some(s.doc.layers[layer_param(s, p)?].id) } else { None };
+    let layer = if p.has("layer") { Some(s.doc.layers.get(layer_param(s, p)?).ok_or("The document has no layer")?.id) } else { None };
     if name.is_none() && layer.is_none() && !p.bool("all", false)? {
         return Err("Missing `name` of the variable".into());
     }
@@ -659,7 +659,7 @@ fn read_sets(path: &Path, bytes: &[u8], p: &Params, variables: &HashSet<String>)
         None => names
             .iter()
             .position(|n| !variables.contains(n) && matches!(n.to_lowercase().as_str(), "name" | "data set" | "dataset" | "set" | "data set name"))
-            .or_else(|| (!variables.is_empty() && !variables.contains(&names[0])).then_some(0)),
+            .or_else(|| (!variables.is_empty() && names.first().is_some_and(|n| !variables.contains(n))).then_some(0)),
     };
     let mut sets = Vec::new();
     for row in rows {
@@ -683,16 +683,18 @@ fn import(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let bytes = s.io.read(&path)?;
     let known: HashSet<String> = s.v5.automate.variables.iter().map(|v| v.name.clone()).collect();
     let (sets, mut origin, mut warnings) = read_sets(&full, &bytes, p, &known)?;
-    let used: HashSet<&String> = sets.iter().flat_map(|d| d.values.keys()).collect();
-    let mut unknown: Vec<&&String> = used.iter().filter(|n| !known.contains(**n)).collect();
-    unknown.sort();
-    if !unknown.is_empty() {
-        warnings.push(format!("No variable has the name of these columns: {}", unknown.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
-    }
-    let mut missing: Vec<&String> = known.iter().filter(|n| !used.contains(n)).collect();
-    missing.sort();
-    if !missing.is_empty() && !sets.is_empty() {
-        warnings.push(format!("The file has no column for these variables: {}", missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+    {
+        let used: HashSet<&String> = sets.iter().flat_map(|d| d.values.keys()).collect();
+        let mut unknown: Vec<&&String> = used.iter().filter(|n| !known.contains(**n)).collect();
+        unknown.sort();
+        if !unknown.is_empty() {
+            warnings.push(format!("No variable has the name of these columns: {}", unknown.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+        let mut missing: Vec<&String> = known.iter().filter(|n| !used.contains(n)).collect();
+        missing.sort();
+        if !missing.is_empty() && !sets.is_empty() {
+            warnings.push(format!("The file has no column for these variables: {}", missing.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(", ")));
+        }
     }
     end_preview(s);
     let added = sets.len();

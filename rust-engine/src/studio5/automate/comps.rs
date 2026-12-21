@@ -24,7 +24,7 @@ use crate::studio5::params::Params;
 
 pub const MAX_COMPS: usize = 1000;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Appearance {
     pub blend: BlendMode,
     pub opacity: u8,
@@ -34,7 +34,7 @@ pub struct Appearance {
     pub style: Option<LayerStyle>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct LayerState {
     /// The name when the comp was made, for a message about a missing layer.
     pub name: String,
@@ -48,7 +48,7 @@ pub struct LayerState {
     pub smart_comp: Option<u32>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Comp {
     pub id: u32,
     pub name: String,
@@ -69,7 +69,7 @@ impl Comp {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Comps {
     pub list: Vec<Comp>,
     pub applied: Option<u32>,
@@ -101,6 +101,15 @@ fn capture(s: &StudioSession, smart: &BTreeMap<u32, LayerState>) -> BTreeMap<u32
             (l.id, state)
         })
         .collect()
+}
+
+/// The style type has no comparison, so the JSON form decides.
+fn same_style(a: Option<&LayerStyle>, b: Option<&LayerStyle>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => serde_json::to_value(a).ok() == serde_json::to_value(b).ok(),
+        _ => false,
+    }
 }
 
 /// Puts the state of a comp into the document. The result has the warnings.
@@ -145,7 +154,7 @@ fn restore(s: &mut StudioSession, c: &Comp) -> (usize, Vec<String>) {
                 None => s.ext_styles.remove(&id),
             };
             let styles = &mut s.v5.compositor.styles;
-            if styles.get(&id) != state.look.style.as_ref() {
+            if !same_style(styles.get(&id), state.look.style.as_ref()) {
                 different = true;
                 match &state.look.style {
                     Some(st) => styles.insert(id, st.clone()),

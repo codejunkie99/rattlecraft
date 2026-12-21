@@ -118,6 +118,9 @@ fn is_shown(s: &StudioSession, index: usize) -> bool {
 
 /// The layers of a scope, from the bottom.
 pub fn layers_of(s: &StudioSession, scope: &str) -> Result<Vec<usize>, String> {
+    if s.doc.layers.is_empty() {
+        return Err("The document has no layer".into());
+    }
     let all = 0..s.doc.layers.len();
     Ok(match scope {
         "all" => all.collect(),
@@ -293,7 +296,7 @@ fn delete_empty(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
             None => break,
         }
     }
-    if gone.len() == s.doc.layers.len() {
+    if !gone.is_empty() && gone.len() == s.doc.layers.len() {
         gone.remove(0);
     }
     let names: Vec<String> = s.doc.layers.iter().filter(|l| gone.contains(&l.id)).map(|l| String::from_utf8_lossy(&l.name).into_owned()).collect();
