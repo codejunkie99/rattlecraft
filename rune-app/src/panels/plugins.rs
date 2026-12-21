@@ -83,17 +83,21 @@ fn load(st: &AppState) -> Store {
     let off = json(dir.join(DISABLED));
     let is_off = |id: &str| off.as_array().is_some_and(|a| a.iter().any(|v| v == id));
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|f| f.path()).collect()).unwrap_or_default();
-    paths.sort();
+    // Packages first: an old file with the same plug-in and the same version then has no effect.
+    paths.sort_by_key(|p| (p.extension().is_none_or(|e| e != "rcplugin"), p.clone()));
     let mut list: Vec<Installed> = Vec::new();
     for p in paths.iter().filter(|p| p.file_name().is_none_or(|n| n != DISABLED)).take(500) {
         // A damaged file does not stop the others.
         let Ok(plugin) = package_file(p).and_then(|d| engine::read(&d)) else {
             continue;
         };
-        if list.iter().all(|i| i.plugin.id != plugin.id) {
-            // A plug-in that starts a program needs a new permission after each start of the application.
-            let enabled = !starts_program(&plugin) && !is_off(&plugin.id);
-            list.push(Installed { plugin: Arc::new(plugin), enabled });
+        // A plug-in that starts a program needs a new permission after each start of the application.
+        let enabled = !starts_program(&plugin) && !is_off(&plugin.id);
+        let new = Installed { plugin: Arc::new(plugin), enabled };
+        match list.iter_mut().find(|i| i.plugin.id == new.plugin.id) {
+            Some(i) if i.plugin.version < new.plugin.version => *i = new,
+            Some(_) => {}
+            None => list.push(new),
         }
     }
     let presets = dir.parent().map_or(Value::Null, |d| json(d.join("shader-presets.json")));
@@ -352,10 +356,11 @@ fn remove(st: &mut AppState, id: &str) {
     if command(st, "plugin.remove", &json!({"id": id})).is_none() {
         return;
     }
-    if let Some(dir) = folder(st) {
-        match std::fs::remove_file(dir.join(format!("{id}.rcplugin"))) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => st.error(format!("The file of the plug-in cannot be removed. {e}")),
-            _ => {}
+    // An old file can have the same plug-in under another name.
+    let files = folder(st).and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|f| f.path());
+    for path in files.filter(|p| package_file(p).and_then(|d| engine::read(&d)).is_ok_and(|p| p.id == id)) {
+        if let Err(e) = std::fs::remove_file(&path) {
+            st.error(format!("The file of the plug-in cannot be removed. {e}"));
         }
     }
     st.panels.plugins.open = None;
