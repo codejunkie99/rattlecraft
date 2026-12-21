@@ -201,8 +201,18 @@ a small separate program. The complete run did not run again yet. Measured resul
 
 ## Performance
 
-The test `times_at_1920_x_1080` prints the time of the operations. It did not run yet, so this
-page has no measured values. Run it with this command:
+The separate program (optimized, 4 processor cores, other programs active) measured these times
+for an image of 1920 x 1080 pixels with noise and a disc:
+
+| Operation | Time |
+|---|---|
+| Quick Selection, first use of the image | 142 ms |
+| Quick Selection, one step of a stroke | 16 to 21 ms |
+| Quick Selection, end of the stroke with `autoEnhance` | 168 ms |
+| `contour::outline` | 0.8 ms |
+
+The test `times_at_1920_x_1080` prints the time of more operations. It did not run yet. Run it
+with this command:
 
 ```
 cargo test --release --lib studio5::select::tests::times -- --ignored --nocapture
