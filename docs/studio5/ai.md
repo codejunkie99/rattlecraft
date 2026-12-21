@@ -173,8 +173,8 @@ measured.
 
 - The methods do not know objects. A person with clothes in the colors of the background can lose
   these parts in a selection from a rectangle. Correct the selection with `ai.refineObject`.
-- Select Subject gives a low confidence for images without a clear contrast, for example 0.14 for a
-  sky and 0.24 to 0.30 for a group of apples. Examine the candidates in that case.
+- Select Subject gives a low confidence for images without a clear contrast, for example 0.15 for a
+  group of apples. Examine the candidates in that case. A picture of only a sky gave no candidate.
 - `ai.selectSky` uses rules. It can take water, snow or a white wall for sky. There is no command
   that replaces the sky.
 - `ai.deblur` reverses only the blur that the user describes. It does not find the blur.

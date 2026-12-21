@@ -306,8 +306,9 @@ pub fn find(model: &Arc<ImageModel>, max: usize, step: &Step) -> Result<Vec<Cand
     if let Some(d) = central_draft(model) {
         drafts.push(d);
     }
+    // A weak contrast makes a result less sure, but the user can still choose it.
     for d in &mut drafts {
-        d.score *= evidence(model, &sal, &d.label);
+        d.score *= 0.5 + 0.5 * evidence(model, &sal, &d.label);
     }
     drafts.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut kept: Vec<Draft> = Vec::new();

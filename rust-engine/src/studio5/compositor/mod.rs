@@ -10,7 +10,6 @@ use super::layout::artboards;
 use super::params::ParamSpec;
 use super::{Area, AreaState, Chunk};
 use crate::color_modes::{apply_channel_view, hdr_to_surface};
-use crate::rt_core::color::BitDepth;
 use crate::rt_core::doc::Document;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};

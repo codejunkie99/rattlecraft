@@ -13,7 +13,7 @@ use crate::psd::{decode_psd, encode_psd};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::Document;
-use crate::rt_core::format::{decode_rcraft, encode_png_rgba, encode_rcraft};
+use crate::rt_core::format::{encode_png_rgba, encode_rcraft};
 use crate::rt_core::raster::Surface;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

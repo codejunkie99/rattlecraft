@@ -292,6 +292,7 @@ impl<'a> Ui<'a> {
         el().size(28.0, 16.0)
             .radius(8.0)
             .fill(if on { t.accent } else { t.track })
+            .hover(if on { t.accent_hover } else { t.track })
             .child(el().absolute(if on { 14.0 } else { 2.0 }, 2.0).size(12.0, 12.0).radius(6.0).fill(t.knob))
     }
 

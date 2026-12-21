@@ -1,7 +1,7 @@
 //! A horizontal bar of controls. The bar knows the position of each control, so that lists open below their field. Controls
 //! that do not fit go into a menu at the end of the bar.
 
-use rune::{Color, El, Icon, Pixels, SurfaceFit, col, el, row, text};
+use rune::{Color, El, Icon, col, el, row, text};
 
 use super::icons;
 use super::kit::{Button, Edit, Look, Ui};
@@ -112,7 +112,7 @@ impl<'u, 'a> Bar<'u, 'a> {
         let t = self.ui.t;
         let w = (14.0 + 7.0 + measure::ty(name)).ceil();
         let mark = row().size(14.0, 14.0).radius(4.0).center();
-        let mark = if on { mark.fill(t.accent).child(self.ui.icon(&icons::CHECK, 11.0, t.on_accent)) } else { mark.border(1.0, t.line_strong).fill(t.control) };
+        let mark = if on { mark.fill(t.accent).hover(t.accent_hover).child(self.ui.icon(&icons::CHECK, 11.0, t.on_accent)) } else { mark.border(1.0, t.line_strong).fill(t.control) };
         let e = row()
             .key(key.to_string())
             .role("checkbox")
@@ -148,30 +148,6 @@ impl<'u, 'a> Bar<'u, 'a> {
     pub fn color(self, key: &str, name: &str, c: Color, press: impl Fn(&mut AppState) + 'static) -> Self {
         let e = self.ui.swatch(key.to_string(), c, 20.0).help(name.to_string()).hit().on_press(press);
         self.item(20.0, e)
-    }
-
-    /// A field with a picture that opens a popover, for example the brush tip.
-    pub fn picture(self, key: &str, name: &str, px: &Pixels, label: &str, press: impl Fn(&mut AppState) + 'static) -> Self {
-        let t = self.ui.t;
-        let w = (measure::ty(label).min(120.0) + 58.0).ceil();
-        let e = row()
-            .key(key.to_string())
-            .role("button")
-            .help(name.to_string())
-            .w(w)
-            .h(size::FIELD_H)
-            .px(6.0)
-            .gap(6.0)
-            .radius(size::R_FIELD)
-            .items_center()
-            .fill(t.control)
-            .hover(t.control_hover)
-            .hit()
-            .on_press(press)
-            .child(el().size(18.0, 18.0).radius(4.0).clip_rounded(4.0).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill)))
-            .child(text(measure::fit(label, 120.0, 12.0, 450.0)).font(TY).color(t.text))
-            .child(self.ui.icon(&icons::CHEVRON_DOWN, 14.0, t.text3));
-        self.item(w, e)
     }
 
     /// Text or buttons at the right end.
