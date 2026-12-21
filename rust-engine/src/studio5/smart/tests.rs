@@ -555,6 +555,7 @@ fn the_filter_and_adjustment_commands_add_smart_filters() {
     let commands = [
         ("filter.blur.gaussianBlur", json!({"radius": 2})),
         ("filter.sketch.stamp", json!({})),
+        ("filter.blur.average", json!({})),
         ("filter.filterGallery", json!({"entries": [{"id": "filter.artistic.cutout"}]})),
         ("image.adjustments.invert", json!({})),
         ("image.adjustments.dehaze", json!({"amount": 30})),

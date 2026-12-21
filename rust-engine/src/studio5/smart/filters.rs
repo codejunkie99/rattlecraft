@@ -80,7 +80,8 @@ impl SmartFilter {
             Some(Code::Registry(spec)) => {
                 let values = spec.values(&self.values)?;
                 let map = match (spec.traits().map)(&values) {
-                    MapRequest::None => None,
+                    // Without a selection, a filter uses the complete image.
+                    MapRequest::None | MapRequest::Selection => None,
                     MapRequest::Transparency => Some(transparency(input)),
                     _ => return Err(format!("{} needs a second image from the document. A smart filter does not have one.", self.label)),
                 };
