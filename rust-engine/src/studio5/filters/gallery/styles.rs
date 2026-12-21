@@ -208,8 +208,16 @@ fn pixel_art(s: &Img, v: &Values, _: &FilterContext) -> Out {
         5 => list(SPECTRUM),
         _ => (0..count).map(|i| { let c = i as f32 / (count - 1) as f32; [c, c, c, 1.0] }).collect(),
     };
-    let centers: Vec<[f32; 3]> = colors.iter().map(|c| oklab(*c)).collect();
-    let pick = |p: [f32; 4]| colors[closest(&centers, &oklab(p))];
+    // The colors of the Game Boy are four tones of one green, so only the lightness selects the
+    // color. With the complete distance, a pale pixel gets the third tone and not the lightest
+    // one, because the lightest green is a little stronger.
+    let tones = v.choice("palette") == 2;
+    let key = |p: [f32; 4]| {
+        let c = oklab(p);
+        if tones { [c[0], 0.0, 0.0] } else { c }
+    };
+    let centers: Vec<[f32; 3]> = colors.iter().map(|c| key(*c)).collect();
+    let pick = |p: [f32; 4]| colors[closest(&centers, &key(p))];
     match v.choice("dither") {
         0 => small = small.map(pick),
         n @ 1..=3 => {
