@@ -13,10 +13,12 @@ use super::symmetry::{Symmetry, SymmetryMode};
 use super::tip::{Pattern, TipImage};
 use super::{abr, library, preview};
 use crate::io_policy::IoPolicy;
-use crate::rt_core::color::{BlendMode, Rgba8};
+use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::Document;
 use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
+use crate::studio5::compositor::composite_output;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::descriptor::{Descriptor, Item};
 
 fn session(w: u32, h: u32, color: Rgba8) -> StudioSession {
@@ -608,7 +610,9 @@ fn contact_sheet() {
 #[test]
 #[ignore = "measures the time"]
 fn stroke_speed() {
-    for (name, brush) in [("60 px round", Brush { spacing: 10.0, ..Brush::round(60.0, 100.0) }), ("500 px soft", Brush { spacing: 10.0, ..Brush::round(500.0, 0.0) })] {
+    for (name, brush) in
+        [("60 px round", Brush { spacing: 10.0, ..Brush::round(60.0, 100.0) }), ("500 px soft", Brush { spacing: 10.0, ..Brush::round(500.0, 0.0) })]
+    {
         let mut s = session(1920, 1080, Rgba8::white());
         let mut stroke = Stroke::begin(&mut s, Arc::new(brush), StrokeOptions { live: true, ..StrokeOptions::default() }).unwrap();
         let mut times = Vec::new();
@@ -625,4 +629,91 @@ fn stroke_speed() {
         times.sort_by(f64::total_cmp);
         println!("{name}: mean {mean:.3} ms, median {:.3} ms, 95 percent {:.3} ms, maximum {:.3} ms", times[125], times[237], times[249]);
     }
+}
+
+/// A document with more than 8 bits, with a gradient that needs this precision.
+fn deep_session(depth: BitDepth) -> (StudioSession, u32, DeepBuffer) {
+    let (w, h) = (120, 80);
+    let mut s = session(w, h, Rgba8::white());
+    s.bit_depth = depth;
+    let id = s.doc.layers[s.active_layer_idx()].id;
+    let mut v = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            v.extend([9000 + x * 37 + y * 11, 30000 + x * 13, 50000 - y * 29, 65535].map(|v| v as f32 / 65535.0));
+        }
+    }
+    deep::store(&mut s, id, DeepBuffer::new(w, h, v).unwrap()).unwrap();
+    let before = s.v5.deep.layers[&id].clone();
+    (s, id, before)
+}
+
+fn bits(b: &DeepBuffer) -> Vec<u32> {
+    b.rgba.iter().map(|v| v.to_bits()).collect()
+}
+
+fn red() -> StrokeOptions {
+    StrokeOptions { color: Rgba8::new(255, 0, 0, 255), ..StrokeOptions::default() }
+}
+
+#[test]
+fn a_deep_layer_shows_the_paint_before_the_stroke_ends() {
+    for depth in [BitDepth::U16, BitDepth::F16, BitDepth::F32] {
+        let (mut s, id, before) = deep_session(depth);
+        let (image, copy) = (composite_output(&s), pixels(&s));
+        let mut stroke = Stroke::begin(&mut s, Arc::new(Brush::round(20.0, 100.0)), red()).unwrap();
+        stroke.add(&mut s, &line(&[(30.0, 40.0), (60.0, 40.0), (90.0, 40.0)])).unwrap();
+        let shown = composite_output(&s);
+        let at = (40 * 120 + 45) * 4;
+        assert_eq!(shown.data[at..at + 4], [255, 0, 0, 255], "{depth:?}");
+        assert_eq!(shown.data[..120 * 4], image.data[..120 * 4], "{depth:?}");
+        stroke.cancel(&mut s);
+        assert_eq!(bits(&s.v5.deep.layers[&id]), bits(&before), "{depth:?}");
+        assert_eq!(pixels(&s), copy, "{depth:?}");
+        assert_eq!(composite_output(&s).data, image.data, "{depth:?}");
+    }
+}
+
+#[test]
+fn a_stroke_keeps_the_exact_deep_values_outside_the_paint() {
+    let blend = |m| (PaintMode::Blend(m), false);
+    let modes =
+        [blend(BlendMode::Normal), blend(BlendMode::Multiply), blend(BlendMode::Dissolve), (PaintMode::Clear, false), (blend(BlendMode::Normal).0, true)];
+    for depth in [BitDepth::U16, BitDepth::F32] {
+        for (mode, mixer) in modes {
+            let name = format!("{depth:?} {mode:?} {mixer}");
+            let (mut s, id, before) = deep_session(depth);
+            let copy = pixels(&s);
+            let mut b = Brush::round(20.0, 50.0);
+            b.mode = mode;
+            b.mixer.enabled = mixer;
+            paint(&mut s, b, red(), &[(30.0, 40.0), (90.0, 40.0)]);
+            let (old, new) = (bits(&before), bits(&s.v5.deep.layers[&id]));
+            assert_ne!(old, new, "{name}");
+            // The brush covers the rows 30 to 50.
+            let row = 120 * 4;
+            assert_eq!(old[..28 * row], new[..28 * row], "{name}");
+            assert_eq!(old[52 * row..], new[52 * row..], "{name}");
+            assert!(s.undo(), "{name}");
+            assert_eq!(bits(&s.v5.deep.layers[&id]), old, "{name}");
+            assert_eq!(pixels(&s), copy, "{name}");
+            assert!(s.redo(), "{name}");
+            assert_eq!(bits(&s.v5.deep.layers[&id]), new, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_weak_stroke_on_a_16_bit_gradient_has_no_8_bit_steps() {
+    let (mut s, id, before) = deep_session(BitDepth::U16);
+    let mut b = Brush::round(60.0, 0.0);
+    b.flow = 5.0;
+    let black = StrokeOptions { color: Rgba8::black(), ..StrokeOptions::default() };
+    paint(&mut s, b, black, &[(60.0, 40.0)]);
+    let after = &s.v5.deep.layers[&id];
+    // The change of the red channel in the row through the middle, in steps of 8 bits.
+    let change: Vec<f32> = (0..120).map(|x| (before.get(x, 40)[0] - after.get(x, 40)[0]) * 255.0).collect();
+    assert!(change[60] > 1.0, "{change:?}");
+    assert!(change.windows(2).all(|w| (w[0] - w[1]).abs() < 0.4), "{change:?}");
+    assert!(change.iter().filter(|c| **c > 0.0 && **c < 0.5).count() >= 6, "{change:?}");
 }

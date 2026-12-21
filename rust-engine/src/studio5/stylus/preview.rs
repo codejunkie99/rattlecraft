@@ -41,6 +41,7 @@ pub fn stroke_preview(brush: &Brush, w: u32, h: u32, color: Rgba8, background: R
     let second = if b.mixer.enabled { None } else { b.dual_brush() };
     let t = &b.texture;
     let setup = Setup {
+        deep: None,
         w: w as usize,
         h: h as usize,
         channels: 4,

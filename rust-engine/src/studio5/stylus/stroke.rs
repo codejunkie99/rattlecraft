@@ -12,20 +12,24 @@ use super::brush::{Brush, PaintMode, Tip};
 use super::curve::PressureCurve;
 use super::dabs::{Dab, DabOptions, Dabs, MouseRule};
 use super::mixer::MixerState;
-use super::painter::{Painter, Setup, items};
+use super::painter::{DeepBase, Painter, Setup, items};
 use super::pen::{MAX_SAMPLES, PenSample, predict};
 use super::stamp::TextureMap;
 use super::symmetry::{Map, Symmetry};
 use super::util::IRect;
-use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
+use crate::rt_core::color::{BitDepth, Rgba8};
 use crate::rt_core::doc::LayerKind;
 use crate::rt_core::geom::Rect;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 
 /// Longest side of a layer.
 const MAX_LAYER: i64 = 16_384;
+
+/// The entry of the layer in the deep area before the stroke. During the stroke the deep area
+/// has the painted values, so the canvas shows each dab at once.
+struct OldDeep(Option<DeepBuffer>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -106,7 +110,11 @@ enum Place {
 
 /// The original state of a target that changed its size or its meaning at the start.
 enum Original {
-    Layer { pixels: Surface, x: i32, y: i32 },
+    Layer {
+        pixels: Surface,
+        x: i32,
+        y: i32,
+    },
     /// The document had no selection. Its old mask can have a different size.
     NoSelection(Mask8),
 }
@@ -145,6 +153,7 @@ pub struct Stroke {
     maps: Vec<Map>,
     place: Place,
     original: Option<Original>,
+    old_deep: OldDeep,
     recent: Vec<PenSample>,
     samples: usize,
     painted: u32,
@@ -202,6 +211,9 @@ impl Stroke {
         }
         let (mut origin, mut component, mut alpha_lock, mut original) = ((0, 0), None, false, None);
         let index = session.active_layer_idx();
+        // Read the values with high precision before the layer grows.
+        let id = session.doc.layers.get(index).filter(|l| on_layer && l.has_pixels).map(|l| l.id);
+        let mut fine = id.and_then(|id| deep::resolve(session, id));
         let place = match options.target {
             PaintTarget::Layer | PaintTarget::Component(_) => {
                 let layer = session.doc.layers.get_mut(index).ok_or("The document has no layer")?;
@@ -245,6 +257,7 @@ impl Stroke {
                 if all != own && fits && !alpha_lock && mode != PaintMode::Clear {
                     // The stroke can go outside the pixels of the layer.
                     let grown = place_in(&layer.pixels, &own, &all);
+                    fine = fine.map(|f| place_deep(&f, &own, &all));
                     original = Some(Original::Layer { pixels: std::mem::replace(&mut layer.pixels, grown), x: layer.offset_x, y: layer.offset_y });
                     (layer.offset_x, layer.offset_y) = (all.x0, all.y0);
                 }
@@ -277,6 +290,13 @@ impl Stroke {
         };
         let channels = if on_layer { 4 } else { 1 };
         let (_, w, h, _) = canvas(session, place)?;
+        let fine = fine.filter(|f| (f.w, f.h) == (w, h) && f.rgba.len() == w as usize * h as usize * 4);
+        let old_deep = OldDeep(if let Place::Layer(id) = place { session.v5.deep.layers.remove(&id) } else { None });
+        let depth = deep::depth_of(session);
+        let deep = fine.as_ref().map(|f| DeepBase { rgba: f.rgba.clone(), depth });
+        if let (Place::Layer(id), Some(f)) = (place, fine) {
+            session.v5.deep.layers.insert(id, f);
+        }
         let wear = match &brush.tip {
             Tip::Erodible(_) => session.v5.stylus.wear.get(&brush.name).cloned(),
             _ => None,
@@ -313,6 +333,7 @@ impl Stroke {
             dual: second.is_some().then_some(brush.dual.mode),
             wet_edges: brush.wet_edges && options.tool != Tool::Pencil,
             wet,
+            deep,
             seed: options.seed,
         };
         let wells = wet.then(|| maps.iter().map(|_| MixerState::new(brush.mixer)).collect());
@@ -324,6 +345,7 @@ impl Stroke {
             maps,
             place,
             original,
+            old_deep,
             recent: Vec::new(),
             samples: 0,
             painted: 0,
@@ -393,10 +415,37 @@ impl Stroke {
             }
         }
         let dirty = self.painter.composite(data, selection);
+        self.paint_deep(session, &dirty)?;
         if self.dabs.overflow() || self.second.as_ref().is_some_and(Dabs::overflow) {
             return Err("The stroke has too many dabs. Use a larger spacing or a larger size.".into());
         }
         Ok(to_rect(&dirty, dw, dh))
+    }
+
+    /// Paints the changed rectangle with high precision. The 8-bit image gets the rounded values.
+    fn paint_deep(&self, session: &mut StudioSession, dirty: &IRect) -> Result<(), String> {
+        let Place::Layer(id) = self.place else { return Ok(()) };
+        if self.painter.setup().deep.is_none() || dirty.is_empty() {
+            return Ok(());
+        }
+        let gone = "The layer of this stroke does not exist any more";
+        let doc = &mut session.doc;
+        let selection = doc.has_selection.then_some(&doc.selection);
+        let layer = doc.layers.iter_mut().find(|l| l.id == id).ok_or(gone)?;
+        let fine = session.v5.deep.layers.get_mut(&id).ok_or(gone)?;
+        self.painter.composite_deep(Arc::make_mut(&mut fine.rgba), &mut layer.pixels.data, dirty, selection);
+        Ok(())
+    }
+
+    /// Takes the painted values out of the deep area and puts the exact old entry back.
+    fn take_deep(&mut self, session: &mut StudioSession) -> Option<DeepBuffer> {
+        let Place::Layer(id) = self.place else { return None };
+        let layers = &mut session.v5.deep.layers;
+        let painted = layers.remove(&id);
+        if let Some(old) = self.old_deep.0.take() {
+            layers.insert(id, old);
+        }
+        painted
     }
 
     /// Ends the stroke with one step in the history.
@@ -414,7 +463,8 @@ impl Stroke {
         let (data, ..) = canvas(session, self.place)?;
         // The history needs the original pixels.
         let mut tiles = self.painter.restore(data);
-        if tiles.is_empty() {
+        let mut painted = self.take_deep(session);
+        if tiles.is_empty() && !painted.as_ref().is_some_and(|p| self.painter.changed_deep(&p.rgba)) {
             undo_begin(session, self.place, self.original.take());
             return Ok(report);
         }
@@ -459,6 +509,7 @@ impl Stroke {
                 let keep = own.union(&touched);
                 let layer = &mut session.doc.layers[i];
                 layer.pixels = if keep == all { grown } else { place_in(&grown, &all, &keep) };
+                painted = painted.map(|p| if keep == all { p } else { place_deep(&p, &all, &keep) });
                 (layer.offset_x, layer.offset_y) = (keep.x0, keep.y0);
             }
         }
@@ -466,7 +517,12 @@ impl Stroke {
             session.doc.has_selection = session.doc.selection.data.iter().any(|v| *v > 0);
         }
         if let Place::Layer(id) = self.place {
-            self.update_deep(session, id);
+            if let Some(p) = painted {
+                session.v5.deep.layers.insert(id, p);
+            } else if deep::depth_of(session) == BitDepth::U8 {
+                // `Layer.pixels` has the exact values, and an old entry would hide the paint.
+                session.v5.deep.layers.remove(&id);
+            }
         }
         session.dirty = true;
         Ok(report)
@@ -479,66 +535,8 @@ impl Stroke {
                 self.painter.restore(data);
             }
         }
+        self.take_deep(session);
         undo_begin(session, self.place, self.original.take());
-    }
-
-    /// Paints the stroke in the pixels with high precision, if the layer has them.
-    fn update_deep(&self, session: &mut StudioSession, id: u32) {
-        let linear = session.bit_depth == BitDepth::F32;
-        let Some(layer) = session.doc.layers.iter().find(|l| l.id == id) else { return };
-        let Some(old) = session.v5.deep.layers.get(&id) else { return };
-        let (w, h) = (layer.pixels.w as usize, layer.pixels.h as usize);
-        let s = self.painter.setup();
-        let decode = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-        let encode = |v: f32| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-        let exact = !s.wet && s.component.is_none() && matches!(s.mode, PaintMode::Blend(BlendMode::Normal) | PaintMode::Clear | PaintMode::Behind);
-        if (old.w as usize, old.h as usize) != (w, h) || old.rgba.len() != w * h * 4 || !exact {
-            // The layer has a new size or the mode works with 8 bits.
-            let mut b = DeepBuffer::from_surface(&layer.pixels);
-            if linear {
-                for p in Arc::make_mut(&mut b.rgba).chunks_exact_mut(4) {
-                    for v in &mut p[..3] {
-                        *v = decode(*v);
-                    }
-                }
-            }
-            session.v5.deep.layers.insert(id, b);
-            return;
-        }
-        let mut rgba = old.rgba.as_ref().clone();
-        let selection = session.doc.has_selection.then_some(&session.doc.selection);
-        let (ox, oy) = (layer.offset_x, layer.offset_y);
-        self.painter.for_each_pixel(selection, |x, y, a, c| {
-            let i = ((y - oy) as usize * w + (x - ox) as usize) * 4;
-            let Some(p) = rgba.get_mut(i..i + 4) else { return };
-            let da = p[3];
-            let (oa, t) = match s.mode {
-                PaintMode::Clear => {
-                    p[3] = da * (1.0 - a);
-                    return;
-                }
-                PaintMode::Behind => {
-                    let add = a * (1.0 - da);
-                    (da + add, add / (da + add).max(1e-9))
-                }
-                _ if s.alpha_lock => (da, a),
-                _ => {
-                    let oa = a + da * (1.0 - a);
-                    (oa, a / oa.max(1e-9))
-                }
-            };
-            for k in 0..3 {
-                p[k] = if linear {
-                    let v = encode(p[k]);
-                    decode(v + (c[k] - v) * t)
-                } else {
-                    p[k] + (c[k] - p[k]) * t
-                };
-            }
-            p[3] = oa;
-        });
-        let deep = DeepBuffer { w: old.w, h: old.h, rgba: Arc::new(rgba) };
-        session.v5.deep.layers.insert(id, deep);
     }
 }
 
@@ -575,6 +573,24 @@ fn place_in(src: &Surface, from: &IRect, to: &IRect) -> Surface {
         }
     }
     out
+}
+
+/// The same as [`place_in`] for values with high precision.
+fn place_deep(src: &DeepBuffer, from: &IRect, to: &IRect) -> DeepBuffer {
+    let mut out = vec![0.0f32; to.w() * to.h() * 4];
+    let r = from.intersect(to);
+    let n = if r.is_empty() { 0 } else { r.w() * 4 };
+    for y in r.y0..r.y1 {
+        if n == 0 {
+            break;
+        }
+        let a = ((y - from.y0) as usize * src.w as usize + (r.x0 - from.x0) as usize) * 4;
+        let b = ((y - to.y0) as usize * to.w() + (r.x0 - to.x0) as usize) * 4;
+        if let (Some(s), Some(d)) = (src.rgba.get(a..a + n), out.get_mut(b..b + n)) {
+            d.copy_from_slice(s);
+        }
+    }
+    DeepBuffer { w: to.w() as u32, h: to.h() as u32, rgba: Arc::new(out) }
 }
 
 fn to_rect(r: &IRect, w: i32, h: i32) -> Rect {
