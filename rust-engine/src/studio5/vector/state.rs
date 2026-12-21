@@ -17,14 +17,13 @@ use crate::studio5::{AreaState, Chunk};
 /// The name of the path that is not saved yet.
 pub const WORK_PATH: &str = "Work Path";
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NamedPath {
     pub name: String,
     pub path: Arc<Path>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
     /// The paths of the Paths panel. The order is the order of `session.paths`.
     pub paths: Vec<NamedPath>,
@@ -35,8 +34,17 @@ pub struct State {
     /// The vector masks by layer id. `session.vector_masks` has the drawn masks.
     pub masks: BTreeMap<u32, Arc<VectorMask>>,
     /// Shapes that the user added to the library. They are an application setting.
-    #[serde(skip)]
     pub own_shapes: Vec<NamedPath>,
+}
+
+/// The form of the state in a project file.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    paths: Vec<(String, Path)>,
+    clipping_path: Option<String>,
+    shapes: BTreeMap<u32, ShapeLayer>,
+    masks: BTreeMap<u32, VectorMask>,
 }
 
 impl AreaState for State {
@@ -52,19 +60,31 @@ impl AreaState for State {
         if self.paths.is_empty() && self.shapes.is_empty() && self.masks.is_empty() {
             return Vec::new();
         }
-        serde_json::to_vec(self).map(|data| vec![Chunk::new("state.json", data)]).unwrap_or_default()
+        let saved = Saved {
+            paths: self.paths.iter().map(|p| (p.name.clone(), (*p.path).clone())).collect(),
+            clipping_path: self.clipping_path.clone(),
+            shapes: self.shapes.iter().map(|(k, v)| (*k, (**v).clone())).collect(),
+            masks: self.masks.iter().map(|(k, v)| (*k, (**v).clone())).collect(),
+        };
+        serde_json::to_vec(&saved).map(|data| vec![Chunk::new("state.json", data)]).unwrap_or_default()
     }
 
     fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
         for c in chunks.iter().filter(|c| c.name == "state.json") {
-            let s: State = serde_json::from_slice(&c.data).map_err(|e| format!("The vector data of the project is damaged: {e}"))?;
-            for p in s.paths.iter().map(|p| &*p.path).chain(s.masks.values().map(|m| &m.path)) {
+            let s: Saved = serde_json::from_slice(&c.data).map_err(|e| format!("The vector data of the project is damaged: {e}"))?;
+            for p in s.paths.iter().map(|p| &p.1).chain(s.masks.values().map(|m| &m.path)) {
                 p.check()?;
             }
             for l in s.shapes.values() {
                 l.path()?;
             }
-            self.restore_from(&s);
+            self.restore_from(&State {
+                paths: s.paths.into_iter().map(|(name, path)| NamedPath { name, path: Arc::new(path) }).collect(),
+                clipping_path: s.clipping_path,
+                shapes: s.shapes.into_iter().map(|(k, v)| (k, Arc::new(v))).collect(),
+                masks: s.masks.into_iter().map(|(k, v)| (k, Arc::new(v))).collect(),
+                own_shapes: Vec::new(),
+            });
         }
         Ok(())
     }

@@ -42,9 +42,28 @@ pub struct Pattern {
     pub w: u32,
     pub h: u32,
     /// Straight RGBA pixels of one tile.
+    #[serde(with = "base64_pixels")]
     pub pixels: Arc<Vec<u8>>,
     /// From tile pixels to the document.
     pub matrix: Matrix,
+}
+
+/// Pixels as base64 text, because a JSON list of numbers is four times as long.
+mod base64_pixels {
+    use std::sync::Arc;
+
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    use crate::studio5::vector::svg::{from_base64, to_base64};
+
+    pub fn serialize<S: Serializer>(v: &Arc<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&to_base64(v))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<u8>>, D::Error> {
+        let text = String::deserialize(d)?;
+        from_base64(&text).map(Arc::new).ok_or_else(|| D::Error::custom("the pattern pixels are not valid"))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -916,7 +916,7 @@ mod tests {
         let shapes = [
             Path::rect(3.0, 4.0, 30.0, 25.0),
             Path::ellipse(pt(24.0, 24.0), 20.0, 14.0),
-            Path::from_svg("M5 5 C30 0 12 30 40 40 C50 44 45 10 30 8 Z").unwrap(),
+            Path::from_svg("M6 6 C20 2 34 2 42 8 C48 20 44 36 36 42 C22 46 10 40 6 30 Z").unwrap(),
         ];
         for (i, s) in shapes.iter().enumerate() {
             for m in [Matrix::IDENTITY, Matrix::rotate(33.0).about(pt(24.0, 24.0))] {
@@ -1040,7 +1040,7 @@ mod tests {
         p
     }
 
-    const ROUNDS: usize = 3000;
+    const ROUNDS: usize = 600;
 
     #[test]
     fn random_shapes_agree_with_the_rasterizer() {

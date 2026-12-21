@@ -1,5 +1,6 @@
 //! SVG export and import.
 
+pub mod css;
 pub mod export;
 pub mod import;
 pub mod xml;

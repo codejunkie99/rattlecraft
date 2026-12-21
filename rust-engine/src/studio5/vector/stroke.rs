@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(p.subpaths.len(), 7);
         assert!((area(&p) - 140.0).abs() < 1e-6);
         let p = to_path(&line, &StrokeStyle { width: 2.0, dashes: vec![10.0, 5.0], dash_offset: 12.0, ..Default::default() }).unwrap();
-        assert_eq!(p.bounds().unwrap().x0, 3.0);
+        assert!((p.bounds().unwrap().x0 - 3.0).abs() < 1e-9);
         let p = to_path(&line, &StrokeStyle { width: 4.0, cap: Cap::Round, dashes: vec![0.0, 10.0], ..Default::default() }).unwrap();
         assert_eq!(p.subpaths.len(), 11);
         // A dash over the start of a closed path is one piece.

@@ -61,7 +61,7 @@ pub fn export(session: &StudioSession, o: &Options) -> Result<(String, Vec<Strin
         }
         w.defs.push_str(&text);
     }
-    Ok((w.finish(doc.w, doc.h, &session.doc_title), w.warnings))
+    Ok((w.finish(doc.w, doc.h, &session.title), w.warnings))
 }
 
 /// Shape layers without a document, for the image trace.
@@ -142,8 +142,8 @@ impl Writer {
         let doc = &session.doc;
         for i in from..doc.layers.len() {
             let l = &doc.layers[i];
-            // A child of a group that does not exist belongs to the top level.
-            let known = l.parent_id != 0 && l.parent_id != l.id && doc.layers.iter().any(|g| g.id == l.parent_id && g.kind == LayerKind::Group);
+            // A child of a group that is not in the output belongs to the top level.
+            let known = l.parent_id != 0 && l.parent_id != l.id && doc.layers[from..].iter().any(|g| g.id == l.parent_id && g.kind == LayerKind::Group);
             if (if known { l.parent_id } else { 0 }) != parent || depth > 32 {
                 continue;
             }
@@ -160,7 +160,7 @@ impl Writer {
         if !l.flags.visible {
             attrs.push_str(" display=\"none\"");
         }
-        let has_effects = (l.effects.effects_enabled && l.effects != crate::rt_core::doc::LayerEffects::none()) || session.ext_styles.contains_key(&l.id);
+        let has_effects = (l.effects.effects_enabled && l.effects.has_any()) || session.ext_styles.contains_key(&l.id);
         let isolated = has_effects || !(l.kind == LayerKind::Group || l.has_pixels || l.kind == LayerKind::Raster);
         // The compositor draws an isolated layer with its masks and opacity.
         if !isolated || l.kind == LayerKind::Group {
@@ -179,11 +179,11 @@ impl Writer {
                 }
             }
             let soft = session.vector_masks.get(&l.id).filter(|_| v.masks.get(&l.id).is_none_or(|m| m.density < 1.0 || m.feather > 0.0 || m.inverted));
-            let mut mask: Option<crate::rt_core::raster::Mask8> = soft.map(|m| m.clone_mask());
+            let mut mask: Option<crate::rt_core::raster::Mask8> = soft.cloned();
             if l.has_mask && l.flags.mask_enabled {
                 match &mut mask {
                     Some(m) if m.data.len() == l.mask.data.len() => m.data.iter_mut().zip(&l.mask.data).for_each(|(a, &b)| *a = ((*a as u32 * b as u32 + 127) / 255) as u8),
-                    _ => mask = Some(l.mask.clone_mask()),
+                    _ => mask = Some(l.mask.clone()),
                 }
             }
             if let Some(m) = mask {
@@ -221,7 +221,7 @@ impl Writer {
             }
             self.shape(&s, &attrs)?;
         } else if let Some(t) = session.type_specs.get(&l.id).filter(|_| l.kind == LayerKind::Text) {
-            let d = self.path_data(&text_path(t));
+            let d = self.path_data(&text_path(t).transform(Matrix::translate(l.offset_x as f64, l.offset_y as f64)));
             let c = t.color;
             let label = escape(&t.text);
             self.body.push_str(&format!("<path{attrs} aria-label=\"{label}\" d=\"{d}\"{}/>", self.color("fill", [c.r, c.g, c.b, c.a])));

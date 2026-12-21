@@ -46,10 +46,6 @@ fn turn(p: &Path, degrees: f64) -> Path {
     p.transform(Matrix::rotate(degrees).about(pt(50.0, 50.0)))
 }
 
-fn flip(p: &Path) -> Path {
-    p.transform(Matrix::scale(-1.0, 1.0).about(pt(50.0, 50.0)))
-}
-
 fn line(text: &str, width: f64) -> Path {
     let style = StrokeStyle { width, cap: Cap::Round, join: Join::Round, ..Default::default() };
     to_path(&d(text), &style).unwrap_or_default()

@@ -225,7 +225,9 @@ mod tests {
         let p = s.path().unwrap();
         let k = 1.0 - std::f64::consts::FRAC_PI_4;
         let expected = 6000.0 - k * (100.0 + 400.0 + 25.0);
-        assert!((area(&p) - expected).abs() < 0.1, "{} {expected}", area(&p));
+        // One cubic for a quarter circle is up to 0.028 % outside of the circle. For these three
+        // corners the area error is 0.12.
+        assert!((area(&p) - expected).abs() < 0.15, "{} {expected}", area(&p));
         assert_eq!(p.anchor_count(), 7);
         assert_eq!(p.bounds().unwrap(), Path::rect(10.0, 20.0, 100.0, 60.0).bounds().unwrap());
         // Too large radii make a pill.
