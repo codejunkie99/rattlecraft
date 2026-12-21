@@ -125,6 +125,10 @@ pub fn levels(h: &Histogram, o: AutoOptions) -> Levels {
         return out;
     }
     let ends = |c: usize| (h.low(c, o.clip_shadows), h.high(c, o.clip_highlights));
+    // An image with one tone has no contrast. A change would only replace its color.
+    if (1..4).all(|c| ends(c).1 <= ends(c).0) {
+        return out;
+    }
     let mut set = |c: usize, (low, high): (i32, i32)| {
         if high > low && high >= 2 {
             let l = &mut out.channels[c];

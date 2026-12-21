@@ -172,13 +172,19 @@ pub fn create(session: &mut StudioSession, kind: &str, p: &Value) -> Result<Valu
     Ok(v)
 }
 
-/// Stores a changed model with one undo step. `history` is false for the steps of one drag.
+/// Stores a changed model with one undo step. `history` is false for the steps of one drag: the
+/// session joins them, so the complete drag is one undo step.
 fn store(session: &mut StudioSession, index: usize, model: Adjustment, label: &str, history: bool) -> Result<(), String> {
     if session.doc.layers[index].flags.locked_all {
         return Err("The layer is locked".into());
     }
     if history {
         session.push_history(label);
+    } else {
+        // The session makes an undo step for each command that changes the document. Without the
+        // key, a drag would make one step for each movement of the mouse.
+        let key = format!("layer.adjustment.edit.{}", session.doc.layers[index].id);
+        session.push_history_merged(label, &key);
     }
     session.v5.adjust.set_model(&mut session.doc.layers[index], model, history);
     session.dirty = true;

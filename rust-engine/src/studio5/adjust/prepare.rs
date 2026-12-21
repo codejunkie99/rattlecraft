@@ -922,9 +922,10 @@ mod tests {
             let out: Vec<f32> = (0..=65_535).map(|i| p.apply([i as f32 / 65_535.0; 3])[1]).collect();
             // An 8-bit step inside a formula would give a jump of 1/255 after 256 equal values.
             let jump = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
-            // The gamma of Levels has an infinite slope at the black point. The exact first step
-            // for the gamma 1.4 is 0.0008, so this type has a different limit.
-            let limit = if a.key() == "levels" { 1.0 / 255.0 / 4.0 } else { 1.0 / 255.0 / 10.0 };
+            // The gamma of Levels and of Exposure has an infinite slope at the black point. The
+            // exact first step is 0.0008 for Levels and up to 0.0007 for Exposure, so these types
+            // have a different limit.
+            let limit = if matches!(a.key(), "levels" | "exposure") { 1.0 / 255.0 / 4.0 } else { 1.0 / 255.0 / 10.0 };
             assert!(jump < limit, "{a:?}: {jump}");
             let mut tones: Vec<u32> = out.iter().map(|v| v.to_bits()).collect();
             tones.sort_unstable();
