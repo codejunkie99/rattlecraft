@@ -74,7 +74,10 @@ impl StudioSession {
         leave_contents(self);
         let p = &mut self.v5.project;
         let files = [p.recovery_file.take(), p.outer_recovery_file.take().flatten()];
-        files.into_iter().flatten().try_for_each(|f| self.io.remove_file(f))
+        // Another program can delete a copy. Then there is nothing to do.
+        let there = self.io.read_dir(self.recovery_directory()).unwrap_or_default();
+        let exists = |f: &PathBuf| there.iter().any(|t| t.file_name() == f.file_name());
+        files.into_iter().flatten().filter(exists).try_for_each(|f| self.io.remove_file(f))
     }
 
     fn new_recovery_path(&self) -> PathBuf {

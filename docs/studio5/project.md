@@ -149,7 +149,7 @@ A damaged block gives a warning, and the reader reads all other blocks. The read
 
 ### Recovery files
 
-The name is `rattlecraft-recovery-<process id>-<number>.rcraft`. The directory is the directory of `session.autosave_path`. A confined session uses its default output directory. The session deletes the file after a normal save. A restored copy gets the number of the process that restored it. The open contents of a smart object have their own file, so the copy of the outer document stays complete. `discard_own_recovery()` deletes all copies of a document that the user closes.
+The name is `rattlecraft-recovery-<process id>-<number>.rcraft`. The directory is the directory of `session.autosave_path`. A confined session uses its default output directory. The session deletes the file after a normal save. A restored copy gets the number of the process that restored it. The open contents of a smart object have their own file, so the copy of the outer document stays complete. `discard_own_recovery()` deletes all copies of a document that the user closes. The window closes without a question, so the application writes a copy of each document with changes when it ends.
 
 ### Flat files
 
