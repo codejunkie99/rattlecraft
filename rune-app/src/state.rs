@@ -3,16 +3,17 @@
 //! viewport buffer, live filter/adjustment previews, Open/Save/Export/Resize modals,
 //! layer property editors, FG/BG color picker, History jump, Actions, and toasts.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use rattlecraft_engine::algo::{Histogram, compute_histogram};
-use rattlecraft_engine::codecs_io::{ExportFormat, open_document_file, save_document_bytes};
+use rattlecraft_engine::codecs_io::ExportFormat;
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{AdjustmentParams, Document, FillSpec, LayerKind, ShapeKind};
 use rattlecraft_engine::paint::{BrushMode, BrushParams, GradientKind};
 use rattlecraft_engine::pro_tools::TransformParams;
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::SaveRequest;
 use rattlecraft_engine::text_engine::{TextAlign, TypeFont};
 use rune::{Pixels, TextEdit};
 use serde_json::{Value, json};
@@ -502,9 +503,25 @@ pub struct AppState {
     pub headless: bool,
 }
 
+/// The example documents of the repository. The folder `examples` is next to the program or the
+/// current directory, or next to one of their parent directories. The list has no missing files.
+fn example_files() -> Vec<String> {
+    let program = std::env::current_exe().ok();
+    let current = std::env::current_dir().ok();
+    let folder = [program.as_deref(), current.as_deref()]
+        .into_iter()
+        .flatten()
+        .flat_map(Path::ancestors)
+        .map(|dir| dir.join("examples"))
+        .find(|dir| dir.join("sierra_dusk.rcraft").is_file());
+    let files = folder.map(|dir| ["rcraft", "psd", "png"].map(|ext| dir.join(format!("sierra_dusk.{ext}"))));
+    files.into_iter().flatten().filter(|f| f.is_file()).map(|f| f.display().to_string()).collect()
+}
+
 impl AppState {
     pub fn new(headless: bool) -> Self {
         let doc = StudioSession::new_showcase_doc();
+        let examples = example_files();
         let mut s = Self {
             palette: StudioPalette::ProMedium,
             dark_mode: true,
@@ -540,12 +557,8 @@ impl AppState {
             new_doc_w: 1280,
             new_doc_h: 720,
             new_doc_bg: 0,
-            open_path_edit: TextEdit::new("/home/antigravity/rattlecraft/examples/sierra_dusk.psd"),
-            recent_files: vec![
-                "/home/antigravity/rattlecraft/examples/sierra_dusk.rcraft".into(),
-                "/home/antigravity/rattlecraft/examples/sierra_dusk.psd".into(),
-                "/home/antigravity/rattlecraft/examples/sierra_dusk.png".into(),
-            ],
+            open_path_edit: TextEdit::new(examples.iter().find(|p| p.ends_with(".psd")).cloned().unwrap_or_default()),
+            recent_files: examples,
             resize_w: 960,
             resize_h: 600,
             resize_lock_aspect: true,
@@ -1100,13 +1113,11 @@ impl AppState {
 
     pub fn open_file_from_path(&mut self, path_str: &str) {
         let path = PathBuf::from(path_str.trim());
-        match open_document_file(&path) {
-            Ok(doc) => {
-                let title = path.file_name().and_then(|s| s.to_str()).unwrap_or("Opened").to_string();
-                let mut sess = StudioSession::new_blank(&title, 1, 1, Rgba8::transparent());
-                sess.doc = doc;
-                sess.path = Some(path.clone());
-                sess.history_labels = vec![format!("Open {title}")];
+        let mut sess = StudioSession::new_blank("Opened", 1, 1, Rgba8::transparent());
+        sess.io = self.session().io.clone();
+        match sess.open_path(&path) {
+            Ok(()) => {
+                let title = sess.title.clone();
                 self.tabs.push(sess);
                 self.active_tab = self.tabs.len() - 1;
                 self.remember_recent(path_str.trim());
@@ -1221,18 +1232,30 @@ impl AppState {
         self.recomposite();
     }
 
+    /// Encodes the document for the export. The extension of the path selects the format, so a
+    /// format without a button also works. A path without an extension uses the selected button.
+    fn encode_export(&self) -> Result<Vec<u8>, String> {
+        let path = Path::new(&self.export_path_edit.text);
+        let ext = path.extension().and_then(|s| s.to_str()).map(str::to_ascii_lowercase);
+        self.session().encode_document(&SaveRequest {
+            ext: ext.as_deref().unwrap_or(self.export_fmt.ext()),
+            quality: self.export_quality,
+            scale_pct: self.export_scale,
+            params: &Value::Null,
+        })
+    }
+
     pub fn update_export_estimate(&mut self) {
-        if let Ok(bytes) = save_document_bytes(&self.session().doc, self.export_fmt, self.export_quality, self.export_scale) {
+        if let Ok(bytes) = self.encode_export() {
             self.export_est_bytes = bytes.len();
         }
     }
 
     pub fn execute_export(&mut self) {
         let path_str = self.export_path_edit.text.clone();
-        match save_document_bytes(&self.session().doc, self.export_fmt, self.export_quality, self.export_scale) {
+        match self.encode_export() {
             Ok(bytes) => {
-                let p = PathBuf::from(&path_str);
-                if let Err(e) = std::fs::write(&p, &bytes) {
+                if let Err(e) = self.session().io.write(&path_str, &bytes) {
                     self.toast(format!("Write failed: {e}"), true);
                 } else {
                     self.export_est_bytes = bytes.len();
@@ -2043,8 +2066,10 @@ impl AppState {
             return;
         }
         if self.last_autosave.elapsed().as_secs() >= self.autosave_interval_s {
-            let p = self.session().autosave_path.clone();
-            if rattlecraft_engine::studio_pro3::write_autosave(&self.session().doc, &p).is_ok() {
+            let session = self.session();
+            let request = SaveRequest { ext: "rcraft", quality: 100, scale_pct: 100, params: &Value::Null };
+            let written = session.encode_document(&request).and_then(|b| session.io.write(&session.autosave_path, &b));
+            if written.is_ok() {
                 self.last_autosave = Instant::now();
             }
         }
