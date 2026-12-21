@@ -147,6 +147,7 @@ The state is in `session.v5.filters`.
 | `FilterSpec::values(&json)` | Checks the parameters and accepts the old names. |
 | `filters::preview(session, id, &params, region, scale)` | The result for one part of the canvas. The document does not change. |
 | `filters::preview_with(.., &Control)` | The same function with cancel and progress. |
+| `filters::quick::Quick` | A copy of the document with the resolution of the screen, for a slider that moves. `picture` gives a part of the document with the command, and with the blend mode, the opacity, the masks and the other layers. |
 | `filters::run(session, spec, &params)` | Applies a filter and makes one history step. |
 | `Job::prepare(..)`, `into_owned()`, `compute(&Control)`, `Output::commit(..)` | The same work in three steps. The UI can do the step `compute` in another thread. |
 | `Control { cancel, progress }` | An `AtomicBool` that stops the filter, and an `AtomicU32` from 0 to 1000. |
