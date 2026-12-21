@@ -71,8 +71,9 @@ seven tools with the names `window_…` in [cli.md](cli.md) are then also in the
 
 - The server waits 60 seconds for the answer to a call. `--window-timeout` changes this time.
 - A problem of the window is a tool error, for example "The window is closed".
-- The window ends with the server. If a document has changes, the server waits 3 seconds and then stops
-  the window. The automatic copy of the document stays, but save the document before that.
+- The window ends with the server. If a document has changes, the window first writes the automatic copy.
+  The server waits up to 30 seconds for this and then stops the window. The next start of the window
+  offers the copy, but save the document before that.
 - A cancelled call stops the wait of the server. The window completes the command.
 
 ### Decisions

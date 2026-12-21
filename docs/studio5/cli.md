@@ -94,9 +94,14 @@ its standard input and output. There is no network port. The requests work on th
 active tab, and a person can work in the window at the same time.
 
 - Both folders are necessary. They limit only the requests. The person can use all files.
-- `new_document` and `open_document` make a new tab.
-- A request that changes the document gives an error while a dialog is open or while the person draws.
-- At the end of the input the window closes. If a document has changes, the window stays open.
+- `new_document` and `open_document` make a new tab. A command that makes a new document, for example
+  `file.open`, also makes a new tab if it is the first command of the request. Later in `run_commands`
+  it gives an error, because it would replace the document of the person.
+- A request that changes the document, the tab, the tool or a panel gives an error while a dialog is open
+  or while the person draws.
+- At the end of the input the window closes. If a document has changes, the window stays open. It writes
+  the automatic copies of these documents and then sends the event `end`. After this event, the other
+  program can stop the window. `copies_failed` is the number of copies that the window could not write.
 - In a browser and without a window, `--control` has no effect.
 
 | Request | Parameters | Result |
