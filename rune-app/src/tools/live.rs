@@ -159,13 +159,6 @@ fn retouch_command(st: &AppState, tool: Tool, at: [f32; 2]) -> Option<(&'static 
     Some((id, Value::Object(p)))
 }
 
-/// True if the tool paints with one of the two engines.
-pub fn paints(tool: Tool) -> bool {
-    matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser | Tool::MixerBrush | Tool::BackgroundEraser | Tool::ColorReplace)
-        || matches!(tool, Tool::HistoryBrush | Tool::ArtHistory | Tool::Blur | Tool::Sharpen | Tool::Smudge | Tool::Dodge | Tool::Burn | Tool::Sponge)
-        || matches!(tool, Tool::SpotHeal | Tool::HealBrush | Tool::CloneStamp | Tool::PatternStamp)
-}
-
 /// The tools that can paint on the selection in the quick mask mode, and on a layer mask.
 pub fn paints_masks(tool: Tool) -> bool {
     matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser)
@@ -258,6 +251,8 @@ fn add(st: &mut AppState, live: &mut Live, e: &StageInput) -> Result<(), String>
 
 /// One event of a stroke. The result is false if no stroke is active.
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
+    // The eraser end of a pen erases with each brush.
+    let tool = if e.pen.eraser && matches!(tool, Tool::Brush | Tool::Pencil | Tool::MixerBrush) { Tool::Eraser } else { tool };
     if e.down() {
         stop(st);
         let free = st.quick_mask && paints_masks(tool) || st.tools.paint.on_mask && paints_masks(tool);

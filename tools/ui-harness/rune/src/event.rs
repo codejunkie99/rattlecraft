@@ -10,11 +10,46 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Key {
-    Escape,
+    Text(String),
     Enter,
     Backspace,
-    Text(String),
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Escape,
+    Tab,
     Command(char),
+    Function(u8),
+}
+
+/// The data of a pen or a finger. A mouse has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct PointerMetrics {
+    /// 0 to 1.
+    pub pressure: Option<f32>,
+    /// Degrees to the right and to the person.
+    pub tilt_x: f32,
+    pub tilt_y: f32,
+    /// Rotation in degrees.
+    pub twist: f32,
+    /// The wheel of the barrel, -1 to 1.
+    pub tangential_pressure: Option<f32>,
+    pub eraser: bool,
+}
+
+impl PointerMetrics {
+    /// The harness only: a pen with these values. The real type has a `const fn` for each value.
+    pub fn pen(pressure: f32, tilt: [f32; 2], twist: f32) -> Self {
+        Self { pressure: Some(pressure), tilt_x: tilt[0], tilt_y: tilt[1], twist, ..Self::default() }
+    }
 }
 
 /// The modifier keys of a [`KeyEvent`].
@@ -52,9 +87,15 @@ pub struct Drag {
     pub dy: f32,
     pub phase: Phase,
     pub(crate) cancelled: bool,
+    pub(crate) metrics: Option<PointerMetrics>,
 }
 
 impl Drag {
+    /// The data of the pen, if a pen makes this drag.
+    pub fn metrics(&self) -> Option<PointerMetrics> {
+        self.metrics
+    }
+
     /// True for a `Phase::Up` that the system sent because the drag stopped without a release.
     pub fn cancelled(&self) -> bool {
         self.cancelled

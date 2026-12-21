@@ -1076,7 +1076,7 @@ fn grab(st: &mut AppState, what: What, per_px: f64) {
 /// Adds the movement of the pointer to the active drag. A press that moves less than 3 pixels is not a drag.
 fn follow_pointer(st: &mut AppState, d: &Drag) -> Option<(Grab, bool)> {
     let g = st.panels.timeline.grab.as_mut()?;
-    g.moved += d.dx;
+    g.moved = d.dx;
     let begins = !g.live && g.moved.abs() >= 3.0;
     g.live |= begins;
     let out = *g;

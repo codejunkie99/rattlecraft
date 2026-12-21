@@ -315,10 +315,6 @@ impl AppState {
         }
     }
 
-    pub fn has_pending_file(&self) -> bool {
-        self.pending_file.is_some()
-    }
-
     // ---- Commands ----
 
     /// Runs a command of a menu, a key or a button. Commands with parameters open their dialog when `params` is empty.

@@ -10,7 +10,7 @@ use super::builtins::{self, Class};
 use super::diag::{Report, Span, similar};
 use super::hir::*;
 use super::lower::fold;
-use super::ops::{Bits, Kind, Op};
+use super::ops::{Kind, Op};
 use super::parser::{self as ast, Base, TYPES, type_named};
 use crate::studio5::blend::BLEND_MODES;
 use crate::studio5::params::Unit;
@@ -323,7 +323,7 @@ impl<'s> Checker<'_, 's, '_> {
         } else if !p.options.is_empty() {
             self.err("bad-parameter", p.name.span, "Only the type `choice` has options.", NO_HINT);
         }
-        let mut constant = |c: &mut Self, e: &ast::Expr<'s>, want: Ty| -> Option<Vec<u32>> {
+        let constant = |c: &mut Self, e: &ast::Expr<'s>, want: Ty| -> Option<Vec<u32>> {
             let v = c.expr(e)?;
             let v = c.coerce(v, want, e.span)?;
             let bits = fold(&v, c.lib);

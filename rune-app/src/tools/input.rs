@@ -1,12 +1,8 @@
 //! Pen data of a drag, and names of keys.
-//!
-//! The proven events of the framework have no pen data and only a few key names. If a type of the framework implements
-//! `Debug`, its debug text shows all fields and names. [`debug_text!`] reads this text and gives `None` for a type
-//! without `Debug`, so the code compiles in both cases. This path is not tested with a real pen.
 
-use rune::Drag;
+use rune::{Drag, Key};
 
-/// The state of the pen at one event. `None` means that the device or the framework gives no value.
+/// The state of the pen at one event. `None` means that the device gives no value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pen {
     /// 0 to 1.
@@ -17,72 +13,46 @@ pub struct Pen {
     pub twist: Option<f32>,
     /// The wheel of the barrel, -1 to 1.
     pub wheel: Option<f32>,
+    /// The person uses the eraser end of the pen.
+    pub eraser: bool,
 }
 
-/// Two traits with the same method name. The compiler finds the method for `Probe<T>` first. If `T` does not implement
-/// `Debug`, only the method for `&Probe<T>` is left.
-pub mod probe {
-    use std::fmt::Debug;
-
-    pub struct Probe<'a, T>(pub &'a T);
-
-    pub trait WithDebug {
-        fn debug_text(&self) -> Option<String>;
-    }
-
-    pub trait WithoutDebug {
-        fn debug_text(&self) -> Option<String>;
-    }
-
-    impl<T: Debug> WithDebug for Probe<'_, T> {
-        fn debug_text(&self) -> Option<String> {
-            Some(format!("{:?}", self.0))
-        }
-    }
-
-    impl<T> WithoutDebug for &Probe<'_, T> {
-        fn debug_text(&self) -> Option<String> {
-            None
-        }
-    }
-}
-
-/// The debug text of a reference, or `None` if its type does not implement `Debug`.
-macro_rules! debug_text {
-    ($v:expr) => {{
-        #[allow(unused_imports)]
-        use $crate::tools::input::probe::{Probe, WithDebug, WithoutDebug};
-        (&Probe($v)).debug_text()
-    }};
-}
-pub(crate) use debug_text;
-
+/// The pen data of an event. A mouse has none.
 pub fn pen_of(d: &Drag) -> Pen {
-    debug_text!(d).map_or(Pen::default(), |t| parse(&t))
-}
-
-/// The number after `name:` in a debug text, also inside `Some(…)`.
-fn number(text: &str, names: &[&str]) -> Option<f32> {
-    names.iter().find_map(|name| {
-        let at = text.match_indices(name).map(|(i, _)| i).find(|i| {
-            let whole_word = !text[..*i].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-            whole_word && text[i + name.len()..].starts_with(':')
-        })?;
-        let v = text[at + name.len() + 1..].trim_start();
-        let v = v.strip_prefix("Some(").unwrap_or(v).trim_start();
-        let end = v.find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e'))).unwrap_or(v.len());
-        v[..end].parse().ok()
+    d.metrics().map_or(Pen::default(), |m| Pen {
+        pressure: m.pressure,
+        tilt: Some([m.tilt_x, m.tilt_y]),
+        twist: Some(m.twist),
+        wheel: m.tangential_pressure,
+        eraser: m.eraser,
     })
 }
 
-fn parse(text: &str) -> Pen {
-    let tilt = number(text, &["tilt_x", "x_tilt"]).zip(number(text, &["tilt_y", "y_tilt"]));
-    Pen {
-        pressure: number(text, &["pressure", "force"]).filter(|p| (0.0..=1.0).contains(p)),
-        tilt: tilt.map(|(x, y)| [x.clamp(-90.0, 90.0), y.clamp(-90.0, 90.0)]),
-        twist: number(text, &["twist"]),
-        wheel: number(text, &["tangential_pressure"]).map(|v| v.clamp(-1.0, 1.0)),
-    }
+/// The name of a key in lower case, for example "left" or "f5". A key that the application does not use has no name.
+pub fn key_name(key: &Key) -> Option<String> {
+    Some(
+        match key {
+            Key::Text(t) => return Some(t.to_lowercase()),
+            Key::Command(c) => return Some(c.to_lowercase().collect()),
+            Key::Function(n) => return Some(format!("f{n}")),
+            Key::Escape => "escape",
+            Key::Enter => "enter",
+            Key::Tab => "tab",
+            Key::Backspace => "backspace",
+            Key::Delete => "delete",
+            Key::Insert => "insert",
+            Key::Left => "left",
+            Key::Right => "right",
+            Key::Up => "up",
+            Key::Down => "down",
+            Key::Home => "home",
+            Key::End => "end",
+            Key::PageUp => "pageup",
+            Key::PageDown => "pagedown",
+            _ => return None,
+        }
+        .into(),
+    )
 }
 
 #[cfg(test)]
@@ -90,19 +60,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_debug_text_shows_the_pen_data() {
-        let p = parse("Drag { x: 1.0, y: 2.0, phase: Move, pressure: Some(0.25), tilt_x: -30.0, tilt_y: 12.5, twist: 90 }");
-        assert_eq!(p, Pen { pressure: Some(0.25), tilt: Some([-30.0, 12.5]), twist: Some(90.0), wheel: None });
-        assert_eq!(parse("Drag { x: 1.0, y: 2.0, dx: 0.0, pressure: None }"), Pen::default());
-        assert_eq!(parse("Drag { max_pressure: 5.0 }").pressure, None);
-    }
-
-    #[test]
-    fn a_type_without_debug_gives_no_text() {
-        struct Silent;
-        #[derive(Debug)]
-        struct Loud;
-        assert_eq!(debug_text!(&Silent), None);
-        assert_eq!(debug_text!(&Loud), Some("Loud".to_string()));
+    fn keys_have_the_names_of_the_shortcuts() {
+        assert_eq!(key_name(&Key::Function(5)).as_deref(), Some("f5"));
+        assert_eq!(key_name(&Key::Text("Q".into())).as_deref(), Some("q"));
+        assert_eq!(key_name(&Key::Delete).as_deref(), Some("delete"));
     }
 }

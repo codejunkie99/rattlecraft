@@ -181,13 +181,6 @@ impl DocView {
         }
     }
 
-    /// Shows a rectangle of the document as large as possible.
-    pub fn show(&mut self, r: Rect, stage: [f32; 2]) {
-        self.fit = Fit::Free;
-        self.zoom = (stage[0] * 0.94 / r.w.max(1.0)).min(stage[1] * 0.94 / r.h.max(1.0)).clamp(MIN_ZOOM, MAX_ZOOM);
-        self.center = r.center();
-    }
-
     pub fn zoom_label(&self) -> String {
         let p = self.zoom * 100.0;
         if p >= 9.95 || (p - p.round()).abs() < 0.005 { format!("{:.0}%", p) } else { format!("{p:.1}%") }
@@ -213,11 +206,6 @@ impl ViewXform {
         let det = self.m[0] * self.m[3] - self.m[1] * self.m[2];
         let (x, y) = (p[0] - self.t[0], p[1] - self.t[1]);
         [(self.m[3] * x - self.m[1] * y) / det, (self.m[0] * y - self.m[2] * x) / det]
-    }
-
-    /// The direction of a document vector on the stage.
-    pub fn vector(&self, v: [f32; 2]) -> [f32; 2] {
-        [self.m[0] * v[0] + self.m[1] * v[1], self.m[2] * v[0] + self.m[3] * v[1]]
     }
 
     /// The four corners of a document rectangle on the stage.

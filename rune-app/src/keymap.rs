@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::app::AppState;
 use crate::commands;
-use crate::tools::input::debug_text;
+use crate::tools::input::key_name;
 use crate::tools::{self, GROUPS, Tool, paint, type_};
 
 /// A key with its modifiers. `key` is a lower-case character or the name of a key, for example "delete".
@@ -68,6 +68,7 @@ impl Chord {
 const MORE: &[(&str, &str)] = &[
     ("Cmd++", "view.zoomIn"),
     ("Backspace", "edit.clear"),
+    ("Delete", "edit.clear"),
     ("Cmd+Y", "edit.redo"),
     ("Cmd+Shift+K", "edit.search"),
     ("Cmd+Shift+P", "edit.search"),
@@ -106,18 +107,9 @@ fn chord(ev: &KeyEvent) -> Option<Chord> {
             c.cmd = true;
             k.to_lowercase().collect()
         }
-        Key::Text(t) => t.to_lowercase(),
-        Key::Escape => "escape".into(),
-        Key::Enter => "enter".into(),
-        Key::Backspace => "backspace".into(),
-        other => name_of(&debug_text!(other)?),
+        other => key_name(other)?,
     };
     Some(c)
-}
-
-/// "ArrowLeft" and "Left" are the same key. A function key can be "F5" or "F(5)".
-fn name_of(debug: &str) -> String {
-    debug.trim_start_matches("Arrow").replace(['(', ')'], "").to_lowercase()
 }
 
 /// Gets each key that no text field used.
@@ -263,8 +255,6 @@ mod tests {
         assert_eq!(Chord::parse("Cmd++").unwrap().key, "+");
         assert_eq!(Chord::parse("F12").unwrap().key, "f12");
         assert_eq!(Chord::parse("Q").unwrap(), Chord { cmd: false, alt: false, shift: false, key: "q".into() });
-        assert_eq!(name_of("ArrowLeft"), "left");
-        assert_eq!(name_of("F(5)"), "f5");
     }
 
     #[test]

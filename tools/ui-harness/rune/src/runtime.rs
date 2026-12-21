@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use crate::el::{El, PressFn};
-use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, Tx, WheelEvent};
+use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -54,6 +54,8 @@ pub(crate) struct Core {
     pub clock: f32,
     /// The answers for the next file dialogs.
     pub files: VecDeque<PathBuf>,
+    /// The pen that makes the next pointer events.
+    pen: Option<PointerMetrics>,
 }
 
 /// The element that got the last press, until the release.
@@ -77,6 +79,7 @@ impl<S: 'static> Runtime<S> {
                 focus: None,
                 clock: 0.0,
                 files: VecDeque::new(),
+                pen: None,
             },
         }
     }
@@ -101,6 +104,11 @@ impl<S: 'static> Runtime<S> {
         let result = change(&mut self.state, &mut tx);
         self.finish(tx);
         result
+    }
+
+    /// The harness only: the next pointer events come from this pen, or from a mouse for `None`.
+    pub fn set_pen(&mut self, pen: Option<PointerMetrics>) {
+        self.core.pen = pen;
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32) {
@@ -153,6 +161,7 @@ impl<S: 'static> Runtime<S> {
     }
 
     fn drag(&mut self, x: f32, y: f32, phase: Phase, cancelled: bool) {
+        let metrics = self.core.pen;
         let Some(pressed) = &mut self.core.pressed else { return };
         let (dx, dy) = (x - pressed.last.0, y - pressed.last.1);
         pressed.last = (x, y);
@@ -160,7 +169,7 @@ impl<S: 'static> Runtime<S> {
         let Some(index) = tree.by_id(&pressed.id) else { return };
         let item = &tree.items[index];
         let Some(handler) = item.handlers.drag.clone() else { return };
-        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, cancelled };
+        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, cancelled, metrics };
         self.call(|state, tx| handler(state, &mut drag, tx));
     }
 

@@ -14,13 +14,12 @@ use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::text_engine::TypeLayerSpec;
 use rayon::prelude::*;
-use rune::{El, KeyEvent, Shape, el};
+use rune::{El, Key, KeyEvent, Shape, el};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::geometry::{Rect, ViewXform, distance};
 use crate::layers;
-use crate::tools::input::debug_text;
 use crate::tools::{StageInput, Tool, handles, move_};
 use crate::ui::{Bar, Edit, Look, Num, Ui, icons};
 
@@ -924,13 +923,12 @@ impl Dialog for FreeTransform {
 
     /// The arrow keys move the content by one pixel.
     fn key(&mut self, st: &mut AppState, ev: &KeyEvent) -> bool {
-        let name = debug_text!(&ev.key).unwrap_or_default();
         let k = if ev.mods.shift { 10.0 } else { 1.0 };
-        let d = match name.trim_start_matches("Arrow") {
-            "Left" => [-k, 0.0],
-            "Right" => [k, 0.0],
-            "Up" => [0.0, -k],
-            "Down" => [0.0, k],
+        let d = match ev.key {
+            Key::Left => [-k, 0.0],
+            Key::Right => [k, 0.0],
+            Key::Up => [0.0, -k],
+            Key::Down => [0.0, k],
             _ => return false,
         };
         self.move_by(d);

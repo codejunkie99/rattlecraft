@@ -47,6 +47,12 @@ fn key_event(step: &Value) -> Result<KeyEvent, String> {
         "Escape" => Key::Escape,
         "Enter" => Key::Enter,
         "Backspace" => Key::Backspace,
+        "Delete" => Key::Delete,
+        "Tab" => Key::Tab,
+        "Left" => Key::Left,
+        "Right" => Key::Right,
+        "Up" => Key::Up,
+        "Down" => Key::Down,
         _ if mods.cmd => Key::Command(name.chars().next().ok_or("`key` is empty")?),
         _ => Key::Text(name.to_string()),
     };

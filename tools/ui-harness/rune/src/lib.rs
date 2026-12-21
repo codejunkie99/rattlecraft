@@ -31,7 +31,7 @@ mod text;
 pub use app::{App, AppSpec, is_headless, set_app_id};
 pub use color::Color;
 pub use el::{El, PressHandler, canvas, col, el, icon, row, text};
-pub use event::{Drag, FileDialogOptions, Key, KeyEvent, Mods, Phase, PointerEvent, TextEdit, Tx, WheelEvent};
+pub use event::{Drag, FileDialogOptions, Key, KeyEvent, Mods, Phase, PointerEvent, PointerMetrics, TextEdit, Tx, WheelEvent};
 pub use runtime::{Cx, Env, Runtime};
 pub use shape::{Icon, Pixels, Shape};
 pub use style::{ColorScheme, Cursor, ImageFilter, LineCap, ScrollSpec, SurfaceFit, TextStyle};

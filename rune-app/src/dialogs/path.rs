@@ -20,7 +20,6 @@ use serde_json::json;
 
 use super::{Dialog, Place};
 use crate::app::AppState;
-use crate::tools::input::debug_text;
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Look, Ui, icons, measure};
@@ -743,8 +742,7 @@ pub(super) fn select_list(
 pub(super) fn key_name(ev: &KeyEvent) -> String {
     match &ev.key {
         Key::Text(t) => t.clone(),
-        Key::Backspace => "backspace".into(),
-        other => debug_text!(other).unwrap_or_default().trim_start_matches("Arrow").to_lowercase(),
+        other => crate::tools::input::key_name(other).unwrap_or_default(),
     }
 }
 

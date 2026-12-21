@@ -12,7 +12,7 @@ use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::SaveRequest;
 use rattlecraft_engine::studio5::params::ParamKind;
-use rune::{Drag, El, ImageFilter, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
+use rune::{Drag, El, ImageFilter, Phase, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
 use serde_json::{Map, Value, json};
 
 use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_of, format_of, formats, is_flat, stem, text_field};
@@ -67,6 +67,8 @@ pub struct Export {
     /// `None` shows the complete picture.
     zoom: Option<f32>,
     offset: [f32; 2],
+    /// The part of the current drag that the preview already followed.
+    panned: [f32; 2],
     result: Shown,
     bytes: usize,
     /// Number of the result, so that the view knows when its picture is old.
@@ -111,6 +113,7 @@ pub fn open(st: &mut AppState) {
         folder: TextEdit::new(default_folder(st).display().to_string()),
         zoom: None,
         offset: [0.0; 2],
+        panned: [0.0; 2],
         result: Shown::Document,
         bytes: 0,
         round: 0,
@@ -362,8 +365,15 @@ impl Export {
         )
         .hit()
         .on_drag(|st: &mut AppState, d: &mut Drag, _: &mut Tx| {
-            let (by, doc) = ([d.dx, d.dy], st.doc_size());
-            st.with_dialog::<Export>(|e, _| e.pan(by, doc));
+            let (moved, doc) = ([d.dx, d.dy], st.doc_size());
+            st.with_dialog::<Export>(|e, _| {
+                if d.phase == Phase::Down {
+                    e.panned = [0.0; 2];
+                }
+                let by = [moved[0] - e.panned[0], moved[1] - e.panned[1]];
+                e.panned = moved;
+                e.pan(by, doc);
+            });
         })
         .on_wheel(|st: &mut AppState, w: WheelEvent, _: &mut Tx| {
             let doc = st.doc_size();

@@ -22,7 +22,7 @@ use super::{curve, gradient, levels};
 use crate::app::AppState;
 use crate::ui::kit::Button;
 use crate::ui::tokens::{rgb, size};
-use crate::ui::{Edit, Num, Ui, measure};
+use crate::ui::{Edit, Num, Ui};
 
 /// The complete parameters of one adjustment.
 pub type Model = Adjustment;

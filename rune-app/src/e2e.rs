@@ -2,6 +2,7 @@
 //!
 //! The test has many steps, and each step runs also when an earlier step fails. One run shows all problems.
 
+use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
@@ -9,11 +10,12 @@ use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::session::StudioSession;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rattlecraft_engine::studio5::motion::model::Timeline;
+use rune::{Env, Key, KeyEvent, Mods, PointerMetrics, Runtime};
 use serde_json::{Value, json};
 
 use crate::app::AppState;
-use crate::panels::{Lower, Panel};
+use crate::panels::{Lower, Panel, timeline};
 use crate::tools::{GROUPS, Tool};
 use crate::ui::tokens::Palette;
 use crate::{commands, keymap, scenes, shell};
@@ -494,6 +496,57 @@ const STEPS: &[Step] = &[
         a.escape();
         a.run("filter.shaderLab", json!({}));
         a.escape();
+    }),
+    ("the pen changes the stroke and its end erases", |a| {
+        a.menu("Layer", "layer.new.layer");
+        a.tool(Tool::Brush);
+        a.st().tools.paint.pressure_size = true;
+        let stroke = |a: &mut App, pen: PointerMetrics| {
+            a.rt.set_pen(Some(pen));
+            a.drag(&[[200.0, 150.0], [300.0, 150.0], [420.0, 150.0]]);
+            a.rt.set_pen(None);
+            a.layer().pixels.data.chunks(4).filter(|p| p[3] > 127).count()
+        };
+        let light = stroke(a, PointerMetrics::pen(0.3, [0.0; 2], 0.0));
+        a.chord(Key::Command('z'), CMD);
+        let strong = stroke(a, PointerMetrics::pen(1.0, [0.0; 2], 0.0));
+        assert!(light * 3 < strong * 2, "{light} pixels with little pressure, {strong} with full pressure");
+        let mut end = PointerMetrics::pen(1.0, [0.0; 2], 0.0);
+        end.eraser = true;
+        let rest = stroke(a, end);
+        assert!(rest * 2 < strong, "the eraser end leaves {rest} of {strong} pixels");
+    }),
+    ("the timeline plays with the clock of the window", |a| {
+        timeline::sample(a.st());
+        a.frame();
+        a.click("tl-first");
+        a.click("tl-play");
+        assert!(timeline::is_playing(a.st()));
+        let mut seen = HashSet::new();
+        for i in 0..30 {
+            a.rt.update(|s, tx| s.poll(i as f64 / 30.0, tx));
+            a.frame();
+            if let Timeline::Video(v) = &a.s().v5.motion.timeline {
+                seen.insert(v.current);
+            }
+        }
+        assert!(seen.len() >= 20, "{} moments in one second", seen.len());
+        a.click("tl-play");
+        assert!(!timeline::is_playing(a.st()));
+    }),
+    ("the arrow keys and Delete work", |a| {
+        let i = a.s().doc.layers.iter().rposition(|l| l.kind == LayerKind::Raster && !l.flags.locked_all).expect("a pixel layer");
+        a.st().select_layer(i);
+        a.tool(Tool::Move);
+        let x = a.layer().offset_x;
+        a.chord(Key::Right, NONE);
+        a.chord(Key::Right, Mods { shift: true, ..NONE });
+        assert_eq!(a.layer().offset_x, x + 11);
+        a.tool(Tool::RectMarquee);
+        a.drag(&[[200.0, 150.0], [400.0, 300.0]]);
+        let before = a.layer().pixels.data.clone();
+        a.chord(Key::Delete, NONE);
+        assert_ne!(a.layer().pixels.data, before);
     }),
 ];
 

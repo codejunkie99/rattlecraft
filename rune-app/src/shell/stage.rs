@@ -151,7 +151,8 @@ fn compare_handle(ui: &Ui, w: f32, h: f32, split: f32) -> El {
                 .hit()
                 .on_drag(move |st: &mut AppState, d: &mut Drag, _| {
                     if let Some(v) = &mut st.view.compare {
-                        *v = (*v + d.dx / w.max(1.0)).clamp(0.02, 0.98);
+                        // The position of the pointer is relative to the handle, and the line is in its middle.
+                        *v = (*v + (d.x - 8.0) / w.max(1.0)).clamp(0.02, 0.98);
                     }
                 })
                 .child(el().absolute(7.0, 0.0).size(2.0, h).fill(handles::LIGHT))

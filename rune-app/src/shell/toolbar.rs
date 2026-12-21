@@ -166,7 +166,3 @@ pub fn options(ui: &Ui, r: Rect) -> El {
     row().w(r.w).h(r.h).px(12.0).items_center().fill(t.chrome).border_sides([0.0, 0.0, 1.0, 0.0], t.line).hit().child(content)
 }
 
-/// A help button for empty option bars.
-pub fn hint(ui: &Ui, s: &str) -> El {
-    ui.icon_btn("tool-hint", &icons::INFO, s, Look::Idle)
-}

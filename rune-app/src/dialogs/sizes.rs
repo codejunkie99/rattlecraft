@@ -10,7 +10,7 @@ use rattlecraft_engine::studio5::params::ParamKind;
 use rune::{El, LineCap, Pixels, Shape, SurfaceFit, canvas, col, el, row};
 use serde_json::{Value, json};
 
-use super::{Dialog, Place, color_picker};
+use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
 use crate::geometry::Fit;

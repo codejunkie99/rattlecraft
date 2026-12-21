@@ -3,7 +3,7 @@
 use rattlecraft_engine::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 use rune::{El, Key, KeyEvent, LineCap, Shape};
 
-use super::{StageInput, Tool, handles, input::debug_text};
+use super::{StageInput, Tool, handles, input::key_name};
 use crate::app::AppState;
 use crate::dialogs::color_picker::{self, Target};
 use crate::geometry::{Rect, ViewXform};
@@ -176,18 +176,18 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
             }
         }
         other => {
-            let name = debug_text!(other).unwrap_or_default();
+            let name = key_name(other).unwrap_or_default();
             let line_start = text[..caret].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
             let line_end = text[caret..].iter().position(|c| *c == '\n').map_or(text.len(), |i| caret + i);
             extend = ev.mods.shift;
-            match name.trim_start_matches("Arrow") {
-                "Left" if a < b && !extend => caret = a,
-                "Right" if a < b && !extend => caret = b,
-                "Left" => caret = caret.saturating_sub(1),
-                "Right" => caret = (caret + 1).min(text.len()),
-                "Up" | "Down" => {
+            match name.as_str() {
+                "left" if a < b && !extend => caret = a,
+                "right" if a < b && !extend => caret = b,
+                "left" => caret = caret.saturating_sub(1),
+                "right" => caret = (caret + 1).min(text.len()),
+                "up" | "down" => {
                     let column = caret - line_start;
-                    if name.ends_with("Up") {
+                    if name == "up" {
                         if line_start == 0 {
                             caret = 0;
                         } else {
@@ -201,9 +201,9 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
                         caret = (line_end + 1 + column).min(end);
                     }
                 }
-                "Home" => caret = line_start,
-                "End" => caret = line_end,
-                "Delete" => {
+                "home" => caret = line_start,
+                "end" => caret = line_end,
+                "delete" => {
                     let to = if a == b { (b + 1).min(text.len()) } else { b };
                     text.drain(a..to);
                     (caret, changed, extend) = (a, a < to, false);
