@@ -1,80 +1,101 @@
 # RattleCraft
 
-A clean-room layered photo editor inspired by [`storytold/photocraft`](https://github.com/storytold/photocraft), combining a pure Anthropic **Rattle** (`.rt`) core (`17` crates), **AnTT** (`.antt`) formal verification (`100` theorems across `9` pillars), layered PSD + OpenRaster `.ora` + animated GIF89a + SVG + flat codecs / CLI / root-confined MCP compiled at `-O3` via mechanical 1:1 transpilation (`tools/rattle_to_rust.py`), and a native GPU desktop UI built with **`anomalyco/rune`** (Rune by OpenCode).
+RattleCraft is a layered image editor. It has an engine in Rust, a command-line program, a server
+for the Model Context Protocol (MCP), and a desktop window for the Rune framework
+(`anomalyco/rune`). A part of the engine comes from source code in the language Rattle (`.rt`).
+The features and the command names are inspired by
+[`storytold/photocraft`](https://github.com/storytold/photocraft).
 
-![RattleCraft Sierra Dusk Showcase](examples/sierra_dusk.png)
+![Example picture](examples/sierra_dusk.png)
 
-### Rune GPU UI Previews
-| Video / GIF Timeline (GIF89a) | 3D Scene & Mesh Studio (Phong) | AI / Compute Studio (Local) |
-| --- | --- | --- |
-| ![Timeline](docs/screenshots/timeline.png) | ![3D Studio](docs/screenshots/studio_3d.png) | ![AI Studio](docs/screenshots/ai_studio.png) |
+**State of this version.** The test report [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) shows which
+tests ran and their results. The pages of the areas can be older than this report. Read the section
+[Limits](#limits) before you use the program for important work.
 
-| Sandboxed Shader Plugin VM | Print Queue / PDF Spooler | Radial-8 Symmetry Guides |
-| --- | --- | --- |
-| ![Shader VM](docs/screenshots/shader_lab.png) | ![Print Queue](docs/screenshots/print_queue.png) | ![Symmetry Painting](docs/screenshots/sym_paint.png) |
+## Parts
 
-| Select and Mask (`⌥⌘R`) | 4×4 Bicubic Warp Cage | Blur & Lens Gallery (Iris Bokeh) |
-| --- | --- | --- |
-| ![Select and Mask](docs/screenshots/select_mask.png) | ![Warp Cage](docs/screenshots/warp_cage.png) | ![Blur Gallery](docs/screenshots/blur_gallery.png) |
+| Folder | Contents |
+| --- | --- |
+| `crates/` | The core in Rattle: 17 crates, 8,834 lines. It uses whole numbers only |
+| `rust-engine/src/rt_core/` | The Rust copy of 15 of these crates. `tools/rattle_to_rust.py` makes it. Do not edit it |
+| `rust-engine/src/studio5/` | 25 areas of the engine, for example layers, filters, type, PSD files and the timeline |
+| `rust-engine/src/mcp/` | The MCP server |
+| `rust-engine/src/bin/` | The command-line program `rattlecraft-cli` |
+| `rune-app/` | The desktop window |
+| `tools/ui-harness/` | A test double for Rune. It compiles and draws the window without the framework |
+| `verification/` | Theorems in the proof language AnTT |
 
-| Blending Options & Blend-If | 3D LUT / Soft-Proof / Color Lab | Save for Web / Slices & `.ora`/`.svg` |
-| --- | --- | --- |
-| ![Blend-If](docs/screenshots/blend_if.png) | ![Color Lab](docs/screenshots/color_lab.png) | ![Web Slices](docs/screenshots/web_slices.png) |
+The [index of the areas](docs/studio5/README.md) has one page for each area, with its commands,
+parameters, file formats and limits. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) shows how the
+parts work together. [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) describes the window.
 
-| Content-Aware Fill (`⇧⌫`) | Perspective Warp (8×8 DLT) | Puppet Warp (RBF Mesh) |
-| --- | --- | --- |
-| ![Content-Aware Fill](docs/screenshots/content_aware.png) | ![Perspective Warp](docs/screenshots/perspective.png) | ![Puppet Warp](docs/screenshots/puppet.png) |
+## Build and run
 
-| Camera Raw Filter (`⇧⌘A`) | Multi-Stop Gradient Map | Selective Color (9 Ranges) |
-| --- | --- | --- |
-| ![Camera Raw Filter](docs/screenshots/camera_raw.png) | ![Gradient Map](docs/screenshots/gradient_map.png) | ![Selective Color](docs/screenshots/selective_color.png) |
-
-| Actions Studio Editor | AnTT Proofs (100 Theorems) | ProMedium (`~60 ms` rayon) |
-| --- | --- | --- |
-| ![Actions Studio](docs/screenshots/actions.png) | ![AnTT Proofs](docs/screenshots/proofs.png) | ![ProMedium](docs/screenshots/default.png) |
-
-## Highlights
-
-| Layer | Implementation | Verified Metrics |
-| --- | --- | --- |
-| **Pure Rattle core** (`crates/`, 17 crates) | `#![total]`, zero libc, zero `std`/`String`; `unsafe` isolated strictly in `crates/os` (`geom`, `color`, `raster`, `doc`, `algo`, `retouch`, `protools`, `colormode`, `paint`, `vector`, `compose`, `format`, `psd`, `presets`, `engine`, `os`, `cli`) | `8,834` LOC · Stage-0 ELF `bin/rattle-craft` (`1.7 MB`, `0` uncompiled functions, `0` NEEDED libs, exports `.png`/`.ppm`/`.bmp`/`.psd`/`.rcraft`) |
-| **AnTT formal proofs** (`verification/`) | 9 verification pillars (`Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`, `ProParity`, `StudioV2`, `StudioV3`) | `740` LOC · `127/127` admitted · **`100` theorems** · `0` holes · `0` warnings · `antt-core --kernel both` **`passed`** (`1,444` items, `182` `nat`, `axioms: none`) |
-| **Native Rust engine** (`rust-engine/`) | `#![forbid(unsafe_code)]`, transpiled `rt_core` (`8,358` LOC) + `studio_fx.rs` + `studio_pro2.rs` + `studio_pro3.rs` + `studio_pro4.rs` (multi-core `rayon` compositor, Timeline/GIF89a, 3D Z-buffer Phong rasterizer, local AI/compute tools, safe sandboxed Shader VM, PDF Print Queue, stylus pressure curve, OpenRaster `.ora` ZIP + SVG, MCP) | `9,367` hand-written Rust LOC · **`240`** PhotoCraft-compatible commands (`0` missing across engine + UI) · **`10/10`** unit tests · MCP end-to-end verified |
-| **Rune GPU UI** (`rune-app/`) | `#![forbid(unsafe_code)]`, 4 Photoshop 2026 palettes, **36** live tools (incl. `QuickSelect`), **10** inspector tabs, **9** menus, Workspace presets, live Symmetry mirror brush + axis overlay, velocity-sensitive Stylus Pressure (`Pen`), timed crash-recovery Autosave, Timeline/GIF, 3D Studio, AI Studio, Shader VM Lab, Print Queue, Select & Mask, Warp Cage 4×4, Blur Gallery, Extended FX & Blend-If, 3D LUT / Soft-Proof / Color Lab, Web Slices, Content-Aware Fill, Perspective/Puppet Warp, Camera Raw, Gradient Map, 9-range Selective Color, Actions Studio, Layer Style (`fx`), Liquify, Color Range, 2D HSV Picker, Curves, Transform, Bézier Pen, inline Type, Print PDF, RAW, Shortcuts (`⌘/`) | `10,647` LOC · **19-step** exhaustive headless E2E test passed · 50+ UI scenes rendered & visually inspected |
-
-## Platform Support, Packaging & CI
-
-- **macOS (Apple Silicon & Intel)**, **Linux**, and **Windows**: `RattleCraft` (`rune-app/`) and `rattlecraft-cli` (`rust-engine/`) are pure safe Rust (`anomalyco/rune` enables `metal-backend` + `macos-standard-menus` automatically on macOS). See [`docs/PACKAGING.md`](docs/PACKAGING.md) and [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
-- **Linux only**: the standalone zero-libc Stage-0 ELF binary [`bin/rattle-craft`](bin/rattle-craft) targets `x86_64-linux` direct syscalls (`crates/os/src/lib.rt`).
-
-## Build & Run
+The work on this version used Rust 1.97. Older versions are not tested. The first build gets the
+libraries from crates.io.
 
 ```bash
-# Engine tests, CLI & root-confined MCP server
-cargo test --manifest-path rust-engine/Cargo.toml
-cargo build --release --manifest-path rust-engine/Cargo.toml
+# Engine, command-line program and MCP server
+cargo build --release --locked --manifest-path rust-engine/Cargo.toml
+cargo test --locked --manifest-path rust-engine/Cargo.toml
 python3 tests/test_mcp.py
-
-# Rune GPU Desktop UI + 19-step exhaustive headless E2E test
-cargo build --release --features tooling --manifest-path rune-app/Cargo.toml
-./rune-app/target/release/RattleCraft --scene studio_3d --snap out/studio_3d.png --scale 1
-cargo test --release --manifest-path rune-app/Cargo.toml
-
-# Standalone zero-libc pure Rattle ELF (Linux x86-64)
-./bin/rattle-craft --version && ./bin/rattle-craft --self-test && ./bin/rattle-craft demo /tmp/stage0_demo.psd
-
-# AnTT Formal Verification Suite (100 theorems, 9 pillars)
-TMP=$(mktemp -d)
-XDG_CACHE_HOME="$TMP" ANTT_CACHE_DIR="$TMP" /home/antigravity/rattle-upstream/antt/target/release/antt check verification
-/home/antigravity/rattle-upstream/antt/target/release/antt-core --kernel both --allow-native-ext nat --show rattlecraft.All.rattlecraft_verified_suite "$TMP"
-rm -rf "$TMP"
 ```
 
-See [`verification/VERIFICATION.md`](verification/VERIFICATION.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/PACKAGING.md`](docs/PACKAGING.md).
+```bash
+CLI=rust-engine/target/release/rattlecraft-cli
+$CLI --help
+$CLI commands                                        # all commands with their parameters
+$CLI formats                                         # all file formats
+$CLI info examples/sierra_dusk.psd
+$CLI convert examples/sierra_dusk.psd out.png
+$CLI run examples/sierra_dusk.png filter.blur.gaussianBlur --params '{"radius": 4}' --out blur.png
+```
 
-## Honest Scope Notes
+[`docs/studio5/cli.md`](docs/studio5/cli.md) and [`docs/studio5/mcp.md`](docs/studio5/mcp.md)
+describe all options.
 
-- **Language breakdown** (excluding generated `rt_core`): `8,834` lines pure Rattle (`.rt`, `17` crates, **`48.5%`** of the engine / **`30.6%`** of the full desktop app), `740` lines AnTT proofs (`.antt`, `11` modules, `100` theorems), `9,367` lines hand-written safe Rust engine (`15` files), and `10,647` lines Rust/`anomalyco/rune` GPU UI (`10` files).
-- **Local/safe implementations of heavy subsystems**: AI tools run deterministic local on-device algorithms (no cloud diffusion API keys or multi-GB weights); Shader Plugins execute inside a pure safe-Rust expression AST VM (no unsafe native `.so`/`.dylib` `dlopen`); Print Queue spools real PDF 1.4 jobs to disk (ready for system `lp`/IPP).
-- `bin/rattle-craft` is compiled with `stage0.sh --unproved` for Linux `x86_64` only; the 100 mathematical invariants are proved separately in AnTT (`verification/`).
-- macOS Metal and Windows CI builds are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and remain unexecuted from this Linux VM.
+### The window
+
+The window needs a checkout of Rune in the folder `rune-upstream` next to this repository:
+
+```bash
+cargo build --release --manifest-path rune-app/Cargo.toml
+```
+
+Without Rune, the test double compiles the same source files, runs their tests and writes pictures:
+
+```bash
+cargo test --locked --workspace --manifest-path tools/ui-harness/Cargo.toml
+cargo build --locked --manifest-path tools/ui-harness/Cargo.toml
+tools/ui-harness/target/debug/ui-harness render all --out out --size 1440x900 --scale 1
+```
+
+### Checks that need only Python
+
+```bash
+python3 tools/check_crates.py             # crates.txt and BUILD.bazel agree with crates/
+python3 tools/rattle_to_rust.py --check   # rt_core is the output of the tool
+python3 -I tools/check_proofs.py          # tests of the theorems with numbers. This is not a proof
+```
+
+## Limits
+
+- **Window:** Rune was not available for this version. The window compiled only with the test
+  double. A successful build with the double does not show that the window compiles with Rune.
+- **Proofs:** No proof was checked for this version. The 100 theorems of the earlier version have a
+  recorded result from that time. The program `antt` never checked the 136 new theorems.
+  [`verification/VERIFICATION.md`](verification/VERIFICATION.md) has the details and the commands.
+- **Systems:** The work ran on Linux x86-64. Nobody tested macOS or Windows.
+  [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines tests for the three systems. This
+  version of the workflow did not run yet.
+- **`bin/rattle-craft`:** This small program for Linux x86-64 comes from the earlier version. The
+  Rattle compiler made it from `crates/` with the option `--unproved`. It does not contain the
+  functions of the 25 areas.
+- **Image analysis and neural networks:** All methods run on the local computer. The selection and
+  the removal of objects use classical algorithms. The only trained model is for super resolution.
+- **Pictures in `docs/screenshots/`:** They show the window of the earlier version.
+
+## License and sources
+
+The packages have the license Apache-2.0. [`ATTRIBUTION.md`](ATTRIBUTION.md) names the specifications,
+the fonts, the icons and the other projects.
