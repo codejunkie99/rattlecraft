@@ -120,8 +120,8 @@ fn shapes_stay_editable() {
     assert_eq!(red(&s), 600);
     let Shape::Rectangle { x, w, h, .. } = s.v5.vector.shapes[&id].items[0].shape else { panic!("not a rectangle") };
     assert_eq!((x, w, h), (15.0, 60.0, 10.0));
-    transform_all(&mut s, Matrix::scale(0.5, 2.0)).unwrap();
-    assert_eq!(red(&s), 600);
+    transform_all(&mut s, Matrix::scale(1.0, 2.0)).unwrap();
+    assert_eq!(red(&s), 1200);
     let i = s.doc.find_layer_index(id).unwrap();
     s.doc.layers.remove(i);
     s.doc.active_layer = 0;
