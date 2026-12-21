@@ -1064,6 +1064,10 @@ impl Output {
                 }
             }
             deep::store(session, self.layer, DeepBuffer { w: b.w() as u32, h: b.h() as u32, rgba: Arc::new(new) })?;
+        } else {
+            // An 8-bit CMYK, Lab, gray or indexed document cannot show each color. The pixels must be
+            // final here, because the data for `fade` describes them.
+            deep::sync(session)?;
         }
         Ok(())
     }
