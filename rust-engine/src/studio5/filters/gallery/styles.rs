@@ -469,11 +469,15 @@ fn isometric_tiles(s: &Img, v: &Values, _: &FilterContext) -> Out {
     let k = part(v, "contrast");
     let soft = blur(s, size * 0.22);
     // A block is at column `c` and row `r` with the same parity. Its base has the center
-    // (c * hw, r * hh).
-    let block = |c: i32, r: i32| {
-        let p = soft.sample(c as f32 * hw, r as f32 * hh - tall * 0.5);
-        (p, (lum(p) * tall).round())
-    };
+    // (c * hw, r * hh). The table has the color of each block, and its height in the fourth
+    // value. It starts at column -1 and row -2.
+    let columns = (s.w as f32 / hw).ceil() as usize + 4;
+    let rows = ((s.h as f32 + 1.5 * tall) / hh).ceil() as usize + 8;
+    let blocks = Img::from_fn(columns, rows, |c, r| {
+        let mut p = soft.sample((c as f32 - 1.0) * hw, (r as f32 - 2.0) * hh - tall * 0.5);
+        p[3] = (lum(p) * tall).round();
+        p
+    });
     let (left, right) = (1.0 - 0.45 * k, 1.0 - 0.75 * k);
     let trace = |x: f32, y: f32| -> [f32; 4] {
         // The ground lies lower by one half of the largest height, so the picture stays centered.
@@ -493,8 +497,8 @@ fn isometric_tiles(s: &Img, v: &Values, _: &FilterContext) -> Out {
                 if y > cy + slope {
                     break;
                 }
-                let (p, high) = block(c, r);
-                let top = cy - high;
+                let p = blocks.at(c + 1, r + 2);
+                let top = cy - p[3];
                 if y >= top - slope {
                     if best.is_none_or(|b| cy > b.0) {
                         // The faces get darker toward the ground, and the top has a light rim.
@@ -597,7 +601,11 @@ fn tiny_planet(s: &Img, v: &Values, _: &FilterContext) -> Out {
             let detail = (across.min(along * 8.0).max(along) * 0.5).max(1.0).log2().min((levels.len() - 1) as f32);
             let near = detail as usize;
             let far = (near + 1).min(levels.len() - 1);
-            let get = |u: f32| mix4(read(&levels[near], u, t), read(&levels[far], u, t), detail - near as f32);
+            let get = |u: f32| {
+                let p = read(&levels[near], u, t);
+                // An enlarged area needs only the full image.
+                if detail > 0.0 { mix4(p, read(&levels[far], u, t), detail - near as f32) } else { p }
+            };
             let mut p = get(u);
             if u < blend * 0.5 {
                 // The first columns fade from the mirror image of the last columns, so the two

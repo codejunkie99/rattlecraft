@@ -306,8 +306,10 @@ fn areas_with_shared_borders_have_no_gaps() {
     let s = flat(150, 110, Rgba8::new(120, 80, 200, 255));
     let out = run("filter.plugin.lowPoly", &s, json!({"facets": 0, "cellSize": 13}));
     assert!(out.data.chunks_exact(4).all(|p| p[0].abs_diff(120) <= 1 && p[1].abs_diff(80) <= 1 && p[2].abs_diff(200) <= 1));
+    // Cutout makes the color stronger, but the area must stay even.
     let out = run("filter.artistic.cutout", &s, json!({}));
-    assert!(difference(&out, &s) < 1.5);
+    let first = out.data[..4].to_vec();
+    assert!(out.data.chunks_exact(4).all(|p| p.iter().zip(&first).all(|(a, b)| a.abs_diff(*b) <= 1)));
 }
 
 #[test]
@@ -373,10 +375,11 @@ fn infrared_makes_plants_bright_and_the_sky_dark() {
 fn ink_filters_use_the_foreground_and_background_colors() {
     let cx = FilterContext { foreground: Rgba8::new(200, 0, 0, 255), background: Rgba8::new(0, 0, 200, 255), ..Default::default() };
     let s = photo(100, 80);
-    for f in FILTERS.iter().filter(|f| f.category == "Sketch" && !["filter.sketch.chrome", "filter.sketch.waterPaper", "filter.sketch.chalkAndCharcoal", "filter.sketch.conteCrayon"].contains(&f.id)) {
+    // Chrome is always gray, and Water Paper keeps the colors of the image.
+    for f in FILTERS.iter().filter(|f| f.category == "Sketch" && !["filter.sketch.chrome", "filter.sketch.waterPaper"].contains(&f.id)) {
         let out = run_with(f.id, &s, json!({}), &cx);
         // Green has no part in the two colors.
-        assert!(out.data.chunks_exact(4).all(|p| p[1] < 70), "{}: a color outside of the two inks", f.id);
+        assert!(out.data.chunks_exact(4).all(|p| p[1] == 0), "{}: a color outside of the two inks", f.id);
         assert!(out.data.chunks_exact(4).any(|p| p[0] > 90) && out.data.chunks_exact(4).any(|p| p[2] > 90), "{}", f.id);
     }
     let glass = run_with("filter.texture.stainedGlass", &s, json!({}), &cx);

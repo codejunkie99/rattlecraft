@@ -340,8 +340,10 @@ mod tests {
         let cx = FilterContext::default();
         let stack = GalleryStack { entries: vec![StackEntry::new("filter.artistic.paletteKnife"), StackEntry::new("filter.plugin.duotone")] };
         let full = stack.render(&big, &cx).unwrap().resample_bilinear(120, 90);
-        let small = stack.render_scaled(&big.resample_bilinear(120, 90), &cx, 0.5).unwrap();
-        let mean = full.data.iter().zip(&small.data).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / full.data.len() as f64;
-        assert!(mean < 8.0, "{mean}");
+        let half = big.resample_bilinear(120, 90);
+        let error = |s: Surface| full.data.iter().zip(&s.data).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / full.data.len() as f64;
+        let scaled = error(stack.render_scaled(&half, &cx, 0.5).unwrap());
+        let wrong = error(stack.render(&half, &cx).unwrap());
+        assert!(scaled < 12.0 && scaled < wrong, "with the scale {scaled}, without it {wrong}");
     }
 }

@@ -329,7 +329,7 @@ fn risograph(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let plates = s.map(|p| {
         let want: [f32; 3] = std::array::from_fn(|i| (paper[i] / p[i].clamp(0.03, 1.0)).ln().max(0.0));
         let mut a = [0.0f32; 4];
-        for _ in 0..12 {
+        for _ in 0..8 {
             for i in 0..n {
                 if gram[i][i] > 1e-6 {
                     let rest: f32 = (0..n).filter(|j| *j != i).map(|j| gram[i][j] * a[j]).sum();
@@ -364,7 +364,7 @@ fn risograph(s: &Img, v: &Values, cx: &FilterContext) -> Out {
             let a = plates.sample(xf - offsets[i].0, yf - offsets[i].1)[i];
             let t = if kind == 0 { uniform(grains[i].get(x, y)) } else { screen_at(kind, xf, yf, size, turns[i]) };
             // The drum does not give the same amount of ink everywhere.
-            let k = covered(t, a, soft) * (0.95 + 0.05 * fbm(xf * 0.012, yf * 0.012, 2, cx.seed ^ i as u32));
+            let k = covered(t, a, soft) * (0.95 + 0.05 * fbm(xf * 0.012, yf * 0.012, 1, cx.seed ^ i as u32));
             for c in 0..3 {
                 o[c] *= mix(1.0, (inks[i][c] / paper[c]).min(1.0), k);
             }

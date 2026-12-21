@@ -232,8 +232,7 @@ fn paint_daubs(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let r = 1.2 + v.float("brushSize").max(0.0) * if wide { 0.75 } else { 0.45 };
     let sharp = v.float("sharpness") / 40.0;
     let flow = flow_of(s, 1.2 + r * 0.3, RISING);
-    let base = kuwahara(s, &flow, r * 0.8, if wide { 1.0 } else { 0.5 }, 4);
-    let mut c = Canvas::new(base.clone());
+    let mut c = Canvas::new(kuwahara(s, &flow, r * 0.8, if wide { 1.0 } else { 0.5 }, 4));
     let size = 2.5 + r * if wide { 2.6 } else { 2.0 };
     let dab = Layer { tip: Tip::Round, length: size * if wide { 1.9 } else { 1.35 }, width: size, spacing: 0.62, turn: 0.35, vary: 0.022, threshold: 0.0, opacity: 0.88 };
     c.paint(s, &flow, &dab, cx.seed);
@@ -297,9 +296,9 @@ fn plastic_wrap(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let height = blur(&edge, 1.2 + smooth * 0.55);
     let folds = smooth_noise(s.w, s.h, 6.0 + smooth * 2.0, cx.seed);
     // The tone of the image lifts the film too, so the light also follows round shapes.
-    let lift = 5.0 + smooth * 1.7;
+    let lift = 8.0 + smooth * 2.7;
     let body = blur(&tone, 1.5 + smooth * 0.6);
-    let height = Plane::from_fn(s.w, s.h, |x, y| height.get(x, y) * lift + folds.get(x, y) * 1.1 + body.get(x, y) * (6.0 + smooth * 1.4));
+    let height = Plane::from_fn(s.w, s.h, |x, y| height.get(x, y) * lift + folds.get(x, y) * 1.1 + body.get(x, y) * (12.0 + smooth * 2.8));
     // Two lamps make the reflections. Both stand low, so only slopes send light to the eye.
     let lamps = [([-0.52f32, -0.60, 0.608], 26.0, 1.0), ([0.62, 0.36, 0.697], 60.0, 0.55)];
     Ok(Img::from_fn(s.w, s.h, |x, y| {
@@ -314,10 +313,7 @@ fn plastic_wrap(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         for (l, sharp, k) in lamps {
             shine += (rx * l[0] + ry * l[1] + rz * l[2]).max(0.0).powf(sharp) * k;
         }
-        // The contour bands of the film: light where the slope changes its direction.
-        let bend = 4.0 * height.at(xi, yi) - height.at(xi - 3, yi) - height.at(xi + 3, yi) - height.at(xi, yi - 3) - height.at(xi, yi + 3);
-        let ridge = smoothstep(0.35, 1.5, bend);
-        let shine = ((shine * 0.75 + ridge * 0.85) * power * 1.15).min(0.96);
+        let shine = (shine * power * 1.45).min(0.96);
         // A steep film sends less light through.
         let dim = 1.0 - 0.38 * power * (1.0 - nz);
         rgb(p, |c| { let c = c * dim; c + (1.0 - c) * shine })
@@ -346,6 +342,7 @@ fn rough_pastels(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let marks = strokes(s.w, s.h, RISING, 10.0 + length * 1.5, 3.2 - 2.0 * detail, cx.seed);
     let wild = strokes(s.w, s.h, RISING, 24.0 + length * 2.0, 5.0, cx.seed ^ 3);
     let amount = 0.12 + 0.34 * detail;
+    let depth = v.float("relief") * 0.018;
     let marks = marks.zip(&wild, |a, b| a * 0.65 + b * 0.35 - 0.5);
     Ok(Img::from_fn(s.w, s.h, |x, y| {
         let p = base.get(x, y);
@@ -353,7 +350,7 @@ fn rough_pastels(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         // Bright chalk is thick and hides the texture. Dark chalk is thin.
         let thin = 1.0 - 0.75 * smoothstep(0.25, 0.85, l);
         // Thin chalk stays on the high parts of the texture only.
-        let gap = (0.60 - t.height.get(x, y)).max(0.0) * thin * v.float("relief") / 50.0 * 0.9;
+        let gap = (0.60 - t.height.get(x, y)).max(0.0) * thin * depth;
         let k = marks.get(x, y) * amount * 2.0;
         rgb(saturate(p, 1.15), |c| c * (1.0 + k * 0.9) + k * 0.10 + relief.get(x, y) * thin * 0.75 - gap * c)
     }))
@@ -389,7 +386,7 @@ fn p_div(p: [f32; 4]) -> [f32; 4] {
 }
 
 fn sponge(s: &Img, v: &Values, cx: &FilterContext) -> Out {
-    let size = 2.2 + v.float("brushSize").max(0.0) * 1.25;
+    let size = 1.6 + v.float("brushSize").max(0.0) * 1.0;
     let definition = v.float("definition") / 25.0;
     let soft = 0.10 + v.float("smoothness") * 0.055;
     let flow = flow_of(s, 1.5 + size * 0.4, RISING);
@@ -405,7 +402,7 @@ fn sponge(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     Ok(Img::from_fn(s.w, s.h, |x, y| {
         let p = flat.get(x, y);
         let m = print.get(x, y);
-        let k = definition * (0.75 + 0.20 * shift.get(x, y));
+        let k = definition * (0.60 + 0.17 * shift.get(x, y));
         let dark = rgb(saturate(p, 1.12), |c| c * (1.0 - 0.80 * k));
         let pale = rgb(p, |c| c + (1.0 - c) * 0.34 * k);
         mix3(pale, dark, m)
