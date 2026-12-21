@@ -53,8 +53,8 @@ pub struct State {
     filter: Option<TextEdit>,
     drag: Option<RowDrag>,
     last_press: Option<(u32, Instant)>,
-    /// The number of the document and the chosen layers. The list counts only while it has the active layer.
-    chosen: (usize, Vec<u32>),
+    /// The place of the document (see [`tab`]) and the chosen layers. The list counts only while it has the active layer.
+    chosen: ([usize; 2], Vec<u32>),
     /// What a press on a row does.
     pick: Pick,
     /// The work of the open Layer Style window. The color picker changes it while that window is closed.
@@ -366,11 +366,17 @@ fn target_at(doc: &Document, lines: &[Line], id: u32, [x, y]: [f32; 2]) -> Optio
 
 // ---- The chosen layers ----
 
+/// The number of the open document and of all documents. If a document opens or closes, an old list does not count, because
+/// another document can get the same number.
+fn tab(st: &AppState) -> [usize; 2] {
+    [st.active, st.docs.len()]
+}
+
 /// The ids of the chosen layers from the bottom to the top. Without a longer list, this is the active layer.
 pub fn selection(st: &AppState) -> Vec<u32> {
     let Some(active) = st.active_layer_id() else { return Vec::new() };
-    let (tab, list) = &st.panels.layers.chosen;
-    if *tab != st.active || !list.contains(&active) {
+    let (place, list) = &st.panels.layers.chosen;
+    if *place != tab(st) || !list.contains(&active) {
         return vec![active];
     }
     st.session().doc.layers.iter().map(|l| l.id).filter(|id| list.contains(id)).collect()
@@ -426,7 +432,7 @@ pub fn choose(st: &mut AppState, id: u32, pick: Pick) {
             }
         }
     }
-    st.panels.layers.chosen = (st.active, list);
+    st.panels.layers.chosen = (tab(st), list);
     if let Some(i) = st.session().doc.find_layer_index(active) {
         st.select_layer(i);
     }
@@ -434,13 +440,13 @@ pub fn choose(st: &mut AppState, id: u32, pick: Pick) {
 
 fn choose_all(st: &mut AppState) {
     let all = st.session().doc.layers.iter().map(|l| l.id).collect();
-    st.panels.layers.chosen = (st.active, all);
+    st.panels.layers.chosen = (tab(st), all);
 }
 
 fn choose_similar(st: &mut AppState) {
     let Some(kind) = st.active_layer().map(|l| l.kind) else { return };
     let all = st.session().doc.layers.iter().filter(|l| l.kind == kind).map(|l| l.id).collect();
-    st.panels.layers.chosen = (st.active, all);
+    st.panels.layers.chosen = (tab(st), all);
 }
 
 /// Runs an engine command for all chosen layers. It makes one undo step.
