@@ -371,9 +371,11 @@ impl Wrap {
         }
     }
 
-    /// The coordinate for the repeated image, from 0 to 1.
+    /// The coordinate for the repeated image, from 0 to 1. A coordinate that is not finite is
+    /// the position 0, because it would give a color that is not finite.
     #[inline(always)]
     fn fold(self, u: f32) -> f32 {
+        let u = if u.is_finite() { u } else { 0.0 };
         match self {
             Wrap::Repeat => u - floor(u),
             Wrap::Clamp => u.clamp(0.0, 1.0),
@@ -841,7 +843,9 @@ mod tests {
         let s = Sampler::new(&stripes, true, [Wrap::Repeat; 2], false);
         let along = |v: f32, probes| s.sample(vec2(0.5, v), vec2(16.0 / 256.0, 0.0), vec2(0.0, 1.0 / 256.0), probes).x;
         assert!(along(8.0 / 256.0, 16) > 0.97 && along(24.0 / 256.0, 16) < 0.03);
-        assert!(along(8.0 / 256.0, 1) < 0.9);
+        // One probe uses a level where a pixel has 16 rows. The row 12 is not in the middle of such
+        // a pixel, so it gets a part of the dark stripe.
+        assert!(along(12.0 / 256.0, 16) > 0.97 && along(12.0 / 256.0, 1) < 0.9);
     }
 
     #[test]

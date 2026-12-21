@@ -341,26 +341,29 @@ mod tests {
         }
     }
 
-    /// The reflected part of light with the radiance 1 from all directions. Half of the samples
-    /// follow the highlight, and half follow the cosine (balance heuristic).
+    /// The reflected part of light with the radiance 1 from all directions. The samples follow the
+    /// highlight, the cosine and the highlight of the coat (balance heuristic). The coat needs its
+    /// own samples, because its highlight is so narrow that the others miss most of it.
     fn furnace(r: &Reflection) -> f32 {
         let lobes = Lobes::new(r, Table::get());
         let n = 6000;
+        let ways = if r.coat > 0.0 { 3 } else { 2 };
         let mut sum = 0.0f64;
         for i in 0..n {
             let (u1, u2) = hammersley(i, n);
-            for k in 0..2 {
-                let l = if k == 0 {
-                    let h = sample_visible_normal(r.v, lobes.alpha, u1, u2);
-                    h * (2.0 * r.v.dot(h)) - r.v
-                } else {
+            for k in 0..ways {
+                let l = if k == 1 {
                     let (s, c) = (2.0 * PI * u1).sin_cos();
                     vec3(u2.sqrt() * c, u2.sqrt() * s, (1.0 - u2).sqrt())
+                } else {
+                    let h = sample_visible_normal(r.v, if k == 0 { lobes.alpha } else { lobes.coat_alpha }, u1, u2);
+                    h * (2.0 * r.v.dot(h)) - r.v
                 };
                 if l.z <= 0.0 {
                     continue;
                 }
-                let pdf = lobes.specular_pdf(l) + l.z / PI;
+                let coat = if ways == 3 { ggx_pdf(r.n, r.v, l, lobes.coat_alpha) } else { 0.0 };
+                let pdf = lobes.specular_pdf(l) + l.z / PI + coat;
                 sum += (lobes.eval(l, 0.0).x / pdf) as f64;
             }
         }
@@ -388,7 +391,7 @@ mod tests {
             let mut r = reflection(1.0, 0.0, 0.6, nv);
             r.coat = 1.0;
             let e = furnace(&r);
-            assert!(e < 1.02 && e > 0.93, "coat {nv}: {e}");
+            assert!(e < 1.012 && e > 0.985, "coat {nv}: {e}");
             let mut r = reflection(1.0, 0.0, 0.8, nv);
             r.sheen = Vec3::ONE;
             let e = furnace(&r);
