@@ -839,7 +839,8 @@ impl Scene {
         Ok(())
     }
 
-    /// A node must not be its own parent, also not over several steps.
+    /// A node must not be its own parent, also not over several steps. The first node of a loop
+    /// in the list loses its parent, because a group normally comes before its children.
     fn break_loops(&mut self) {
         let index: HashMap<u32, usize> = self.nodes.iter().enumerate().map(|(i, n)| (n.id, i)).collect();
         // 0: not seen, 1: on the current way up, 2: done.
@@ -855,7 +856,8 @@ impl Scene {
                 way.push(at);
                 match self.nodes[at].parent.and_then(|p| index.get(&p).copied()) {
                     Some(p) if state[p] == 1 => {
-                        self.nodes[at].parent = None;
+                        let first = way.iter().skip_while(|i| **i != p).min().copied().unwrap_or(at);
+                        self.nodes[first].parent = None;
                         break;
                     }
                     Some(p) => at = p,
@@ -1030,6 +1032,14 @@ mod tests {
         assert_eq!(s.nodes.iter().filter(|n| n.parent.is_none()).count(), 1);
         assert_eq!(s.remove_node(g), 2);
         assert!(s.meshes.is_empty() && s.materials.is_empty());
+        // A node outside the loop keeps its parent, and only the first node of the loop is a root.
+        let ids: Vec<u32> = (0..4).map(|i| s.add_node(format!("N{i}"), None, NodeKind::Group)).collect();
+        for (child, parent) in [(0, 2), (1, 3), (2, 3), (3, 1)] {
+            s.node_mut(ids[child]).unwrap().parent = Some(ids[parent]);
+        }
+        s.check().unwrap();
+        let parents: Vec<Option<u32>> = ids.iter().map(|id| s.node(*id).unwrap().parent).collect();
+        assert_eq!(parents, [Some(ids[2]), None, Some(ids[3]), Some(ids[1])]);
     }
 
     #[test]
