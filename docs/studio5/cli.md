@@ -150,8 +150,8 @@ refuses an output with an unknown extension before it starts the work.
 ## Checks
 
 `rust-engine/tests/cli.rs` runs the real program: the help texts, the old syntax, all formats,
-chains, scripts, batch, render, exit codes, roots and control. The tests are new. They did not
-run yet when this page was written.
+chains, scripts, batch, render, exit codes, roots and control. The result is in the
+[test report](../TEST_REPORT.md).
 
 ## Performance
 

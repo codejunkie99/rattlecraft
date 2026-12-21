@@ -117,15 +117,14 @@ pictures.
 
 These checks ran:
 
-- 14 unit tests for `unicode.rs`, `bidi.rs` and `linebreak.rs` passed.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md).
 - A comparison with ICU 74 used 40,000 random strings for each subject. Bidirectional levels had 2
   differences. FriBidi agrees with the engine in the first one. In the second one, ICU and FriBidi
   give another level for a PDI without its isolate inside an override. Grapheme clusters had no
   difference. Line breaks had 19 differences, and words had 2,179. Changes after this comparison
   add rules for Hebrew. The comparison did not run again after the changes.
 
-This page has no result for the unit tests in `tests.rs` and `hyphen.rs`. The code for vertical text
-and color glyphs, with its tests, was not compiled when this page was written. There is no test for
+There is no test for
 pictures from `sbix` and `CBDT`, and no comparison of the shaping with HarfBuzz.
 
 ## Performance

@@ -8,14 +8,6 @@ This area repeats work. It records and plays actions. It runs an action on many 
 layer comps. It fills a template from a table. It has scripts for layers and files, and a small
 expression language for conditions, numbers and names.
 
-## Status
-
-- Commit `cb41cee` has the action sets, the recorder, the player and the expression language.
-  It compiled. Its 32 unit tests passed.
-- All other parts came after that commit. Their tests did not run.
-  These parts are: batch, Image Processor, droplet, layer comps, variables and data sets, scripts,
-  watermark, sheets, metadata copy and `.atn` files.
-
 ## Commands
 
 Each command has a `ParamSpec` list. A command without parameters uses the defaults or gives an
@@ -207,9 +199,7 @@ Application state (stays on a new document): `library`, `active`, `cursor`, `spe
 
 | Check | Result |
 | --- | --- |
-| Unit tests at `cb41cee` (`--lib studio5::automate`) | 32 passed, 0 failed |
-| Unit tests of the later parts | Not run |
-| Complete engine test suite | Not run |
+| Unit tests of this area (`--lib studio5::automate`) | In the [test report](../TEST_REPORT.md) |
 | Comparison with other programs (Pillow, ImageMagick) | Not run |
 
 ## Performance

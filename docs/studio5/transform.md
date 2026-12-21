@@ -139,20 +139,13 @@ damaged, the area gives an error and does not change its state.
 
 These checks ran:
 
-- The library (`matrix`, `resample`, `upscale`, `warp`): 33 tests passed and 1 test failed. The
-  test that failed is `soft_textures_do_not_lose_quality`: Preserve Details was 0.79 dB below
-  bicubic at 3 times the size, and the limit of the test is 0.5 dB. The algorithm changed after
-  this run: now the local contrast decides between the edge-directed and the bicubic result. The
-  Rust test did not run again.
+- The complete test run of the merged engine includes all tests of this area. The result is in the
+  [test report](../TEST_REPORT.md).
 - A NumPy model of the new algorithm: on the soft texture, Preserve Details is 0.05 dB, 0.09 dB and
   0.08 dB better than bicubic at 2, 3 and 4 times the size. On the image with sharp edges it has
   36.43 dB, 35.45 dB and 34.11 dB.
 
-These checks did not run:
-
-- The compile and the tests of `geometry`, `free`, `handles`, `crop`, `scan` and the commands, also
-  the tests of the linked layers, of the smart object preview and of the protected channel.
-- The comparison with Pillow.
+There was no comparison with Pillow.
 
 PSNR of the Rust run above, for an image with sharp edges that was made larger:
 

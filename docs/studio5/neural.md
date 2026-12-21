@@ -117,8 +117,8 @@ These checks ran:
 - 4 tests of the training program: the gradients of all layers that it uses agree with central
   differences, and Adam finds a known minimum.
 
-The model files, the image pipeline, the commands and their tests were written after the last build.
-They did not have a compiler or test run when this page was written. `pack.py` makes the package with
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md). `pack.py` makes the package with
 Python, NumPy and `zipfile`, so the engine test that loads it also checks the readers independently.
 
 ## Performance

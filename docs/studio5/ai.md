@@ -126,15 +126,8 @@ This area writes no files. `ai.colorTransfer` reads an image file through `sessi
 
 The tests use images with a known truth. Each module has its tests in its own file.
 
-State on 2026-12-21:
-
-| Group | Tests | State |
-|---|---|---|
-| All algorithm files (all files of this area except `commands.rs`) | 63 | All passed after the last change, in a separate test program that contains only these files |
-| Commands (`commands.rs`) | 18 | Not run after the last change of the algorithms |
-| Window: object tool, remove tool, Colorize, AI panel | 9 | Not run after the last change of the algorithms |
-
-The complete test suite of the engine was not run after the last change of this area.
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
 
 The confidence of a subject got one more factor on 2026-12-21: how clearly its colors differ from
 the other parts. The confidence values for pictures on this page include this factor.

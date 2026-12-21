@@ -145,7 +145,7 @@ and the color samplers in the chunks `mode`, `layer/<id>`, `native/<id>` and `co
 
 | Check | Result |
 |---|---|
-| First test run of the merged engine | Three tests of this area failed. The conversion from CMYK to RGB and the info panel used a simple ink formula, but the conversion to CMYK used the ICC press profile. The code is changed. The tests did not run after the change. |
+| Unit tests of this area | In the [test report](../TEST_REPORT.md) |
 | Recursive Gaussian filter against the exact kernel (Python) | The largest error of the three-term approximation is 1.94e-6. |
 | Files against Pillow, ImageMagick and ffmpeg | Not done. The ignored test `exchange_files_with_other_programs` writes the files for this check. |
 

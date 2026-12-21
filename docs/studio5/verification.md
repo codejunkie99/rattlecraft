@@ -115,11 +115,8 @@ All results are for the files of this version.
 
 ### The Rust test
 
-`rust-engine/tests/verification_formulas.rs` has 20 tests. All passed in a test build of this
-branch. A test build stops at an integer overflow and at an unsigned result below zero. After this
-run, the session part of `undo_stacks_keep_the_newest_states_in_order` changed. The new form reads
-the states with undo and redo, because another branch changes the type of the history list. The new
-form did not run in this branch.
+`rust-engine/tests/verification_formulas.rs` has 20 tests. The result is in the
+[test report](../TEST_REPORT.md). A test build stops at an integer overflow and at an unsigned result below zero.
 
 - `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values.
   They belong to 23 definitions.
@@ -172,7 +169,7 @@ if name.ends_with("_frame") && engine(name, &a).is_none() {
 }
 ```
 
-This code was not compiled. Its types come from the source of the motion branch.
+Nobody compiled this code. Its types come from the source of the motion branch.
 
 ### Independent comparison
 
@@ -236,7 +233,6 @@ Measured on the shared machine of this version, one run each, while other progra
 - The theorems about the shader budget, WAV, APNG, IPP, poster pages and the project container use
   the published formats or a general rule. No engine code for them was in this checkout, so no Rust
   test connects them.
-- The complete test suite of the engine did not run in this branch.
 - `antt-project.json` has no list of source files. A new file needs only a `pub mod` line in
   `verification/src/Lib.antt`.
 

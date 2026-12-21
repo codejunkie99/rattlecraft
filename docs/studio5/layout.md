@@ -150,10 +150,10 @@ Functions for the UI:
 
 ## Checks
 
-- The unit tests of guides, rulers, units, parameters and geometry ran with 31 tests: 30 passed, and one had a wrong expected value. The value is corrected.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md).
 - The ruler test checks more than 10,000 views. No labels and no ticks overlap.
 - An independent Python program checked the rule for the perimeter. The error for circles with a radius from 10 to 200 pixels is less than 0.6 %. Rectangles are exact.
-- The first run of all tests of the merged engine found four failures in this area. Two were defects: the settings of the view and the guide presets added an undo step. Two tests had a wrong expected value. The corrections did not run before this page was written.
+- The first run of all tests of the merged engine found four failures in this area. Two were defects: the settings of the view and the guide presets added an undo step. Two tests had a wrong expected value. All four are corrected.
 - No other program has read the exported PNG, JPEG, WebP, PDF, XFDF and CSV files yet.
 
 ## Performance

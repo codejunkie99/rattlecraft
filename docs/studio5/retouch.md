@@ -99,11 +99,10 @@ The project file has the chunk `retouch/gradients.json`. It is a JSON object wit
 
 ## Checks
 
-The last test run had 72 tests in this area: 70 passed and 2 failed. The failed tests were the content-aware mode of the Patch tool on a gradient (error 8 levels, limit 3) and the edge color of the Background Eraser. The code for both has a correction after that run.
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
 
-The tests of these parts did not run yet: the two corrections, all gradient commands, frequency separation, dodge and burn layers, skin smoothing, dust removal, line removal, whitening, Content-Aware Move, the Mixer Brush and the Art History Brush. Their tests are in `tests.rs`, `gradient.rs` and `mixer.rs`.
-
-Checks in the last run that passed:
+The tests check these properties:
 
 - The Poisson solver has the same result as a direct solution with Gauss elimination on 6 small grids (largest difference below 2e-5).
 - A spot on a gradient: the Healing Brush gives the gradient back with an error of 1 level at most, and Spot Healing with 3 levels at most.

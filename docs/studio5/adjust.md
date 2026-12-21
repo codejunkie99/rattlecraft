@@ -123,17 +123,17 @@ The user interface can use these functions: `Curve::sample` (256 values), `Curve
 
 ## Checks
 
-These tests ran in this area:
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
 
-- Curves, gradients, lookup tables and tone functions: 33 tests passed.
-- All tests of this area ran once in the complete engine. Four of them failed, and they did not
-  run again after the corrections:
-  - Auto Contrast changed the color of an image with one tone. This was an error in the code.
-  - Each step of a drag made its own undo step. Now the complete drag is one step.
-  - The limit for the first step of a gamma curve at the black point was smaller than the exact
-    result for Exposure (0.00057 in double precision). The limit for Levels and Exposure is now
-    0.00098.
-  - One test put high-precision pixels into the document without their 8-bit copy.
+The first complete run found these errors, which are corrected:
+
+- Auto Contrast changed the color of an image with one tone. This was an error in the code.
+- Each step of a drag made its own undo step. Now the complete drag is one step.
+- The limit for the first step of a gamma curve at the black point was smaller than the exact
+  result for Exposure (0.00057 in double precision). The limit for Levels and Exposure is now
+  0.00098.
+- One test put high-precision pixels into the document without their 8-bit copy.
 
 The tests include known answers for all 16 types, neutral values that change nothing, equal
 results of the byte and floating point functions within 0.5/255 (1/255 with dither), monotonic

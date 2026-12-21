@@ -95,9 +95,11 @@ These steps do not change pixels. A profile that is already in an encoded file s
 
 ## Checks
 
-These checks ran before the last tests were added:
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
 
-- The area tests at commit `368afcd`: 20 passed, 0 failed.
+These checks compare the area with other programs:
+
 - ΔE2000: the function gives the published values of all 34 pairs of Sharma, Wu and Dalal with an error below 0.0001.
 - LittleCMS 2.19 compared with `image.convertColors`: 9 source profiles that were on the computer, 8 destinations, 4 intents, black point compensation on and off. 448 conversions, 0 errors. The numbers are differences in steps of 1/255:
 
@@ -114,7 +116,7 @@ The last row is the black point difference in "Decisions".
 - "RattleCraft Coated 300 %": 625 ink mixes went from ink to Lab, to ink and to Lab. ΔE2000 was 0.108 on average and 1.378 at most. sRGB black gives 299.2 % ink. A gray ramp stays neutral (chroma below 0.6) down to L* 10. The press cannot print L* 5: the table gives a color with L* 10.8 and chroma 2.1 for it. This check used only this engine.
 - 139 named colors have the same values as Pillow `ImageColor`.
 
-The first complete run of the engine tests found one defect and one wrong test in this area. The gamut warning did not mark colors for an RGB proof device. A test expected no pixels from a function that makes one pixel at least. Both are corrected, but no run checked the corrections when this page was written.
+The first complete run of the engine tests found one defect and one wrong test in this area. The gamut warning did not mark colors for an RGB proof device. A test expected no pixels from a function that makes one pixel at least. Both are corrected.
 
 ## Performance
 

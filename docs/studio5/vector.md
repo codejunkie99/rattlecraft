@@ -94,8 +94,8 @@ The XML reader has limits (64 MB, 300 000 elements, 200 levels) and never reads 
 The Boolean engine was compared with a pixel reference: 3000 pairs of random shapes with 4 operations
 each. The largest permitted difference was 0.002 of a pixel, and all pairs passed.
 
-The commands, the image trace, the pen tools and SVG have tests in the source. These tests did not
-run when this page was written. No other program checked the SVG files yet.
+The commands, the image trace, the pen tools and SVG have tests in the source. The result is in
+the [test report](../TEST_REPORT.md). No other program checked the SVG files yet.
 
 ## Performance
 

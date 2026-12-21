@@ -1,8 +1,5 @@
 # Smart objects and smart filters
 
-**Status:** The geometry and the resampling passed their 25 tests. The tests of the other parts
-did not run when this page was written.
-
 ## Purpose
 
 A smart object is a layer that shows the content of a source. The source is an embedded file, an
@@ -172,9 +169,7 @@ that the project format does not keep exactly. An error in the chunks leaves the
 
 ## Checks
 
-- Unit tests of the geometry, the hash and the resampling: 25 passed.
-- The tests for commands, filters, masks, links, chunks, stack modes and version 4 objects are written. They
-  did not run yet.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md).
 - No check with an independent program ran.
 
 ## Performance

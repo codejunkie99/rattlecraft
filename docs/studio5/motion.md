@@ -127,8 +127,7 @@ For the project file, the area supplies the chunks `timeline` (compressed JSON),
 
 ## Checks
 
-- The modules `time`, `interp`, `style`, `model`, `eval`, `transform`, `textwarp`, `media` and `codec/png`: 53 unit tests passed.
-- The other modules and the tests in `tests.rs` are written, but these tests did not run when this page was written.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md).
 - The other file formats have no check with ffprobe, Pillow or the Python module `wave`.
 - The directory `h264` was compiled as a separate program with the option `-O`, and its 3 unit tests passed. ffmpeg decoded the files below without an error message. The PSNR is the mean value of ffmpeg for all planes, at the quality 80:
 
@@ -138,7 +137,6 @@ For the project file, the area supplies the chunks `timeline` (compressed JSON),
 | `mandelbrot`, 1280 x 720 | 48 | 24000/1001 | 3 946 223 | 45.5 dB | 0.75 s |
 | `testsrc2` with slanted lines, 351 x 197 | 198 | 30000/1001 | 5 004 345 | 43.1 dB | 0.68 s |
 
-- The command `file.export.exportVideo` with the own encoder was not compiled and did not run when this page was written.
 
 ## Performance
 

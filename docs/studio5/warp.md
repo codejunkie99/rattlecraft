@@ -198,14 +198,14 @@ A mesh from a document with another size is scaled to the active layer and the d
 
 ## Checks
 
-The first complete test run of all areas on 2026-12-21 had 75 tests in this area. 74 passed and 1 failed. The time
-measurement did not run.
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md). The time measurement did
+not run. The first complete run found these errors, which are corrected:
 
 - The failed test was `a_small_layer_grows_only_where_the_content_goes`. It put float pixels into an 8-bit document, and
   such a document does not keep them. The test now uses a 16-bit document.
 - The same check showed a fault in the code: a layer of a 16-bit or 32-bit document without its own float pixels got only
   8-bit results. `apply.rs` now uses `deep::resolve` and `deep::store`.
-- These two corrections are not compiled and not tested.
 
 An earlier run of the area had 7 failures:
 

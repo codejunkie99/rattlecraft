@@ -54,7 +54,6 @@ by the scale.
   correct vertical device pixel for 253 of them, and the other eight differ by one pixel. The
   vertical result was calculated from the shifts that a trial build had, not measured again with
   the final build.
-- The complete test suite of the engine was not run with this change.
 - With the first version of the layout, before the rule for the baselines, 0.8 % to 1.4 % of the
   pixels in these eight pictures differed by more than 8 of 255 levels, and the mean difference was
   0.4 to 1.0 levels.
@@ -72,6 +71,4 @@ pictures with 2880x1800 pixels in 103 s of real time and 56 s of processor time.
   Mono file in `assets/fonts`. The widths are equal.
 - The text input has no ring and no shadow.
 - `Cursor` and `ColorScheme` are recorded, but they do not change the picture.
-- `script` and `report`, the new option parser and their 10 tests did not run when this page was
-  written.
 - There is no animation API, because the old user interface proves none. See `API.md`.

@@ -183,7 +183,10 @@ values:
 - Channels, Apply Image, Calculations, Fill, Stroke: known pixel values and undo.
 - All commands: default values, wrong parameters, a document of 1 x 1 pixels, no selection.
 
-The first complete run passed 99 of 104 tests. These causes are corrected:
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
+
+The first complete run found these errors, which are corrected:
 
 - Focus Area measured the blur also next to the center line of an edge, where the rule is wrong.
 - The regions of Quick Selection could end one pixel away from an edge.
@@ -192,8 +195,7 @@ The first complete run passed 99 of 104 tests. These causes are corrected:
   parameters.
 - One test had a wrong expected value.
 
-After the corrections, the 57 tests of the changed files and of the files that they use passed in
-a small separate program. The complete run did not run again yet. Measured results:
+Measured results:
 
 - Matting: the mean absolute error of the opacity is 0.0023 in a band of 10 568 pixels.
 - Focus Area: 97.4 % of the pixels are correct in an image with a sharp circle.
@@ -211,7 +213,7 @@ for an image of 1920 x 1080 pixels with noise and a disc:
 | Quick Selection, end of the stroke with `autoEnhance` | 168 ms |
 | `contour::outline` | 0.8 ms |
 
-The test `times_at_1920_x_1080` prints the time of more operations. It did not run yet. Run it
+The test `times_at_1920_x_1080` prints the time of more operations. Run it
 with this command:
 
 ```

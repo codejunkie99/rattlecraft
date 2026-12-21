@@ -210,13 +210,13 @@ error that names the problem.
 
 ## Checks
 
-State of this page: no test ran after the last changes. The lists below say what ran and what did
-not.
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md). The tests cover all
+sizes and parameter ends, 1, 2 and 3 threads, transparent pixels, the effect of each parameter, known answers and
+the command.
 
-What ran:
+Other checks:
 
-- The 28 tests of the module `studio5::filters` passed. 27 of them test the shared modules of the gallery. This
-  was before the Texture and Looks filters existed.
 - An optimized scratch build of all 66 filters had no errors.
 - Contact sheets of all 66 filters on a rendered still life (960x540) and on `examples/sierra_dusk.png` were viewed.
   The code of ten weak filters was then corrected.
@@ -231,15 +231,8 @@ What ran:
 | `pixelArt` with the palette PICO-8, colors counted by Pillow | 15 colors, and each cell has one color |
 | `kaleidoscope` with 6 segments, compared with itself after a rotation of 60 degrees in NumPy | Mean error 0.93 levels |
 
-What did not run:
-
-- The tests in `tests.rs` (21), `stack.rs` (9) and `looks.rs` (2). They cover all sizes and parameter ends,
-  1, 2 and 3 threads, transparent pixels, the effect of each parameter, known answers and the command.
-- The complete engine test suite with these files.
-- The final constants of the filters with a star in the table below. The constants of Plastic Wrap and Sponge come
-  from a prototype in NumPy. The new forms of Cutout, Paint Daubs, Poster Edges, Rough Pastels, Underpainting,
-  Risograph, Halation and ASCII Art were not viewed.
-- Contact sheets after the corrections.
+Nobody looked at the final constants of the filters with a star in the table below. The constants of Plastic Wrap and
+Sponge come from a prototype in NumPy.
 
 ## Performance
 

@@ -124,18 +124,11 @@ picture that the program can read gives an error.
 
 These checks ran:
 
-- OpenRaster and the complete test suite at commit `0c32f42`: 53 tests passed, 0 failed.
-- Palette files: the tests of this area at commit `a8364d9`: 34 passed, 0 failed.
+- The complete test run of the merged engine includes all tests of this area. The result is in the
+  [test report](../TEST_REPORT.md).
 - An independent program drew the layers of an exported OpenRaster file. The largest difference
   to the expected picture was 0.0025 on a scale from 0 to 1.
 - Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
-
-- All tests of this area in the merged program of 23:19 UTC, before commit `c662990`: 86 passed,
-  0 failed, 1 ignored. They include the readers for ASL, CSH, ACV, ALV, AHU, CHA, ICO, CUR, ICNS,
-  PCX, DDS, WBMP, XBM, XPM, XCF and KRA files.
-
-These tests did not run yet: `a_failed_command_changes_nothing`, and the new PGM check in the test
-`documents_save_in_all_formats` of the deep area.
 
 The tests make their files in memory. No file from GIMP, Krita, Photoshop or another program was
 read, and no independent program read the preset, web and picture files yet.

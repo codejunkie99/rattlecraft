@@ -110,14 +110,13 @@ gives the list. An export has the format of its file extension.
 
 | Check | Result |
 |---|---|
-| Unit tests of `mcp` (`cargo test --lib mcp::`) | 75 passed, 0 failed |
+| Unit tests of `mcp`, `tests/mcp_server.rs`, `tests/test_mcp.py` | In the [test report](../TEST_REPORT.md) |
 | Defaults and types in `base_params.json` against the dispatcher in `session.rs` | 128 compared, 0 differences |
 | The old server with a test program for paths | 8 files outside the write root and 1 read outside the read root |
 
 `rust-engine/tests/mcp_server.rs` runs every command of the catalog through the real program.
 It uses absolute paths, relative paths, `..` and links, and then compares all folders outside
-the write root. `tests/test_mcp.py` checks the server from Python. These two tests are new.
-They did not run yet when this page was written.
+the write root. `tests/test_mcp.py` checks the server from Python.
 
 ## Performance
 

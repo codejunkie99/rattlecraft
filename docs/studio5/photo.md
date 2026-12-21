@@ -169,7 +169,7 @@ These formats give an error that names the format: Canon CR2 and CR3, Fujifilm R
 
 ## Checks
 
-- The unit tests of this area ran in the merged engine on 21 December 2026. Three tests failed: the radiance of an exposure series, the ghost removal, and the demosaicing of a Bayer pattern. Their causes are corrected. The tests must run again to confirm this.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md).
 - A separate small program with the same functions gave these results: The HDR merge of three simulated exposures has an error of 0.006 stops. The ghost removal gives 0.0807 for the true value 0.0804. For the test scene, the directional method has 50.9 to 51.5 dB, the method of Malvar 47.8 to 48.2 dB, and the bilinear method 46.5 to 47.0 dB.
 - No raw file of a real camera was available. The tests use a DNG writer that simulates a sensor. This writer uses only predictor 1 of lossless JPEG.
 - No check with an independent program ran.

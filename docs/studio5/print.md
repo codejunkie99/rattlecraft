@@ -137,11 +137,10 @@ The program looks for a print server in this order: `CUPS_SERVER`, the CUPS sock
 
 These checks ran on 21 December 2026:
 
-- `cargo test --lib studio5::print` in the test profile: 87 tests passed and 0 failed. These tests cover the layout, the marks, the PDF writer, the JPEG encoder, the color profile, the IPP messages, the printer connection and the queue. The connection tests use a small IPP server in the test module, on a TCP port and on a Unix socket.
+- The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md). These tests cover the layout, the marks, the PDF writer, the JPEG encoder, the color profile, the IPP messages, the printer connection and the queue. The connection tests use a small IPP server in the test module, on a TCP port and on a Unix socket.
 
-These checks did not run yet:
+These checks did not run:
 
-- The tests of the commands, the separations and the preview. They are in the code. Three small corrections in `commands.rs` and `queue.rs` are also newer than the 87 tests.
 - All checks with other programs: `pdfinfo`, `pdftoppm`, `pdfimages`, a separate reader for the cross-reference table, LittleCMS, and the frequency analysis of the halftone screens.
 
 To make the sample files for these checks, set `PRINT_SAMPLES` to an empty folder and run the ignored test `write_sample_files`. This test checks nothing itself.

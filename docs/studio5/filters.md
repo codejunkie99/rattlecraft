@@ -170,9 +170,8 @@ This area has no file formats.
 
 ## Checks
 
-The first version of the registry, the runner and the simple blur filters was compiled, and its tests ran: 43 tests passed and 1 test failed. The failed test compares a blur on a smaller image with the full calculation. The code of this function changed, and the test then passed in a separate build with the Sharpen filters (34 tests passed, 1 failed: `smart_sharpen_restores_a_blurred_image`, by a small margin). The code of Smart Sharpen changed after this run.
-
-The tests of these modules did not run: `surface`, `optics`, `distort`, `noise`, `pixelate`, `render`, `stylize`, `other`, `lens`, `morph`. The tests of all filters in `filters/tests.rs` did not run.
+The complete test run of the merged engine includes all tests of this area. The result is in the
+[test report](../TEST_REPORT.md).
 
 There was no comparison with another image program.
 
