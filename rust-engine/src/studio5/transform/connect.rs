@@ -20,7 +20,7 @@ use crate::studio5::vector::geom::{Matrix, pt};
 use crate::studio5::vector::path::Path;
 use crate::studio5::{layout, smart, typography, vector};
 
-fn homography(m: &Mat3) -> Homography {
+pub(super) fn homography(m: &Mat3) -> Homography {
     let [a, b, c] = m.0;
     Homography([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]])
 }
@@ -71,6 +71,17 @@ pub fn smart_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<boo
 
 pub fn vector_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
     let shape = vector::is_shape_layer(session, id);
+    // The mask link of this area and of the area `layout` can also be open. Then the mask stays.
+    let open = session.v5.transform.unlinked_masks.contains(&id) || session.v5.layout.content.unlinked_vector_masks.contains(&id);
+    let keep = open && session.v5.vector.masks.get(&id).is_some_and(|k| k.linked);
+    let set_link = |session: &mut StudioSession, on: bool| {
+        if let Some(k) = session.v5.vector.masks.get_mut(&id) {
+            Arc::make_mut(k).linked = on;
+        }
+    };
+    if keep {
+        set_link(session, false);
+    }
     let Some(a) = affine(m) else {
         // A shape cannot have a perspective, so it becomes a pixel layer. Its mask stays a path.
         session.v5.vector.shapes.remove(&id);
@@ -79,9 +90,16 @@ pub fn vector_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bo
             k.path = map_path(&k.path, m);
             vector::state::redraw_mask(session, id);
         }
+        if keep {
+            set_link(session, true);
+        }
         return Ok(false);
     };
-    vector::transform_layer(session, id, a)?;
+    let result = vector::transform_layer(session, id, a);
+    if keep {
+        set_link(session, true);
+    }
+    result?;
     if shape {
         drop_buffers(session, id);
     }

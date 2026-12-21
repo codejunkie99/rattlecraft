@@ -49,7 +49,7 @@ pub type LayerHook = fn(&mut StudioSession, u32, &Mat3) -> Result<bool, String>;
 pub type DocumentHook = fn(&mut StudioSession, &DocumentChange) -> Result<(), String>;
 
 /// The other areas for a transform of one layer. The first one that returns true ends the list.
-pub const LAYER_HOOKS: &[LayerHook] = &[connect::gradient_layer, connect::smart_layer, connect::vector_layer, connect::type_layer];
+pub const LAYER_HOOKS: &[LayerHook] = &[connect::gradient_layer, connect::vector_layer, connect::smart_layer, connect::type_layer];
 /// The other areas for a change of the document. They run after the canvas has its new size. The
 /// area `motion` compares the size of the document itself.
 pub const DOCUMENT_HOOKS: &[DocumentHook] = &[

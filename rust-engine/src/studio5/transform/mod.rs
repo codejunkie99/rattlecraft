@@ -45,6 +45,7 @@ const fn command(id: &'static str, label: &'static str, menu: &'static str, desc
 pub const COMMANDS: &[CommandSpec] = &[
     command("edit.transform.again", "Transform Again", "Edit", "Applies the last free transform again"),
     command("edit.transform.againCopy", "Transform Again with Copy", "Edit", "Applies the last free transform to a copy"),
+    command("edit.contentAwareScale", "Content-Aware Scale with Channel…", "Edit", "Changes the size of a pixel layer and keeps its details. An alpha channel can protect pixels"),
     command("edit.transform.scale", "Scale…", "Edit", "Changes the width and the height of the target"),
     command("edit.transform.rotate", "Rotate…", "Edit", "Turns the target by an angle"),
     command("edit.transform.skew", "Skew…", "Edit", "Skews the target horizontally and vertically"),
@@ -84,6 +85,7 @@ const METHOD: ParamSpec = ParamSpec::choice("method", "Resample", Method::NAMES,
 const LINEAR: ParamSpec = ParamSpec::bool("linearLight", "Mix colors as light", false);
 const TARGET: ParamSpec = ParamSpec::choice("target", "Transform", Target::NAMES, 0);
 const COPY: ParamSpec = ParamSpec::bool("copy", "Transform a copy", false);
+const LAYERS: ParamSpec = ParamSpec::text("layerIds", "Layer ids (empty = selected layers)", "");
 /// The new transform commands use the centre of the visible pixels.
 const REFERENCE: ParamSpec = ParamSpec::choice("reference", "Reference point", REFERENCES, 1);
 const FILL: ParamSpec = ParamSpec::choice("extension", "New area", &["transparent", "color"], 0);
@@ -112,13 +114,14 @@ const FREE: &[ParamSpec] = &[
     // The first name keeps the result of the base command.
     ParamSpec::choice("reference", "Reference point", REFERENCES, 0),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
-const SCALE: &[ParamSpec] = &[factor("scaleX", "Width factor"), factor("scaleY", "Height factor"), REFERENCE, TARGET, METHOD, COPY];
-const ROTATE: &[ParamSpec] = &[degrees("angle", "Angle", 360.0), REFERENCE, TARGET, METHOD, COPY];
+const SCALE: &[ParamSpec] = &[factor("scaleX", "Width factor"), factor("scaleY", "Height factor"), REFERENCE, TARGET, LAYERS, METHOD, COPY];
+const ROTATE: &[ParamSpec] = &[degrees("angle", "Angle", 360.0), REFERENCE, TARGET, LAYERS, METHOD, COPY];
 const SKEW: &[ParamSpec] =
-    &[degrees("horizontal", "Horizontal skew", 89.0), degrees("vertical", "Vertical skew", 89.0), REFERENCE, TARGET, METHOD, COPY];
+    &[degrees("horizontal", "Horizontal skew", 89.0), degrees("vertical", "Vertical skew", 89.0), REFERENCE, TARGET, LAYERS, METHOD, COPY];
 const DISTORT: &[ParamSpec] = &[
     px("topLeftX", "Top left X"),
     px("topLeftY", "Top left Y"),
@@ -129,6 +132,7 @@ const DISTORT: &[ParamSpec] = &[
     px("bottomLeftX", "Bottom left X"),
     px("bottomLeftY", "Bottom left Y"),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
@@ -136,10 +140,19 @@ const PERSPECTIVE: &[ParamSpec] = &[
     ParamSpec::float("horizontal", "Horizontal", Unit::Percent, -99.0, 99.0, 0.0),
     ParamSpec::float("vertical", "Vertical", Unit::Percent, -99.0, 99.0, 0.0),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
-const TURN_TARGET: &[ParamSpec] = &[REFERENCE, TARGET, COPY];
+const TURN_TARGET: &[ParamSpec] = &[REFERENCE, TARGET, LAYERS, COPY];
+const CONTENT_AWARE: &[ParamSpec] = &[
+    ParamSpec::float("widthPct", "Width", Unit::Percent, 1.0, 400.0, 80.0),
+    ParamSpec::float("heightPct", "Height", Unit::Percent, 1.0, 400.0, 100.0),
+    ParamSpec::int("amount", "Amount", Unit::Percent, 0, 100, 100),
+    ParamSpec::text("protectChannel", "Protect channel (empty = none)", ""),
+    ParamSpec::bool("protectSkin", "Protect skin tones", false),
+    ParamSpec::bool("protectSelection", "Protect selection", true),
+];
 const IMAGE_SIZE: &[ParamSpec] = &[
     ParamSpec::float("width", "Width (0 = automatic)", Unit::None, 0.0, 100_000.0, 0.0),
     ParamSpec::float("height", "Height (0 = automatic)", Unit::None, 0.0, 100_000.0, 0.0),
@@ -361,10 +374,65 @@ fn options(p: &Params) -> Result<Options, String> {
 fn request(p: &Params) -> Result<Request, String> {
     let name = p.str_or("target", "auto")?;
     let target = Target::parse(name).ok_or_else(|| format!("`target` must be one of: {}", Target::NAMES.join(", ")))?;
-    let layers = p.array("layers")?.unwrap_or(&[]).iter().map(|v| {
-        v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or_else(|| "`layers` must be a list of layer ids".to_string())
+    // `layers` is the name in the layer commands.
+    let ids = |key| super::layout::args::opt_ids(*p, key);
+    let layers = match ids("layerIds")? {
+        Some(list) => list,
+        None => ids("layers")?.unwrap_or_default(),
+    };
+    Ok(Request { target, layers, options: options(p)?, copy: p.bool("copy", false)? })
+}
+
+/// Changes the size of the active pixel layer around its center. An alpha channel, the selection
+/// and skin tones can protect pixels.
+fn content_aware_scale(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    use super::ai::seam;
+    use crate::rt_core::raster::Mask8;
+    let (pw, ph) = (p.f32("widthPct", 80.0, 1.0..=400.0)?, p.f32("heightPct", 100.0, 1.0..=400.0)?);
+    let set = seam::Settings { amount: p.u32("amount", 100, 0..=100)? as f32 / 100.0, skin: p.bool("protectSkin", false)? };
+    let channel = super::select::channels::find(session, p, "protectChannel")?;
+    let selection = p.bool("protectSelection", true)? && session.doc.has_selection;
+    let index = session.active_layer_idx();
+    let l = session.doc.layers.get(index).ok_or("The document has no layer")?;
+    if !l.has_pixels || matches!(l.kind, LayerKind::Text | LayerKind::Shape | LayerKind::SmartObject | LayerKind::Group) {
+        return Err("The active layer is not a pixel layer. Select a pixel layer or rasterize this layer".into());
+    }
+    if l.flags.locked_all || l.flags.locked_pixels {
+        return Err("The active layer is locked".into());
+    }
+    let (id, w, h, ox, oy) = (l.id, l.pixels.w, l.pixels.h, l.offset_x, l.offset_y);
+    let size = |v: u32, percent: f32| ((v as f32 * percent / 100.0).round() as u32).max(1);
+    let (nw, nh) = (size(w, pw), size(h, ph));
+    check_size(nw, nh)?;
+    let mut masks: Vec<&Mask8> = channel.iter().map(|c| &session.alpha_channels[*c].mask).collect();
+    if selection {
+        masks.push(&session.doc.selection);
+    }
+    let protect = (!masks.is_empty()).then(|| {
+        let mut m = Mask8::new(w, h, 0);
+        for (i, v) in m.data.iter_mut().enumerate() {
+            let x = ox.saturating_add((i % w as usize) as i32);
+            let y = oy.saturating_add((i / w as usize) as i32);
+            if x >= 0 && y >= 0 {
+                let (x, y) = (x as u32, y as u32);
+                *v = masks.iter().filter(|m| x < m.w && y < m.h).map(|m| m.get(x, y)).max().unwrap_or(0);
+            }
+        }
+        m
     });
-    Ok(Request { target, layers: layers.collect::<Result<_, _>>()?, options: options(p)?, copy: p.bool("copy", false)? })
+    let progress = session.v5.ai.progress.clone();
+    let new = seam::scale(&l.pixels, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
+    session.push_history("Content-Aware Scale");
+    let l = &mut session.doc.layers[index];
+    l.pixels = new;
+    l.offset_x = ox.saturating_add((w as i32 - nw as i32) / 2);
+    l.offset_y = oy.saturating_add((h as i32 - nh as i32) / 2);
+    let (x, y) = (l.offset_x, l.offset_y);
+    // The copies with more bits do not agree with the new pixels.
+    session.v5.deep.layers.remove(&id);
+    session.hdr_buffers.remove(&id);
+    session.dirty = true;
+    Ok(json!({"ok": true, "width": nw, "height": nh, "x": x, "y": y, "protected": protect.is_some()}))
 }
 
 /// Reads four corners `[[x, y], ...]`: top left, top right, bottom right, bottom left.
@@ -701,6 +769,7 @@ impl Area for Module {
     fn params(&self, id: &str) -> &'static [ParamSpec] {
         match id {
             "edit.freeTransform" => FREE,
+            "edit.contentAwareScale" => CONTENT_AWARE,
             "edit.transform.scale" => SCALE,
             "edit.transform.rotate" => ROTATE,
             "edit.transform.skew" => SKEW,
@@ -802,6 +871,7 @@ impl Area for Module {
                 session.dirty = true;
                 Ok(json!({"ok": true, "layer": id, "linked": linked}))
             }
+            "edit.contentAwareScale" => content_aware_scale(session, &p),
             _ => transform_command(session, id, &p),
         }
     }

@@ -4,6 +4,10 @@
 //! uses the four pixels along the direction with the smallest change. So a slanted edge stays a
 //! line, where a separable kernel makes steps. A limited sharpening follows each step. A normal
 //! resampling makes the final size.
+//!
+//! A soft texture has no edges to follow: there a direction is only noise, and it costs quality.
+//! So the local contrast decides. Areas with a small contrast use the normal bicubic
+//! interpolation without sharpening, and a smooth change connects the two results.
 
 use rayon::prelude::*;
 
@@ -104,6 +108,23 @@ fn direction(d1: f32, d2: f32) -> f32 {
     }
 }
 
+/// The part of the edge-directed result for a local contrast in levels of 255: 0 up to the first
+/// limit, 1 from the second limit, and a smooth curve between them.
+#[inline]
+fn gate(contrast: f32, limits: (f32, f32)) -> f32 {
+    let t = ((contrast - limits.0) / (limits.1 - limits.0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The pixel `a` for `t` = 0 and the pixel `b` for `t` = 1.
+#[inline]
+fn mix(a: &[f32; 4], b: &[f32; 4], t: f32) -> [f32; 4] {
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
+}
+
+/// The limits of the local contrast for the directional interpolation.
+const DIRECTED: (f32, f32) = (8.0, 32.0);
+
 /// Doubles both sides of an image. `luma` converts a pixel to one value for the edge decisions.
 fn double(src: &[[f32; 4]], w: usize, h: usize, luma: &[f32; 4]) -> Vec<[f32; 4]> {
     // Copies of the border pixels around the image remove all border cases from the loops.
@@ -125,17 +146,26 @@ fn double(src: &[[f32; 4]], w: usize, h: usize, luma: &[f32; 4]) -> Vec<[f32; 4]
         let (a, b, c, e) = (d[i - 3 * step], d[i - step], d[i + step], d[i + 3 * step]);
         std::array::from_fn(|k| (9.0 * (b[k] + c[k]) - a[k] - e[k]) * (1.0 / 16.0))
     };
-    let mut fill = |i: usize, t: f32, s1: usize, s2: usize, l: &mut [f32]| {
-        let v = if t >= 1.0 {
-            cubic(&d, i, s1)
+    let directed = |d: &[[f32; 4]], i: usize, t: f32, s1: usize, s2: usize| -> [f32; 4] {
+        if t >= 1.0 {
+            cubic(d, i, s1)
         } else if t <= 0.0 {
-            cubic(&d, i, s2)
+            cubic(d, i, s2)
         } else {
-            let (a, b) = (cubic(&d, i, s1), cubic(&d, i, s2));
-            std::array::from_fn(|k| a[k] * t + b[k] * (1.0 - t))
-        };
-        d[i] = v;
-        l[i] = bright(&v);
+            mix(&cubic(d, i, s2), &cubic(d, i, s1), t)
+        }
+    };
+    // The bicubic interpolation in the middle of four source pixels.
+    let middle = |d: &[[f32; 4]], i: usize| -> [f32; 4] {
+        let k = [-1.0f32 / 16.0, 9.0 / 16.0, 9.0 / 16.0, -1.0 / 16.0];
+        let mut sum = [0.0f32; 4];
+        for (r, kr) in k.iter().enumerate() {
+            for (c, kc) in k.iter().enumerate() {
+                let p = &d[i + 2 * r * dw + 2 * c - 3 * dw - 3];
+                (0..4).for_each(|n| sum[n] += p[n] * kr * kc);
+            }
+        }
+        sum
     };
     // The pixels between four source pixels: direction 1 goes up to the right, direction 2
     // goes down to the right.
@@ -143,26 +173,47 @@ fn double(src: &[[f32; 4]], w: usize, h: usize, luma: &[f32; 4]) -> Vec<[f32; 4]
         for x in (3..dw - 3).step_by(2) {
             let i = y * dw + x;
             let p = |r: usize, c: usize| l[i + 2 * r * dw + 2 * c - 3 * dw - 3];
-            let (mut d1, mut d2) = (0.0, 0.0);
-            for r in 0..3 {
-                for c in 0..3 {
-                    d1 += (p(r, c + 1) - p(r + 1, c)).abs();
-                    d2 += (p(r, c) - p(r + 1, c + 1)).abs();
+            let near = [p(1, 1), p(1, 2), p(2, 1), p(2, 2)];
+            let (lo, hi) = near.iter().fold((near[0], near[0]), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+            let g = gate(hi - lo, DIRECTED);
+            let mut v = if g < 1.0 { middle(&d, i) } else { [0.0; 4] };
+            if g > 0.0 {
+                let (mut d1, mut d2) = (0.0, 0.0);
+                for r in 0..3 {
+                    for c in 0..3 {
+                        d1 += (p(r, c + 1) - p(r + 1, c)).abs();
+                        d2 += (p(r, c) - p(r + 1, c + 1)).abs();
+                    }
                 }
+                let e = directed(&d, i, direction(d1, d2), dw - 1, dw + 1);
+                v = if g < 1.0 { mix(&v, &e, g) } else { e };
             }
-            fill(i, direction(d1, d2), dw - 1, dw + 1, &mut l);
+            d[i] = v;
+            l[i] = bright(&v);
         }
     }
     // The other pixels: direction 1 is horizontal, direction 2 is vertical.
     for y in 6..dh - 6 {
         for x in (6 + (y + 1) % 2..dw - 6).step_by(2) {
             let i = y * dw + x;
+            // An even row has source pixels on the left and on the right, an odd row has them
+            // above and below.
+            let step = if y % 2 == 0 { 1 } else { dw };
+            let plain = cubic(&d, i, step);
+            let g = gate((l[i + step] - l[i - step]).abs(), DIRECTED);
+            if g <= 0.0 {
+                d[i] = plain;
+                l[i] = bright(&plain);
+                continue;
+            }
             let (u2, u1, m, n1, n2) = (i - 2 * dw, i - dw, i, i + dw, i + 2 * dw);
             let h = |a: usize| (l[a + 1] - l[a - 1]).abs();
             let d1 = h(u2) + h(u1 + 1) + h(u1 - 1) + h(m + 2) + h(m) + h(m - 2) + h(n1 + 1) + h(n1 - 1) + h(n2);
             let v = |a: usize| (l[a + dw] - l[a - dw]).abs();
             let d2 = v(m - 2) + v(u1 - 1) + v(n1 - 1) + v(u2) + v(m) + v(n2) + v(u1 + 1) + v(n1 + 1) + v(m + 2);
-            fill(i, direction(d1, d2), 1, dw, &mut l);
+            let e = mix(&plain, &directed(&d, i, direction(d1, d2), 1, dw), g);
+            d[i] = e;
+            l[i] = bright(&e);
         }
     }
     let mut out = Vec::with_capacity(w * h * 4);
@@ -172,8 +223,8 @@ fn double(src: &[[f32; 4]], w: usize, h: usize, luma: &[f32; 4]) -> Vec<[f32; 4]
     out
 }
 
-/// The local contrast, in levels of 255, at which the sharpening has half of its strength.
-const CONTRAST: f32 = 40.0;
+/// The limits of the local contrast for the sharpening.
+const SHARPENED: (f32, f32) = (16.0, 48.0);
 
 /// Makes edges steeper. The result stays between the smallest and the largest value of the 3 x 3
 /// pixels around it, so an edge gets no halo. Soft areas and weak noise have a small contrast
@@ -196,9 +247,8 @@ fn sharpen(src: &[[f32; 4]], w: usize, h: usize, levels: f32) -> Vec<[f32; 4]> {
                     }
                 }
             }
-            let contrast = ((0..4).fold(0.0f32, |m, i| m.max(hi[i] - lo[i])) * levels / CONTRAST).min(1e6);
-            let gain = contrast * contrast / (contrast * contrast + 1.0);
-            out.push(std::array::from_fn(|i| (c[i] + gain * (c[i] - sum[i])).clamp(lo[i], hi[i])));
+            let gain = gate((0..4).fold(0.0f32, |m, i| m.max(hi[i] - lo[i])) * levels, SHARPENED);
+            out.push(std::array::from_fn(|i| (c[i] + gain * (c[i] - sum[i])).max(lo[i]).min(hi[i])));
         }
     }
     out

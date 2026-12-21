@@ -732,6 +732,89 @@ fn the_preview_agrees_with_the_result() {
     assert_eq!(free::preview(&s, &m, &r, 50).unwrap().0.w, 50);
 }
 
+#[test]
+fn the_preview_of_a_smart_object_uses_its_source() {
+    let mut s = StudioSession::new_blank("o", 100, 100, Rgba8::white());
+    let mut l = Layer::new_raster(0, b"smart", 40, 20, RED);
+    l.kind = LayerKind::SmartObject;
+    (l.offset_x, l.offset_y) = (30, 40);
+    let i = s.doc.add_layer(l);
+    s.smart_objects.insert(s.doc.layers[i].id, SmartObjectData::from_surface(Surface::new(40, 20, RED)));
+    let r = Request { layers: vec![s.doc.layers[i].id], ..Request::default() };
+    // The small layer has only 10 x 5 pixels. The source still has all of them.
+    free::apply(&mut s, "Scale", &Mat3::scale(0.25, 0.25).about(50.0, 50.0), &r).unwrap();
+    let m = Mat3::scale(4.0, 4.0).about(50.0, 50.0);
+    let (p, _) = free::preview(&s, &m, &r, 100).unwrap();
+    free::apply(&mut s, "Scale", &m, &r).unwrap();
+    let l = &s.doc.layers[i];
+    let mut difference = 0;
+    for (x, y) in (0..100).flat_map(|y| (0..100).map(move |x| (x, y))) {
+        let (lx, ly) = (x - l.offset_x, y - l.offset_y);
+        let inside = lx >= 0 && ly >= 0 && lx < l.pixels.w as i32 && ly < l.pixels.h as i32;
+        let a = if inside { l.pixels.get_pixel(lx as u32, ly as u32).a } else { 0 };
+        difference += a.abs_diff(p.get_pixel(x as u32, y as u32).a) as u32;
+    }
+    assert!(difference < 40 * 20 * 255 / 10, "{difference}");
+}
+
+#[test]
+fn lists_of_layers_and_linked_layers_have_one_box_and_one_undo_step() {
+    let mut s = StudioSession::new_blank("l", 100, 60, Rgba8::white());
+    let ids = [(10, 10), (40, 20), (70, 30)].map(|at| {
+        let mut l = Layer::new_raster(0, b"box", 10, 10, RED);
+        (l.offset_x, l.offset_y) = at;
+        let i = s.doc.add_layer(l);
+        s.doc.layers[i].id
+    });
+    let at = |s: &StudioSession| [1, 2, 3].map(|i| (s.doc.layers[i].offset_x, s.doc.layers[i].offset_y));
+    run(&mut s, "edit.transform.rotate180", json!({"layerIds": [ids[0], ids[1]]}));
+    assert_eq!(at(&s), [(40, 20), (10, 10), (70, 30)]);
+    s.dispatch("edit.undo", &json!({})).unwrap();
+    assert_eq!(at(&s), [(10, 10), (40, 20), (70, 30)]);
+    // The first layer is linked with the third layer.
+    s.v5.compositor.links = vec![vec![ids[0], ids[2]]];
+    s.v5.compositor.selected.clear();
+    s.doc.active_layer = 1;
+    run(&mut s, "edit.freeTransform", json!({"tx": 5}));
+    assert_eq!(at(&s), [(15, 10), (40, 20), (75, 30)]);
+    s.v5.compositor.selected = vec![ids[0], ids[1]];
+    run(&mut s, "edit.freeTransform", json!({"ty": 2}));
+    assert_eq!(at(&s), [(15, 12), (40, 22), (75, 32)]);
+    // One layer alone aligns with its linked layers. A list aligns only its layers.
+    s.v5.compositor.selected.clear();
+    run(&mut s, "layer.align.leftEdges", json!({}));
+    assert_eq!(at(&s), [(15, 12), (40, 22), (15, 32)]);
+    run(&mut s, "layer.align.rightEdges", json!({"layerIds": [ids[0], ids[1]]}));
+    assert_eq!(at(&s), [(40, 12), (40, 22), (15, 32)]);
+    assert!(s.dispatch("edit.freeTransform", &json!({"tx": 1, "layerIds": [999]})).unwrap_err().contains("999"));
+    assert!(s.dispatch("layer.align.leftEdges", &json!({"layerIds": [999]})).unwrap_err().contains("999"));
+}
+
+#[test]
+fn a_channel_protects_pixels_in_a_content_aware_scale() {
+    let mut s = StudioSession::new_blank("c", 60, 20, Rgba8::white());
+    let mut mask = Mask8::new(60, 20, 0);
+    for (x, y) in (0..20).flat_map(|y| (0..60).map(move |x| (x, y))) {
+        let flat = (20..40).contains(&x);
+        let v = if x % 2 == 0 { 0 } else { 255 };
+        s.doc.layers[0].pixels.set_pixel(x, y, if flat { RED } else { Rgba8 { r: v, g: v, b: v, a: 255 } });
+        mask.set(x, y, if flat { 255 } else { 0 });
+    }
+    s.alpha_channels.push(AlphaChannel { name: "keep".into(), mask, visible: true, tint: RED });
+    let red = |s: &StudioSession| {
+        let l = &s.doc.layers[0].pixels;
+        (0..l.w).map(|x| l.get_pixel(x, 10)).filter(|c| c.r > 200 && c.g < 60).count()
+    };
+    let v = run(&mut s, "edit.contentAwareScale", json!({"widthPct": 75, "protectChannel": "keep"}));
+    assert_eq!((&v["width"], &v["protected"], red(&s)), (&json!(45), &json!(true), 20));
+    s.dispatch("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.doc.layers[0].pixels.w, 60);
+    run(&mut s, "edit.contentAwareScale", json!({"widthPct": 75}));
+    assert!(red(&s) < 20);
+    let e = s.dispatch("edit.contentAwareScale", &json!({"protectChannel": "none"})).unwrap_err();
+    assert!(e.contains("protectChannel"), "{e}");
+}
+
 /// Release timings: `cargo test --release --lib studio5::transform -- --ignored --nocapture`.
 #[test]
 #[ignore]
