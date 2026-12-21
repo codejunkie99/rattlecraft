@@ -18,7 +18,7 @@ use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion::audio::{AudioClip, Sound, waveform};
 use rattlecraft_engine::studio5::motion::eval::{Tree, opacity_to_percent};
 use rattlecraft_engine::studio5::motion::interp::Interp;
-use rattlecraft_engine::studio5::motion::model::{AnimFrame, Clip, FrameAnimation, Key, Prop, PropValue, Timeline, Track, VideoTimeline, Warp, WarpKind};
+use rattlecraft_engine::studio5::motion::model::{AnimFrame, Clip, FrameAnimation, Key, Prop, PropValue, Timeline, VideoTimeline, Warp, WarpKind};
 use rattlecraft_engine::studio5::motion::render::{At, render_frame, render_frames};
 use rattlecraft_engine::studio5::motion::style::StyleState;
 use rattlecraft_engine::studio5::motion::time::{FrameRate, MAX_TIME, SECOND, Ticks, from_seconds, to_seconds};
@@ -103,7 +103,7 @@ enum What {
     /// The selected keyframes. The value is the keyframe below the pointer.
     Keys(KeyRef),
     /// Selects the keyframes of one row from this position on.
-    Range(u32, Prop, f32),
+    Range(f32),
     /// A frame that gets another place.
     Frame(usize),
     /// The view of the timeline, with the start value.
@@ -296,7 +296,8 @@ pub fn go_frame(st: &mut AppState, index: usize) {
             let w = area(st).w;
             let x = i as f32 * FRAME_STEP;
             let strip = &mut st.panels.timeline.strip;
-            *strip = strip.clamp((x + FRAME_STEP + 2.0 * size::PAD - w).max(0.0), x);
+            // In a very narrow window the start of the frame is more important than its end.
+            *strip = strip.clamp((x + FRAME_STEP + 2.0 * size::PAD - w).clamp(0.0, x), x);
         }
         Err(e) => st.error(e),
     }
@@ -1145,7 +1146,7 @@ fn track_drag(st: &mut AppState, layer: u32, prop: Prop, sc: Scale, d: &Drag) {
         let Some(key) = hit else {
             s.selected.clear();
             s.last_press = None;
-            grab(st, What::Range(layer, prop, d.x), sc.per_px);
+            grab(st, What::Range(d.x), sc.per_px);
             return;
         };
         let double = s.last_press.is_some_and(|(k, t)| k == key && t.elapsed() < Duration::from_millis(400));
@@ -1175,7 +1176,7 @@ fn track_drag(st: &mut AppState, layer: u32, prop: Prop, sc: Scale, d: &Drag) {
                 None => {}
             }
         }
-        Some(What::Range(_, _, from)) => {
+        Some(What::Range(from)) => {
             let (a, b) = (from.min(d.x), from.max(d.x));
             if b - a >= 3.0 {
                 st.panels.timeline.selected = keys.into_iter().filter(|(_, x)| *x >= a && *x <= b).map(|k| k.0).collect();
@@ -2092,7 +2093,7 @@ pub fn sample_sound(st: &mut AppState) -> u32 {
 }
 
 pub fn scenes() -> Vec<crate::scenes::Scene> {
-    vec![
+    const LIST: &[crate::scenes::Scene] = &[
         ("timeline_keys", |s| {
             sample(s);
         }),
@@ -2116,7 +2117,8 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
             s.panels.timeline.selected.clear();
             s.controls.open_select = Some(HELP.into());
         }),
-    ]
+    ];
+    LIST.to_vec()
 }
 
 #[cfg(test)]
@@ -2323,17 +2325,16 @@ mod tests {
     fn a_sound_has_a_waveform_and_moves() {
         let mut id = 0;
         let mut rt = window(|s| {
-            sample(s);
-            s.panels.timeline.open.clear();
             // Only few rows, so that the sound is visible without scrolling.
             s.edit_once("Few layers", |s| s.doc.layers.truncate(2));
+            sample(s);
+            s.panels.timeline.open.clear();
             id = sample_sound(s);
         });
         let start = |s: &AppState| s.session().v5.motion.audio[0].start;
         assert!(read(&mut rt, |s| s.panels.timeline.waves.borrow().values().any(Option::is_some)));
         drag(&mut rt, &format!("tl-sound-{id}"), 40.0);
-        let after = read(&mut rt, start);
-        assert!(after != SECOND / 2 || place(&rt, &format!("tl-sound-{id}")).1 > 0.0);
+        assert!(read(&mut rt, start) > SECOND / 2);
         press(&mut rt, &format!("tl-mute-{id}"));
         assert!(read(&mut rt, |s| s.session().v5.motion.audio[0].mute));
     }

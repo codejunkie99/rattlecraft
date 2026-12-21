@@ -148,7 +148,11 @@ fn start_path(st: &AppState, format: Format) -> PathBuf {
     let stem = Path::new(title).file_stem().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Animation".into());
     // A title can have signs that a file name must not have.
     let stem: String = stem.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '#') { '-' } else { c }).collect();
-    st.session().io.default_output(&with_format(Path::new(&stem), format).display().to_string())
+    let name = with_format(Path::new(&format!("{stem}.x")), format);
+    match st.session().path.as_ref().and_then(|p| p.parent()) {
+        Some(folder) => folder.join(name),
+        None => st.session().io.default_output(&name.display().to_string()),
+    }
 }
 
 /// Gives a path the extension of a format, and the place for the frame number if the format needs it.
@@ -307,7 +311,8 @@ impl Dialog for Video {
         };
         out = out.child(ui.hr()).child(ui.text(summary, TY_MED, t.text));
         if let Some(e) = &self.error {
-            out = out.child(ui.paragraph(e.clone(), W).key("video-error"));
+            let (head, color) = if self.replace.is_some() { ("The file exists", t.text) } else { ("The export was not successful", t.danger) };
+            out = out.child(col().key("video-error").gap(4.0).child(ui.text(head, TY_MED, color)).child(ui.paragraph(e.clone(), W)));
         } else if is_picture && frames > MANY_FRAMES {
             out = out.child(ui.paragraph("This export can take some minutes. The window does not react until it is complete.", W));
         }
@@ -325,13 +330,13 @@ impl Dialog for Video {
             return false;
         }
         let mut path = PathBuf::from(&typed);
-        if self.format == Format::Sequence && !typed.contains('#') || path.extension().is_none() {
+        if path.extension().is_none() || (self.format == Format::Sequence && !typed.contains('#')) {
             path = with_format(&path, self.format);
         }
         if let Some(old) = self.existing(&path)
             && self.replace.as_deref() != Some(old.as_path())
         {
-            self.error = Some(format!("{} exists. Press Replace to write a new file in its place, or type another name.", old.display()));
+            self.error = Some(format!("Press Replace to write a new file in the place of {}, or type another name.", old.display()));
             self.replace = Some(old);
             return false;
         }
@@ -385,7 +390,7 @@ fn browsed(st: &mut AppState, picked: PathBuf) {
 }
 
 pub fn scenes() -> Vec<crate::scenes::Scene> {
-    vec![
+    const LIST: &[crate::scenes::Scene] = &[
         ("video", |st| {
             crate::panels::timeline::sample(st);
             open(st);
@@ -399,7 +404,8 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
             open(st);
             change(st, |d| d.error = Some("Cannot start ffmpeg. Install the program ffmpeg, or select the format AVI video.".into()));
         }),
-    ]
+    ];
+    LIST.to_vec()
 }
 
 #[cfg(test)]
