@@ -13,9 +13,11 @@ use std::sync::{Arc, LazyLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::pixels::{Planes, Transfer, decode, encode, finite, from8, round8, surface};
+use super::pixels::{Planes, Transfer, decode, encode, finite, from8, round8};
 use crate::rt_core::color::BitDepth;
 use crate::session::StudioSession;
+use crate::studio5::color::icc::{Intent, Profile, Space as ColorSpace};
+use crate::studio5::color::profiles;
 
 /// The meaning of the native channels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,104 +306,57 @@ pub fn gray_of(rgb: [f32; 3], transfer: Transfer) -> f32 {
 // ---------------------------------------------------------------------------------------
 // Ink
 
-/// The built-in ink model: black replaces the common part of cyan, magenta and yellow.
-/// `rgb` is encoded sRGB in 0..1.
-pub fn ink_from_rgb(rgb: [f32; 3]) -> [f32; 4] {
-    let rgb = rgb.map(|v| finite(v).clamp(0.0, 1.0));
-    let top = rgb[0].max(rgb[1]).max(rgb[2]);
-    if top <= 0.0 {
-        return [0.0, 0.0, 0.0, 1.0];
+/// The profiles and the settings of the press conversion. The separations, the soft proof and
+/// [`crate::studio5::color::to_press_cmyk`] use the same ones, so all of them give the same
+/// inks. This is the only connection between the deep documents and the ink conversion.
+pub(super) struct Press {
+    document: Arc<Profile>,
+    press: Arc<Profile>,
+    intent: Intent,
+    bpc: bool,
+}
+
+/// Two conversions with the same key give the same inks for the same color.
+pub(super) type PressKey = ([u8; 16], [u8; 16], Intent, bool);
+
+impl Press {
+    pub fn of(session: &StudioSession) -> Self {
+        let s = &session.v5.color.settings;
+        Self { document: profiles::document(session).profile, press: profiles::press(session).profile, intent: s.intent, bpc: s.bpc }
     }
-    [(top - rgb[0]) / top, (top - rgb[1]) / top, (top - rgb[2]) / top, 1.0 - top]
-}
 
-/// The inverse of [`ink_from_rgb`].
-pub fn rgb_from_ink(ink: [f32; 4]) -> [f32; 3] {
-    let k = 1.0 - ink[3];
-    [(1.0 - ink[0]) * k, (1.0 - ink[1]) * k, (1.0 - ink[2]) * k]
-}
-
-const GRID: usize = 33;
-
-/// The conversion from RGB to ink for one operation.
-enum InkModel {
-    /// The press function of the color area is the built-in model. The formula gives the
-    /// same result without 8-bit steps.
-    Formula,
-    /// Each 8-bit color goes through the press function.
-    Direct,
-    /// The press function on a grid of 33x33x33 colors. Interpolation keeps more than 8 bits.
-    Table(Vec<[f32; 4]>),
-}
-
-/// Calls the press function of the color area. This function and [`rgb_from_ink`] are the
-/// only connection between the deep documents and the ink conversion.
-fn press(session: &StudioSession, rgba: Vec<u8>) -> Result<Vec<u8>, String> {
-    let count = rgba.len() / 4;
-    let w = count.min(8192).max(1);
-    let h = count.div_ceil(w).max(1);
-    let mut data = rgba;
-    data.resize(w * h * 4, 255);
-    let mut ink = crate::studio5::color::to_press_cmyk(session, &surface(w as u32, h as u32, data))?;
-    if ink.len() < count * 4 {
-        return Err("The press conversion returned too few values".into());
+    pub fn key(&self) -> PressKey {
+        (self.document.id, self.press.id, self.intent, self.bpc)
     }
-    ink.truncate(count * 4);
-    Ok(ink)
-}
 
-fn grid_colors(steps: usize) -> Vec<u8> {
-    let level = |i: usize| (i * 255 + (steps - 1) / 2) / (steps - 1);
-    let mut v = Vec::with_capacity(steps * steps * steps * 4);
-    for r in 0..steps {
-        for g in 0..steps {
-            for b in 0..steps {
-                v.extend_from_slice(&[level(r) as u8, level(g) as u8, level(b) as u8, 255]);
-            }
-        }
-    }
-    v
-}
-
-impl InkModel {
-    fn of(session: &StudioSession, depth: BitDepth) -> Result<Self, String> {
-        let probe = grid_colors(6);
-        let same = press(session, probe.clone())?.chunks_exact(4).zip(probe.chunks_exact(4)).all(|(ink, rgb)| {
-            let own = ink_from_rgb([rgb[0], rgb[1], rgb[2]].map(|v| v as f32 / 255.0));
-            ink.iter().zip(own).all(|(a, b)| (*a as f32 - b * 255.0).abs() <= 1.01)
-        });
-        if same {
-            return Ok(InkModel::Formula);
-        }
+    /// Encoded RGBA pixels to 4 inks in 0..1 for each pixel. An 8-bit document uses the 8-bit
+    /// function of the separations, so its codes are the same.
+    fn inks(&self, rgba: &[f32], depth: BitDepth) -> Result<Vec<f32>, String> {
+        let t = profiles::between(&self.document, &self.press, self.intent, self.bpc)?;
         if depth == BitDepth::U8 {
-            return Ok(InkModel::Direct);
+            let codes: Vec<u8> = rgba.iter().map(|v| round8(*v)).collect();
+            return Ok(t.rgba8_to_cmyk8(&codes)?.into_iter().map(|v| v as f32 / 255.0).collect());
         }
-        let table = press(session, grid_colors(GRID))?;
-        Ok(InkModel::Table(table.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]].map(|v| v as f32 / 255.0)).collect()))
+        let values: Vec<f32> = rgba.iter().map(|v| finite(*v).clamp(0.0, 1.0)).collect();
+        t.rgba_f32_to_cmyk(&values)
+    }
+
+    /// The function from 4 inks in 0..1 to an encoded color. Each pixel is calculated alone with
+    /// full precision, so a part of an image gets the same values as the complete image.
+    fn colors(&self) -> Result<impl Fn(&[f32]) -> [f32; 3] + Sync + use<>, String> {
+        let t = profiles::between(&self.press, &self.document, self.intent, self.bpc)?;
+        Ok(move |ink: &[f32]| {
+            let c = t.eval(&[ink[0], ink[1], ink[2], ink[3]].map(f64::from));
+            let c = if t.to == ColorSpace::Gray { [c[0]; 3] } else { [c[0], c[1], c[2]] };
+            c.map(|v| v.clamp(0.0, 1.0) as f32)
+        })
     }
 }
 
-/// Tetrahedral interpolation: neutral colors stay on the diagonal of the cell.
-fn lookup(table: &[[f32; 4]], rgb: [f32; 3]) -> [f32; 4] {
-    let top = (GRID - 1) as f32;
-    let p = rgb.map(|v| finite(v).clamp(0.0, 1.0) * top);
-    let i = p.map(|v| (v as usize).min(GRID - 2));
-    let f = [p[0] - i[0] as f32, p[1] - i[1] as f32, p[2] - i[2] as f32];
-    let mut order = [0usize, 1, 2];
-    order.sort_by(|&a, &b| f[b].total_cmp(&f[a]));
-    let at = |c: [usize; 3]| table[(c[0] * GRID + c[1]) * GRID + c[2]];
-    let mut corner = i;
-    let mut previous = at(corner);
-    let mut out = previous;
-    for axis in order {
-        corner[axis] += 1;
-        let next = at(corner);
-        for ch in 0..4 {
-            out[ch] += (next[ch] - previous[ch]) * f[axis];
-        }
-        previous = next;
-    }
-    out
+/// The inks in 0..1 for one encoded color, as a conversion of the document to CMYK gives them.
+pub fn ink_of(session: &StudioSession, rgb: [f32; 3]) -> Result<[f32; 4], String> {
+    let ink = Press::of(session).inks(&[rgb[0], rgb[1], rgb[2], 1.0], BitDepth::F32)?;
+    Ok(std::array::from_fn(|i| ink.get(i).copied().unwrap_or(0.0)))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -574,24 +529,20 @@ impl Conversion<'_> {
                 o[1] = (lab[1] + 128.0) / 255.0;
                 o[2] = (lab[2] + 128.0) / 255.0;
             }),
-            Space::Cmyk => match InkModel::of(self.session, self.depth)? {
-                InkModel::Formula => convert(rgba, n, |s, o| o[..4].copy_from_slice(&ink_from_rgb(encoded(s)))),
-                InkModel::Table(table) => convert(rgba, n, |s, o| o[..4].copy_from_slice(&lookup(&table, encoded(s)))),
-                InkModel::Direct => {
-                    let mut flat = Vec::with_capacity(rgba.data.len());
-                    for p in rgba.data.chunks_exact(4) {
-                        let c = encoded(p);
-                        flat.extend_from_slice(&[round8(c[0]), round8(c[1]), round8(c[2]), 255]);
-                    }
-                    let ink = press(self.session, flat)?;
-                    let mut out = Planes::new(rgba.w, rgba.h, n);
-                    for ((o, i), s) in out.data.chunks_exact_mut(n).zip(ink.chunks_exact(4)).zip(rgba.data.chunks_exact(4)) {
-                        (0..4).for_each(|c| o[c] = i[c] as f32 / 255.0);
-                        o[4] = s[3];
-                    }
-                    out
+            Space::Cmyk => {
+                let mut flat = Vec::with_capacity(rgba.data.len());
+                for p in rgba.data.chunks_exact(4) {
+                    let c = encoded(p);
+                    flat.extend_from_slice(&[c[0], c[1], c[2], 1.0]);
                 }
-            },
+                let ink = Press::of(self.session).inks(&flat, self.depth)?;
+                let mut out = Planes::new(rgba.w, rgba.h, n);
+                for ((o, i), s) in out.data.chunks_exact_mut(n).zip(ink.chunks_exact(4)).zip(rgba.data.chunks_exact(4)) {
+                    o[..4].copy_from_slice(i);
+                    o[4] = s[3];
+                }
+                out
+            }
             Space::Indexed => {
                 let palette = self.palette.ok_or("The document has no color table")?;
                 convert(rgba, n, |s, o| {
@@ -621,7 +572,11 @@ impl Conversion<'_> {
                 Some(table) => out(table.rgb(s[0]), &mut o[..3]),
             }),
             Space::Cmy => convert(native, 4, |s, o| out([1.0 - s[0], 1.0 - s[1], 1.0 - s[2]], &mut o[..3])),
-            Space::Cmyk => convert(native, 4, |s, o| out(rgb_from_ink([s[0], s[1], s[2], s[3]]), &mut o[..3])),
+            Space::Cmyk => match Press::of(self.session).colors() {
+                Ok(color) => convert(native, 4, |s, o| out(color(s), &mut o[..3])),
+                // A press profile without the direction to RGB must not stop the canvas.
+                Err(_) => convert(native, 4, |s, o| out([0, 1, 2].map(|c| (1.0 - s[c]) * (1.0 - s[3])), &mut o[..3])),
+            },
             Space::Lab => convert(native, 4, |s, o| {
                 let linear = linear_from_lab([s[0] * 100.0, s[1] * 255.0 - 128.0, s[2] * 255.0 - 128.0]);
                 for (o, v) in o.iter_mut().zip(linear) {
@@ -639,8 +594,10 @@ impl Conversion<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::pixels::surface;
     use super::*;
     use crate::rt_core::color::Rgba8;
+    use crate::studio5::color;
 
     #[test]
     fn lab_values_match_the_published_d50_values() {
@@ -672,37 +629,41 @@ mod tests {
     }
 
     #[test]
-    fn the_ink_formula_agrees_with_the_press_function() {
+    fn inks_and_colors_are_those_of_the_press_function() {
         let s = StudioSession::new_blank("t", 4, 4, Rgba8::white());
-        let colors = grid_colors(18);
-        let ink = press(&s, colors.clone()).unwrap();
-        for (c, i) in colors.chunks_exact(4).zip(ink.chunks_exact(4)) {
-            let own = ink_from_rgb([c[0], c[1], c[2]].map(|v| v as f32 / 255.0));
-            for ch in 0..4 {
-                assert!((own[ch] * 255.0 - i[ch] as f32).abs() <= 1.01, "{c:?} gives {i:?} and {own:?}");
+        let level = |i: usize| (i * 15) as u8;
+        let codes: Vec<u8> = (0..18 * 18 * 18).flat_map(|i| [level(i / 324), level(i / 18 % 18), level(i % 18), 255]).collect();
+        let ink = color::to_press_cmyk(&s, &surface(324, 18, codes.clone())).unwrap();
+        let back = color::from_press_cmyk(&s, None, &ink).unwrap();
+        for depth in [BitDepth::U8, BitDepth::U16, BitDepth::F32] {
+            let t = Transfer::of(depth);
+            let conv = Conversion { session: &s, space: Space::Cmyk, depth, inks: None, palette: None };
+            let rgba = Planes {
+                w: 324,
+                h: 18,
+                n: 4,
+                data: codes.chunks_exact(4).flat_map(|p| [from8(p[0], t), from8(p[1], t), from8(p[2], t), 1.0]).collect(),
+            };
+            let native = conv.to_native(&rgba).unwrap();
+            for (p, i) in native.data.chunks_exact(5).zip(ink.chunks_exact(4)) {
+                assert!((0..4).all(|c| (p[c] * 255.0 - i[c] as f32).abs() <= 0.51), "{depth:?}: {p:?} and {i:?}");
             }
-            let back = rgb_from_ink(own);
-            for ch in 0..3 {
-                assert!((back[ch] - c[ch] as f32 / 255.0).abs() < 1e-6);
+            let printed = Planes {
+                w: 324,
+                h: 18,
+                n: 5,
+                data: ink.chunks_exact(4).flat_map(|i| [i[0], i[1], i[2], i[3], 255].map(|v| v as f32 / 255.0)).collect(),
+            };
+            for (p, b) in conv.to_rgba(&printed).data.chunks_exact(4).zip(back.chunks_exact(4)) {
+                let shown = [p[0], p[1], p[2]].map(|v| if t == Transfer::Linear { encode(v) } else { v });
+                assert!((0..3).all(|c| (shown[c] * 255.0 - b[c] as f32).abs() <= 0.51), "{depth:?}: {p:?} and {b:?}");
             }
         }
-        assert!(matches!(InkModel::of(&s, BitDepth::U16), Ok(InkModel::Formula)));
-    }
-
-    #[test]
-    fn the_grid_table_is_exact_at_its_nodes_and_smooth_between_them() {
-        // A smooth function stands for the conversion of a press profile.
-        let f = |c: [f32; 3]| [1.0 - c[0], 1.0 - c[1] * c[1], c[2] * 0.5, 0.25];
-        let table: Vec<[f32; 4]> = grid_colors(GRID).chunks_exact(4).map(|p| f([p[0], p[1], p[2]].map(|v| v as f32 / 255.0))).collect();
-        let mut largest = 0.0f32;
-        for i in 0..2000 {
-            let c = [i * 37 % 1000, i * 71 % 1000, i * 13 % 1000].map(|v| v as f32 / 999.0);
-            for (a, b) in lookup(&table, c).iter().zip(f(c)) {
-                largest = largest.max((a - b).abs());
-            }
+        // The info panel gives the values of the conversion.
+        for (c, i) in codes.chunks_exact(4).zip(ink.chunks_exact(4)).step_by(97) {
+            let one = ink_of(&s, [c[0], c[1], c[2]].map(|v| v as f32 / 255.0)).unwrap();
+            assert!((0..4).all(|k| (one[k] * 255.0 - i[k] as f32).abs() <= 0.51), "{one:?} and {i:?}");
         }
-        assert!(largest < 0.004, "{largest}");
-        assert_eq!(lookup(&table, [f32::NAN, 1.0, 5.0])[1], 0.0);
     }
 
     #[test]

@@ -3,13 +3,14 @@
 //! Each conversion computes the new pixels of all layers first. Only then it adds the undo step and
 //! changes the document, so a conversion that fails has no effect.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
 use super::bitmap::{self, Dot, Screen};
-use super::native::{Conversion, Ink, NativeBuffer, Samples, Space, gray_of};
+use super::native::{Conversion, Ink, NativeBuffer, Press, PressKey, Samples, Space, gray_of};
 use super::palette::{self, ColorCount, Dither, Matcher, Method, hash2};
 use super::pixels::{Planes, Transfer, encode, surface};
 use super::resample::{self, Kernel};
@@ -219,6 +220,52 @@ impl Source<'_> {
     }
 }
 
+/// The inks of a layer before the document became RGB or Lab.
+///
+/// A press shows one color with many combinations of inks, and the tables of a press profile
+/// are not exact inverse functions. A second conversion thus cannot find the first inks. A
+/// pixel that still has the color of its old inks gets these inks again.
+#[derive(Clone)]
+pub(super) struct Former {
+    press: PressKey,
+    space: Space,
+    depth: BitDepth,
+    /// The pixels that the inks gave in the new mode, as [`Source::rgba`] reads them.
+    rgba: DeepBuffer,
+    inks: NativeBuffer,
+}
+
+impl Former {
+    /// Puts the old inks into `fresh`, the new inks of the pixels `now`.
+    fn recall(&self, press: PressKey, from: &Conversion, now: &DeepBuffer, mut fresh: NativeBuffer) -> NativeBuffer {
+        let fits = self.press == press && self.space == from.space && self.depth == from.depth;
+        let (old, n) = (&self.rgba, fresh.stride());
+        if !fits || (old.w, old.h, old.rgba.len()) != (now.w, now.h, now.rgba.len()) || (fresh.w, fresh.h) != (now.w, now.h) {
+            return fresh;
+        }
+        let same = |i: usize| old.rgba[i * 4..i * 4 + 3] == now.rgba[i * 4..i * 4 + 3];
+        match (&mut fresh.samples, &self.inks.samples) {
+            (Samples::U8(new), Samples::U8(old)) => put_where(Arc::make_mut(new), old, n, same),
+            (Samples::U16(new), Samples::U16(old)) => put_where(Arc::make_mut(new), old, n, same),
+            (Samples::F32(new), Samples::F32(old)) => put_where(Arc::make_mut(new), old, n, same),
+            _ => {}
+        }
+        fresh
+    }
+}
+
+/// Copies the color channels of the pixels for which `same` is true. Alpha stays.
+fn put_where<T: Copy + Send + Sync>(to: &mut [T], from: &[T], n: usize, same: impl Fn(usize) -> bool + Sync) {
+    const PART: usize = 1 << 12;
+    to.par_chunks_mut(PART * n).zip(from.par_chunks(PART * n)).enumerate().for_each(|(part, (to, from))| {
+        for (i, (to, from)) in to.chunks_exact_mut(n).zip(from.chunks_exact(n)).enumerate() {
+            if same(part * PART + i) {
+                to[..n - 1].copy_from_slice(&from[..n - 1]);
+            }
+        }
+    });
+}
+
 /// The layers that a conversion reads: all pixel layers, or the flattened document with id 0.
 fn sources(session: &StudioSession, flatten: bool) -> Result<Vec<(u32, Version)>, String> {
     if flatten {
@@ -244,13 +291,32 @@ fn convert(
         visit_colors(session, &mut |c| colors.push(*c));
     }
     let mut done = Vec::with_capacity(sources.len());
+    let press = Press::of(session).key();
+    let mut former = HashMap::new();
     {
         let (from, to) = (old.conversion(session), new.conversion(session));
         for (id, version) in sources {
             let v = match make(&Source { version: &version, conv: &from })? {
-                Pixels::Rgba(b) => Version::from_deep(&to, None, b)?,
+                Pixels::Rgba(b) => {
+                    let mut v = Version::from_deep(&to, None, b.clone())?;
+                    if to.space == Space::Cmyk
+                        && !flatten
+                        && let Some(f) = session.v5.deep.former.get(&id)
+                        && let Some(n) = v.native.take()
+                    {
+                        v = Version::from_native(&to, f.recall(press, &from, &b, n));
+                    }
+                    v
+                }
                 Pixels::Native(n) => Version::from_native(&to, n),
             };
+            if matches!(to.space, Space::Rgb | Space::Lab)
+                && !flatten
+                && let Some(inks) = version.native.filter(|n| n.space == Space::Cmyk)
+            {
+                let rgba = Source { version: &v, conv: &to }.rgba();
+                former.insert(id, Former { press, space: to.space, depth: to.depth, rgba, inks });
+            }
             done.push((id, v));
         }
         if !colors.is_empty() {
@@ -308,6 +374,7 @@ fn convert(
     let state = &mut session.v5.deep;
     state.clear_pixels();
     (state.mode, state.space, state.inks) = (target.mode, target.space, target.inks);
+    state.former = former;
     let count = done.len();
     for (id, v) in done {
         commit(session, id, v)?;

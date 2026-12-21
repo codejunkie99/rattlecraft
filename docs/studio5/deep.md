@@ -105,10 +105,18 @@ A layer that has exactly 8-bit values has no entry in `State.layers`.
 
 ### Color conversions
 
-Lab uses D50 with the Bradford adaptation. CMYK uses `color::to_press_cmyk`. The function
-`native::press` is the only connection to it, and `native::rgb_from_ink` is the inverse function. A
-native value changes only when the color of its pixel changes, so repeated conversions do not add
-errors to pixels without a change.
+Lab uses D50 with the Bradford adaptation. CMYK uses the ICC transforms of the `color` area in both
+directions: the document profile, the press profile, the intent and the black point compensation of the
+color settings. `color::to_press_cmyk` (separations, PSD) and the soft proof use the same data, so all of
+them give the same inks. `native::Press` is the only connection to these transforms. The info panel gets
+the inks of an RGB color from `native::ink_of`.
+
+A native value changes only when the color of its pixel changes, so repeated conversions do not add errors
+to pixels without a change. A press profile shows one color with many combinations of inks, and its tables
+are not exact inverse functions. For this reason, a conversion from CMYK to RGB or Lab keeps the inks of
+each layer in the state. When the document becomes CMYK again with the same profiles and settings, each
+pixel with an unchanged color gets its old inks. All other pixels get new inks from the press profile. A
+conversion with `flatten` or a change of the depth in between does not use the old inks.
 
 ## File formats
 
@@ -134,9 +142,8 @@ and the color samplers in the chunks `mode`, `layer/<id>`, `native/<id>` and `co
 
 | Check | Result |
 |---|---|
-| Unit tests of the synchronization, native channels, palettes, geometry, filters, resampling, screens and toning | 56 passed, 1 failed. The expected value of the failed test (mean tone of a line screen) was not correct. The test is changed, but it did not run after the change. |
+| First test run of the merged engine | Three tests of this area failed. The conversion from CMYK to RGB and the info panel used a simple ink formula, but the conversion to CMYK used the ICC press profile. The code is changed. The tests did not run after the change. |
 | Recursive Gaussian filter against the exact kernel (Python) | The largest error of the three-term approximation is 1.94e-6. |
-| Mode commands, edits, statistics, project chunks, file formats | Tests exist in `deep/tests.rs` and `deep/codec/tests.rs`. They did not run. |
 | Files against Pillow, ImageMagick and ffmpeg | Not done. The ignored test `exchange_files_with_other_programs` writes the files for this check. |
 
 ## Performance
