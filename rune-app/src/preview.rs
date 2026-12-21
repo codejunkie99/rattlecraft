@@ -9,8 +9,11 @@
 
 use std::time::Duration;
 
+use rattlecraft_engine::color_modes::apply_channel_view;
 use rattlecraft_engine::geom;
 use rattlecraft_engine::raster::Surface;
+use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::color::apply_view;
 use rattlecraft_engine::studio5::filters::quick::{self, Quick as SmallCopy};
 use rattlecraft_engine::studio5::project::history::StateRef;
 use rune::Tx;
@@ -45,6 +48,15 @@ pub struct Quick {
     exact: bool,
     /// The fast preview reported an error, so this dialog uses the normal preview.
     failed: bool,
+}
+
+/// Gives a copy of a session the settings of the stage: the visible channels, the soft proof, the gamut warning and the
+/// exposure. They are not a part of the document, so a copy starts without them.
+fn same_view(copy: &mut StudioSession, s: &StudioSession) {
+    (copy.channel_vis, copy.solo_channel, copy.gamut_warning) = (s.channel_vis, s.solo_channel, s.gamut_warning);
+    (copy.hdr_ev_stops, copy.hdr_aces) = (s.hdr_ev_stops, s.hdr_aces);
+    (copy.proof_profile, copy.v5.color.proof) = (s.proof_profile, s.v5.color.proof.clone());
+    copy.v5.color.settings = s.v5.color.settings.clone();
 }
 
 impl AppState {
@@ -112,11 +124,7 @@ impl AppState {
         let Ok(mut copy) = jobs::copy(self.session()) else { return };
         self.quick.busy = true;
         let token = self.quick.token;
-        // The copy has the document, but not the settings of the view.
-        let s = self.session();
-        (copy.channel_vis, copy.solo_channel, copy.gamut_warning) = (s.channel_vis, s.solo_channel, s.gamut_warning);
-        (copy.proof_profile, copy.v5.color.proof) = (s.proof_profile, s.v5.color.proof.clone());
-        copy.v5.color.settings = s.v5.color.settings.clone();
+        same_view(&mut copy, self.session());
         // The error of the command is a part of the result. A job that ends with an error after Cancel would not call the
         // function below, and `busy` would stay.
         let work =
@@ -170,10 +178,18 @@ impl AppState {
         self.session().history.is_previewing()
     }
 
-    /// The picture before the open preview. Without a preview: the picture before the last step.
+    /// The picture before the open preview. Without a preview: the picture before the last step. It has the channel view and
+    /// the soft proof of the stage, so that the compare view shows only the change of the document.
     pub fn picture_before(&self) -> Option<Surface> {
         let s = self.session();
-        s.preview_start_picture().or_else(|| s.state_composite(StateRef::Step(s.past.len().checked_sub(1)?)).ok())
+        if let Some(start) = s.preview_start_picture() {
+            let mut start = apply_view(s, start);
+            apply_channel_view(&mut start, s.color_mode, s.channel_vis, s.solo_channel);
+            return Some(start);
+        }
+        let mut old = s.session_from_state(StateRef::Step(s.past.len().checked_sub(1)?)).ok()?;
+        same_view(&mut old, s);
+        Some(old.composite_rgba())
     }
 
     /// Shows the result of a command on the canvas.
@@ -215,7 +231,6 @@ impl AppState {
 mod tests {
     use rattlecraft_engine::color::Rgba8;
     use rattlecraft_engine::doc::Layer;
-    use rattlecraft_engine::session::StudioSession;
     use rattlecraft_engine::studio_pro3::ColorProfile;
     use serde_json::json;
 
@@ -315,6 +330,24 @@ mod tests {
             assert!(st.flat().data == shown, "OK must not change the colors on the stage, command: {command}");
             assert!(st.session().composite_output().data != shown, "the soft proof is visible, command: {command}");
         }
+    }
+
+    #[test]
+    fn the_picture_before_a_step_has_the_view_of_the_stage() {
+        let mut st = AppState::new(true);
+        st.select_layer(0);
+        st.session_mut().solo_channel = Some(1);
+        st.session_mut().proof_profile = ColorProfile::AdobeRgb;
+        st.touch();
+        let start = st.flat().data.clone();
+        st.session_mut().dispatch(GAUSS, &json!({ "radius": 6 })).unwrap();
+        st.touch();
+        assert!(st.flat().data != start);
+        assert!(st.picture_before().unwrap().data == start, "before the last step");
+        // An open preview starts from the present state.
+        let now = st.flat().data.clone();
+        st.preview("image.adjustments.invert", &json!({ "direct": true })).unwrap();
+        assert!(st.picture_before().unwrap().data == now, "before the preview");
     }
 
     #[test]
