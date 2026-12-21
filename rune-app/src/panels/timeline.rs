@@ -9,7 +9,7 @@
 //! plays the mixed sound as a temporary WAV file ([`SoundOutput`]).
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -625,11 +625,11 @@ impl SoundOutput {
         if !m.audio.iter().any(|c| !c.mute && c.start < area.1 && c.start + c.duration > area.0) {
             return None;
         }
-        let (clips, sounds) = (m.audio.clone(), m.sounds.clone());
+        let m = m.clone();
         let (send, wait) = channel();
         std::thread::spawn(move || {
             // Nobody takes the files if the playback stopped before they are ready. Then they disappear here.
-            let _ = send.send(mix_area(&clips, &sounds, at, area, more_passes));
+            let _ = send.send(mix_area(&m, at, area, more_passes));
         });
         Some(Self { wait: Some(wait), mix: None, player: None, pass: None })
     }
@@ -642,19 +642,19 @@ impl SoundOutput {
     }
 }
 
-fn mix_area(clips: &[AudioClip], sounds: &BTreeMap<u32, Arc<Sound>>, at: Ticks, area: (Ticks, Ticks), more_passes: bool) -> Result<Mix, String> {
-    let first = write_sound(clips, sounds, at, area.1)?;
+fn mix_area(m: &motion::State, at: Ticks, area: (Ticks, Ticks), more_passes: bool) -> Result<Mix, String> {
+    let first = write_sound(m, at, area.1)?;
     let mut mix = Mix { again: first.clone(), first };
     if more_passes && at != area.0 {
-        mix.again = write_sound(clips, sounds, area.0, area.1)?;
+        mix.again = write_sound(m, area.0, area.1)?;
     }
     Ok(mix)
 }
 
-fn write_sound(clips: &[AudioClip], sounds: &BTreeMap<u32, Arc<Sound>>, from: Ticks, to: Ticks) -> Result<PathBuf, String> {
+fn write_sound(m: &motion::State, from: Ticks, to: Ticks) -> Result<PathBuf, String> {
     const RATE: u32 = 48_000;
     static COUNT: AtomicU32 = AtomicU32::new(0);
-    let mut samples = audio::mix(clips, |id| sounds.get(&id).cloned(), from, to.min(from + SOUND_LIMIT), RATE);
+    let mut samples = audio::mix(m, from, to.min(from + SOUND_LIMIT), RATE)?;
     audio::limit(&mut samples, 2, RATE, 0.989);
     let bytes = audio::write_wav(&samples, RATE, 2, audio::Format::I16, true)?;
     let file = std::env::temp_dir().join(format!("rattlecraft-sound-{}-{}.wav", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
@@ -2720,7 +2720,7 @@ mod tests {
         sample(&mut st);
         sample_sound(&mut st);
         let m = synced(&st);
-        let mix = mix_area(&m.audio, &m.sounds, SECOND, (0, 5 * SECOND), true).unwrap();
+        let mix = mix_area(&m, SECOND, (0, 5 * SECOND), true).unwrap();
         let (first, again) = (mix.first.clone(), mix.again.clone());
         let length = |f: &Path| audio::read_wav("mix", &std::fs::read(f).unwrap()).unwrap().duration();
         assert_eq!((length(&first), length(&again)), (4 * SECOND, 5 * SECOND));
