@@ -144,7 +144,8 @@ impl AreaState for State {
 fn open_file(session: &mut StudioSession, name: &str, bytes: &[u8], merged_only: bool) -> Result<(), String> {
     let data = Blob::from(bytes);
     let file = File::parse(&data)?;
-    import::import(&file, merged_only)?.apply(session, name);
+    let mut out = import::import_with(&file, merged_only, Some(&*session))?;
+    out.apply(session, name);
     if !merged_only {
         session.v5.psd.source = Some(Arc::new(Source { name: name.to_string(), bytes: data, file }));
     }

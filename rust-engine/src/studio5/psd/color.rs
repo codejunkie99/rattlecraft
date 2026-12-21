@@ -3,6 +3,8 @@
 //! Lab values use the D50 white point of ICC profiles. CMYK samples in a file are inverted:
 //! 0 is full ink. 32-bit samples are linear light.
 
+use std::sync::Arc;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +13,8 @@ use super::model::Mode;
 use crate::rt_core::color::Cmyk8;
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
+use crate::studio5::color::transform::Transform;
+use crate::studio5::color::{builtin, icc, profiles};
 use crate::studio5::descriptor::{Descriptor, Item};
 
 pub fn srgb_to_linear(v: f32) -> f32 {
@@ -154,6 +158,20 @@ pub struct Space {
     pub transparent: Option<u8>,
     /// The inks of a multichannel image.
     pub inks: Vec<Ink>,
+    /// The press conversion from CMYK to the colors of the document. Without it, CMYK uses a
+    /// simple formula.
+    pub press: Option<Arc<Transform>>,
+}
+
+/// The conversion of the inks of a file to the colors of a new document. `icc` is the profile of
+/// the file: it is the best description of its inks. Without it, the function uses the CMYK
+/// working space, as the other areas do for a document without a press profile.
+pub fn press(icc: Option<&[u8]>, session: &StudioSession) -> Option<Arc<Transform>> {
+    let own = icc.and_then(|b| profiles::load(&Arc::new(b.to_vec())).ok());
+    let own = own.filter(|l| l.profile.space == icc::Space::Cmyk && !l.profile.is_link() && l.profile.can_read());
+    let from = own.unwrap_or_else(|| profiles::working(session, icc::Space::Cmyk));
+    let s = &session.v5.color.settings;
+    profiles::between(&from.profile, &builtin::get(builtin::SRGB).profile, s.intent, s.bpc).ok()
 }
 
 /// Straight RGBA pixels. `deep` has the same pixels with full precision when the file has
@@ -181,6 +199,13 @@ impl Space {
         self.mode.unwrap_or(Mode::Rgb)
     }
 
+    /// The encoded color of 4 inks from 0 to 1.
+    fn ink(&self, ink: [f32; 4]) -> [f32; 3] {
+        let Some(t) = &self.press else { return cmyk_to_srgb(ink) };
+        let c = t.eval(&ink.map(f64::from));
+        [c[0], c[1], c[2]].map(|v| v.clamp(0.0, 1.0) as f32)
+    }
+
     /// Converts decoded planes with `n` samples each. A missing color plane is 0, and a missing
     /// alpha plane is opaque. `row` is the sample count of one row.
     pub fn to_pixels(&self, planes: &[Option<Vec<u8>>], alpha: Option<&[u8]>, n: usize, row: usize, depth: u16) -> Pixels {
@@ -204,6 +229,10 @@ impl Space {
         if depth == 8 {
             let mut rgba = vec![0u8; n * 4];
             let at = |c: usize, i: usize| planes.get(c).and_then(|p| p.as_ref()).map_or(0, |p| p[i]);
+            let press = self.press.as_ref().filter(|_| mode == Mode::Cmyk).and_then(|t| {
+                let ink: Vec<[u8; 4]> = (0..n).into_par_iter().map(|i| [0, 1, 2, 3].map(|c| 255 - at(c, i))).collect();
+                t.cmyk8_to_rgba8(ink.as_flattened()).ok()
+            });
             rgba.par_chunks_mut(STEP * 4).enumerate().for_each(|(chunk, out)| {
                 let base = chunk * STEP;
                 match (mode, planes) {
@@ -220,11 +249,14 @@ impl Space {
                                 Mode::Rgb => [at(0, i), at(1, i), at(2, i)],
                                 Mode::Bitmap | Mode::Gray | Mode::Duotone => [at(0, i); 3],
                                 Mode::Indexed => self.palette.get(at(0, i) as usize).copied().unwrap_or([at(0, i); 3]),
-                                Mode::Cmyk => {
-                                    let ink = Cmyk8 { c: 255 - at(0, i), m: 255 - at(1, i), y: 255 - at(2, i), k: 255 - at(3, i) };
-                                    let (r, g, b) = crate::rt_core::color::cmyk_to_rgb(ink);
-                                    [r, g, b]
-                                }
+                                Mode::Cmyk => match &press {
+                                    Some(p) => [p[i * 4], p[i * 4 + 1], p[i * 4 + 2]],
+                                    None => {
+                                        let ink = Cmyk8 { c: 255 - at(0, i), m: 255 - at(1, i), y: 255 - at(2, i), k: 255 - at(3, i) };
+                                        let (r, g, b) = crate::rt_core::color::cmyk_to_rgb(ink);
+                                        [r, g, b]
+                                    }
+                                },
                                 Mode::Lab => lab_to_srgb([at(0, i) as f32 / 2.55, at(1, i) as f32 - 128.0, at(2, i) as f32 - 128.0]).map(to_u8),
                                 Mode::Multichannel => self.mix(|c| at(c, i) as f32 / 255.0, planes.len()).map(to_u8),
                             };
@@ -249,7 +281,10 @@ impl Space {
                 let i = chunk * STEP + k;
                 let c = match mode {
                     Mode::Rgb => [at(0, i), at(1, i), at(2, i)],
-                    Mode::Cmyk => cmyk_to_srgb([0, 1, 2, 3].map(|c| 1.0 - at(c, i))),
+                    Mode::Cmyk => {
+                        let c = self.ink([0, 1, 2, 3].map(|c| 1.0 - at(c, i)));
+                        if depth == 32 { c.map(srgb_to_linear) } else { c }
+                    }
                     Mode::Lab => lab_to_srgb([at(0, i) * 100.0, at(1, i) * 255.0 - 128.0, at(2, i) * 255.0 - 128.0]),
                     Mode::Multichannel => self.mix(|c| at(c, i), planes.len()),
                     _ => [at(0, i); 3],
@@ -307,11 +342,10 @@ impl Encoder<'_> {
         if n == 0 {
             return Ok(planes);
         }
-        // The ink conversion of the color area works on complete images with 8 bits.
-        let press = match self.mode {
-            Mode::Cmyk if self.depth == 8 || self.session.v5.color.press_profile.is_some() => Some(self.inks(src.rgba)?),
-            _ => None,
-        };
+        // The ink conversion of the color area works on complete images.
+        let cmyk = self.mode == Mode::Cmyk;
+        let press = if cmyk && self.depth == 8 { Some(self.inks(src.rgba)?) } else { None };
+        let deep_press = if cmyk && self.depth > 8 { Some(self.deep_inks(src)?) } else { None };
         // Work on groups of pixels in parallel. Each group writes its part of each plane.
         const STEP: usize = 8192;
         let mut parts: Vec<Vec<&mut [u8]>> = (0..n.div_ceil(STEP)).map(|_| Vec::with_capacity(colors + 1)).collect();
@@ -340,8 +374,8 @@ impl Encoder<'_> {
                     Some(d) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]],
                     None => self.deepen([px[0], px[1], px[2], px[3]]),
                 };
-                let v = match &press {
-                    Some(p) => [0, 1, 2, 3].map(|c| 1.0 - p[i * 4 + c] as f32 / 255.0),
+                let v = match &deep_press {
+                    Some(p) => [0, 1, 2, 3].map(|c| 1.0 - p[i * 4 + c]),
                     None => self.samples([px[0], px[1], px[2]]),
                 };
                 for (c, plane) in out.iter_mut().enumerate() {
@@ -387,6 +421,18 @@ impl Encoder<'_> {
         Ok(out)
     }
 
+    /// The inks from 0 to 1 for pixels with full precision.
+    fn deep_inks(&self, src: Source) -> Result<Vec<f32>, String> {
+        let encode = |v: f32| if self.depth == 32 { linear_to_srgb(v) } else { v };
+        let values: Vec<f32> = match src.deep {
+            Some(d) => d.par_iter().map(|v| if v.is_finite() { encode(*v).clamp(0.0, 1.0) } else { 0.0 }).collect(),
+            None => src.rgba.par_iter().map(|v| *v as f32 / 255.0).collect(),
+        };
+        let s = &self.session.v5.color.settings;
+        let (from, to) = (profiles::document(self.session), profiles::press(self.session));
+        profiles::between(&from.profile, &to.profile, s.intent, s.bpc)?.rgba_f32_to_cmyk(&values)
+    }
+
     fn samples8(&self, c: [u8; 3]) -> [u8; 4] {
         match self.mode {
             Mode::Rgb | Mode::Multichannel | Mode::Cmyk => [c[0], c[1], c[2], 0],
@@ -415,12 +461,7 @@ impl Encoder<'_> {
 
     fn samples(&self, c: [f32; 3]) -> [f32; 4] {
         match self.mode {
-            Mode::Rgb | Mode::Multichannel => [c[0], c[1], c[2], 0.0],
-            Mode::Cmyk => {
-                // 1 - ink, so the values are the light that each ink lets through.
-                let k = c[0].max(c[1]).max(c[2]).clamp(0.0, 1.0);
-                if k <= 0.0 { [1.0, 1.0, 1.0, 0.0] } else { [c[0] / k, c[1] / k, c[2] / k, k] }
-            }
+            Mode::Rgb | Mode::Multichannel | Mode::Cmyk => [c[0], c[1], c[2], 0.0],
             Mode::Lab => {
                 let lab = srgb_to_lab(c);
                 [lab[0] / 100.0, (lab[1] + 128.0) / 255.0, (lab[2] + 128.0) / 255.0, 0.0]
@@ -499,7 +540,8 @@ mod tests {
     #[test]
     fn samples_return_to_the_same_value() {
         let session = StudioSession::new_blank("t", 1, 1, crate::rt_core::color::Rgba8::white());
-        for mode in [Mode::Rgb, Mode::Gray, Mode::Cmyk, Mode::Lab] {
+        // CMYK has its own test, because a press cannot print all of these colors.
+        for mode in [Mode::Rgb, Mode::Gray, Mode::Lab] {
             for depth in [8u16, 16, 32] {
                 let enc = Encoder { session: &session, mode, depth, palette: Vec::new() };
                 let mut rgba = Vec::new();
@@ -513,15 +555,36 @@ mod tests {
                 let alpha = planes.pop().unwrap().unwrap();
                 let space = Space { mode: Some(mode), ..Default::default() };
                 let back = space.to_pixels(&planes, Some(&alpha), 256, 256, depth);
-                let limit = match (mode, depth) {
-                    (Mode::Lab, 8) => 9,
-                    (Mode::Cmyk, 8) => 2,
-                    _ => 0,
-                };
+                let limit = if (mode, depth) == (Mode::Lab, 8) { 9 } else { 0 };
                 for (i, (a, b)) in rgba.iter().zip(&back.rgba).enumerate() {
                     assert!(a.abs_diff(*b) <= limit, "{mode:?} {depth}: {i} {a} {b}");
                 }
                 assert_eq!(back.deep.is_some(), depth > 8);
+            }
+        }
+    }
+
+    #[test]
+    fn cmyk_uses_the_conversions_of_the_color_area() {
+        let session = StudioSession::new_blank("t", 1, 1, crate::rt_core::color::Rgba8::white());
+        let mut image = Surface::new(256, 1, crate::rt_core::color::Rgba8::white());
+        image.data = (0..=255u8).flat_map(|i| [i, i.wrapping_mul(3), 255 - i / 2, 255]).collect();
+        let ink = crate::studio5::color::to_press_cmyk(&session, &image).unwrap();
+        let shown = crate::studio5::color::from_press_cmyk(&session, None, &ink).unwrap();
+        let space = Space { mode: Some(Mode::Cmyk), press: press(None, &session), ..Default::default() };
+        for depth in [8u16, 16] {
+            let enc = Encoder { session: &session, mode: Mode::Cmyk, depth, palette: Vec::new() };
+            let planes = enc.planes(Source { rgba: &image.data, deep: None }).unwrap();
+            // A sample of 0 is full ink.
+            for (i, want) in ink.iter().enumerate() {
+                let got = 255.0 - sample(&planes[i % 4], i / 4, depth) * 255.0;
+                assert!((got - *want as f32).abs() <= 0.51, "{depth}: {i} {got} {want}");
+            }
+            let bytes = |v: u8| if depth == 8 { vec![255 - v] } else { vec![255 - v; 2] };
+            let file: Vec<Option<Vec<u8>>> = (0..4).map(|c| Some(ink.iter().skip(c).step_by(4).flat_map(|v| bytes(*v)).collect())).collect();
+            let back = space.to_pixels(&file, None, 256, 256, depth).rgba;
+            for (i, (a, b)) in back.iter().zip(&shown).enumerate() {
+                assert!(a.abs_diff(*b) <= (depth == 16) as u8, "{depth}: {i} {a} {b}");
             }
         }
     }

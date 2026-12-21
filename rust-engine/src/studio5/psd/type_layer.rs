@@ -274,6 +274,13 @@ impl Values<'_> {
         self.0.get(key).and_then(Node::number).map_or(default, |v| v as f32).clamp(low, high)
     }
 
+    /// A factor from 0.01 to 10 as a percentage. The calculation has more digits than the
+    /// result, so 1.2 gives exactly 120.
+    fn percent(&self, key: &str, default: f64) -> f32 {
+        let v = self.0.get(key).and_then(Node::number).filter(|v| v.is_finite()).unwrap_or(default);
+        (v.clamp(0.01, 10.0) * 100.0) as f32
+    }
+
     fn flag(&self, key: &str, default: bool) -> bool {
         match self.0.get(key) {
             Some(Node::Bool(b)) => *b,
@@ -312,8 +319,8 @@ fn char_style(data: &Node, fonts: &[String]) -> CharStyle {
         tracking: v.number("Tracking", 0.0, -1000.0, 10000.0),
         kerning: if v.flag("AutoKerning", true) { Kerning::Metric } else { Kerning::None },
         manual_kerning: v.number("Kerning", 0.0, -1000.0, 10000.0),
-        scale_x: (v.number("HorizontalScale", 1.0, 0.01, 10.0) * 100.0).clamp(1.0, 1000.0),
-        scale_y: (v.number("VerticalScale", 1.0, 0.01, 10.0) * 100.0).clamp(1.0, 1000.0),
+        scale_x: v.percent("HorizontalScale", 1.0),
+        scale_y: v.percent("VerticalScale", 1.0),
         baseline_shift: v.number("BaselineShift", 0.0, -5000.0, 5000.0),
         color: color(data.get("FillColor")),
         faux_bold: v.flag("FauxBold", false),
@@ -348,7 +355,7 @@ fn paragraph_style(data: &Node) -> ParagraphStyle {
         indent_first: length("FirstLineIndent"),
         space_before: length("SpaceBefore"),
         space_after: length("SpaceAfter"),
-        auto_leading: (v.number("AutoLeading", 1.2, 0.01, 10.0) * 100.0).clamp(1.0, 1000.0),
+        auto_leading: v.percent("AutoLeading", 1.2),
         composer: if v.flag("EveryLineComposer", false) { Composer::EveryLine } else { Composer::SingleLine },
         hanging: v.flag("Hanging", false),
         hyphenate: v.flag("AutoHyphenate", false),
@@ -724,6 +731,24 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
 mod tests {
     use super::*;
 
+    /// Compares the fields one by one, so that a failure names the field.
+    fn assert_same(got: &TextModel, want: &TextModel) {
+        assert_eq!(got.text, want.text, "text");
+        assert_eq!(got.spans.len(), want.spans.len(), "number of spans");
+        for (i, (a, b)) in got.spans.iter().zip(&want.spans).enumerate() {
+            assert_eq!(a, b, "span {i}");
+        }
+        assert_eq!(got.base, want.base, "base");
+        assert_eq!(got.paragraphs.len(), want.paragraphs.len(), "number of paragraphs");
+        for (i, (a, b)) in got.paragraphs.iter().zip(&want.paragraphs).enumerate() {
+            assert_eq!(a, b, "paragraph {i}");
+        }
+        assert_eq!((got.width, got.height), (want.width, want.height), "width and height");
+        assert_eq!(got.transform, want.transform, "transform");
+        assert_eq!(got.warp, want.warp, "warp");
+        assert_eq!(got, want, "vertical, anti_alias or path");
+    }
+
     #[test]
     fn a_type_layer_survives_write_and_read() {
         let name = |s: &CharStyle| s.family.clone();
@@ -740,13 +765,13 @@ mod tests {
         m.transform = [2.0, 0.5, -0.5, 2.0, 12.5, 40.0];
         m.warp = Some(Warp { style: "arcLower".into(), bend: 25.0, horizontal: -10.0, vertical: 5.0, vertical_axis: true });
         let block = write(None, &m, name).unwrap();
-        assert_eq!(read(&block).unwrap(), m);
+        assert_same(&read(&block).unwrap(), &m);
 
         // A second change starts with the block of the file.
         m.replace(0, 3, "Two").unwrap();
         m.warp = None;
         let block = write(Some(&block), &m, name).unwrap();
-        assert_eq!(read(&block).unwrap(), m);
+        assert_same(&read(&block).unwrap(), &m);
         for n in 0..block.len() {
             let _ = read(&block[..n]);
         }
