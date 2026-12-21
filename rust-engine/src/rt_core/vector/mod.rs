@@ -27,13 +27,18 @@ fn inside_rounded_rect(px: i64, py: i64, w: i64, h: i64, r: i64) -> bool {
 }
 
 fn inside_ellipse(px: i64, py: i64, w: i64, h: i64) -> bool {
-    if w <= 0 || h <= 0 {
+    if px < 0 || py < 0 || px >= w || py >= h {
         return false;
     }
-    let dx = px * 2 + 1 - w;
-    let dy = py * 2 + 1 - h;
-    let rx2 = w * w;
-    let ry2 = h * h;
+    // The products have four factors and must stay below 2^63, so a size above 32768 is scaled.
+    let mut k: i64 = 1;
+    while w / k > 32768 || h / k > 32768 {
+        k = k * 2;
+    }
+    let dx = (px * 2 + 1 - w) / k;
+    let dy = (py * 2 + 1 - h) / k;
+    let rx2 = (w / k) * (w / k);
+    let ry2 = (h / k) * (h / k);
     dx * dx * ry2 + dy * dy * rx2 <= rx2 * ry2
 }
 
@@ -64,6 +69,17 @@ fn dist_to_segment(px: i64, py: i64, x0: i64, y0: i64, x1: i64, y1: i64) -> u64 
     isqrt_u64((dx * dx + dy * dy) as u64)
 }
 
+/// Limits a coordinate to `0..=size`.
+fn pixel_bound(v: i64, size: u32) -> u32 {
+    if v <= 0 {
+        0
+    } else if v >= (size as i64) {
+        size
+    } else {
+        v as u32
+    }
+}
+
 /// Rasterizes a vector `ShapeStyle` onto `surf`.
 pub fn rasterize_shape(surf: &mut Surface, st: ShapeStyle) {
     let w = st.w as i64;
@@ -74,10 +90,11 @@ pub fn rasterize_shape(surf: &mut Surface, st: ShapeStyle) {
     let sx0 = st.x as i64;
     let sy0 = st.y as i64;
     let sw = st.stroke_width as i64;
-    let min_x = if sx0 - sw < 0 { 0 } else { (sx0 - sw) as u32 };
-    let min_y = if sy0 - sw < 0 { 0 } else { (sy0 - sw) as u32 };
-    let max_x = if sx0 + w + sw > (surf.w as i64) { surf.w } else { (sx0 + w + sw) as u32 };
-    let max_y = if sy0 + h + sw > (surf.h as i64) { surf.h } else { (sy0 + h + sw) as u32 };
+    // The end of a shape that is left of the surface or above it is negative.
+    let min_x = pixel_bound(sx0 - sw, surf.w);
+    let min_y = pixel_bound(sy0 - sw, surf.h);
+    let max_x = pixel_bound(sx0 + w + sw, surf.w);
+    let max_y = pixel_bound(sy0 + h + sw, surf.h);
     let is_line = match st.kind {
         ShapeKind::Line => true,
         _ => false,

@@ -2,34 +2,32 @@
 
 ## Purpose
 
-The directory `verification/` has theorems in the proof language AnTT. The checker `antt` belongs to
-a different source tree. It is not available in the environment where this version was made. **So no
-proof was checked. The new files are not checked by antt in this environment.** The page
-[`verification/VERIFICATION.md`](../../verification/VERIFICATION.md) has the list of the files, the
-audit of the first 100 theorems and the commands for `antt`.
+The directory `verification/` has theorems in the proof language AnTT. The checker `antt` accepts
+all files. The page [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md) has the
+result of the run, the list of the files, the audit of the first 100 theorems and the commands.
 
-Studio v5 adds 136 theorems in seven files. They are about whole-number formulas of the engine and
-of the file formats. This page describes the tests that ran in place of the checker:
+Studio v5 adds 144 theorems in seven files. They are about whole-number formulas of the engine and
+of the file formats. This page describes the tests that run in addition to the checker:
 
 - a program that reads the AnTT files and tests each statement with numbers:
   `tools/check_proofs.py`;
 - a Rust test that compares the definitions with the engine:
   `rust-engine/tests/verification_formulas.rs`.
 
-These tests are not proofs. A test with numbers can miss a false case. A file that passes here can
-still fail in `antt`.
+These tests are not proofs. A test with numbers can miss a false case. They show that a statement
+says what it should say about the engine, which `antt` cannot show.
 
 | File | Theorems | Engine code |
 | --- | ---: | --- |
 | `StudioV5Arith.antt` | 13 | Division, rounding and limits for the other files |
 | `StudioV5Raster.antt` | 19 | `rt_core::geom`, `rt_core::raster`, export size |
-| `StudioV5Color.antt` | 24 | `studio5::edit::mix`, `rt_core::color`, posterize, stretch |
-| `StudioV5History.antt` | 21 | `StudioSession`, `HistoryStack`, `Document`, `IoPolicy`, step budget of the shader |
+| `StudioV5Color.antt` | 29 | `studio5::edit::mix`, `rt_core::color`, posterize, stretch |
+| `StudioV5History.antt` | 24 | `StudioSession`, `HistoryStack`, `Document`, `IoPolicy`, step budget of the shader |
 | `StudioV5Time.antt` | 24 | `studio5::motion` (frame times, timecode, APNG) |
 | `StudioV5Format.antt` | 28 | BMP, PNG, PSD, ZIP; project, WAV and IPP lengths |
 | `StudioV5Print.antt` | 7 | `studio5::print::layout::tiles` |
 
-`StudioV5.antt` has one value with all 136 theorems. `Complete.antt` has one value with the 62
+`StudioV5.antt` has one value with all 144 theorems. `Complete.antt` has one value with the 62
 theorems of the first nine files that the old value does not name.
 
 ## Commands
@@ -106,7 +104,7 @@ All results are for the files of this version.
    samples that satisfy the hypotheses. The random numbers have up to 40 bits before the program
    changes them to satisfy a hypothesis. The 236 theorems had 7,338,103 samples. In 5,445,520 of
    them all hypotheses were true. No statement was false.
-5. **Copies.** The 136 new theorems and 28 definitions agree with their copies for each sample.
+5. **Copies.** The 144 new theorems and 30 definitions agree with their copies for each sample.
 6. **Library lemmas.** The files use nine lemmas of the AnTT library. Their types come from their
    use in the first files. The numbers show that these types are true statements.
 7. **Changed statements.** The program made 1,461 small changes in the statements of the new
@@ -194,21 +192,27 @@ A script outside of the repository compared the AnTT definitions with other prog
 
 ## Defects in the engine
 
-The formulas and tests showed these defects. The files belong to other areas, so this version does
-not change them.
+The formulas and tests showed these defects. The last column tells if this version corrects them.
 
-| Function | Defect |
-| --- | --- |
-| `rt_core::color::blend_channel`, Soft Light | For a base value up to 63 and a blend value of 128 or more, `16 * x - 12 * 255` goes below zero. A test build stops for 8,192 of 65,536 pairs. A release build gives 255: base 30 with blend 200 gives 255, and the formula of the W3C gives 60.9. |
-| `rt_core::format::decode_rcraft` | A layer id of 4294967295 overflows the next id. The reader accepts two layers with the same id. |
-| `rt_core::psd::decode_psd` | After a layer record without pixels, the next id can be the id of an existing layer. |
-| `studio_pro3::Lut3D::parse_cube` | `LUT_3D_SIZE 4194304` overflows the size of the table. A release build accepts an empty table. |
-| `studio_pro4::ai_super_res_2x` | The function limits each side to 4096. A width of 3000 gives 4096 and not 6000, and the height still doubles. |
-| `studio_pro4::ai_generative_expand` | A width of 5000 becomes 4096. The image gets smaller. |
+| Function | Defect | State |
+| --- | --- | --- |
+| `rt_core::color::blend_channel`, Soft Light | For a base value up to 63 and a blend value of 128 or more, `16 * x - 12 * 255` went below zero for 8,192 of 65,536 pairs. | corrected |
+| `rt_core::format::decode_rcraft` | A layer id of 4294967295 overflowed the next id. The reader accepted two layers with the same id. | corrected |
+| `rt_core::psd::decode_psd` | After a layer record without pixels, the next id could be the id of an existing layer. The size of a layer was calculated in 32 bits. | corrected |
+| `rt_core::psd::encode_psd` | A resolution of 65536 or more lost its upper bits. | corrected, limit 65535 |
+| `studio_pro3::Lut3D::parse_cube` | `LUT_3D_SIZE 4194304` overflowed the size of the table. | corrected, 2 to 256 points |
+| `rt_core::vector::rasterize_shape` | The end of a shape that is left of the image or above it was negative, and the conversion to `u32` gave more than 4,000,000,000 columns. A very large ellipse overflowed 64 bits. | corrected |
+| Brush, gradient and retouch functions of `rt_core` | Differences of coordinates near the limits of `i32` overflowed. A radius above 2,147,483,647 became negative. | corrected, limits `MAX_COORD` and `MAX_DIM` |
+| `rt_core::algo::add_noise`, `render_clouds` | A seed near 4294967295 overflowed. | corrected |
+| `studio_pro4::ai_super_res_2x` | The function limits each side to 4096. A width of 3000 gives 4096 and not 6000, and the height still doubles. | open |
+| `studio_pro4::ai_generative_expand` | A width of 5000 becomes 4096. The image gets smaller. | open |
 
-The correct order for Soft Light in `crates/color/src/lib.rt` is `((16 * x * x + 4 * 255 * 255 - 12
-* 255 * x) / 255) * x / 255`. The theorems `soft_light_dark_stays_above_zero` and
-`soft_light_dark_fits_u8` are about this formula.
+A Python program compared the new Soft Light formula with the W3C formula in real numbers for all
+65,536 pairs. The largest difference is 0.502 levels, and no intermediate value leaves `0..2^32`.
+The simpler order `((16 * x * x + 260100 - 3060 * x) / 255) * x / 255` has differences up to 1.98
+levels because it cuts off three times, so the engine keeps the curve in steps of 1/255 level.
+
+No Rust test covers the corrections of this table yet.
 
 ## Performance
 
@@ -223,8 +227,7 @@ Measured on the shared machine of this version, one run each, while other progra
 
 ## Limits
 
-- No proof was checked. A name or a type of a library lemma can be different from the assumption of
-  the program.
+- `tools/check_proofs.py` does not check proofs. Only `antt` does this.
 - The program uses its own arithmetic for `omega`. Products and quotients of variables are opaque
   there. The real tactic can accept more. It can also reject a step that this program accepts.
 - The theorems are about natural numbers. They do not cover `f32` and `f64` calculations. The page
@@ -240,7 +243,7 @@ Measured on the shared machine of this version, one run each, while other progra
 ### Decisions
 
 - The new files use only constructs of the first files. They have no recursion and no case analysis.
-- Each `omega` call names the facts that it uses. This makes a failure in `antt` easier to find.
+- Each `omega` call names the facts that it uses. This makes a rejected step easier to find.
 - The statement of `rattlecraft_verified_suite` did not change. New values have the other theorems.
 
 ### Proposed Rattle functions
@@ -254,7 +257,6 @@ inside a larger function, or it is in Rust code that does not come from Rattle.
 | `geom::tile_end(dim, size, t)` | `tile_end` | region renderer |
 | `geom::meet_len(a, m, b, n)` | `meet_len` | `intersect_rect` |
 | `color::mix_channel(x, y, wa, wb)` | `mix_channel` | `studio5::edit::mix` |
-| `color::soft_light_dark(x)` | `soft_light_dark` | Soft Light without a result below zero |
 | `format::dib_stride(bits)` | `dib_stride` | BMP with all bit depths |
 | `format::packed_row(bits)` | `packed_row` | PSD and TIFF rows |
 | `psd::packbits_max(n)` | `packbits_max` | buffer size, and the 16-bit limit of PSD |
@@ -262,14 +264,12 @@ inside a larger function, or it is in Rust code that does not come from Rattle.
 | `time::frame_start`, `time::frame_at` | `frame_start`, `frame_at` | frame times without drift |
 | `time::df_label`, `time::df_frame` | `df_label`, `df_frame` | drop-frame timecode |
 
-## When `antt` is available
+## Check after a change
 
-1. Set the mounts in `verification/antt-project.json`.
-2. Run the commands in [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md). They
-   check all files and the three values.
-3. Correct the proof steps that `antt` rejects. Run `python3 -I tools/check_proofs.py` again.
-4. Remove the line "Not checked by antt in this environment" from the files that pass, and record
-   the output of the run in `VERIFICATION.md`.
+1. Run `python3 -I tools/check_proofs.py`. It needs only Python.
+2. Run `tools/verify-antt.sh`. [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md)
+   describes how to build the checker.
+3. Record the numbers of the run in `VERIFICATION.md`.
 
 ## Tests of each new theorem
 
@@ -342,11 +342,16 @@ variable in these samples. The last column names the engine functions that must 
 | `exclusion_fits_u8` | 33,029 | 33,010 | 255 | `rt_core::color::blend_channel` |
 | `soft_light_base_goes_below_zero` | 33,013 | 3,073 | 63 | — |
 | `soft_light_dark_stays_above_zero` | 33,016 | 3,073 | 63 | — |
-| `soft_light_dark_fits_u8` | 33,022 | 3,073 | 63 | — |
+| `soft_light_curve_limit` | 33,022 | 3,073 | 63 | — |
 | `posterize_needs_no_limit` | 32,993 | 32,619 | 985,961,143,888 | `rt_core::algo::apply_posterize_ch` |
 | `stretch_needs_no_limit` | 33,134 | 8,502 | 1,097,392,452,600 | `rt_core::retouch::stretch_channel_u8` |
 | `stretch_black` | 32,978 | 17,899 | 1,055,791,652,581 | `rt_core::retouch::stretch_channel_u8` |
 | `stretch_white` | 32,978 | 17,899 | 1,081,137,826,053 | `rt_core::retouch::stretch_channel_u8` |
+| `soft_light_curve_above_input` | 33,019 | 3,073 | 63 | — |
+| `soft_light_product_fits_u32` | 36,887 | 33,943 | 1,088,181,975,672 | — |
+| `soft_light_bright_fits_u8` | 34,988 | 4,153 | 65,025 | — |
+| `soft_light_removed_fits` | 33,098 | 33,098 | 1,094,995,009,449 | — |
+| `cube_table_limit` | 33,010 | 3,263 | 256 | — |
 
 ### `StudioV5History.antt`
 
@@ -373,6 +378,9 @@ variable in these samples. The last column names the engine functions that must 
 | `budget_decreases` | 32,945 | 17,884 | 1,099,299,475,932 | `studio5::shader` (other branch) |
 | `budget_limits_steps` | 32,855 | 5,443 | 1,027,362,722,900,107,261 | `studio5::shader` (other branch) |
 | `budget_for_image` | 31,817 | 18,539 | 1,082,980,065,098 | `studio5::shader` (other branch) |
+| `load_id_stays_below_limit` | 32,855 | 12,940 | 1,083,569,380,191 | — |
+| `repaired_id_is_new` | 31,817 | 9,120 | 1,078,016,865,013 | — |
+| `repaired_ids_leave_room` | 33,185 | 33,001 | 4,293,918,719 | — |
 
 ### `StudioV5Time.antt`
 

@@ -1,13 +1,12 @@
 # Proof files of RattleCraft (AnTT)
 
-**No proof was checked for this version.** The program `antt` is not available in the environment
-where this version was made. The files `StudioV5*.antt`, `StudioV5.antt` and `Complete.antt` are
-new. `antt` has never checked them. The comments at the top of `All.antt` and `Lib.antt` are
-changed. The statements and proofs in the first nine files are not changed.
+**`antt` accepts all 20 files: 305 declarations, no rejected proof, no hole and no axiom.** The
+script `tools/verify-antt.sh` ran on 2026-12-21. It also checks three suites with both kernels of
+`antt-core`. Together the suites use all 244 theorems.
 
-Other checks ran. A program in this repository read all files, tested each statement with numbers
-and compared the definitions with the engine. These tests are not proofs. The page
-[`docs/studio5/verification.md`](../docs/studio5/verification.md) describes them.
+A second program in this repository tests each statement with numbers and compares the definitions
+with the engine. The page [`docs/studio5/verification.md`](../docs/studio5/verification.md)
+describes it.
 
 ## Files
 
@@ -24,62 +23,59 @@ and compared the definitions with the engine. These tests are not proofs. The pa
 | [`StudioV3.antt`](src/StudioV3.antt) | 10 | Timeline, 3D view, print, pressure |
 | [`StudioV5Arith.antt`](src/StudioV5Arith.antt) | 13 | Division that rounds up, division that rounds to the nearest number, limits |
 | [`StudioV5Raster.antt`](src/StudioV5Raster.antt) | 19 | Tiles, regions, pixel indices, common part of two intervals, canvas size, export size |
-| [`StudioV5Color.antt`](src/StudioV5Color.antt) | 24 | Color mix, blend formulas without a result below zero, posterize, stretch |
-| [`StudioV5History.antt`](src/StudioV5History.antt) | 21 | Undo stack with a limit, history jump, layer ids, paths, step budget |
+| [`StudioV5Color.antt`](src/StudioV5Color.antt) | 29 | Color mix, blend formulas without a result below zero, Soft Light, posterize, stretch |
+| [`StudioV5History.antt`](src/StudioV5History.antt) | 24 | Undo stack with a limit, history jump, layer ids, paths, step budget |
 | [`StudioV5Time.antt`](src/StudioV5Time.antt) | 24 | Frame times, drop-frame timecode, APNG sequence numbers |
 | [`StudioV5Format.antt`](src/StudioV5Format.antt) | 28 | Chunk lengths, row padding, PackBits, PSD, PSB, WAV, ZIP, IPP |
 | [`StudioV5Print.antt`](src/StudioV5Print.antt) | 7 | Pages of a poster with overlap |
 | [`All.antt`](src/All.antt) | - | Value `rattlecraft_verified_suite` with 38 of the first 100 theorems |
 | [`Complete.antt`](src/Complete.antt) | - | Value `rattlecraft_remaining_suite` with the other 62 |
-| [`StudioV5.antt`](src/StudioV5.antt) | - | Value `studio_v5_suite` with all 136 new theorems |
+| [`StudioV5.antt`](src/StudioV5.antt) | - | Value `studio_v5_suite` with all 144 new theorems |
 | [`Lib.antt`](src/Lib.antt) | - | List of the modules |
 
-The first nine files have 100 theorems. The new files have 136 theorems.
+The first nine files have 100 theorems. The new files have 144 theorems.
 
 [`links.txt`](links.txt) names the definitions that have a public engine function.
 [`vectors.tsv`](vectors.tsv) has values of these definitions for the Rust test.
 
-## Last recorded run of `antt`
+## Last run of `antt`
 
-An earlier version of this page recorded this run for the first 100 theorems. Nobody repeated it for
-this version.
+This is the output of `tools/verify-antt.sh` on 2026-12-21.
 
-| Item | Recorded value |
+| Item | Value |
 | --- | --- |
-| Modules | 11 |
-| Accepted declarations | 127 of 127, no holes, no warnings |
-| Theorems | 100 |
-| All libraries together | 132 modules, 3,728 declarations, 3.15 s |
-| `antt-core --kernel both` for `rattlecraft_verified_suite` | passed, 1,444 items, 182 of them with the `nat` extension |
-| Axioms | none |
+| Files | 20 |
+| Accepted declarations | 305 of 305, no holes |
+| Theorems | 244 |
+| All libraries together | 141 modules, 3,906 declarations |
+| `rattlecraft_verified_suite`, 38 theorems | passed, rests on 1,444 items, no axioms |
+| `rattlecraft_remaining_suite`, 62 theorems | passed, rests on 1,488 items, no axioms |
+| `studio_v5_suite`, 144 theorems | passed, rests on 1,765 items, no axioms |
 
-The second check with `antt-core` starts at one value and checks only what this value uses. The
-value `rattlecraft_verified_suite` names 38 theorems. A 39th theorem, `linear_index_lt`, is part of
-their proofs. So the recorded second check did not cover the other 61 theorems.
+`antt-core` starts at one value and checks only what this value uses. An earlier recorded run used
+only the first suite, so it did not cover the other theorems.
 
 ## Check the proofs
 
-You need the programs `antt` and `antt-core` and their library. `ANTT_HOME` is the `antt` directory
-of the Rattle source tree. The mounts in [`antt-project.json`](antt-project.json) must point to
-`$ANTT_HOME/lib` and `$ANTT_HOME/lib/native`. Run these commands in the root directory of the
-repository.
+You need the programs `antt` and `antt-core` and their library from the Rattle source tree. These
+settings keep the memory of the build below 6 GB. The build takes about 8 to 12 minutes on 4 cores.
 
 ```bash
-TMP=$(mktemp -d)
-export XDG_CACHE_HOME="$TMP" ANTT_CACHE_DIR="$TMP"
-"$ANTT_HOME/target/release/antt" check verification
-for value in All.rattlecraft_verified_suite Complete.rattlecraft_remaining_suite StudioV5.studio_v5_suite; do
-  "$ANTT_HOME/target/release/antt-core" --kernel both --allow-native-ext nat --show "rattlecraft.$value" "$TMP"
-done
-rm -rf "$TMP"
+cd "$RATTLE_UPSTREAM/antt"
+CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 \
+  cargo build --release --locked -j 3 -p antt -p antt-core -p antt-cli
 ```
 
-The first command must report no error for all 20 files. The three `antt-core` runs must report
-`passed`. After this, change the first section of this page, and remove the line "Not checked by
-antt in this environment" from the new files.
+Then run the script in the root directory of this repository. `RATTLE_UPSTREAM` is the root of the
+Rattle source tree. If the programs are in a different directory, set `ANTT` and `ANTT_CORE` too.
 
-If `antt` rejects a new proof, the statement can still be true. The tests with numbers support the
-statement, not the proof steps.
+```bash
+RATTLE_UPSTREAM=/path/to/rattle ./tools/verify-antt.sh
+```
+
+The script prints one line for each suite: its name, the number of items that it rests on, and its
+axioms. The last line must be `passed`. The exit code is not 0 if a proof is rejected or if a suite
+uses an axiom.
 
 This command runs without `antt`. It is not a proof check.
 
@@ -268,7 +264,7 @@ The earlier version of this page had these claims. They were too strong or not c
 | --- | --- |
 | "All core mathematical invariants are machine-checked" | The files have 100 theorems about selected formulas. 22 of them have no content about the engine. |
 | The second check covers the suite | It covers 39 of the 100 theorems. |
-| Theorems show overflow freedom | Only `rgba_size_no_overflow_16k` and the index theorems do this. The subtraction in AnTT hides a result below zero. In the engine, Soft Light has this error. |
+| Theorems show overflow freedom | Only `rgba_size_no_overflow_16k` and the index theorems do this. The subtraction in AnTT hides a result below zero. The engine had this error in Soft Light. It is corrected. |
 | "Blend algebra" | 8 of the 34 blend modes have a theorem. |
 | "Machine-checked" for solarize as its own inverse | `solarize_above_involution` has no threshold. Solarize is not its own inverse. |
 | Super resolution gives 4 times the area | Only for sides up to 2048. The engine limits each side to 4096. |

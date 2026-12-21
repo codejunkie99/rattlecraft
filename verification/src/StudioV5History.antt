@@ -1,5 +1,5 @@
 -- Studio v5, part 4: undo history, layer ids, path confinement and step budgets
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- The history is a list of states. State `i` is the state before change `i`. After `n` changes
 -- with the limit `limit`, the list has the newest `undo_len n limit` states in order.
 
@@ -115,9 +115,9 @@ layer_insert_keeps_rule id next h = omega h
 pub layer_ids_increase : (first i j : ℕ) → i < j → first + i < first + j
 layer_ids_increase first i j h = omega h
 
--- 14. After the load of a file, the next free id is above each id of the file.
+-- 14. After the load of a file, the next free id is above each id that the loader keeps.
 --@ forall next id: id < next_after_load(next, id) and next <= next_after_load(next, id)
---@ engine rt_core::format::decode_rcraft
+--@ engine rt_core::doc::Document::repair_layer_ids
 pub load_keeps_ids_free : (next id : ℕ) →
   (id < next_after_load next id) × (next ≤ next_after_load next id)
 load_keeps_ids_free next id = (omega, omega)
@@ -171,3 +171,25 @@ pub budget_for_image : (w h used budget : ℕ) → used ≤ budget → w * h * u
 budget_for_image w h used budget hu =
   let h1 : w * h ≤ w * h = omega in
   mul-le-mul h1 hu
+
+-- 22. The loader keeps only ids below the limit. Then the next free id does not pass the limit.
+--@ forall next id limit: next <= limit; id < limit => next_after_load(next, id) <= limit
+-- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+pub load_id_stays_below_limit : (next id limit : ℕ) → next ≤ limit → id < limit →
+  next_after_load next id ≤ limit
+load_id_stays_below_limit next id limit h1 h2 = omega (h1, h2)
+
+-- 23. The loader replaces an id that is too large or already used. The replacement number `k` is
+-- above each kept id and above each replacement before it, so all ids are different.
+--@ forall next id j k: id < next; j < k => id < next + k and next + j < next + k
+-- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+pub repaired_id_is_new : (next id j k : ℕ) → id < next → j < k →
+  (id < next + k) × (next + j < next + k)
+repaired_id_is_new next id j k h1 h2 = (omega h1, omega h2)
+
+-- 24. After the load of at most 1024 layers, more than one million ids are free in 32 bits.
+--@ forall next n: next <= 4293918719; n <= 1024 => next + n + 1047552 <= 4294967295
+-- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+pub repaired_ids_leave_room : (next n : ℕ) → next ≤ 4293918719 → n ≤ 1024 →
+  next + n + 1047552 ≤ 4294967295
+repaired_ids_leave_room next n h1 h2 = omega (h1, h2)

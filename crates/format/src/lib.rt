@@ -394,12 +394,10 @@ pub fn decode_rcraft(data: &[u8]) -> Option<Document> {
             off += mlen;
             layer.mask = mask;
         }
-        if id >= doc.next_layer_id {
-            doc.next_layer_id = id + 1;
-        }
         doc.layers.push(layer);
         li += 1;
     }
+    doc.repair_layer_ids();
     if doc.layers.len() > 0 && (active as usize) < doc.layers.len() {
         doc.active_layer = active as usize;
     } else {
