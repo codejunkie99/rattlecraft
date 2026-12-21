@@ -1,5 +1,10 @@
 //! Keyframe timeline, animated images, video files and sound.
 
+pub mod interp;
+pub mod model;
+pub mod style;
+pub mod time;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
