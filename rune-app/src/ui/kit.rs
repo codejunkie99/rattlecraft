@@ -4,13 +4,14 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rune::{Color, Cursor, Drag, El, Icon, Phase, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, WheelEvent, col, el, icon, row, text};
 use rune_kit::{Kit, TextInput};
 
 use super::icons;
 use super::measure;
+use super::motion;
 use super::number::{self, Num};
 use super::tokens::*;
 use crate::app::AppState;
@@ -219,7 +220,7 @@ impl<'a> Ui<'a> {
             Look::Disabled => (Color::TRANSPARENT, alpha(t.text3, 0.45)),
         };
         let b = row().key(key.into()).role("button").size(side, side).radius(if side < 26.0 { size::R_FIELD } else { size::R_BUTTON }).center().fill(fill).help(name.to_string());
-        let b = if look == Look::Disabled { b } else { b.hover(if look == Look::On { t.press } else { t.hover }).hit() };
+        let b = if look == Look::Disabled { b } else { motion::button(b.hover(if look == Look::On { t.press } else { t.hover }).hit()) };
         b.child(icon(ic, glyph).color(color))
     }
 
@@ -253,8 +254,8 @@ impl<'a> Ui<'a> {
             .center();
         let b = match look {
             Look::Disabled => b.fill(alpha(fill, 0.45)),
-            Look::On => b.fill(t.press).hover(t.press).hit(),
-            Look::Idle => b.fill(fill).hover(hover).hit(),
+            Look::On => motion::button(b.fill(t.press).hover(t.press).hit()),
+            Look::Idle => motion::button(b.fill(fill).hover(hover).hit()),
         };
         b.child(text(label.to_string()).font(TY_MED).color(if look == Look::Disabled { alpha(color, 0.5) } else { color }))
     }
@@ -267,7 +268,7 @@ impl<'a> Ui<'a> {
     /// Icon and text in one quiet button, for the task bar and for lists of actions.
     pub fn action_btn(&self, key: impl Into<String>, ic: &'static Icon, label: &str) -> El {
         let t = self.t;
-        row()
+        let b = row()
             .key(key.into())
             .role("button")
             .h(size::BUTTON_H)
@@ -276,7 +277,8 @@ impl<'a> Ui<'a> {
             .gap(6.0)
             .center()
             .hover(t.hover)
-            .hit()
+            .hit();
+        motion::button(b)
             .child(icon(ic, 16.0).color(t.text2))
             .child(text(label.to_string()).font(TY).color(t.text))
     }
@@ -353,7 +355,8 @@ impl<'a> Ui<'a> {
                 .placeholder("")
                 .on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0)
                 .build(self.kit)
-                .key("typing-input"),
+                .key("typing-input")
+                .w(w),
         )
     }
 
@@ -631,10 +634,11 @@ impl<'a> Ui<'a> {
     /// A select field that opens its list below itself and moves the content down. Use it in areas that scroll.
     pub fn select_inline(&self, key: &str, options: &[String], current: Option<usize>, w: f32, pick: impl Fn(&mut AppState, usize) + Clone + 'static) -> El {
         let value = current.and_then(|i| options.get(i)).map_or("", String::as_str);
-        let mut out = col().w(w).gap(4.0).child(self.select_field(key, value, w));
+        // The space around the list always exists, so that it can open and close. The list exists only while it is open.
+        let mut fold = motion::fold(col().key(format!("{key}-fold")).w(w), self.is_open(key));
         if self.is_open(key) {
             let h = (options.len() as f32 * size::MENU_ROW_H + 10.0).min(220.0);
-            out = out.child(
+            fold = fold.child(self.gap(4.0)).child(
                 el().key(format!("{key}-list"))
                     .role("listbox")
                     .w(w)
@@ -646,12 +650,12 @@ impl<'a> Ui<'a> {
                     .child(self.option_rows(key, options, current, w - 10.0, pick)),
             );
         }
-        out
+        col().w(w).child(self.select_field(key, value, w)).child(fold)
     }
 
     /// A text field. `edit` and `get` must refer to the same text in the state.
     pub fn input(&self, key: &str, edit: &TextEdit, placeholder: &str, w: f32, get: impl Fn(&mut AppState) -> &mut TextEdit + 'static) -> El {
-        el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(self.kit).key(key.to_string()))
+        el().w(w).child(TextInput::new(edit).placeholder(placeholder).on_edit(get).build(self.kit).key(key.to_string()).w(w))
     }
 
     // ---- Containers ----
@@ -659,11 +663,7 @@ impl<'a> Ui<'a> {
     /// A card above the window. A press outside the card calls `close`.
     pub fn popover(&self, key: &str, at: [f32; 2], dim: [f32; 2], content: El, close: impl Fn(&mut AppState) + 'static) {
         self.overlay(
-            el().key(format!("{key}-layer"))
-                .absolute(0.0, 0.0)
-                .size(self.win[0], self.win[1])
-                .hit()
-                .on_press(close)
+            motion::layer(el().key(format!("{key}-layer")).absolute(0.0, 0.0).size(self.win[0], self.win[1]).hit().on_press(close))
                 .child(self.card(key, at, dim, 5.0, content)),
         );
     }
@@ -671,9 +671,7 @@ impl<'a> Ui<'a> {
     /// A raised surface at a fixed place. The surface takes the press, so that it does not reach the layer behind it.
     pub fn card(&self, key: &str, at: [f32; 2], dim: [f32; 2], pad: f32, content: El) -> El {
         let t = self.t;
-        el().key(key.to_string())
-            .absolute(at[0].round(), at[1].round())
-            .size(dim[0], dim[1])
+        motion::surface(el().key(key.to_string()).absolute(at[0].round(), at[1].round()).size(dim[0], dim[1]))
             .padding(pad)
             .radius(size::R_POPOVER)
             .fill(t.raised)

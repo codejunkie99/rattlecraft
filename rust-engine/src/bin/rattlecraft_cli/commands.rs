@@ -1,14 +1,16 @@
 //! The subcommands.
 
 use std::io::{IsTerminal, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rattlecraft_engine::mcp::preview::{self, Background, Region};
 use rattlecraft_engine::mcp::{self, ServerOptions, catalog, document, formats};
 use rattlecraft_engine::session::StudioSession;
 use serde_json::{Value, json};
 
-use super::args::{Args, CliResult, FAILED, INPUT, Known, OUTPUT, ROOTS, error, print, usage};
+use super::args::{
+    Args, CliResult, FAILED, INPUT, Known, OUTPUT, ROOTS, SERVER, error, print, usage,
+};
 use super::{batch, chain, control, help};
 
 const SAVE: Known = &[("out", true), ("quality", true), ("scale", true)];
@@ -79,19 +81,8 @@ pub fn run(arguments: &[String]) -> CliResult {
             render,
         ),
         "demo" => (&[SAVE, ROOTS], demo),
-        "control" => (&[&[("max-message-bytes", true)], ROOTS], control::run),
-        "mcp" => (
-            &[
-                &[
-                    ("headless", false),
-                    ("automation-read-root", true),
-                    ("automation-write-root", true),
-                    ("max-message-bytes", true),
-                ],
-                ROOTS,
-            ],
-            server,
-        ),
+        "control" => (&[SERVER, ROOTS], control::run),
+        "mcp" => (&[SERVER, &[("headless", false)], ROOTS], server),
         other => return Err(unknown(other)),
     };
     let args = Args::parse(rest, known).map_err(|e| {
@@ -403,15 +394,7 @@ fn list_formats(args: &Args) -> CliResult {
 }
 
 fn server(args: &Args) -> CliResult {
-    let root = |old: &'static str, new: &'static str| -> CliResult<PathBuf> {
-        match (args.one(old)?, args.one(new)?) {
-            (Some(path), None) | (None, Some(path)) => Ok(path.into()),
-            (Some(_), Some(_)) => Err(usage(format!("give --{old} or --{new}, not both"))),
-            (None, None) => Err(usage(format!("mcp refuses to start without --{old}"))),
-        }
-    };
-    let read = root("automation-read-root", "read-root")?;
-    let write = root("automation-write-root", "write-root")?;
+    let (read, write) = args.required_roots("mcp")?;
     if let Some(word) = args.words().first() {
         return Err(usage(format!("unexpected argument {word}")));
     }

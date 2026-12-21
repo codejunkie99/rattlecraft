@@ -120,6 +120,24 @@ struct Baked {
     maps: Vec<(MapSlot, MapRef, Arc<Texture>)>,
 }
 
+/// Paint shows the number of the material where it is transparent. The files have no such
+/// rule, so the number goes into the image.
+fn flatten(found: Found, factor: &mut f32) -> Result<Found, String> {
+    let Some((r, t)) = found else { return Ok(None) };
+    if !r.over {
+        return Ok(Some((r, t)));
+    }
+    let (w, h) = (t.w(), t.h());
+    let under = *factor * 255.0;
+    let image = combine(&t.name, w, h, |x, y| {
+        let a = t.pixel(x, y)[3] as f32 / 255.0;
+        let v = (under * (1.0 - a) + value(&t, &r, x, y, w, h) as f32 * a).round() as u8;
+        [v, v, v, 255]
+    })?;
+    *factor = 1.0;
+    Ok(Some((MapRef { over: false, invert: false, channel: Channel::R, ..r }, image)))
+}
+
 /// `packed` puts the roughness and the metal into one image, as glTF needs it.
 fn bake(scene: &Scene, layers: &LayerTextures, source: &Material, packed: bool, notes: &mut Vec<String>) -> Result<Baked, String> {
     let mut m = source.clone();
@@ -132,7 +150,7 @@ fn bake(scene: &Scene, layers: &LayerTextures, source: &Material, packed: bool, 
         let r = source.maps.get(s)?;
         Some((r.clone(), find(scene, layers, r)?.clone()))
     };
-    let (base, mut opacity) = (get(MapSlot::BaseColor), get(MapSlot::Opacity));
+    let (base, mut opacity) = (get(MapSlot::BaseColor), flatten(get(MapSlot::Opacity), &mut m.opacity)?);
     if let (Some((a, _)), Some((b, _))) = (&base, &opacity)
         && !same_place(a, b)
     {
@@ -169,7 +187,8 @@ fn bake(scene: &Scene, layers: &LayerTextures, source: &Material, packed: bool, 
             maps.push((MapSlot::BaseColor, MapRef { over: false, invert: false, ..r }, image));
         }
     }
-    let (rough, mut metal) = (get(MapSlot::Roughness), get(MapSlot::Metallic));
+    let rough = flatten(get(MapSlot::Roughness), &mut m.roughness)?;
+    let mut metal = flatten(get(MapSlot::Metallic), &mut m.metallic)?;
     if !packed {
         maps.extend(rough.map(|(r, t)| (MapSlot::Roughness, r, t)));
         maps.extend(metal.map(|(r, t)| (MapSlot::Metallic, r, t)));

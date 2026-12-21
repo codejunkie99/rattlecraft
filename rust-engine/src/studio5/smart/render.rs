@@ -105,6 +105,13 @@ fn keys(o: &SmartObject, image: u64, f: &Frame, bounds: PixelRect) -> (u64, u64)
     for (_, s) in o.filters.active() {
         k = k.text(&s.id).text(&s.values.to_string()).text(crate::studio5::blend::name(s.blend));
         k = k.number(s.opacity as f64).word(s.seed as u64).word(s.foreground.pack() as u64).word(s.background.pack() as u64);
+        if let Some(i) = &s.image {
+            k = k.word(i.key);
+            if i.in_document {
+                // The image does not move with the object.
+                k = k.number(f.outer.x as f64).number(f.outer.y as f64);
+            }
+        }
     }
     if let Some(m) = o.filters.mask.as_ref().filter(|m| m.enabled && o.filters.has_active()) {
         k = k.word(m.mask.w as u64).bytes(&m.mask.data).word(m.outside as u64).word(m.linked as u64);
@@ -151,7 +158,7 @@ pub fn draw(
 }
 
 /// Puts the image into a larger transparent image that covers `outer`.
-fn embed(r: Raster, outer: PixelRect) -> Raster {
+pub(super) fn embed(r: Raster, outer: PixelRect) -> Raster {
     if (r.x, r.y, r.pixels.w, r.pixels.h) == (outer.x, outer.y, outer.w, outer.h) {
         return r;
     }
@@ -205,6 +212,7 @@ impl Plan {
         let mut outputs = Vec::new();
         for &id in layers {
             let img = state.image_of(id, &ctx, session.path.as_deref())?;
+            state.object_mut(id)?.filters.filters.iter_mut().for_each(|f| f.refresh(session, id));
             let strict = strict.filter(|s| s.0 == id).map(|s| s.1);
             let o = state.object(id)?;
             if let Some(out) = draw(o, &img, doc, &session.io, &state.cache, strict)? {

@@ -15,6 +15,7 @@ use crate::app::AppState;
 use crate::dialogs;
 use crate::geometry::Fit;
 use crate::panels::{Lower, Panel};
+use crate::transfer;
 use crate::ui::icons;
 use crate::ui::tokens::Palette;
 
@@ -164,13 +165,14 @@ pub fn enabled(st: &AppState, id: &str) -> bool {
         "edit.toggleLastState" => s.can_undo() || s.can_redo(),
         "select.deselect" | "select.grow" | "select.similar" | "select.selectAndMask" | "select.saveToAlpha" | "layer.layerMask.hideSelection" => selection,
         "edit.contentAwareFill" => selection,
-        "edit.paste" => s.clipboard.is_some(),
+        "edit.paste" => st.system_clipboard || s.clipboard.is_some(),
         "layer.mergeDown" | "layer.arrange.sendBackward" | "layer.arrange.sendToBack" => s.active_layer_idx() > 0,
         "layer.arrange.bringForward" | "layer.arrange.bringToFront" => s.active_layer_idx() + 1 < s.doc.layers.len(),
         "layer.layerMask.delete" | "layer.layerMask.invert" => layer.is_some_and(|l| l.has_mask),
         "layer.layerStyle.paste" => s.copied_style.is_some(),
         "paths.delete" | "paths.toggleClosed" | "paths.stroke" | "paths.fill" | "paths.makeSelection" | "layer.vectorMask.fromPath" | "type.onPath" => !s.paths.is_empty(),
         "file.revert" => s.path.is_some(),
+        "layer.smartObjects.commitContents" | "layer.smartObjects.cancelContents" => s.v5.smart.edit.is_some(),
         _ if id.starts_with("select.modify") => selection,
         _ => true,
     }
@@ -189,9 +191,22 @@ pub fn run(st: &mut AppState, id: &str, params: Value) -> bool {
     if ask && dialogs::open_for(st, id) {
         return true;
     }
+    if ask && st.system_clipboard && transfer::is_paste(id) {
+        // Another program can hold a newer picture. `AppState::flush` reads it and then runs the command.
+        st.clipboard_request = Some(transfer::Request::Read(id.to_string()));
+        return true;
+    }
+    execute(st, id, &params)
+}
+
+/// Sends a command to the engine, and shows its window or its message.
+pub fn execute(st: &mut AppState, id: &str, params: &Value) -> bool {
     let steps = st.session().past.len();
-    let Some(result) = st.apply(id, &params) else { return false };
+    let Some(result) = st.apply(id, params) else { return false };
     st.settings.note_command(id);
+    if st.system_clipboard && transfer::is_copy(id) {
+        st.clipboard_request = Some(transfer::Request::Write);
+    }
     if let Some(action) = result.get("ui_action").and_then(Value::as_str) {
         let action = action.to_string();
         if !dialogs::open_action(st, &action) {
@@ -208,6 +223,10 @@ pub fn run(st: &mut AppState, id: &str, params: Value) -> bool {
     if st.session().past.len() != steps && matches!(id, "image.crop" | "image.trim") {
         st.tab_mut().view.fit = Fit::Open;
     }
+    // These commands show another document.
+    if matches!(id, "layer.smartObjects.editContents" | "layer.smartObjects.commitContents" | "layer.smartObjects.cancelContents") {
+        st.tab_mut().view.fit = Fit::Open;
+    }
     st.autosave_if_due();
     true
 }
@@ -218,6 +237,11 @@ fn run_view(st: &mut AppState, id: &str) -> bool {
         "file.open" | "file.openRaw" => st.pick_file(|st, p| {
             st.open_file(p);
         }),
+        // The contents of a smart object go back into their document.
+        "file.save" if st.session().v5.smart.edit.is_some() => {
+            // After an error, the contents stay open. The engine must not save them as a file.
+            st.cmd("layer.smartObjects.commitContents");
+        }
         "file.save" => dialogs::path::save(st),
         "edit.colorPicker" => dialogs::color_picker::open(st, dialogs::color_picker::Target::Foreground),
         "edit.clear" if !st.session().doc.has_selection && st.active_layer().is_some_and(|l| !l.has_pixels) => return st.cmd("layer.delete.layer"),

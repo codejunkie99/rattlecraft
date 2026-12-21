@@ -19,7 +19,7 @@ one file or on a folder, and serves other programs.
 | `formats` | `--json` | The file formats |
 | `render <in> --out <file.png>` | `--max-size` (1 to 2048, 1024), `--region x,y,w,h`, `--background` (`transparent`, `checker`, `white`, `black`) | A small PNG picture |
 | `demo <out>...` | `--quality`, `--scale` | The showcase document |
-| `control [<in>]` | `--max-message-bytes` (4194304) | JSON requests and answers |
+| `control [<in>]` | `--read-root` and `--write-root` (necessary), `--max-message-bytes` (4194304) | JSON requests and answers |
 | `mcp` | `--automation-read-root`, `--automation-write-root`, `--max-message-bytes`, `--headless` | The [MCP server](mcp.md) |
 
 `--quality` is 1 to 100 (default 92). `--scale` is 1 to 1600 percent (default 100).
@@ -34,6 +34,20 @@ a command writes itself, and the files for `--params @file`, `--script` and `--a
 A step is a command id or a tool of the MCP server, for example `new_document`, `select_layer`
 or `paint_stroke`. The program checks the names and the parameters of all steps before it runs
 the first step. Without an input file, the document is empty and has 1280x720 pixels.
+
+These commands need no picture:
+
+```sh
+rattlecraft-cli run new_document --params '{"width": 640, "height": 480}' --out empty.rcraft
+rattlecraft-cli run file.automate.createDroplet --params @droplet.json
+rattlecraft-cli run file.automate.runDroplet --params '{"path": "invert.droplet.json", "files": ["in.png"]}'
+rattlecraft-cli run plugin.install --params '{"path": "paper.rcplugin"}' plugin.list --json
+rattlecraft-cli run actions.importJson --params '{"path": "actions.json"}' actions.play --params '{"action": "Invert"}'
+rattlecraft-cli commands --json
+```
+
+Installed plug-ins and imported actions stay only until the program stops. Use them in the same run,
+or use `control`.
 
 A script has one JSON object on each line. Empty lines and lines with `#` at the start are
 comments:
@@ -56,7 +70,11 @@ An action file is a JSON array of objects with `id` and `params`, or a file from
 
 ### Control
 
-The program reads one JSON object from each line of stdin and writes one answer for it:
+The program reads one JSON object from each line of stdin and writes one answer for it. The requests
+come from another program, so the file limits are the same as for the [MCP server](mcp.md):
+`--read-root` and `--write-root` are necessary, and both folders must exist and must be absolute
+paths. `--automation-read-root` and `--automation-write-root` have the same effect. Without `<in>`,
+the document is empty and has 1280x720 pixels.
 
 ```json
 {"id": 1, "command": "image.adjustments.invert", "params": {}}

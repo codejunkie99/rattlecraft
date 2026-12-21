@@ -1,14 +1,49 @@
 //! The stage: the picture with the lines and handles above it, and the rulers.
 
-use rune::{Cursor, Drag, El, LineCap, PointerEvent, Shape, SurfaceFit, WheelEvent, canvas, el, text};
+use rune::{Cursor, Drag, El, ImageFilter, LineCap, Pixels, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
 
 use super::{Areas, taskbar};
 use crate::app::AppState;
 use crate::geometry::ViewXform;
+use crate::render::{GRID_CELL, Tiles, stage_filter};
 use crate::tools::{self, Tool, handles, paint};
+use crate::transfer;
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
-use crate::ui::Ui;
+use crate::ui::{Ui, measure, motion};
+
+/// The visible part of a picture. The renderer moves, scales and turns the textures, so a new view needs no new pixels.
+fn picture(tiles: &Tiles, grid: Option<&Pixels>, xf: &ViewXform, stage: [f32; 2]) -> Option<El> {
+    let part = xf.visible(stage, tiles.size)?.map(|v| v as f32);
+    let (z, [x0, y0, x1, y1]) = (xf.zoom, part);
+    let at = xf.to_stage([x0, y0]);
+    let (w, h) = ((x1 - x0) * z, (y1 - y0) * z);
+    // The lines above the picture follow the view at once, so the picture must not glide to its new place.
+    let mut out = el().size(w, h).clip_rounded(0.0).inert().instant_changes();
+    out = if xf.straight {
+        out.absolute(at[0], at[1])
+    } else {
+        // The element has the size of the zoomed picture. The matrix has only the rotation and the mirror, so the
+        // renderer needs no layer that is much larger than the stage.
+        let m = xf.m.map(|v| v / z);
+        out.absolute(0.0, 0.0).origin(0.0, 0.0).transform_matrix([m[0], m[2], m[1], m[3], at[0], at[1]])
+    };
+    if let Some(grid) = grid {
+        // The squares start at the corner of the document, so that they move with it.
+        let cell = 2.0 * GRID_CELL;
+        let (dx, dy) = ((x0 * z).rem_euclid(cell), (y0 * z).rem_euclid(cell));
+        let squares = el().key("grid").absolute(-dx, -dy).size(w + dx, h + dy).pixels_tile(grid, [cell, cell]);
+        out = out.child(motion::still(squares.image_filter(ImageFilter::Nearest)));
+    }
+    for tile in &tiles.list {
+        let [x, y, tw, th] = tile.at.map(|v| v as f32);
+        if x < x1 && y < y1 && x + tw > x0 && y + th > y0 {
+            let e = el().key(format!("tile-{x}-{y}")).absolute((x - x0) * z, (y - y0) * z).size(tw * z, th * z);
+            out = out.child(motion::still(e.pixels(&tile.px).image_filter(stage_filter(z))));
+        }
+    }
+    Some(motion::still(out))
+}
 
 pub fn view(ui: &Ui, a: &Areas) -> El {
     let (s, t) = (ui.s, ui.t);
@@ -25,31 +60,36 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         .hit()
         .on_drag(tools::on_stage_drag)
         .on_wheel(on_wheel)
-        .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]));
+        .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]))
+        .on_drop_files(|st: &mut AppState, files: &[std::path::PathBuf], _| {
+            st.drop_over = false;
+            transfer::drop_files(st, files, transfer::Target::Canvas);
+        })
+        .on_drop_hover(|st: &mut AppState, over: bool, _| st.drop_over = over);
 
-    if let Some(img) = s.stage_image(&xf, size) {
-        let p = img.rect;
-        let mut art = el().key("canvas-artboard").absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert();
+    let grid = s.grid();
+    if let Some(mut art) = picture(&s.stage_tiles(), Some(&grid), &xf, size) {
         if xf.straight {
             art = art.shadow(18.0, 60.0, t.shadow);
         }
-        stage = stage.child(art);
+        stage = stage.child(art.key("canvas-artboard"));
     }
     if let Some(split) = s.view.compare
-        && let Some(img) = s.compare_image(&xf, [r.w * split, r.h])
+        && let Some(art) = s.tiles_before().and_then(|b| picture(&b, Some(&grid), &xf, size))
     {
-        let p = img.rect;
-        stage = stage.child(el().absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert());
+        let left = el().key("compare-before").absolute(0.0, 0.0).size(r.w * split, r.h).clip_rounded(0.0).inert();
+        stage = stage.child(left.instant_changes().child(art));
     }
-
-    if let Some(img) = s.mask_image(&xf, size) {
-        let p = img.rect;
-        stage = stage.child(el().key("quick-mask").absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert());
+    if let Some(art) = s.mask_tiles().and_then(|m| picture(&m, None, &xf, size)) {
+        stage = stage.child(art.key("quick-mask"));
     }
 
     stage = stage.child(canvas(lines(ui, &xf, size)).key("stage-lines").absolute(0.0, 0.0).size(r.w, r.h).inert());
     if let Some(split) = s.view.compare {
         stage = stage.child(compare_handle(ui, r.w, r.h, split));
+    }
+    if s.drop_over {
+        stage = stage.child(drop_hint(ui, r.w, r.h));
     }
     if let Some(bar) = taskbar::view(ui, a) {
         stage = stage.child(bar);
@@ -70,6 +110,27 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
             st.flush(tx);
         }))
         .child(el().absolute(r.x - ruler, r.y - ruler).size(ruler, ruler).fill(t.chrome).border_sides([0.0, 1.0, 1.0, 0.0], t.line))
+}
+
+/// Shows the result of a drop while a person holds files over the canvas.
+fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
+    let t = ui.t;
+    let label = "Drop to place in this document";
+    let width = measure::width(label, 12.0, 500.0) + 28.0;
+    el().key("drop-hint")
+        .absolute(0.0, 0.0)
+        .size(w, h)
+        .border(2.0, t.accent)
+        .inert()
+        .child(
+            row().absolute((w - width) * 0.5, h - 56.0)
+                .size(width, 32.0)
+                .radius(16.0)
+                .fill(t.accent)
+                .items_center()
+                .child(el().w(14.0))
+                .child(text(label).font(TY_MED).color(t.on_accent)),
+        )
 }
 
 fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {
@@ -151,7 +212,8 @@ fn compare_handle(ui: &Ui, w: f32, h: f32, split: f32) -> El {
                 .hit()
                 .on_drag(move |st: &mut AppState, d: &mut Drag, _| {
                     if let Some(v) = &mut st.view.compare {
-                        *v = (*v + d.dx / w.max(1.0)).clamp(0.02, 0.98);
+                        // The position of the pointer is relative to the handle, and the line is in its middle.
+                        *v = (*v + (d.x - 8.0) / w.max(1.0)).clamp(0.02, 0.98);
                     }
                 })
                 .child(el().absolute(7.0, 0.0).size(2.0, h).fill(handles::LIGHT))

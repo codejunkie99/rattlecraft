@@ -6,7 +6,7 @@ use super::Areas;
 use crate::app::{AppState, ToastKind};
 use crate::geometry::Rect;
 use crate::ui::tokens::*;
-use crate::ui::{Ui, icons, measure};
+use crate::ui::{Ui, icons, measure, motion};
 
 pub fn view(ui: &Ui, r: Rect) -> El {
     let (s, t) = (ui.s, ui.t);
@@ -54,7 +54,8 @@ pub fn view(ui: &Ui, r: Rect) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .hit()
         .child(left)
-        .child(small(hint))
+        // The progress of long work is more important than the hint of the tool.
+        .child(crate::jobs::line(ui).unwrap_or_else(|| small(hint)))
 }
 
 /// Messages. A press removes a message before its time ends.
@@ -66,7 +67,7 @@ pub fn toasts(ui: &Ui, a: &Areas) -> Option<El> {
     }
     let max_w = (a.stage.w - 48.0).clamp(200.0, 560.0);
     let mut y = a.stage.bottom() - if ui.s.home { 24.0 } else { 72.0 };
-    let mut out = el().absolute(0.0, 0.0).size(1.0, 1.0);
+    let mut out = motion::layer(el().key("toasts").absolute(0.0, 0.0).size(1.0, 1.0));
     for (i, toast) in list.into_iter().rev() {
         let lines = wrap(&toast.text, max_w - 60.0);
         let text_w = lines.iter().map(|l| measure::ty(l)).fold(0.0, f32::max).ceil() + 2.0;
@@ -75,8 +76,7 @@ pub fn toasts(ui: &Ui, a: &Areas) -> Option<El> {
         let (ic, color) = if toast.kind == ToastKind::Error { (&icons::WARNING, t.danger) } else { (&icons::INFO, t.text2) };
         let body = lines.into_iter().fold(col().w(text_w), |c, l| c.child(row().h(16.0).items_center().child(text(l).font(TY).color(t.text))));
         out = out.child(
-            row()
-                .key(format!("toast-{i}"))
+            motion::toast(row().key(format!("toast-{i}")))
                 .role("status")
                 .absolute((a.stage.x + (a.stage.w - w) * 0.5).round(), y.round())
                 .size(w, h)

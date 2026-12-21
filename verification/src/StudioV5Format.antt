@@ -1,5 +1,5 @@
 -- Studio v5, part 6: sizes, offsets and padding in file formats
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- The formulas come from the published formats: PNG, BMP, TIFF, PSD and PSB, PackBits, WAV, ZIP
 -- and IPP. The largest 32-bit number is 4294967295.
 

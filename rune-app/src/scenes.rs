@@ -2,7 +2,6 @@
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
-use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 
 use crate::app::AppState;
@@ -78,9 +77,4 @@ pub fn all() -> &'static [Scene] {
     }
     v.extend(crate::tools::scenes());
     v.leak()
-}
-
-/// Sends a key to the application, for scenes and tests.
-pub fn press(s: &mut AppState, key: Key, mods: Mods) -> bool {
-    crate::keymap::on_key(s, &KeyEvent { key, mods }, &mut rune::Tx::default())
 }

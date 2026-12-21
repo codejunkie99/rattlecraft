@@ -70,7 +70,16 @@ impl Dialog for Close {
 
     fn confirm(&mut self, st: &mut AppState) -> bool {
         // A document without a file opens the window for a name. The document closes when the file is written.
-        save_then(st, Some(Box::new(|st| st.close_doc(st.active))));
+        // The dialog of the system answers later. The question is still open then.
+        save_then(
+            st,
+            Some(Box::new(|st| {
+                if st.dialog_ref::<Close>().is_some() {
+                    st.cancel_dialog();
+                }
+                st.close_doc(st.active);
+            })),
+        );
         // After a failed save the question stays, so that no work is lost.
         st.dialog.is_some() || st.home || !st.session().dirty
     }

@@ -13,6 +13,12 @@ A parameter in *italics* is mandatory. All other parameters have a default value
 | Command | Parameters | Result |
 |---|---|---|
 | `file.export.exportOra` | `path` | `path`, `bytes`, `layers`, `groups`, `notes` |
+| `file.export.exportPng` | `bits` (`document`, `8`, `16`), `scale`, `embedProfile`, `metadata` (`all`, `copyright`, `none`), `removeGps`, `path` | `path`, `bytes`, `format`, `width`, `height` |
+| `file.export.exportJpeg` | `quality`, `scale`, `matte`, `embedProfile`, `metadata`, `removeGps`, `path` | the same |
+| `file.export.exportWebp` | `scale`, `embedProfile`, `metadata`, `removeGps`, `path` | the same |
+| `file.export.exportTiff` | `bits` (`document`, `8`, `16`, `32`), `compression` (`lzw`, `deflate`, `packbits`, `none`), `predictor`, `byteOrder` (`little`, `big`), `planar`, `tileSize` (a multiple of 16), `scale`, `embedProfile`, `metadata`, `removeGps`, `path` | the same |
+| `file.export.exportExr` | `pixelType` (`half`, `float`), `compression` (`zip`, `zips`, `piz`, `rle`, `none`), `tileSize`, `scale`, `path` | the same |
+| `file.export.exportPgm`, `file.export.exportPpm` | `bits` (`document`, `8`, `16`), `scale`, `matte`, `path` | the same |
 | `presets.list` | `kind` (`swatches`, `gradients`, `patterns`), `group` | `count`, `groups` with `items` (`index`, `name`, and `color`, `css` or `width` and `height`) |
 | `presets.import` | *`path`*, `group` (default: file name) | `kind`, `count`, `skipped`, `groups` |
 | `presets.export` | `kind`, `path`, `group`, `index` (-1 = all), `palFormat` (`jasc`, `riff`), `patFormat` (`photoshop`, `gimp`) | `path`, `bytes`, `count`, `kind` |
@@ -79,12 +85,20 @@ The project file keeps the slices and the metadata.
 | Gradients as SVG and CSS | no | yes |
 | EXIF, XMP and IPTC in JPEG, PNG, WebP and TIFF | yes | yes (IPTC only in JPEG and TIFF) |
 | ICO with PNG pictures (favicon set) | no | yes |
-| AVIF, HEIC, JPEG XL | no. The error names the format. | no |
+| PGM | in the deep area | yes, from any document with 8 or 16 bits |
+| AVIF, HEIC, JPEG 2000, JPEG XL | no. The error names the format. | no. The error names the format. |
 
 A file without a preset that the program can read gives an error. The reader never makes a
 replacement preset.
 
 The reader applies the EXIF orientation when it opens a file with one flat layer.
+
+A PGM file gets the luminance of each color and the tone curve of the document profile. The
+commands `file.export.exportPgm` and `file.export.exportPpm` accept any document. When another
+command saves a `.pgm` file, only a document in RGB mode with 8 bits or in Grayscale mode works.
+
+`zip::read` permits 64 MB of unpacked data, or 100 times the size of the archive if this is
+more, up to 4 GB. `zip::read_all_limited` and `Archive::read_limited` take the limit from the caller.
 
 ## Checks
 
@@ -96,8 +110,9 @@ These checks ran:
   to the expected picture was 0.0025 on a scale from 0 to 1.
 - Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
 
-The code for gradients, patterns, the library, web export, slices, assets and metadata has tests, but
-they did not run yet. No independent program read these files yet.
+The author of this page did not run the tests for gradients, patterns, the library, web export,
+slices, assets, metadata, the export commands of single formats and the ZIP limits. No
+independent program read these files yet.
 
 ## Performance
 

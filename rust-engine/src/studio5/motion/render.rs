@@ -71,7 +71,7 @@ fn shell(l: &Layer) -> Layer {
 }
 
 /// A session with only the data that the compositor reads.
-fn tables_of(s: &StudioSession) -> Box<StudioSession> {
+pub(super) fn tables_of(s: &StudioSession) -> Box<StudioSession> {
     let mut t = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
     (t.color_mode, t.bit_depth, t.hdr_ev_stops, t.hdr_aces) = (s.color_mode, s.bit_depth, s.hdr_ev_stops, s.hdr_aces);
     (t.channel_vis, t.solo_channel, t.foreground, t.background) = (s.channel_vis, s.solo_channel, s.foreground, s.background);
@@ -365,6 +365,21 @@ pub fn render_frames(
     size: Option<(u32, u32)>,
     mut sink: impl FnMut(usize, Surface) -> Result<(), String>,
 ) -> Result<(), String> {
+    if crate::studio5::clock::IN_BROWSER {
+        // A web page has one thread for the engine.
+        let mut r = Renderer::new(session);
+        for (i, at) in frames.iter().enumerate() {
+            let s = r.frame(session, *at)?;
+            sink(
+                i,
+                match size {
+                    Some((w, h)) => resize(&s, w, h),
+                    None => s,
+                },
+            )?;
+        }
+        return Ok(());
+    }
     let n = workers(session, frames.len());
     std::thread::scope(|scope| {
         let mut inputs = Vec::with_capacity(n);

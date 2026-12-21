@@ -30,7 +30,6 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.removeBackground", "Remove Background", "Layer", "Hide the background with a layer mask (saliency, graph cut and closed-form matting)"),
     cmd("ai.removeStroke", "Remove Tool", "Edit", "Remove what a brush stroke covers (patch synthesis)"),
     cmd("ai.removeObject", "Remove Selected Object", "Edit", "Remove the selected object and fill its place (patch synthesis)"),
-    cmd("ai.contentAwareScale", "Content-Aware Scale…", "Edit", "Change the size of the layer and keep the parts with details (seam carving with forward energy)"),
     cmd("ai.autoStraighten", "Auto Straighten", "Image", "Rotate the layer so that the horizon and vertical lines are level (line detection)"),
     cmd("ai.dehaze", "Dehaze…", "Image", "Remove haze (dark channel prior and guided filter)"),
     cmd("ai.lowLight", "Brighten Low Light…", "Image", "Make dark areas brighter (light map and guided filter)"),
@@ -41,7 +40,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.autoTone", "Auto Tone (Exposure Fusion)…", "Image", "Open shadows and keep highlights (exposure fusion with Laplacian pyramids)"),
     cmd("ai.autoCrop", "Suggest Crop", "Image", "Select the best crop: saliency and composition rules"),
     cmd("ai.similarRegions", "Select Similar Regions…", "Select", "Extend the selection to all regions with the same colors (color model on superpixels)"),
-    cmd("ai.colorize", "Colorize from Scribbles", "Image", "Color a gray image from color strokes (weighted least squares on the lightness)"),
+    cmd("ai.colorize", "Colorize…", "Filter", "Color a gray image from color hints (weighted least squares on the lightness)"),
     cmd("ai.reduceJpegArtifacts", "Reduce JPEG Artifacts…", "Filter", "Reduce blocks and ringing (shifted block transforms)"),
     cmd("ai.palette", "Dominant Colors", "Image", "List the main colors of the image with names (k-means)"),
     cmd("ai.fillTransparent", "Fill Transparent Areas", "Edit", "Fill the transparent parts of the canvas, for example after a rotation (patch synthesis)"),
@@ -50,7 +49,9 @@ pub const COMMANDS: &[CommandSpec] = &[
 pub const OVERRIDES: &[&str] = &["edit.contentAwareFill", "image.ai.generativeExpand", "image.ai.autoSubject", "image.ai.denoise"];
 
 const COMBINE: ParamSpec = ParamSpec::choice("mode", "Mode", &["replace", "add", "subtract", "intersect"], 0);
-const MASK_OUTPUT: ParamSpec = ParamSpec::choice("output", "Output", &["selection", "layerMask", "channel"], 0);
+const MASK_OUTPUTS: &[&str] = &["selection", "layerMask", "channel", "newLayer"];
+const MASK_OUTPUT: ParamSpec = ParamSpec::choice("output", "Output To", MASK_OUTPUTS, 0);
+const SOFT_EDGE: ParamSpec = ParamSpec::float("softEdge", "Soft Edge", Unit::Pixels, 0.0, 100.0, 4.0);
 const ALL_LAYERS: ParamSpec = ParamSpec::bool("allLayers", "Sample All Layers", true);
 const RADIUS: ParamSpec = ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 4.0);
 const COLOR: ParamSpec = ParamSpec::choice("colorAdaptation", "Color Adaptation", &["none", "default", "high"], 1);
@@ -62,9 +63,9 @@ const FILL_ALL: ParamSpec = ParamSpec::bool("allLayers", "Sample All Layers", fa
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
-        "ai.selectObject" => const { &[RADIUS, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
-        "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, COMBINE, MASK_OUTPUT] },
-        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.selectObject" => const { &[RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT] },
+        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
         "ai.refineHair" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 1.0, 100.0, 10.0), MASK_OUTPUT, ALL_LAYERS] },
         "ai.removeBackground" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0), ParamSpec::bool("decontaminate", "Remove Background Color", true)] },
         "edit.contentAwareFill" => const { &[
@@ -95,13 +96,6 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             ParamSpec::int("color", "Color Noise", Unit::Percent, 0, 100, 50),
             ParamSpec::int("detail", "Keep Details", Unit::Percent, 0, 100, 10),
         ] },
-        "ai.contentAwareScale" => const { &[
-            ParamSpec::float("widthPct", "Width", Unit::Percent, 1.0, 400.0, 80.0),
-            ParamSpec::float("heightPct", "Height", Unit::Percent, 1.0, 400.0, 100.0),
-            ParamSpec::int("amount", "Amount", Unit::Percent, 0, 100, 100),
-            ParamSpec::bool("protectSkin", "Protect Skin Tones", false),
-            ParamSpec::bool("protectSelection", "Protect Selection", true),
-        ] },
         "ai.autoStraighten" => const { &[ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0), ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0)] },
         "ai.dehaze" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 80)] },
         "ai.lowLight" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 70)] },
@@ -123,7 +117,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         "ai.autoTone" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 60)] },
         "ai.autoCrop" => const { &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)] },
         "ai.similarRegions" => const { &[ParamSpec::int("tolerance", "Tolerance", Unit::Percent, 0, 100, 25), MASK_OUTPUT, ALL_LAYERS] },
-        "ai.colorize" => const { &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 4.0)] },
+        "ai.colorize" => const { &[RADIUS, ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] },
         "ai.reduceJpegArtifacts" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 50)] },
         "ai.palette" => const { &[ParamSpec::int("count", "Colors", Unit::None, 1, 16, 6)] },
         _ => &[],
@@ -150,7 +144,6 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
         "ai.fillTransparent" => fill_transparent(s, &p),
         "image.ai.generativeExpand" => expand(s, &p),
         "image.ai.denoise" => reduce_noise(s, &p),
-        "ai.contentAwareScale" => content_aware_scale(s, &p),
         "ai.autoStraighten" => auto_straighten(s, &p),
         "ai.dehaze" => dehaze(s, &p),
         "ai.lowLight" => low_light(s, &p),
@@ -309,7 +302,7 @@ fn model_of(s: &mut StudioSession, image: Surface) -> Arc<ImageModel> {
 /// Writes a mask to the selection, to the mask of the active layer or to a new channel.
 fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> Result<Value, String> {
     let mode = choice(p, "mode", &["replace", "add", "subtract", "intersect"], 0)?;
-    let output = choice(p, "output", &["selection", "layerMask", "channel"], 0)?;
+    let output = choice(p, "output", MASK_OUTPUTS, 0)?;
     let doc = &s.doc;
     let old = |i: usize| if doc.has_selection { doc.selection.data[i] } else { 0 };
     let mut new = mask.clone_mask();
@@ -326,9 +319,9 @@ fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> R
     let area = bounds(new.w as usize, new.h as usize, |i| new.data[i] >= 128);
     let any = new.data.iter().any(|v| *v > 0);
     let idx = s.active_layer_idx();
-    if output == 1 {
+    if output == 1 || output == 3 {
         let layer = s.doc.layers.get(idx).ok_or("The document has no layer")?;
-        if layer.flags.locked_all {
+        if output == 1 && layer.flags.locked_all {
             return Err("The active layer is locked".into());
         }
     }
@@ -342,13 +335,22 @@ fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> R
             s.doc.layers[idx].has_mask = true;
             s.doc.layers[idx].mask = new;
         }
+        3 => {
+            let mut copy = s.doc.layers[idx].clone_layer(0);
+            copy.has_mask = true;
+            copy.mask = new;
+            copy.flags.visible = true;
+            // Without this, the old layer below fills the hidden parts of the copy again.
+            s.doc.layers[idx].flags.visible = false;
+            insert_above(s, idx, copy);
+        }
         _ => {
             let name = format!("{label} {}", s.alpha_channels.len() + 1);
             s.alpha_channels.push(crate::studio_pro3::AlphaChannel { name, mask: new, visible: false, tint: Rgba8::new(255, 0, 0, 255) });
         }
     }
     s.dirty = true;
-    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": (["selection", "layerMask", "channel"][output])}))
+    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": (MASK_OUTPUTS[output])}))
 }
 
 fn area_json(a: Area2) -> Value {
@@ -362,6 +364,36 @@ fn round3(v: f32) -> f64 {
 // ---------------------------------------------------------------------------------------------
 // Selection
 // ---------------------------------------------------------------------------------------------
+
+/// The last step of an object selection: closed-form matting in a band at the border gives a soft
+/// mask. With the radius 0, the mask keeps the border of the graph cut.
+fn soft_mask(s: &StudioSession, p: &Params, object: &Object) -> Result<Mask8, String> {
+    let radius = p.f32("softEdge", 4.0, 0.0..=100.0)?;
+    let hard = object.mask();
+    if radius > 0.0 {
+        let progress = s.v5.ai.progress.clone();
+        let soft = matting::refine(object.model().image(), hard, radius, &progress.whole().part(0.7, 1.0))?.to_mask();
+        // A thin object can be completely inside of the band. Then the matting has no sure object color.
+        if soft.data.iter().any(|v| *v >= 128) {
+            return Ok(soft);
+        }
+    }
+    Ok(hard.as_ref().clone_mask())
+}
+
+/// True if the selection still shows this object. The soft border can be different.
+fn still_selected(s: &StudioSession, object: &Object) -> bool {
+    let (selection, mask) = (&s.doc.selection, object.mask());
+    if !s.doc.has_selection {
+        return true;
+    }
+    let (mut other, mut area) = (0, 0);
+    for (a, b) in selection.data.iter().zip(&mask.data) {
+        other += ((*a >= 128) != (*b >= 128)) as usize;
+        area += (*b >= 128) as usize;
+    }
+    selection.data.len() == mask.data.len() && other <= 64 + area / 50
+}
 
 fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
@@ -389,7 +421,8 @@ fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let image = source_image(s, p)?;
     let model = model_of(s, image);
     let object = Object::select(model, hints)?;
-    let mut out = write_mask(s, p, "Select Object", object.mask())?;
+    let mask = soft_mask(s, p, &object)?;
+    let mut out = write_mask(s, p, "Select Object", &mask)?;
     out["borderQuality"] = json!(round3(object.border_quality()));
     s.v5.ai.object = Some(Arc::new(object));
     Ok(out)
@@ -400,7 +433,7 @@ fn refine_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
     let list = points(p, "points")?.filter(|l| !l.is_empty()).ok_or("Missing `points`: the clicks or the stroke, as [[x, y], …]")?;
     let object = match &s.v5.ai.object {
-        Some(o) if (o.mask().w, o.mask().h) == (s.doc.w, s.doc.h) => o.clone(),
+        Some(o) if (o.mask().w, o.mask().h) == (s.doc.w, s.doc.h) && still_selected(s, o) => o.clone(),
         _ if s.doc.has_selection => {
             let mask = s.doc.selection.clone_mask();
             let image = s.composite_output();
@@ -409,7 +442,8 @@ fn refine_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         _ => return Err("Select an object first".into()),
     };
     let new = object.correct(Hint::Stroke { points: list.into_iter().map(|p| p.0).collect(), radius, add });
-    let mut out = write_mask(s, p, "Correct Object Selection", new.mask())?;
+    let mask = soft_mask(s, p, &new)?;
+    let mut out = write_mask(s, p, "Correct Object Selection", &mask)?;
     out["borderQuality"] = json!(round3(new.border_quality()));
     s.v5.ai.object = Some(Arc::new(new));
     Ok(out)
@@ -435,7 +469,8 @@ fn auto_subject(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let Some(c) = list.get(k) else {
         return Err(format!("`candidate` must be below {}: the image has {} candidates", list.len(), list.len()));
     };
-    let mut out = write_mask(s, p, "Select Subject", c.object.mask())?;
+    let mask = soft_mask(s, p, &c.object)?;
+    let mut out = write_mask(s, p, "Select Subject", &mask)?;
     out["has_selection"] = json!(s.doc.has_selection);
     out["confidence"] = json!(round3(c.confidence));
     out["candidate"] = json!(k);
@@ -790,49 +825,6 @@ fn reduce_noise(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     Ok(json!({"strength": strength, "noiseLuminance": round3(found.luminance), "noiseColor": round3(found.color), "method": if method == Method::Wavelet { "wavelet" } else { "nonLocalMeans" }}))
 }
 
-/// Changes the size of the active layer around its center. The selection can protect an area.
-fn content_aware_scale(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
-    let (px, py) = (p.f32("widthPct", 80.0, 1.0..=400.0)?, p.f32("heightPct", 100.0, 1.0..=400.0)?);
-    let set = seam::Settings { amount: p.u32("amount", 100, 0..=100)? as f32 / 100.0, skin: p.bool("protectSkin", false)? };
-    let protect_selection = p.bool("protectSelection", true)?;
-    let idx = s.active_layer_idx();
-    let layer = s.doc.layers.get(idx).ok_or("The document has no layer")?;
-    let (w, h) = (layer.pixels.w, layer.pixels.h);
-    let to = |v: u32, pct: f32| ((v as f32 * pct / 100.0).round() as u32).max(1);
-    let (nw, nh) = (p.u32("width", to(w, px), 1..=16384)?, p.u32("height", to(h, py), 1..=16384)?);
-    if nw > 16384 || nh > 16384 || nw as u64 * nh as u64 > 100_000_000 {
-        return Err(format!("The new size {nw} x {nh} is too large"));
-    }
-    let (ox, oy) = (layer.offset_x, layer.offset_y);
-    let protect = (s.doc.has_selection && protect_selection).then(|| {
-        let mut m = Mask8::new(w, h, 0);
-        for (i, v) in m.data.iter_mut().enumerate() {
-            let (x, y) = ((i % w as usize) as i32 + ox, (i / w as usize) as i32 + oy);
-            if x >= 0 && y >= 0 && (x as u32) < s.doc.w && (y as u32) < s.doc.h {
-                *v = s.doc.selection.get(x as u32, y as u32);
-            }
-        }
-        m
-    });
-    let progress = s.v5.ai.progress.clone();
-    let layer = &s.doc.layers[idx];
-    if !layer.has_pixels {
-        return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
-    }
-    if layer.flags.locked_all || layer.flags.locked_pixels {
-        return Err("The active layer is locked".into());
-    }
-    // The selection protects pixels here. It does not limit the edit, so this is not `edit_active`.
-    let new = seam::scale(&layer.pixels, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
-    s.push_history("Content-Aware Scale");
-    s.dirty = true;
-    let layer = &mut s.doc.layers[idx];
-    layer.pixels = new;
-    layer.offset_x = ox + (w as i32 - nw as i32) / 2;
-    layer.offset_y = oy + (h as i32 - nh as i32) / 2;
-    Ok(json!({"width": nw, "height": nh, "x": layer.offset_x, "y": layer.offset_y, "protected": protect.is_some()}))
-}
-
 fn auto_straighten(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let limit = p.f32("limit", 15.0, 1.0..=30.0)?;
     let corners = choice(p, "corners", &["transparent", "fill"], 0)?;
@@ -943,6 +935,7 @@ fn similar_regions(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
 /// Reads the strokes as `[{"color": "#rrggbb", "points": [[x, y], …], "radius": 4}, …]`.
 fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
+    let strength = p.u32("strength", 100, 0..=100)?;
     let list = p.array("scribbles")?.filter(|l| !l.is_empty()).ok_or("Missing `scribbles`: a list such as [{\"color\": \"#aa5533\", \"points\": [[10, 20], [30, 40]]}]")?;
     if list.len() > 10_000 {
         return Err("`scribbles` has too many strokes".into());
@@ -961,7 +954,15 @@ fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         scribbles.push(restore::Scribble { points, radius: q.f32("radius", radius, 0.5..=500.0)?, color: [c.r, c.g, c.b] });
     }
     let progress = s.v5.ai.progress.clone();
-    edit_active(s, "Colorize", |old| restore::colorize(old, &scribbles, &progress.whole()))?;
+    edit_active(s, "Colorize", |old| {
+        let mut new = restore::colorize(old, &scribbles, &progress.whole())?;
+        let t = (strength * 255 / 100) as u8;
+        for (n, o) in new.data.chunks_exact_mut(4).zip(old.data.chunks_exact(4)) {
+            let c = mix(Rgba8::new(o[0], o[1], o[2], o[3]), Rgba8::new(n[0], n[1], n[2], n[3]), t);
+            n.copy_from_slice(&[c.r, c.g, c.b, c.a]);
+        }
+        Ok(new)
+    })?;
     Ok(json!({"scribbles": scribbles.len()}))
 }
 
@@ -1091,6 +1092,34 @@ mod tests {
         fails(&mut s, "ai.selectObject", json!({"rect": [900, 900, 5, 5]}), "outside");
         fails(&mut s, "ai.refineObject", json!({}), "Missing `points`");
         fails(&mut s, "ai.selectObject", json!({"points": [[10, 10]], "mode": "other"}), "mode");
+    }
+
+    #[test]
+    fn an_object_goes_to_a_new_layer_with_a_soft_mask() {
+        let (mut s, truth) = scene();
+        let input = json!({"rect": [90, 40, 130, 140], "output": "newLayer"});
+        let out = run(&mut s, "ai.selectObject", input.clone());
+        assert_eq!((&out["output"], s.doc.layers.len(), s.doc.active_layer), (&json!("newLayer"), 2, 1));
+        assert!(s.doc.layers[1].has_mask && s.doc.layers[1].flags.visible && !s.doc.layers[0].flags.visible);
+        let mask = &s.doc.layers[1].mask;
+        assert!(iou(mask, &truth) > 0.97, "{}", iou(mask, &truth));
+        let soft = |m: &Mask8| m.data.iter().filter(|v| **v > 20 && **v < 235).count();
+        assert!(soft(mask) > 50, "{}", soft(mask));
+        assert!(!s.doc.has_selection);
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.doc.layers.len() == 1 && s.doc.layers[0].flags.visible);
+        fails(&mut s, "ai.selectObject", json!({"rect": [90, 40, 130, 140], "softEdge": 900}), "softEdge");
+    }
+
+    #[test]
+    fn a_correction_uses_the_selection_of_the_person() {
+        let (mut s, truth) = scene();
+        run(&mut s, "ai.selectObject", json!({"rect": [90, 40, 130, 140]}));
+        // The selection changes with a different tool, so the last object is not correct any more.
+        run(&mut s, "select.rect", json!({"x": 5, "y": 130, "w": 70, "h": 75}));
+        run(&mut s, "ai.refineObject", json!({"points": [[280, 30]], "radius": 8}));
+        assert!(s.doc.selection.get(280, 30) > 200 && s.doc.selection.get(40, 168) > 200);
+        assert!(iou(&s.doc.selection, &truth) < 0.5, "the old object must not come back");
     }
 
     #[test]
@@ -1248,7 +1277,7 @@ mod tests {
         let (mut s, _) = scene();
         run(&mut s, "select.rect", json!({"x": 100, "y": 60, "w": 90, "h": 90}));
         let old = s.doc.layers[0].pixels.clone_surface();
-        let out = run(&mut s, "ai.contentAwareScale", json!({"widthPct": 75}));
+        let out = run(&mut s, "edit.contentAwareScale", json!({"widthPct": 75}));
         assert_eq!((s.doc.layers[0].pixels.w, s.doc.layers[0].pixels.h, s.doc.layers[0].offset_x), (240, 210, 40));
         assert_eq!(out["protected"], json!(true));
         assert!(s.doc.has_selection);
@@ -1260,7 +1289,7 @@ mod tests {
         }
         run(&mut s, "edit.undo", json!({}));
         assert!(s.doc.has_selection && s.doc.layers[0].pixels.w == 320 && s.doc.layers[0].offset_x == 0);
-        fails(&mut s, "ai.contentAwareScale", json!({"width": 90000}), "width");
+        fails(&mut s, "edit.contentAwareScale", json!({"width": 90000}), "width");
     }
 
     #[test]

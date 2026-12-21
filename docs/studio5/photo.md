@@ -169,7 +169,7 @@ These formats give an error that names the format: Canon CR2 and CR3, Fujifilm R
 ## Checks
 
 - The unit tests of the renderer, the masks, the lens functions, the registration and the blending ran at 21:53 UTC: 98 passed, 4 failed, 1 ignored. The four causes are corrected, but the tests did not run again.
-- The panorama, the layer commands, HDR merge, focus stack and the raw reader were not compiled and not tested when this page was written.
+- The panorama, the layer commands, HDR merge, focus stack and the raw reader were not tested when this page was written.
 - No raw file of a real camera was available. The tests use a DNG writer that simulates a sensor.
 - No check with an independent program ran.
 

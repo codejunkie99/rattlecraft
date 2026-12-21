@@ -98,7 +98,7 @@ The last row is the black point difference in "Decisions".
 - "RattleCraft Coated 300 %": 625 ink mixes went from ink to Lab, to ink and to Lab. ΔE2000 was 0.108 on average and 1.378 at most. sRGB black gives 299.2 % ink. A gray ramp stays neutral (chroma below 0.6) down to L* 10. The press cannot print L* 5: the table gives a color with L* 10.8 and chroma 2.1 for it. This check used only this engine.
 - 139 named colors have the same values as Pillow `ImageColor`.
 
-`tests.rs` has 28 more tests. They were not compiled when this page was written.
+`tests.rs` has 28 more tests. They did not run when this page was written.
 
 ## Performance
 

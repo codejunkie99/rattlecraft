@@ -1,7 +1,10 @@
 //! Moves layers. The edges and the center of the layer stick to guides, to the canvas and to other layers.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use rune::time::Instant;
+
+use rattlecraft_engine::doc::Layer;
 use rune::{El, Shape};
 use serde_json::json;
 
@@ -10,6 +13,7 @@ use crate::app::AppState;
 use crate::commands;
 use crate::geometry::{Rect, ViewXform};
 use crate::layers;
+use crate::panels::layers::{Pick, choose, moving, selection};
 use crate::ui::{Bar, Look, Ui, icons};
 
 /// Distance on the stage at which an edge sticks.
@@ -73,23 +77,37 @@ pub fn stick(positions: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f
         .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
 }
 
+/// True if the person locked the position of a layer.
+fn fixed(l: &Layer) -> bool {
+    l.flags.locked_all || l.flags.locked_position
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
+}
+
 fn begin(st: &mut AppState, e: &StageInput) {
     if st.tools.move_.auto_select
         && let Some(i) = layers::at(&st.session().doc, e.pixel())
+        // A press on one of the chosen layers keeps the others.
+        && !selection(st).contains(&st.session().doc.layers[i].id)
     {
-        st.select_layer(i);
+        let id = st.session().doc.layers[i].id;
+        choose(st, id, Pick::One);
     }
     let Some(l) = st.active_layer() else { return };
-    if l.flags.locked_all || l.flags.locked_position {
+    if fixed(l) {
         st.error("The position of the layer is locked.");
         st.tools.gesture = None;
         return;
     }
-    let id = l.id;
     let doc = &st.session().doc;
-    let ids = layers::family(doc, id);
-    let parts = doc.layers.iter().filter(|l| ids.contains(&l.id)).map(|l| (l.id, layers::position(l))).collect();
-    let (bounds, targets) = (layers::bounds(doc, id), snap_targets(st, &ids));
+    // The chosen layers and the layers with a link to them move together.
+    let ids = moving(st);
+    let parts = doc.layers.iter().filter(|l| ids.contains(&l.id) && !fixed(l)).map(|l| (l.id, layers::position(l))).collect();
+    let bounds = ids.iter().filter_map(|id| layers::bounds(doc, *id)).reduce(union);
+    let targets = snap_targets(st, &ids);
     st.tools.move_.drag = Some(Move { parts, bounds, targets, changed: false });
 }
 
@@ -154,16 +172,16 @@ impl AppState {
     /// The arrow keys. Steps that follow in a short time make one undo step.
     pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
         let Some(l) = self.active_layer() else { return false };
-        if l.flags.locked_all || l.flags.locked_position {
+        if fixed(l) {
             return false;
         }
-        let ids = layers::family(&self.session().doc, l.id);
+        let ids = moving(self);
         let again = self.tools.move_.last_nudge.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
         self.tools.move_.last_nudge = Some(Instant::now());
         if !again {
             self.session_mut().push_history("Nudge");
         }
-        for l in self.session_mut().doc.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+        for l in self.session_mut().doc.layers.iter_mut().filter(|l| ids.contains(&l.id) && !fixed(l)) {
             let p = layers::position(l);
             layers::set_position(l, [p[0] + dx, p[1] + dy]);
         }
@@ -186,7 +204,8 @@ pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
     for (key, ic, name, id) in commands::ALIGN {
         let look = Look::enabled(commands::exists(id));
         bar = bar.icon_button(key, ic, name, look, move |st| {
-            st.cmd(id);
+            let ids = selection(st);
+            st.run(id, json!({"ids": ids}));
         });
     }
     bar.finish()
@@ -199,7 +218,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     }
     if tool == Tool::Move
         && o.show_frame
-        && let Some(r) = ui.s.active_layer_id().and_then(|id| ui.s.layer_bounds(id))
+        && let Some(r) = selection(ui.s).into_iter().filter_map(|id| ui.s.layer_bounds(id)).reduce(union)
     {
         shape = handles::frame(shape, &xf.quad(r), true);
     }
@@ -232,6 +251,17 @@ mod tests {
     fn the_nearest_edge_sticks() {
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 58.0, 200.0], 6.0), Some((-2.0, 58.0)));
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 200.0], 6.0), None);
+    }
+
+    #[test]
+    fn linked_layers_move_with_the_arrow_keys() {
+        let mut s = AppState::new(true);
+        choose(&mut s, 4, Pick::One);
+        choose(&mut s, 5, Pick::Toggle);
+        let at = |s: &AppState, i: usize| layers::position(&s.session().doc.layers[i])[0];
+        let before = [at(&s, 3), at(&s, 4), at(&s, 5)];
+        assert!(s.nudge(3, 0));
+        assert_eq!([at(&s, 3), at(&s, 4), at(&s, 5)], [before[0] + 3, before[1] + 3, before[2]]);
     }
 
     #[test]

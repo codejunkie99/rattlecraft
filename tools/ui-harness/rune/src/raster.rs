@@ -253,6 +253,11 @@ impl Surface {
         if x1 <= x0 || y1 <= y0 {
             return;
         }
+        // Rune takes smaller copies when it scales a picture down. Without them thin lines disappear.
+        let small = image.width as f32 >= 2.0 * (x1 - x0) && image.height as f32 >= 2.0 * (y1 - y0);
+        if filter == ImageFilter::Linear && small && image.width > 1 && image.height > 1 {
+            return self.draw_image(&half(image), target, filter, clip);
+        }
         let area = RoundBox::new(x0, y0, x1, y1, 0.0).area().intersect(clip.area).intersect(self.area());
         let (w, h) = (image.width as usize, image.height as usize);
         let (sx, sy) = (w as f32 / (x1 - x0), h as f32 / (y1 - y0));
@@ -286,6 +291,42 @@ impl Surface {
             }
         }
     }
+}
+
+impl Surface {
+    /// Copies an opaque picture through a transform. `source` gives the position in `from` for a position here.
+    pub fn draw_turned(&mut self, from: &Surface, area: Area, clip: &Clip, source: impl Fn(f32, f32) -> Option<[f32; 2]>) {
+        let area = area.intersect(clip.area).intersect(self.area());
+        for y in area.y0..area.y1 {
+            for x in area.x0..area.x1 {
+                let Some([u, v]) = source(x as f32 + 0.5, y as f32 + 0.5) else { continue };
+                let c = from.pixel((u as usize).min(from.width - 1), (v as usize).min(from.height - 1));
+                self.blend((y as usize * self.width + x as usize) * 4, c.map(|c| c as f32 / 255.0), clip.coverage(x, y));
+            }
+        }
+    }
+}
+
+/// The picture with half of its width and height. The mean uses alpha, so hidden colors have no influence.
+fn half(p: &PixelData) -> PixelData {
+    let (pw, ph) = (p.width as usize, p.height as usize);
+    let (w, h) = (pw.div_ceil(2), ph.div_ceil(2));
+    let mut rgba = vec![0u8; w * h * 4];
+    for (i, o) in rgba.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % w * 2, i / w * 2);
+        let mut sum = [0u32; 4];
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let c = &p.rgba[((y + dy).min(ph - 1) * pw + (x + dx).min(pw - 1)) * 4..][..4];
+            let a = c[3] as u32;
+            (0..3).for_each(|k| sum[k] += c[k] as u32 * a);
+            sum[3] += a;
+        }
+        if sum[3] > 0 {
+            (0..3).for_each(|k| o[k] = ((sum[k] + sum[3] / 2) / sum[3]) as u8);
+            o[3] = ((sum[3] + 2) / 4) as u8;
+        }
+    }
+    PixelData { width: w as u32, height: h as u32, rgba }
 }
 
 /// The integral of the normal distribution. The largest error is 2e-7 (Abramowitz and Stegun,

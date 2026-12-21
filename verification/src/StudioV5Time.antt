@@ -1,5 +1,5 @@
 -- Studio v5, part 5: frame times, drop-frame timecode and APNG sequence numbers
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- A frame rate is `num / den` frames in one second. `d` is the number of time units in one second
 -- multiplied by `den`. The times are whole units, for example ticks, 1/1000 s or 1/100 s.
 

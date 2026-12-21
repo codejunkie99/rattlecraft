@@ -38,6 +38,10 @@ pub use crate::studio5::project::catalog::{COMMAND_CATALOG, CommandSpec, command
 pub struct StudioSession {
     pub doc: Document,
     pub path: Option<PathBuf>,
+    /// The folder of the file that the session opens at this moment. A reader looks there for
+    /// files that belong to the document, for example the textures of a 3D model, and reads them
+    /// through `io`. It is `None` at all other times and for data without a file.
+    pub open_folder: Option<PathBuf>,
     pub title: String,
     pub dirty: bool,
     /// The undo steps, oldest first.
@@ -112,6 +116,7 @@ impl StudioSession {
         Self {
             doc,
             path: None,
+            open_folder: None,
             title: title.into(),
             dirty: false,
             past: Vec::new(),
@@ -160,7 +165,7 @@ impl StudioSession {
             proof_profile: crate::studio_pro3::ColorProfile::Srgb,
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: std::env::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
+            autosave_path: crate::studio5::clock::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
             timeline,
             scene_3d: crate::studio_pro4::Scene3DState::default(),
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),

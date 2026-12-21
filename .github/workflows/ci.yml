@@ -173,3 +173,46 @@ jobs:
         run: cargo build --release --manifest-path rune-app/Cargo.toml
       - name: Test
         run: cargo test --release --manifest-path rune-app/Cargo.toml
+
+  # The web page. This job installs the target and the tool only on the computer of the CI.
+  web:
+    name: Web page (WebAssembly)
+    if: vars.RUNE_REF != ''
+    runs-on: ubuntu-latest
+    env:
+      RUNE_REF: ${{ vars.RUNE_REF }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      - uses: actions/checkout@v4
+        with:
+          repository: anomalyco/rune
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/bin/wasm-bindgen
+            rattlecraft/rune-app/target
+          key: web-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+      - name: Install wasm-bindgen
+        run: |
+          version=$(tools/build-web.sh --wasm-bindgen-version)
+          if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $version" ]; then
+            cargo install wasm-bindgen-cli --version "$version" --locked --force
+          fi
+      - name: Build
+        run: tools/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattlecraft-web
+          path: rattlecraft/dist/web
+          if-no-files-found: error

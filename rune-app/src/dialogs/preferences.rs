@@ -9,7 +9,7 @@ use rattlecraft_engine::session::StudioSession;
 use rune::{El, SurfaceFit, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::path::{FOOT, HEAD, edit_of, folder_of, select_list, text_field, window};
+use super::path::{FOOT, HEAD, folder_field, folder_of, select_list, window};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
@@ -198,7 +198,7 @@ impl Preferences {
     fn use_folder(&self, st: &mut AppState) -> bool {
         let typed = self.folder.text.trim();
         let folder = (!typed.is_empty()).then(|| folder_of(typed));
-        if folder.as_ref().is_some_and(|f| !f.is_dir()) {
+        if folder.as_ref().is_some_and(|f| !crate::platform::is_dir(f)) {
             st.error("This folder does not exist. The folder for new files stays the same.");
             return false;
         }
@@ -310,7 +310,7 @@ impl Preferences {
                             .w(BODY)
                             .gap(8.0)
                             .items_center()
-                            .child(text_field(ui, "pref-folder", &self.folder, "Pictures folder", BODY - 64.0, |st| edit_of(st, |d: &mut Preferences| &mut d.folder)))
+                            .child(folder_field(ui, "pref-folder", &self.folder, "Pictures folder", BODY - 64.0, |d: &mut Preferences| &mut d.folder))
                             .child(ui.btn("pref-folder-use", "Use", Button::Secondary).on_press(|st: &mut AppState| {
                                 st.with_dialog::<Preferences>(|d, st| {
                                     if d.use_folder(st) {

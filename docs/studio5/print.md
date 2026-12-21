@@ -141,7 +141,7 @@ These checks ran on 21 December 2026:
 
 These checks did not run yet:
 
-- The tests of the commands, the separations and the preview. They are in the code, but nobody compiled them before the common compile. Three small corrections in `commands.rs` and `queue.rs` are also newer than the 87 tests.
+- The tests of the commands, the separations and the preview. They are in the code. Three small corrections in `commands.rs` and `queue.rs` are also newer than the 87 tests.
 - All checks with other programs: `pdfinfo`, `pdftoppm`, `pdfimages`, a separate reader for the cross-reference table, LittleCMS, and the frequency analysis of the halftone screens.
 
 To make the sample files for these checks, set `PRINT_SAMPLES` to an empty folder and run the ignored test `write_sample_files`. This test checks nothing itself.

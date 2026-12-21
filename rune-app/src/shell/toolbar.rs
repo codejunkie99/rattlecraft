@@ -10,7 +10,7 @@ use crate::geometry::Rect;
 use crate::tools::{self, GROUPS, Group, RAIL_GAPS, Tool};
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
-use crate::ui::{Bar, Look, Ui, icons, measure};
+use crate::ui::{Bar, Ui, measure};
 
 const COLORS_H: f32 = 56.0;
 
@@ -166,7 +166,3 @@ pub fn options(ui: &Ui, r: Rect) -> El {
     row().w(r.w).h(r.h).px(12.0).items_center().fill(t.chrome).border_sides([0.0, 0.0, 1.0, 0.0], t.line).hit().child(content)
 }
 
-/// A help button for empty option bars.
-pub fn hint(ui: &Ui, s: &str) -> El {
-    ui.icon_btn("tool-hint", &icons::INFO, s, Look::Idle)
-}

@@ -13,6 +13,8 @@ pub mod model;
 pub mod path;
 pub mod pattern;
 #[cfg(test)]
+mod corpus;
+#[cfg(test)]
 mod document_tests;
 #[cfg(test)]
 mod tests;
@@ -73,6 +75,8 @@ const EXPORT_PARAMS: &[ParamSpec] = &[
 
 /// The original file of the document.
 pub struct Source {
+    /// The file name. Other areas use its extension.
+    pub name: String,
     pub bytes: Blob,
     /// The parts of the file. They share the memory of `bytes`.
     pub file: File,
@@ -95,7 +99,8 @@ impl State {
     fn set_source(&mut self, bytes: Vec<u8>) -> Result<(), String> {
         let bytes = Blob::new(bytes);
         let file = File::parse(&bytes)?;
-        self.source = Some(Arc::new(Source { bytes, file }));
+        let name = format!("source.{}", file.header.version.name());
+        self.source = Some(Arc::new(Source { name, bytes, file }));
         Ok(())
     }
 }
@@ -139,10 +144,9 @@ impl AreaState for State {
 fn open_file(session: &mut StudioSession, name: &str, bytes: &[u8], merged_only: bool) -> Result<(), String> {
     let data = Blob::from(bytes);
     let file = File::parse(&data)?;
-    let import = import::import(&file, merged_only)?;
-    import.apply(session, name);
+    import::import(&file, merged_only)?.apply(session, name);
     if !merged_only {
-        session.v5.psd.source = Some(Arc::new(Source { bytes: data, file }));
+        session.v5.psd.source = Some(Arc::new(Source { name: name.to_string(), bytes: data, file }));
     }
     Ok(())
 }

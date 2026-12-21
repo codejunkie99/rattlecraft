@@ -6,11 +6,12 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{Document, FillSpec, Layer, LayerKind};
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::compositor::composite_doc;
 use rune::{Color, Drag, El, Icon, LineCap, Phase, Shape, TextEdit, canvas, col, el, icon, row, text};
 use serde_json::json;
 
@@ -52,8 +53,25 @@ pub struct State {
     filter: Option<TextEdit>,
     drag: Option<RowDrag>,
     last_press: Option<(u32, Instant)>,
+    /// The place of the document (see [`tab`]) and the chosen layers. The list counts only while it has the active layer.
+    chosen: ([usize; 2], Vec<u32>),
+    /// What a press on a row does.
+    pick: Pick,
     /// The work of the open Layer Style window. The color picker changes it while that window is closed.
     pub style: Option<layer_style::Editing>,
+}
+
+/// What a press on a row does with the chosen layers. The events of the pointer have no modifier keys, so a
+/// person selects the way with the control above the list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pick {
+    /// Chooses only this layer.
+    #[default]
+    One,
+    /// Adds the layer, or removes it if it is chosen already.
+    Toggle,
+    /// Chooses all rows from the active layer to this layer.
+    Range,
 }
 
 struct RowDrag {
@@ -346,6 +364,195 @@ fn target_at(doc: &Document, lines: &[Line], id: u32, [x, y]: [f32; 2]) -> Optio
     (!family(doc, id).contains(&target.parent) && target.above != Some(id) && target.below != Some(id)).then_some(target)
 }
 
+// ---- The chosen layers ----
+
+/// The number of the open document and of all documents. If a document opens or closes, an old list does not count, because
+/// another document can get the same number.
+fn tab(st: &AppState) -> [usize; 2] {
+    [st.active, st.docs.len()]
+}
+
+/// The ids of the chosen layers from the bottom to the top. Without a longer list, this is the active layer.
+pub fn selection(st: &AppState) -> Vec<u32> {
+    let Some(active) = st.active_layer_id() else { return Vec::new() };
+    let (place, list) = &st.panels.layers.chosen;
+    if *place != tab(st) || !list.contains(&active) {
+        return vec![active];
+    }
+    st.session().doc.layers.iter().map(|l| l.id).filter(|id| list.contains(id)).collect()
+}
+
+/// The layers that move together with the chosen ones: linked layers, and the content of groups.
+pub fn moving(st: &AppState) -> Vec<u32> {
+    let s = st.session();
+    let mut ids = selection(st);
+    for link in &s.v5.compositor.links {
+        if link.iter().any(|id| ids.contains(id)) {
+            ids.extend(link);
+        }
+    }
+    let mut out: Vec<u32> = Vec::new();
+    for id in ids.into_iter().filter(|id| s.doc.find_layer_index(*id).is_some()) {
+        for id in family(&s.doc, id) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
+fn is_linked(s: &StudioSession, id: u32) -> bool {
+    s.v5.compositor.links.iter().any(|g| g.len() > 1 && g.contains(&id))
+}
+
+/// Changes the list of chosen layers after a press on the layer `id`, in the list or on the stage.
+pub fn choose(st: &mut AppState, id: u32, pick: Pick) {
+    let Some(old) = st.active_layer_id() else { return };
+    let mut list = selection(st);
+    let mut active = id;
+    match pick {
+        Pick::One => list = vec![id],
+        Pick::Toggle if !list.contains(&id) => list.push(id),
+        Pick::Toggle => {
+            // One layer always stays chosen.
+            if list.len() > 1 {
+                list.retain(|i| *i != id);
+            }
+            active = if list.contains(&old) { old } else { list.last().copied().unwrap_or(id) };
+        }
+        Pick::Range => {
+            let doc = &st.session().doc;
+            let rows: Vec<u32> = lines(st).iter().filter_map(|l| if let Kind::Layer(i) = l.kind { Some(doc.layers[i].id) } else { None }).collect();
+            let place = |id: u32| rows.iter().position(|r| *r == id);
+            if let (Some(a), Some(b)) = (place(old), place(id)) {
+                list = rows[a.min(b)..=a.max(b)].to_vec();
+                // The active layer stays, so that the next press changes the same range.
+                active = old;
+            }
+        }
+    }
+    st.panels.layers.chosen = (tab(st), list);
+    if let Some(i) = st.session().doc.find_layer_index(active) {
+        st.select_layer(i);
+    }
+}
+
+fn choose_all(st: &mut AppState) {
+    let all = st.session().doc.layers.iter().map(|l| l.id).collect();
+    st.panels.layers.chosen = (tab(st), all);
+}
+
+fn choose_similar(st: &mut AppState) {
+    let Some(kind) = st.active_layer().map(|l| l.kind) else { return };
+    let all = st.session().doc.layers.iter().filter(|l| l.kind == kind).map(|l| l.id).collect();
+    st.panels.layers.chosen = (tab(st), all);
+}
+
+/// Runs an engine command for all chosen layers. It makes one undo step.
+fn run_chosen(st: &mut AppState, id: &str) -> bool {
+    let ids = selection(st);
+    st.run(id, json!({"layers": ids}))
+}
+
+/// Changes all chosen layers from a control. See [`AppState::edit`].
+fn edit_chosen(st: &mut AppState, label: &str, phase: Edit, differs: impl Fn(&Layer) -> bool, f: impl Fn(&mut Layer)) {
+    let ids = selection(st);
+    let changed = st.session().doc.layers.iter().any(|l| ids.contains(&l.id) && differs(l));
+    st.edit(label, phase, changed, |s| s.doc.layers.iter_mut().filter(|l| ids.contains(&l.id)).for_each(f));
+}
+
+/// Changes a layer in one undo step. If the layer is one of the chosen layers, all of them change.
+fn change_all(st: &mut AppState, label: &str, id: u32, f: impl Fn(&mut Layer)) {
+    st.commit_typing();
+    let chosen = selection(st);
+    let ids = if chosen.contains(&id) { chosen } else { vec![id] };
+    st.edit_once(label, |s| s.doc.layers.iter_mut().filter(|l| ids.contains(&l.id)).for_each(f));
+}
+
+/// Replaces the chosen layers with one pixel layer in one undo step.
+fn merge(st: &mut AppState) {
+    let ids = selection(st);
+    if ids.len() < 2 {
+        st.cmd("layer.mergeDown");
+        return;
+    }
+    let s = st.session();
+    let mut all: Vec<u32> = Vec::new();
+    for id in &ids {
+        all.extend(family(&s.doc, *id));
+    }
+    if s.doc.layers.iter().any(|l| all.contains(&l.id) && l.flags.locked_all) {
+        st.error("A chosen layer is locked. Unlock it to merge the layers.");
+        return;
+    }
+    let mut part = s.doc.clone_doc();
+    part.layers.retain(|l| all.contains(&l.id));
+    for l in &mut part.layers {
+        if !all.contains(&l.parent_id) {
+            l.parent_id = 0;
+        }
+    }
+    let pixels = composite_doc(s, &part);
+    let Some(top) = ids.last().and_then(|id| s.doc.layers.iter().find(|l| l.id == *id)) else { return };
+    let (top_id, parent, label) = (top.id, top.parent_id, top.name.clone());
+    st.edit_once("Merge Layers", |s| {
+        let id = s.doc.next_layer_id;
+        s.doc.next_layer_id += 1;
+        let mut l = Layer::new_raster(id, &label, 1, 1, Rgba8::transparent());
+        l.pixels = pixels;
+        l.parent_id = if all.contains(&parent) { 0 } else { parent };
+        let at = s.doc.find_layer_index(top_id).map_or(s.doc.layers.len(), |i| i + 1);
+        s.doc.layers.insert(at, l);
+        s.doc.layers.retain(|l| !all.contains(&l.id));
+        s.doc.active_layer = s.doc.find_layer_index(id).unwrap_or(0);
+        for id in &all {
+            s.ext_styles.remove(id);
+            s.v5.compositor.styles.remove(id);
+        }
+    });
+}
+
+/// Links the chosen layers, or removes the link if they have one.
+fn toggle_link(st: &mut AppState) {
+    let s = st.session();
+    let linked = selection(st).iter().all(|id| is_linked(s, *id));
+    run_chosen(st, if linked { "layer.unlinkLayers" } else { "layer.linkLayers" });
+}
+
+/// Moves a layer in the list, and the other chosen layers with it. They keep their order.
+fn move_chosen(doc: &mut Document, ids: &[u32], target: &Target) -> bool {
+    let content: Vec<u32> = ids.iter().flat_map(|id| family(doc, *id).into_iter().skip(1)).collect();
+    // The content of a chosen group moves with the group.
+    let ids: Vec<u32> = doc.layers.iter().map(|l| l.id).filter(|id| ids.contains(id) && !content.contains(id)).collect();
+    let siblings: Vec<u32> = tree(doc).get(&target.parent).into_iter().flatten().map(|i| doc.layers[*i].id).collect();
+    let place = |id: Option<u32>| id.and_then(|id| siblings.iter().position(|s| *s == id));
+    // A sibling that moves too cannot mark the place, so the next one that stays does it.
+    let free = |id: &&u32| !ids.contains(id);
+    let mut next = *target;
+    if let Some(k) = place(target.above) {
+        next.above = siblings[k..].iter().find(free).copied();
+    } else if let Some(k) = place(target.below) {
+        next.below = siblings[..=k].iter().rev().find(free).copied();
+        if next.below.is_none() {
+            next.above = siblings.iter().find(free).copied();
+        }
+    }
+    let mut changed = false;
+    if next.above.is_some() {
+        for id in ids.iter().rev() {
+            changed |= move_layer(doc, *id, &next);
+            next.above = Some(*id);
+        }
+    } else {
+        for id in &ids {
+            changed |= move_layer(doc, *id, &next);
+            next.below = Some(*id);
+        }
+    }
+    changed
+}
+
 // ---- Actions ----
 
 /// Changes one layer in one undo step.
@@ -374,9 +581,12 @@ fn drop_layer(st: &mut AppState, id: u32, target: &Target) {
             c
         })
         .collect();
-    if move_layer(&mut order, id, target) {
+    let chosen = selection(st);
+    let ids = if chosen.contains(&id) { chosen } else { vec![id] };
+    if move_chosen(&mut order, &ids, target) {
         st.edit_once("Reorder Layer", |s| {
-            move_layer(&mut s.doc, id, target);
+            move_chosen(&mut s.doc, &ids, target);
+            s.doc.active_layer = s.doc.find_layer_index(id).unwrap_or(0);
         });
         if target.parent != 0 {
             st.panels.layers.closed_groups.remove(&target.parent);
@@ -398,9 +608,12 @@ fn press_row(st: &mut AppState, id: u32) {
     let now = Instant::now();
     let double = st.panels.layers.last_press.is_some_and(|(k, t)| k == id && now.duration_since(t).as_millis() < 400);
     st.panels.layers.last_press = (!double).then_some((id, now));
-    let Some(i) = st.session().doc.find_layer_index(id) else { return };
-    st.select_layer(i);
-    if double {
+    if st.session().doc.find_layer_index(id).is_none() {
+        return;
+    }
+    let pick = st.panels.layers.pick;
+    choose(st, id, pick);
+    if double && pick == Pick::One {
         start_rename(st, id);
     }
 }
@@ -485,7 +698,7 @@ pub fn header(ui: &Ui) -> Option<El> {
     let dup = ui.icon_btn_sm("ly-dup", &icons::COPY, "Duplicate layer", Look::enabled(has_layers));
     let dup = if has_layers {
         dup.on_press(|st: &mut AppState| {
-            st.cmd("layer.duplicateLayer");
+            run_chosen(st, "layer.duplicateLayer");
         })
     } else {
         dup
@@ -527,6 +740,14 @@ pub fn view(ui: &Ui) -> El {
             .child(overlays(ui));
     };
     out = out.child(blend_row(ui, l)).child(ui.gap(8.0)).child(lock_row(ui, l)).child(ui.gap(8.0)).child(ui.hr());
+    if st.panels.layers.pick != Pick::One {
+        let ways = [Pick::One, Pick::Toggle, Pick::Range];
+        let now = ways.iter().position(|p| *p == st.panels.layers.pick).unwrap_or(0);
+        let ways = ui.segmented("ly-pick", &["One", "Add or remove", "Range"], now, W, move |st: &mut AppState, i| {
+            st.panels.layers.pick = ways.get(i).copied().unwrap_or_default();
+        });
+        out = out.child(ui.gap(6.0)).child(ways).child(ui.gap(6.0)).child(ui.hr());
+    }
     out.child(ui.panel_body("ly-list", list(ui))).child(ui.hr()).child(footer(ui, l)).child(overlays(ui))
 }
 
@@ -537,15 +758,15 @@ fn blend_row(ui: &Ui, l: &Layer) -> El {
     let mode = ui.select_inline("ly-blend", &modes.names, modes.index_of(l.blend), list_w, move |st: &mut AppState, i| {
         if let Some(Some(m)) = modes.modes.get(i) {
             let m = *m;
-            st.edit_layer("Blend Mode", Edit::Begin, false, |_| {});
-            let changed = st.active_layer().is_some_and(|l| l.blend != m);
-            st.edit_layer("Blend Mode", Edit::End, changed, |l| l.blend = m);
+            // Only a group can use Pass Through.
+            let fits = move |l: &Layer| m != BlendMode::PassThrough || l.kind == LayerKind::Group;
+            edit_chosen(st, "Blend Mode", Edit::Begin, |_| false, |_| {});
+            edit_chosen(st, "Blend Mode", Edit::End, |l| l.blend != m && fits(l), |l| if fits(l) { l.blend = m });
         }
     });
     let opacity = ui.num_field("ly-opacity", "Opacity", Num::percent(percent(l.opacity)), field_w, |st: &mut AppState, v, phase| {
         let v = byte(v);
-        let changed = st.active_layer().is_some_and(|l| l.opacity != v);
-        st.edit_layer("Opacity", phase, changed, |l| l.opacity = v);
+        edit_chosen(st, "Opacity", phase, |l| l.opacity != v, |l| l.opacity = v);
     });
     row().w(W).gap(8.0).child(mode).child(opacity)
 }
@@ -554,24 +775,23 @@ fn lock_row(ui: &Ui, l: &Layer) -> El {
     let f = l.flags;
     let all = f.locked_all;
     let mut locks = row().gap(2.0).items_center().child(row().w(34.0).child(text("Lock").font(TY).color(ui.t.text3)));
-    let buttons: [(&str, &'static Icon, &str, bool, fn(&mut Layer)); 4] = [
-        ("flg-alpha", &icons::ALPHA_LOCK, "Lock transparent pixels", f.alpha_lock, |l| l.flags.alpha_lock ^= true),
-        ("flg-pixels", &icons::BRUSH, "Lock image pixels", f.locked_pixels, |l| l.flags.locked_pixels ^= true),
-        ("flg-pos", &icons::MOVE, "Lock position", f.locked_position, |l| l.flags.locked_position ^= true),
-        ("flg-lock", &icons::LOCK, "Lock all", all, |l| l.flags.locked_all ^= true),
+    let buttons: [(&str, &'static Icon, &str, bool, fn(&mut Layer, bool)); 4] = [
+        ("flg-alpha", &icons::ALPHA_LOCK, "Lock transparent pixels", f.alpha_lock, |l, on| l.flags.alpha_lock = on),
+        ("flg-pixels", &icons::BRUSH, "Lock image pixels", f.locked_pixels, |l, on| l.flags.locked_pixels = on),
+        ("flg-pos", &icons::MOVE, "Lock position", f.locked_position, |l, on| l.flags.locked_position = on),
+        ("flg-lock", &icons::LOCK, "Lock all", all, |l, on| l.flags.locked_all = on),
     ];
-    for (key, ic, help, on, toggle) in buttons {
+    for (key, ic, help, on, set) in buttons {
         // "Lock all" contains the other three locks.
         let contained = all && key != "flg-lock";
         let b = ui.icon_btn_sm(key, ic, help, if contained { Look::Disabled } else { Look::on(on) });
         let id = l.id;
-        locks = locks.child(if contained { b } else { b.on_press(move |st: &mut AppState| change(st, "Lock Layer", id, toggle)) });
+        locks = locks.child(if contained { b } else { b.on_press(move |st: &mut AppState| change_all(st, "Lock Layer", id, |l| set(l, !on))) });
     }
     let field_w = Ui::num_field_w("Opacity", "100%");
     let fill = ui.num_field("ly-fill", "Fill", Num::percent(percent(l.fill_opacity)), field_w, |st: &mut AppState, v, phase| {
         let v = byte(v);
-        let changed = st.active_layer().is_some_and(|l| l.fill_opacity != v);
-        st.edit_layer("Fill Opacity", phase, changed, |l| l.fill_opacity = v);
+        edit_chosen(st, "Fill Opacity", phase, |l| l.fill_opacity != v, |l| l.fill_opacity = v);
     });
     row().w(W).h(size::FIELD_H).items_center().justify_between().child(locks).child(fill)
 }
@@ -669,6 +889,8 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
     let id = l.id;
     let f = l.flags;
     let active = st.active_layer_id() == Some(id);
+    let chosen = selection(st);
+    let (several, chosen) = (chosen.len() > 1, chosen.contains(&id));
     let dragged = st.panels.layers.drag.as_ref().is_some_and(|d| d.live && d.id == id);
     let (fg, fg2) = if hidden || dragged { (t.text3, t.text3) } else { (t.text, t.text2) };
 
@@ -680,17 +902,22 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
         .gap(6.0)
         .items_center()
         .radius(size::R_FIELD)
-        .fill(if active { t.selection } else { Color::TRANSPARENT })
-        .hover(if active { t.selection } else { t.hover })
+        .fill(if chosen { t.selection } else { Color::TRANSPARENT })
+        .hover(if chosen { t.selection } else { t.hover })
         .hit();
+    // With more than one chosen layer, a frame marks the active one.
+    if several && active {
+        r = r.border(1.0, t.accent);
+    }
     let (lines, for_drag) = (lines.clone(), id);
     r = r.on_drag(move |st: &mut AppState, d: &mut Drag, _| row_drag(st, &lines, k, for_drag, d));
 
+    let shown = f.visible;
     // Label color, eye and indentation.
     let label = LABELS.get(f.color_label as usize).filter(|_| f.color_label > 0);
     let strip = el().w(3.0).h(ROW - 8.0).radius(1.5).fill(label.map_or(Color::TRANSPARENT, |(_, c)| rgb(c[0], c[1], c[2])));
     r = r.child(row().w(EYE_W - 6.0).h(ROW).items_center().child(strip).child(eye(ui, format!("ly-eye-{id}"), f.visible, "layer").on_press(move |st: &mut AppState| {
-        change(st, "Layer Visibility", id, |l| l.flags.visible ^= true);
+        change_all(st, "Layer Visibility", id, |l| l.flags.visible = !shown);
     })));
     let mut used = EYE_W;
     if depth > 0 {
@@ -771,6 +998,10 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
         );
         signs_w += w + 6.0;
     }
+    if is_linked(st.session(), id) {
+        signs = signs.child(ui.icon(&icons::LINK, 12.0, t.text3).help("Linked with other layers"));
+        signs_w += 18.0;
+    }
     if f.locked_all || f.locked_pixels || f.locked_position || f.alpha_lock {
         signs = signs.child(ui.icon(&icons::LOCK, 12.0, t.text3).help(if f.locked_all { "Locked" } else { "Partly locked" }));
         signs_w += 18.0;
@@ -805,13 +1036,16 @@ fn mask_row(ui: &Ui, l: &Layer, depth: usize) -> El {
     let button = eye(ui, "flg-mask".into(), on, "mask").on_press(move |st: &mut AppState| change(st, "Mask Visibility", id, |l| l.flags.mask_enabled ^= true));
     let right = row()
         .gap(2.0)
+        .child(ui.icon_btn_sm("ly-mask-link", &icons::LINK, "Link or unlink the mask and the layer", Look::Idle).on_press(|st: &mut AppState| {
+            st.cmd("layer.linkMask");
+        }))
         .child(ui.icon_btn_sm("ly-mask-invert", &icons::INVERT, "Invert mask", Look::Idle).on_press(|st: &mut AppState| {
             st.cmd("layer.layerMask.invert");
         }))
         .child(ui.icon_btn_sm("ly-mask-delete", &icons::TRASH, "Delete mask", Look::Idle).on_press(|st: &mut AppState| {
             st.cmd("layer.layerMask.delete");
         }));
-    child_row(ui, "ly-mask-row".into(), depth, on, Some(button), Some(&icons::MASK), "Layer mask", right, 56.0)
+    child_row(ui, "ly-mask-row".into(), depth, on, Some(button), Some(&icons::MASK), "Layer mask", right, 82.0)
 }
 
 fn vector_mask_row(ui: &Ui, _l: &Layer, depth: usize) -> El {
@@ -861,11 +1095,17 @@ fn footer(ui: &Ui, l: &Layer) -> El {
             b
         }
     };
-    let link = if commands::exists("layer.link") {
-        command("ly-link", &icons::LINK, "Link layers", "layer.link", true)
-    } else {
-        command("ly-link", &icons::LINK, "Link the mask with the layer", "layer.linkMask", l.has_mask && commands::exists("layer.linkMask"))
+    let chosen = selection(ui.s);
+    let several = chosen.len() > 1;
+    let linked = chosen.iter().all(|id| is_linked(ui.s.session(), *id));
+    let link = ui.icon_btn("ly-link", &icons::LINK, if linked { "Unlink layers" } else { "Link layers" }, if several || linked { Look::on(linked) } else { Look::Disabled });
+    let link = if several || linked { link.on_press(toggle_link) } else { link };
+    let all = |key: &str, ic: &'static Icon, help: &str, id: &'static str| {
+        ui.icon_btn(key, ic, help, Look::Idle).on_press(move |st: &mut AppState| {
+            run_chosen(st, id);
+        })
     };
+    let group = if several { all("ly-grp", &icons::FOLDER, "Group layers", "layer.groupLayers") } else { command("ly-grp", &icons::FOLDER, "New group", "layer.new.group", true) };
     let adjust = ui.is_open(ADJUST);
     row()
         .w(W)
@@ -881,9 +1121,9 @@ fn footer(ui: &Ui, l: &Layer) -> El {
             st.commit_typing();
             st.controls.open_select = (!adjust).then(|| ADJUST.to_string());
         }))
-        .child(command("ly-grp", &icons::FOLDER, "New group", "layer.new.group", true))
+        .child(group)
         .child(command("ly-new", &icons::PLUS, "New layer", "layer.new.layer", true))
-        .child(command("ly-del", &icons::TRASH, "Delete layer", "layer.delete.layer", true))
+        .child(all("ly-del", &icons::TRASH, if several { "Delete layers" } else { "Delete layer" }, "layer.delete.layer"))
 }
 
 /// The commands for new adjustment and fill layers, in the order of the list.
@@ -983,7 +1223,7 @@ fn overlays(ui: &Ui) -> El {
     if ui.is_open(MORE) {
         let w = 212.0;
         let (list, h) = more_menu(ui, w - 10.0);
-        return cover("ly-more-layer").child(row().w_full().px(size::PAD).justify_end().child(card(ui, "ly-more-list", w, h + 10.0, list)));
+        return cover("ly-more-layer").child(row().w_full().px(size::PAD).justify_end().child(card(ui, "ly-more-list", w, (h + 10.0).min(340.0), list)));
     }
     if ui.is_open(ADJUST) {
         let w = 232.0;
@@ -1017,9 +1257,10 @@ fn more_menu(ui: &Ui, w: f32) -> (El, f32) {
         return (list.child(menu_row(ui, "ly-m-none", None, "No layers", w, false)), size::MENU_ROW_H);
     };
     let (id, smart) = (l.id, l.kind == LayerKind::SmartObject);
+    let several = selection(st).len() > 1;
     let items: [(&str, Option<&'static Icon>, &str, &'static str, bool); 6] = [
         ("ly-m-dup", Some(&icons::COPY), "Duplicate layer", "layer.duplicateLayer", true),
-        ("ly-m-merge", Some(&icons::MERGE), "Merge down", "layer.mergeDown", commands::enabled(st, "layer.mergeDown")),
+        ("ly-m-merge", Some(&icons::MERGE), if several { "Merge layers" } else { "Merge down" }, "layer.mergeDown", several || commands::enabled(st, "layer.mergeDown")),
         ("ly-m-flatten", Some(&icons::LAYERS), "Flatten image", "layer.flattenImage", st.session().doc.layers.len() > 1),
         ("ly-m-raster", Some(&icons::GRID), "Rasterize", if smart { "layer.smartObjects.rasterize" } else { "layer.rasterizeLayer" }, l.kind != LayerKind::Raster && l.kind != LayerKind::Group && l.kind != LayerKind::Adjustment),
         ("ly-m-smart", Some(&icons::SMART_OBJECT), "Convert to smart object", "layer.smartObjects.convertToSmartObject", !smart),
@@ -1033,11 +1274,16 @@ fn more_menu(ui: &Ui, w: f32) -> (El, f32) {
         let r = menu_row(ui, key, ic, label, w, on);
         list = list.child(if on {
             r.on_press(move |st: &mut AppState| {
-                if cmd == "layer.layerStyle.dialog" {
-                    st.controls.open_select = None;
-                    layer_style::open_blend_if(st);
-                } else {
-                    st.cmd(cmd);
+                st.controls.open_select = None;
+                match cmd {
+                    "layer.layerStyle.dialog" => layer_style::open_blend_if(st),
+                    "layer.mergeDown" => merge(st),
+                    "layer.duplicateLayer" => {
+                        run_chosen(st, cmd);
+                    }
+                    _ => {
+                        st.cmd(cmd);
+                    }
                 }
             })
         } else {
@@ -1051,7 +1297,19 @@ fn more_menu(ui: &Ui, w: f32) -> (El, f32) {
         .child(divider(ui, w))
         .child(menu_row(ui, "flg-clip", Some(&icons::CLIP), if clipped { "Release from the layer below" } else { "Clip to the layer below" }, w, true).on_press(move |st: &mut AppState| {
             st.controls.open_select = None;
-            change(st, "Clipping Mask", id, |l| l.flags.clipped ^= true);
+            change_all(st, "Clipping Mask", id, |l| l.flags.clipped = !clipped);
+        }))
+        .child(menu_row(ui, "ly-several", Some(&icons::CHECK), "Select several layers", w, true).on_press(|st: &mut AppState| {
+            st.controls.open_select = None;
+            st.panels.layers.pick = Pick::Toggle;
+        }))
+        .child(menu_row(ui, "ly-m-all", Some(&icons::LAYERS), "Select all layers", w, true).on_press(|st: &mut AppState| {
+            st.controls.open_select = None;
+            choose_all(st);
+        }))
+        .child(menu_row(ui, "ly-m-similar", Some(&icons::LIST), "Select similar layers", w, true).on_press(|st: &mut AppState| {
+            st.controls.open_select = None;
+            choose_similar(st);
         }))
         .child(menu_row(ui, "ly-m-rename", Some(&icons::PENCIL), "Rename", w, true).on_press(move |st: &mut AppState| {
             st.controls.open_select = None;
@@ -1062,13 +1320,13 @@ fn more_menu(ui: &Ui, w: f32) -> (El, f32) {
             solo(st, id);
         }))
         .child(divider(ui, w));
-    h += 18.0 + 3.0 * size::MENU_ROW_H;
+    h += 18.0 + 6.0 * size::MENU_ROW_H;
     let mut colors = row().w(w).h(30.0).px(8.0).items_center().justify_between();
     for (n, (label, c)) in LABELS.into_iter().enumerate() {
         let on = l.flags.color_label as usize == n;
         let mut s = row().key(format!("ly-label-{n}")).role("radio").size(20.0, 20.0).radius(5.0).center().help(label.to_string()).hover(ui.t.press).hit().on_press(move |st: &mut AppState| {
             st.controls.open_select = None;
-            change(st, "Layer Color", id, |l| l.flags.color_label = n as u8);
+            change_all(st, "Layer Color", id, |l| l.flags.color_label = n as u8);
         });
         if on {
             s = s.border(1.0, ui.t.text2);
@@ -1126,6 +1384,14 @@ const SCENES: &[Scene] = &[
         group_scene(s);
         let target = target_at(&s.session().doc, &lines(s), 4, [80.0, 100.0]);
         s.panels.layers.drag = Some(RowDrag { id: 4, start: [0.0, 0.0], live: true, target });
+    }),
+    ("layers_several", |s| {
+        s.panel = None;
+        s.select_layer(6);
+        choose(s, 6, Pick::Toggle);
+        choose(s, 4, Pick::Toggle);
+        toggle_link(s);
+        s.panels.layers.pick = Pick::Toggle;
     }),
     ("layers_empty", |s| {
         s.panel = None;
@@ -1277,6 +1543,93 @@ mod tests {
         for m in rattlecraft_engine::studio5::blend::BLEND_MODES {
             assert!(mode_list(true).index_of(m.0).is_some(), "{:?} is missing", m.0);
         }
+    }
+
+    fn chosen(list: &[u32]) -> AppState {
+        let mut st = AppState::new(true);
+        choose(&mut st, list[0], Pick::One);
+        for id in &list[1..] {
+            choose(&mut st, *id, Pick::Toggle);
+        }
+        st
+    }
+
+    #[test]
+    fn a_press_adds_removes_and_selects_a_range() {
+        let mut st = chosen(&[2, 5]);
+        assert_eq!(selection(&st), [2, 5]);
+        assert_eq!(st.active_layer_id(), Some(5));
+        choose(&mut st, 5, Pick::Toggle);
+        assert_eq!(selection(&st), [2]);
+        choose(&mut st, 2, Pick::Toggle);
+        assert_eq!(selection(&st), [2], "one layer stays chosen");
+        choose(&mut st, 4, Pick::Range);
+        assert_eq!(selection(&st), [2, 3, 4]);
+        choose(&mut st, 1, Pick::Range);
+        assert_eq!(selection(&st), [1, 2], "the range starts at the active layer");
+        // Another part of the program can change the active layer.
+        st.select_layer(6);
+        assert_eq!(selection(&st), [7]);
+    }
+
+    #[test]
+    fn controls_change_all_chosen_layers_in_one_step() {
+        let mut st = chosen(&[2, 4, 5]);
+        let steps = st.session().past.len();
+        edit_chosen(&mut st, "Opacity", Edit::Begin, |_| false, |_| {});
+        edit_chosen(&mut st, "Opacity", Edit::Change, |l| l.opacity != 90, |l| l.opacity = 90);
+        edit_chosen(&mut st, "Opacity", Edit::End, |l| l.opacity != 40, |l| l.opacity = 40);
+        assert_eq!(st.session().past.len(), steps + 1);
+        change_all(&mut st, "Layer Visibility", 4, |l| l.flags.visible = false);
+        assert_eq!(st.session().past.len(), steps + 2);
+        for l in &st.session().doc.layers {
+            assert_eq!(l.opacity == 40, [2, 4, 5].contains(&l.id));
+            assert_eq!(!l.flags.visible, [2, 4, 5].contains(&l.id));
+        }
+        change_all(&mut st, "Layer Visibility", 1, |l| l.flags.visible = false);
+        assert!(!st.session().doc.layers[0].flags.visible, "a layer outside the list changes alone");
+    }
+
+    #[test]
+    fn delete_group_and_merge_take_all_chosen_layers() {
+        let mut st = chosen(&[4, 5]);
+        let (count, steps) = (st.session().doc.layers.len(), st.session().past.len());
+        assert!(run_chosen(&mut st, "layer.delete.layer"));
+        assert_eq!((st.session().doc.layers.len(), st.session().past.len()), (count - 2, steps + 1));
+
+        let mut st = chosen(&[4, 5]);
+        merge(&mut st);
+        assert_eq!((st.session().doc.layers.len(), st.session().past.len()), (count - 1, steps + 1));
+        assert_eq!(st.session().doc.active_layer, 3, "the new layer has the place of the old ones");
+
+        let mut st = chosen(&[4, 5]);
+        assert!(run_chosen(&mut st, "layer.groupLayers"));
+        assert_eq!(st.session().past.len(), steps + 1);
+        let group = st.active_layer_id();
+        assert_eq!(st.session().doc.layers.iter().filter(|l| Some(l.parent_id) == group).count(), 2);
+    }
+
+    #[test]
+    fn linked_layers_move_together() {
+        let mut st = chosen(&[4, 5]);
+        toggle_link(&mut st);
+        choose(&mut st, 4, Pick::One);
+        assert_eq!(moving(&st), [4, 5]);
+        choose(&mut st, 5, Pick::Toggle);
+        toggle_link(&mut st);
+        choose(&mut st, 4, Pick::One);
+        assert_eq!(moving(&st), [4]);
+    }
+
+    #[test]
+    fn chosen_layers_keep_their_order_in_a_drag() {
+        let mut st = chosen(&[2, 4]);
+        let steps = st.session().past.len();
+        drop_layer(&mut st, 4, &Target { parent: 0, above: None, below: Some(6), mark: Mark::Row { y: 0.0 } });
+        assert_eq!(ids(&st.session().doc)[..6], [1, 3, 5, 6, 2, 4]);
+        assert_eq!(st.session().past.len(), steps + 1);
+        drop_layer(&mut st, 4, &Target { parent: 0, above: Some(1), below: None, mark: Mark::Row { y: 0.0 } });
+        assert_eq!(ids(&st.session().doc)[..6], [2, 4, 1, 3, 5, 6]);
     }
 
     #[test]

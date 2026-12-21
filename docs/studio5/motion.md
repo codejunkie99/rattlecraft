@@ -96,6 +96,9 @@ Without `value`, the command uses the current value.
 - `motion::playback_frame(&session, scale) -> Result<Arc<Surface>, String>`: the picture at the playhead with the onion skin, from the frame cache.
 - `motion::render_frame(&session, At::Index(n) | At::Time(t), scale) -> Result<Surface, String>`.
 - `motion::render_frames(&session, &[At], size, sink)`: draws many frames in parallel and gives them in their order.
+- `motion::audio::mix(&state, from, to, rate) -> Result<Vec<f32>, String>`: the mixed sound between two times, as stereo samples (left, right, left, …) without a limiter. Parts that follow each other have no gap.
+- `motion::export::snapshot(&session) -> StudioSession` and `motion::export::run_job(session, params, &mut progress) -> Result<Value, String>`: an export on another thread. `params` has the parameters of the export command, and `path` or `command` selects the command. `progress(done, total)` cancels the export with `false`. A cancelled export of one file leaves no file. A cancelled picture sequence keeps the files that are complete.
+- `motion::prepare(&mut session)`, `motion::transform_layer(&mut session, id, &matrix)` and `motion::transform_document(&mut session, &matrix)`: the transform area calls them, so frames and keyframes follow crop, canvas size, image size, turns, mirrors and the transform of a layer.
 - `State::playback`: `playing`, `shown`, `dropped`. `State::cache.usage()`: the number of frames and bytes.
 
 The range of a clip, scale, rotation, text warp, transitions and video frames show only in these functions. They do not change the layers of the document.
@@ -124,7 +127,7 @@ For the project file, the area supplies the chunks `timeline` (compressed JSON),
 ## Checks
 
 - The modules `time`, `interp`, `style`, `model`, `eval`, `transform`, `textwarp`, `media` and `codec/png`: 53 unit tests passed.
-- The other modules and the tests in `tests.rs` are written, but they are not compiled and did not run when this page was written.
+- The other modules and the tests in `tests.rs` are written, but these tests did not run when this page was written.
 - No check with ffprobe, Pillow or the Python module `wave` was made.
 
 ## Performance
@@ -142,3 +145,7 @@ Not measured.
 - One layer has one clip. `timeline.splitClip` makes a copy of the layer.
 - A track of sound has no own gain. Each sound clip has a gain and a pan.
 - A fill layer does not turn or scale.
+- A move of a layer changes only the active frame or the playhead. After a scale or a turn of a layer, all frames show the new pixels at their old center.
+- After a scale of the image that is not equal on both axes, the rotation keyframes keep their angles.
+- An image size change scales the effects of the active frame only. Other frames and style keyframes keep their effects.
+- The camera of a 3D scene has no keyframes. The style of a layer and the position of its mask have keyframes.

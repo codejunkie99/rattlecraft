@@ -691,7 +691,7 @@ mod tests {
         test_drag(&mut st, [900.0, 900.0], Pen::default(), Phase::Up);
         assert_eq!(st.panels.brushes.test[0].last().map(|s| s.0), Some([W, TEST_H]));
         assert!(pen_text(st.panels.brushes.pen)[0].contains("no pen data"));
-        test_drag(&mut st, [10.0, 10.0], Pen { pressure: Some(0.62), tilt: Some([12.0, -8.0]), twist: None }, Phase::Down);
+        test_drag(&mut st, [10.0, 10.0], Pen { pressure: Some(0.62), tilt: Some([12.0, -8.0]), ..Pen::default() }, Phase::Down);
         let [a, b] = pen_text(st.panels.brushes.pen);
         assert_eq!(a, "Pressure 62%");
         assert_eq!(b, "Tilt 12° -8°, twist not sent");

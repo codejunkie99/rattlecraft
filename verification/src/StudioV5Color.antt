@@ -1,5 +1,5 @@
 -- Studio v5, part 3: the mix of two colors, and blend formulas that must not go below zero
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- A subtraction of natural numbers gives 0 when the result is negative. The same subtraction with
 -- `u32` values stops a debug build and wraps in a release build. So `255 - x ≤ 255` alone says
 -- nothing about the engine. Theorems 13 to 21 state that the subtrahend is small enough.
@@ -24,10 +24,20 @@ mix_color x y aa ba t = mix_channel x y (aa * (255 - t)) (ba * t)
 abbrev pub blend_exclusion : ℕ → ℕ → ℕ
 blend_exclusion d s = (d + s) - (2 * d * s + 127) / 255
 
--- A step order for the dark part of soft light that never goes below zero.
---@ def soft_light_dark(x) = monus(16 * x * x + 260100, 3060 * x) / 255 * x / 255
-abbrev pub soft_light_dark : ℕ → ℕ
-soft_light_dark x = ((16 * x * x + 260100) - 3060 * x) / 255 * x / 255
+-- The curve of soft light for a backdrop value up to 63, in steps of 1/255 level.
+--@ def soft_light_curve(x) = x * monus(16 * x * x + 260100, 3060 * x) / 255
+abbrev pub soft_light_curve : ℕ → ℕ
+soft_light_curve x = x * ((16 * x * x + 260100) - 3060 * x) / 255
+
+-- Soft light for a blend value of 128 or more, before the final limit. `c` is the curve value.
+--@ def soft_light_bright(d, s, c) = d + (monus(2 * s, 255) * monus(c, 255 * d) + 32512) / 65025
+abbrev pub soft_light_bright : ℕ → ℕ → ℕ → ℕ
+soft_light_bright d s c = d + ((2 * s - 255) * (c - 255 * d) + 32512) / 65025
+
+-- The part that soft light removes for a blend value up to 127.
+--@ def soft_light_removed(d, s) = (monus(255, 2 * s) * d * monus(255, d) + 32512) / 65025
+abbrev pub soft_light_removed : ℕ → ℕ → ℕ
+soft_light_removed d s = ((255 - 2 * s) * d * (255 - d) + 32512) / 65025
 
 -- 1. The sum of the two weights is small.
 --@ forall aa ba t: aa <= 255; ba <= 255; t <= 255 => aa * (255 - t) + ba * t <= 65025
@@ -215,26 +225,29 @@ exclusion_fits_u8 d s hd hs =
   let h8 : (255 - d) * s ≤ (255 - d) * 255 = mul-le-mul h7 hs in
   omega (hd, hs, h2, h3, h5, h6, h8)
 
--- 18. In the base engine, the first subtraction of the dark part of soft light is below zero for
--- each backdrop value of this part. A debug build stops there. See docs/studio5/verification.md.
+-- 18. The step order of the published formula starts with `16 * x - 3060`. This is below zero for
+-- each backdrop value of the dark part, so the engine does not use this order for natural numbers.
 --@ forall x: x <= 63 => 16 * x < 12 * 255
 pub soft_light_base_goes_below_zero : (x : ℕ) → x ≤ 63 → 16 * x < 12 * 255
 soft_light_base_goes_below_zero x hx = omega hx
 
--- 19. The step order of `soft_light_dark` never goes below zero.
+-- 19. The step order of the engine never goes below zero.
 --@ forall x: x <= 63 => 3060 * x <= 16 * x * x + 260100
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
 pub soft_light_dark_stays_above_zero : (x : ℕ) → x ≤ 63 → 3060 * x ≤ 16 * x * x + 260100
 soft_light_dark_stays_above_zero x hx = omega hx
 
--- 20. The result of `soft_light_dark` fits in 8 bits.
---@ forall x: x <= 63 => soft_light_dark(x) <= 252
-pub soft_light_dark_fits_u8 : (x : ℕ) → x ≤ 63 → soft_light_dark x ≤ 252
-soft_light_dark_fits_u8 x hx =
+-- 20. The curve of the dark part is at most 252 levels, in steps of 1/255 level.
+--@ forall x: x <= 63 => soft_light_curve(x) <= 252 * 255
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
+pub soft_light_curve_limit : (x : ℕ) → x ≤ 63 → soft_light_curve x ≤ 252 * 255
+soft_light_curve_limit x hx =
   let h1 : 16 * x ≤ 1008 = omega hx in
   let h2 : 16 * x * x ≤ 1008 * x = mul-le-mul_right x h1 in
-  let h3 : ((16 * x * x + 260100) - 3060 * x) / 255 ≤ 1020 = omega h2 in
-  let h4 : ((16 * x * x + 260100) - 3060 * x) / 255 * x ≤ 1020 * x = mul-le-mul_right x h3 in
-  omega (hx, h4)
+  let h3 : (16 * x * x + 260100) - 3060 * x ≤ 260100 = omega h2 in
+  let h4 : x ≤ x = omega in
+  let h5 : x * ((16 * x * x + 260100) - 3060 * x) ≤ x * 260100 = mul-le-mul h4 h3 in
+  omega (hx, h5)
 
 -- 21. Posterize stays inside 8 bits without the final limit.
 --@ forall v k: v <= 255; 2 <= k => v * k / 256 * 255 / (k - 1) <= 255
@@ -276,3 +289,57 @@ stretch_white lo hi h =
   let h2 : 0 < hi - lo = omega h in
   let h3 : (255 * (hi - lo) + (hi - lo) / 2) / (hi - lo) ≡ 255 = round_div_same 255 (hi - lo) h2 in
   ap (λ n. n / (hi - lo)) h1 ∙ h3
+
+-- 25. The curve of the dark part is never below the backdrop, so soft light with a bright blend
+-- value never makes the pixel darker.
+--@ forall x: x <= 63 => 255 * x <= soft_light_curve(x)
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
+pub soft_light_curve_above_input : (x : ℕ) → x ≤ 63 → 255 * x ≤ soft_light_curve x
+soft_light_curve_above_input x hx =
+  let h1 : 65025 ≤ (16 * x * x + 260100) - 3060 * x = omega hx in
+  let h2 : x ≤ x = omega in
+  let h3 : x * 65025 ≤ x * ((16 * x * x + 260100) - 3060 * x) = mul-le-mul h2 h1 in
+  omega h3
+
+-- 26. The product of the bright part fits in 32 bits. The old step order did not.
+--@ forall d s c: s <= 255; c <= 65025 => monus(2 * s, 255) * monus(c, 255 * d) + 32512 <= 4294967295
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
+pub soft_light_product_fits_u32 : (d s c : ℕ) → s ≤ 255 → c ≤ 65025 →
+  (2 * s - 255) * (c - 255 * d) + 32512 ≤ 4294967295
+soft_light_product_fits_u32 d s c hs hc =
+  let h1 : 2 * s - 255 ≤ 255 = omega hs in
+  let h2 : c - 255 * d ≤ 65025 = omega hc in
+  let h3 : (2 * s - 255) * (c - 255 * d) ≤ 255 * 65025 = mul-le-mul h1 h2 in
+  omega h3
+
+-- 27. The bright part stays inside 8 bits without the final limit, for each curve value that is
+-- not below the backdrop and not above white.
+--@ forall d s c: s <= 255; 255 * d <= c; c <= 65025 => soft_light_bright(d, s, c) <= 255
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
+pub soft_light_bright_fits_u8 : (d s c : ℕ) → s ≤ 255 → 255 * d ≤ c → c ≤ 65025 →
+  soft_light_bright d s c ≤ 255
+soft_light_bright_fits_u8 d s c hs hd hc =
+  let h1 : 2 * s - 255 ≤ 255 = omega hs in
+  let h2 : c - 255 * d ≤ c - 255 * d = omega in
+  let h3 : (2 * s - 255) * (c - 255 * d) ≤ 255 * (c - 255 * d) = mul-le-mul h1 h2 in
+  omega (h3, hd, hc)
+
+-- 28. The dark part never removes more than the backdrop value.
+--@ forall d s: soft_light_removed(d, s) <= d
+-- Engine: rt_core::color::blend_channel. No Rust test names this theorem yet.
+pub soft_light_removed_fits : (d s : ℕ) → soft_light_removed d s ≤ d
+soft_light_removed_fits d s =
+  let h1 : 255 - 2 * s ≤ 255 = omega in
+  let h2 : (255 - 2 * s) * d ≤ 255 * d = mul-le-mul_right d h1 in
+  let h3 : 255 - d ≤ 255 = omega in
+  let h4 : (255 - 2 * s) * d * (255 - d) ≤ 255 * d * 255 = mul-le-mul h2 h3 in
+  omega h4
+
+-- 29. The table of a color cube with at most 256 points for each axis has at most 2^24 entries.
+--@ forall n: n <= 256 => n * n * n <= 16777216
+-- Engine: studio_pro3::Lut3D::parse_cube. No Rust test names this theorem yet.
+pub cube_table_limit : (n : ℕ) → n ≤ 256 → n * n * n ≤ 16777216
+cube_table_limit n h =
+  let h1 : n * n ≤ 256 * 256 = mul-le-mul h h in
+  let h2 : n * n * n ≤ 256 * 256 * 256 = mul-le-mul h1 h in
+  omega h2

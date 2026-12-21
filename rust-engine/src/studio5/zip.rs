@@ -1,9 +1,10 @@
 //! ZIP archives for OpenRaster and Krita files, web exports and plug-in packages.
 //!
-//! [`Archive`] reads the directory first and unpacks one entry on demand, so a caller can
-//! limit the size of each entry. [`read`] unpacks all entries. The reader accepts stored and
-//! deflated entries, checks each CRC-32, rejects unsafe entry names, and limits the entry
-//! count and the unpacked size.
+//! [`Archive`] reads the directory first and unpacks one entry on demand with
+//! [`Archive::read_limited`], so a caller limits the size of each entry. [`read_all_limited`]
+//! unpacks all entries with one limit for the sum, and [`read`] takes this limit from the size
+//! of the archive. The reader accepts stored and deflated entries, checks each CRC-32, rejects
+//! unsafe entry names, and limits the entry count.
 
 use std::io::{Read, Write};
 
@@ -13,6 +14,11 @@ use flate2::write::DeflateEncoder;
 
 pub const MAX_ENTRIES: usize = 10_000;
 pub const MAX_UNPACKED: u64 = 4 << 30;
+/// Each archive can have this unpacked size, also when it is very small.
+const ALWAYS_UNPACKED: u64 = 64 << 20;
+/// Above [`ALWAYS_UNPACKED`], the data can be this many times larger than the archive. Deflate
+/// can reach 1000, but the content of a normal package stays far below this number.
+const MAX_RATIO: u64 = 100;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZipEntry {
@@ -114,7 +120,7 @@ struct Record {
     local: usize,
 }
 
-/// An archive with a parsed directory. The data stays packed until [`Archive::get`].
+/// An archive with a parsed directory. The data stays packed until [`Archive::read_limited`].
 #[derive(Clone, Debug)]
 pub struct Archive<'a> {
     data: &'a [u8],
@@ -180,10 +186,12 @@ impl<'a> Archive<'a> {
         self.records.iter().find(|r| r.name == name).map(|r| r.size)
     }
 
-    /// Unpacks one file with at most `limit` bytes.
-    pub fn get(&self, name: &str, limit: u64) -> Result<Vec<u8>, String> {
+    /// Unpacks one file. A file with more than `max_bytes` bytes gives an error before the
+    /// reader allocates memory for it. The size in the directory is not trusted: the reader
+    /// stops when the data is longer than this size.
+    pub fn read_limited(&self, name: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
         let r = self.records.iter().find(|r| r.name == name);
-        self.unpack(r.ok_or_else(|| format!("The archive has no file {name}"))?, limit)
+        self.unpack(r.ok_or_else(|| format!("The archive has no file {name}"))?, max_bytes)
     }
 
     fn unpack(&self, r: &Record, limit: u64) -> Result<Vec<u8>, String> {
@@ -220,19 +228,22 @@ impl<'a> Archive<'a> {
     }
 }
 
-/// Reads all files of an archive. Directories are skipped.
+/// Reads all files of an archive. The limit for the unpacked size grows with the size of the
+/// archive, so that a small file cannot fill the memory. Directories are skipped.
 pub fn read(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
+    read_all_limited(data, (data.len() as u64).saturating_mul(MAX_RATIO).clamp(ALWAYS_UNPACKED, MAX_UNPACKED))
+}
+
+/// Reads all files of an archive. Together they can have `max_bytes` bytes. The check of the sum
+/// comes before the reader unpacks the first file.
+pub fn read_all_limited(data: &[u8], max_bytes: u64) -> Result<Vec<ZipEntry>, String> {
     let archive = Archive::open(data)?;
-    let mut left = MAX_UNPACKED;
-    let mut out = Vec::with_capacity(archive.records.len());
-    for r in &archive.records {
-        if r.size > left {
-            return Err("The ZIP archive is too large when unpacked".into());
-        }
-        left -= r.size;
-        out.push(ZipEntry { name: r.name.clone(), data: archive.unpack(r, u64::MAX)? });
+    // A directory has at most `MAX_ENTRIES` sizes of 32 bits, so the sum fits.
+    let total: u64 = archive.records.iter().map(|r| r.size).sum();
+    if total > max_bytes {
+        return Err(format!("The ZIP archive has {} MB when unpacked, but the limit is {} MB", total.div_ceil(1 << 20), max_bytes >> 20));
     }
-    Ok(out)
+    archive.records.iter().map(|r| Ok(ZipEntry { name: r.name.clone(), data: archive.unpack(r, r.size)? })).collect()
 }
 
 #[cfg(test)]
@@ -252,6 +263,19 @@ mod tests {
     }
 
     #[test]
+    fn the_limits_stop_a_small_file_with_much_data() {
+        let big = vec![0u8; 80 << 20];
+        let zip = write(&[("a", &big[..1000], false), ("b", &big, false)]).unwrap();
+        assert!(zip.len() < 200_000);
+        assert!(read(&zip).unwrap_err().contains("limit is 64 MB"));
+        assert_eq!(read_all_limited(&zip, 90 << 20).unwrap().len(), 2);
+        let archive = Archive::open(&zip).unwrap();
+        assert_eq!(archive.read_limited("a", 1000).unwrap().len(), 1000);
+        assert!(archive.read_limited("a", 999).is_err());
+        assert!(archive.read_limited("c", 999).is_err());
+    }
+
+    #[test]
     fn damaged_archives_and_unsafe_names_give_errors() {
         let zip = write(&[("a.txt", b"hello hello hello hello", false), ("b.txt", b"world", true)]).unwrap();
         for n in 0..zip.len() {
@@ -268,9 +292,9 @@ mod tests {
         let a = Archive::open(&zip).unwrap();
         assert_eq!(a.names().collect::<Vec<_>>(), ["a.txt", "b.txt"]);
         assert_eq!((a.size("b.txt"), a.has("c")), (Some(5), false));
-        assert_eq!(a.get("a.txt", 23).unwrap(), b"hello hello hello hello");
-        assert!(a.get("a.txt", 22).is_err(), "the limit of the caller applies");
-        assert!(a.get("c", 100).is_err());
+        assert_eq!(a.read_limited("a.txt", 23).unwrap(), b"hello hello hello hello");
+        assert!(a.read_limited("a.txt", 22).is_err(), "the limit of the caller applies");
+        assert!(a.read_limited("c", 100).is_err());
         assert!(is_safe_name("a/..b/c..txt"));
     }
 }

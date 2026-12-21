@@ -22,6 +22,7 @@ pub mod camera_raw;
 pub mod close;
 pub mod color_picker;
 pub mod color_range;
+pub mod colorize;
 pub mod command;
 pub mod comps;
 pub mod content_fill;
@@ -34,6 +35,7 @@ pub mod palette;
 pub mod path;
 pub mod preferences;
 pub mod print;
+pub mod recovery;
 pub mod select_mask;
 pub mod shader;
 pub mod shortcuts;
@@ -123,6 +125,7 @@ pub fn open_for(st: &mut AppState, id: &str) -> bool {
         "file.automate.batch" => batch::open(st),
         "layer.comps.list" | "layer.comps.apply" => comps::open(st),
         "select.transformSelection" => transform::open_selection(st),
+        "ai.colorize" => colorize::open(st),
         _ => return command::open(st, id),
     }
     true
@@ -169,6 +172,7 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
         close::scenes(),
         color_picker::scenes(),
         color_range::scenes(),
+        colorize::scenes(),
         command::scenes(),
         comps::scenes(),
         content_fill::scenes(),
@@ -181,6 +185,7 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
         path::scenes(),
         preferences::scenes(),
         print::scenes(),
+        recovery::scenes(),
         select_mask::scenes(),
         shader::scenes(),
         shortcuts::scenes(),

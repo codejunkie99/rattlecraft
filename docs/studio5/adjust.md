@@ -136,8 +136,8 @@ results of the byte and floating point functions within 0.5/255 (1/255 with dith
 curves, JSON round trips, and damaged lookup tables.
 
 The commands, the layer state, the presets and the adjustments for complete images have 23 more
-tests and one time measurement in `tests.rs`. These files were not compiled, and these tests did
-not run, before this page was written. No comparison with other programs ran.
+tests and one time measurement in `tests.rs`. These tests did not run before this page was
+written. No comparison with other programs ran.
 
 ## Performance
 

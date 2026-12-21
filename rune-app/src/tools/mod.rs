@@ -6,7 +6,7 @@
 //! - `overlay`: lines and handles above the picture.
 //! - `confirm` and `cancel`: the Enter key and the Escape key. The result tells if there was something to do.
 
-use std::time::Instant;
+use rune::time::Instant;
 
 use rune::{Drag, El, Phase, Shape, Tx};
 

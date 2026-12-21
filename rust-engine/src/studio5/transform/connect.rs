@@ -18,9 +18,9 @@ use crate::studio5::layout::canvas::{CanvasMap, canvas_changed};
 use crate::studio5::smart::geom::Homography;
 use crate::studio5::vector::geom::{Matrix, pt};
 use crate::studio5::vector::path::Path;
-use crate::studio5::{layout, smart, typography, vector};
+use crate::studio5::{layout, motion, smart, typography, vector};
 
-fn homography(m: &Mat3) -> Homography {
+pub(super) fn homography(m: &Mat3) -> Homography {
     let [a, b, c] = m.0;
     Homography([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]])
 }
@@ -34,6 +34,7 @@ fn affine(m: &Mat3) -> Option<Matrix> {
 
 /// Brings the data of the other areas up to date before a transform. The image does not change.
 pub fn prepare(session: &mut StudioSession) -> Result<(), String> {
+    motion::prepare(session);
     smart::sync(session);
     layout::guides::sync(session);
     let shapes: Vec<u32> = session.v5.vector.shapes.keys().copied().collect();
@@ -66,11 +67,23 @@ pub fn smart_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<boo
     let Ok(old) = session.v5.smart.object(id).map(|o| o.quad) else { return Ok(false) };
     let quad = homography(m).map_quad(&old).ok_or("The transform moves a smart object out of the valid range")?;
     smart::set_transform(session, id, quad)?;
+    motion::transform_layer(session, id, m)?;
     Ok(true)
 }
 
 pub fn vector_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
     let shape = vector::is_shape_layer(session, id);
+    // The mask link of this area and of the area `layout` can also be open. Then the mask stays.
+    let open = session.v5.transform.unlinked_masks.contains(&id) || session.v5.layout.content.unlinked_vector_masks.contains(&id);
+    let keep = open && session.v5.vector.masks.get(&id).is_some_and(|k| k.linked);
+    let set_link = |session: &mut StudioSession, on: bool| {
+        if let Some(k) = session.v5.vector.masks.get_mut(&id) {
+            Arc::make_mut(k).linked = on;
+        }
+    };
+    if keep {
+        set_link(session, false);
+    }
     let Some(a) = affine(m) else {
         // A shape cannot have a perspective, so it becomes a pixel layer. Its mask stays a path.
         session.v5.vector.shapes.remove(&id);
@@ -79,17 +92,33 @@ pub fn vector_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bo
             k.path = map_path(&k.path, m);
             vector::state::redraw_mask(session, id);
         }
+        if keep {
+            set_link(session, true);
+        }
         return Ok(false);
     };
-    vector::transform_layer(session, id, a)?;
+    let result = vector::transform_layer(session, id, a);
+    if keep {
+        set_link(session, true);
+    }
+    result?;
     if shape {
         drop_buffers(session, id);
+        motion::transform_layer(session, id, m)?;
     }
     Ok(shape)
 }
 
-/// Type stays type: the command of the type area gets the parts of the matrix.
 pub fn type_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
+    let drawn = draw_type(session, id, m)?;
+    if drawn {
+        motion::transform_layer(session, id, m)?;
+    }
+    Ok(drawn)
+}
+
+/// Type stays type: the command of the type area gets the parts of the matrix.
+fn draw_type(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
     let Some(a) = affine(m) else { return Ok(false) };
     let Ok((model, layout)) = typography::layout_of(session, id) else { return Ok(false) };
     let Some(index) = session.doc.find_layer_index(id) else { return Ok(false) };
@@ -128,8 +157,18 @@ pub fn type_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool
     Ok(true)
 }
 
-/// Moves the end points of a gradient layer that stays editable.
+/// The first hook of each layer. A pixel layer has its final offset here, so the timeline follows
+/// now. The other hooks call the timeline after they drew their layer.
 pub fn gradient_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
+    if !session.doc.layers.iter().any(|l| l.id == id && is_drawn_elsewhere(session, l, m)) {
+        motion::transform_layer(session, id, m)?;
+    }
+    move_gradient(session, id, m);
+    Ok(false)
+}
+
+/// Moves the end points of a gradient layer that stays editable.
+fn move_gradient(session: &mut StudioSession, id: u32, m: &Mat3) {
     if let Some(g) = session.v5.retouch.live_gradients.get_mut(&id) {
         let (a, b) = (m.apply(g.from.0, g.from.1), m.apply(g.to.0, g.to.1));
         if [a.0, a.1, b.0, b.1].iter().all(|v| v.is_finite()) && a != b {
@@ -137,7 +176,6 @@ pub fn gradient_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<
             g.params["points"] = json!([[a.0, a.1], [b.0, b.1]]);
         }
     }
-    Ok(false)
 }
 
 pub fn smart_document(session: &mut StudioSession, c: &DocumentChange) -> Result<(), String> {
@@ -175,12 +213,13 @@ pub fn vector_document(session: &mut StudioSession, c: &DocumentChange) -> Resul
 
 pub fn type_document(session: &mut StudioSession, c: &DocumentChange) -> Result<(), String> {
     let ids: Vec<u32> = session.type_specs.keys().copied().collect();
-    ids.into_iter().try_for_each(|id| type_layer(session, id, &c.matrix).map(|_| ()))
+    ids.into_iter().try_for_each(|id| draw_type(session, id, &c.matrix).map(|_| ()))
 }
 
 pub fn gradient_document(session: &mut StudioSession, c: &DocumentChange) -> Result<(), String> {
     let ids: Vec<u32> = session.v5.retouch.live_gradients.keys().copied().collect();
-    ids.into_iter().try_for_each(|id| gradient_layer(session, id, &c.matrix).map(|_| ()))
+    ids.into_iter().for_each(|id| move_gradient(session, id, &c.matrix));
+    Ok(())
 }
 
 /// The steps that together give an upright matrix: a quarter turn, mirrors, a scale and a move.
@@ -215,6 +254,8 @@ pub(super) fn canvas_steps(m: &Mat3) -> Option<Vec<CanvasMap>> {
 /// Guides, artboards, frames, notes, counts and the rulers. Guides and artboards are upright, so
 /// only the notes and the count marks follow a turn that is not a multiple of 90 degrees.
 pub fn layout_document(session: &mut StudioSession, c: &DocumentChange) -> Result<(), String> {
+    // This is the last hook, so all layers have their final offsets for the timeline.
+    motion::transform_document(session, &c.matrix)?;
     if let Some(steps) = canvas_steps(&c.matrix) {
         steps.into_iter().for_each(|s| canvas_changed(session, s));
         return Ok(());

@@ -49,8 +49,18 @@ pub enum ColorScheme {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SurfaceFit {
-    /// The image takes the complete size of the element. The proportions can change.
+    /// The image keeps its proportions and covers the element. The rest is cut.
     Fill,
+}
+
+/// The place of an image in its element.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ImagePlace {
+    /// The image takes the complete size of the element. The proportions can change.
+    Stretch,
+    Cover,
+    /// Copies with this size in points, from the top left corner.
+    Repeat([f32; 2]),
 }
 
 /// How an image is sampled when its size on the screen is not its size in pixels.

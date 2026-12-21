@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
@@ -58,9 +58,40 @@ struct Function {
 /// This function starts the tool Quick Selection.
 const QUICK_SELECT: &str = "select.quickSelect";
 
+/// This function starts the object tool, which then corrects the object with strokes.
+const CORRECT: &str = "ai.refineObject";
+/// This function starts the spot healing brush as the remove tool.
+const REMOVE: &str = "ai.removeStroke";
+
 /// These functions select a tool. The person then drags or paints on the picture.
 fn starts_tool(id: &str) -> bool {
-    matches!(id, commands::OBJECT_SELECT | QUICK_SELECT)
+    matches!(id, commands::OBJECT_SELECT | QUICK_SELECT | CORRECT | REMOVE)
+}
+
+/// These functions open a window with their own controls.
+fn opens_window(id: &str) -> bool {
+    matches!(id, "select.selectAndMask" | "ai.colorize")
+}
+
+/// Functions that work only with a model of this task. The program has its own model only for a larger size. The person loads
+/// the other models from files.
+const NEEDS_MODEL: &[(&str, &str)] =
+    &[("neural.denoise", "denoise"), ("neural.jpegCleanup", "jpegCleanup"), ("neural.segment", "segmentation"), ("neural.superRes4x", "superResolution")];
+
+/// The task of the model that a function needs and that is not loaded.
+fn missing_model(s: &AppState, id: &str) -> Option<&'static str> {
+    let task = NEEDS_MODEL.iter().find(|n| n.0 == id)?.1;
+    (!model_list(s).iter().any(|m| m["task"] == task)).then_some(task)
+}
+
+/// Opens the file dialog for a model.
+fn load_model(st: &mut AppState, tx: &mut Tx) {
+    st.pick_file(|st, path| {
+        if st.apply("neural.loadModel", &json!({"path": path.display().to_string()})).is_some() {
+            st.info("Loaded the model. Functions that can use it find it automatically.");
+        }
+    });
+    st.flush(tx);
 }
 
 /// Id, group, icon, name and help of the functions with a known id.
@@ -68,6 +99,7 @@ const KNOWN: &[(&str, usize, &Icon, &str, &str)] = &[
     (commands::SELECT_SUBJECT, 0, &icons::SUBJECT, "Select subject", "Finds the main object"),
     (commands::OBJECT_SELECT, 0, &icons::OBJECT_SELECT, "Object from box", "Drag a box around an object"),
     (QUICK_SELECT, 0, &icons::QUICK_SELECT, "Quick selection", "Paint on an object"),
+    (CORRECT, 0, &icons::BRUSH, "Correct the object", "Paint to add or remove a part"),
     ("ai.selectSky", 0, &icons::IMAGE, "Select sky", "Uses position and color"),
     ("ai.similarRegions", 0, &icons::WAND, "Similar regions", "Finds the same colors again"),
     ("select.selectAndMask", 0, &icons::MASK, "Refine edge", "For hair and soft edges"),
@@ -75,10 +107,11 @@ const KNOWN: &[(&str, usize, &Icon, &str, &str)] = &[
     ("neural.segment", 0, &icons::AI, "Select with a model", "Needs a loaded model"),
     ("ai.removeBackground", 1, &icons::CUTOUT, "Remove background", "Hides it with a layer mask"),
     ("ai.removeObject", 1, &icons::HEAL_SPOT, "Remove object", "Fills the selected object"),
+    (REMOVE, 1, &icons::HEAL_BRUSH, "Remove tool", "Paint over an object to remove it"),
     ("edit.contentAwareFill", 1, &icons::PATCH, "Content-aware fill", "Fills the selected area"),
     ("ai.fillTransparent", 1, &icons::BUCKET, "Fill transparent areas", "Continues the picture"),
     ("image.ai.generativeExpand", 1, &icons::CROP, "Expand canvas", "Continues the picture outside"),
-    ("ai.contentAwareScale", 1, &icons::TRANSFORM, "Content-aware scale", "Keeps the areas with details"),
+    ("edit.contentAwareScale", 1, &icons::TRANSFORM, "Content-aware scale", "Keeps the areas with details"),
     ("image.ai.denoise", 2, &icons::BLUR, "Reduce noise", "Keeps edges and details"),
     ("neural.denoise", 2, &icons::BLUR, "Reduce noise with a model", "Uses a neural model"),
     ("ai.deblur", 2, &icons::SHARPEN, "Reduce blur", "For soft focus or motion"),
@@ -91,13 +124,14 @@ const KNOWN: &[(&str, usize, &Icon, &str, &str)] = &[
     ("ai.dehaze", 2, &icons::CONTRAST, "Remove haze", "Makes distant areas clear"),
     ("ai.autoWhiteBalance", 2, &icons::BALANCE, "Auto white balance", "Removes a color cast"),
     ("ai.autoStraighten", 2, &icons::RULER, "Auto straighten", "Makes the horizon level"),
+    ("ai.colorize", 3, &icons::MIXER_BRUSH, "Colorize", "Color hints for a gray picture"),
     ("ai.colorTransfer", 3, &icons::COLOR, "Match colors", "Uses the colors of an image file"),
     ("ai.autoCrop", 3, &icons::CROP, "Suggest crop", "Selects a good frame"),
     ("ai.palette", 3, &icons::SWATCHES, "Dominant colors", "Lists the main colors"),
 ];
 
 /// Functions that work on the selection. The row of a function is not active without a selection.
-const NEEDS_SELECTION: &[&str] = &["ai.similarRegions", "ai.refineHair", "ai.removeObject"];
+const NEEDS_SELECTION: &[&str] = &[CORRECT, "ai.similarRegions", "ai.refineHair", "ai.removeObject"];
 
 /// The parameters of base commands. The engine describes only the parameters of its new areas.
 const BASE_PARAMS: &[(&str, &[ParamSpec])] = &[
@@ -112,11 +146,8 @@ const BASE_PARAMS: &[(&str, &[ParamSpec])] = &[
     ),
 ];
 
-/// Commands that need points on the picture or a file. Tools and the list of models use them.
+/// Commands that need a model or a file. The list of models uses them.
 const NOT_IN_LIST: &[&str] = &[
-    "ai.refineObject",
-    "ai.removeStroke",
-    "ai.colorize",
     "neural.runModel",
     "neural.loadModel",
     "neural.listModels",
@@ -193,6 +224,7 @@ fn run_function(st: &mut AppState, id: &'static str) {
     st.commit_typing();
     if id == commands::OBJECT_SELECT {
         st.set_tool(Tool::ObjectSelect);
+        st.tools.smart_select.correct = false;
         st.info("Drag a box around the object.");
         return;
     }
@@ -201,8 +233,20 @@ fn run_function(st: &mut AppState, id: &'static str) {
         st.info("Paint on the object. The selection grows to its edges.");
         return;
     }
-    if id == "select.selectAndMask" {
-        // Without parameters, the command opens its workspace.
+    if id == CORRECT {
+        st.set_tool(Tool::ObjectSelect);
+        st.tools.smart_select.correct = true;
+        st.info("Paint to add a part. Select Subtract in the options bar to remove a part.");
+        return;
+    }
+    if id == REMOVE {
+        st.set_tool(Tool::SpotHeal);
+        st.tools.heal.remove = true;
+        st.info("Paint over the object. It disappears after the release.");
+        return;
+    }
+    if opens_window(id) {
+        // Without parameters, the command opens its window.
         st.cmd(id);
         return;
     }
@@ -278,14 +322,7 @@ fn models(ui: &Ui) -> El {
     if !commands::exists("neural.listModels") {
         return el();
     }
-    let load = ui.icon_btn_sm("ai-model-load", &icons::PLUS, "Load a model file (.rcmodel)", Look::Idle).on_press(|st: &mut AppState, tx: &mut Tx| {
-        st.pick_file(|st, path| {
-            if st.apply("neural.loadModel", &json!({"path": path.display().to_string()})).is_some() {
-                st.info("Loaded the model. Functions that can use it find it automatically.");
-            }
-        });
-        st.flush(tx);
-    });
+    let load = ui.icon_btn_sm("ai-model-load", &icons::PLUS, "Load a model file (.rcmodel)", Look::Idle).on_press(load_model);
     let mut out = col().w(W).gap(4.0).child(row().w(W).h(28.0).items_center().justify_between().child(ui.section("Models")).child(load));
     let list = model_list(ui.s);
     if list.is_empty() {
@@ -335,15 +372,24 @@ fn function_row(ui: &Ui, f: &'static Function) -> El {
     let open = s.open == Some(f.id);
     let enabled = commands::enabled(ui.s, f.id) && !ui.s.home && (!NEEDS_SELECTION.contains(&f.id) || ui.s.session().doc.has_selection);
     let id = f.id;
-    let action = if starts_tool(f.id) {
+    let missing = missing_model(ui.s, f.id).filter(|_| enabled);
+    let action = if missing.is_some() {
+        "Load model"
+    } else if starts_tool(f.id) {
         "Use tool"
-    } else if f.id == "select.selectAndMask" {
+    } else if opens_window(f.id) {
         "Open"
     } else {
         "Run"
     };
     let button = ui.btn_look(format!("ai-run-{id}"), action, Button::Secondary, Look::enabled(enabled));
-    let button = if enabled { button.on_press(move |st: &mut AppState| run_function(st, id)) } else { button };
+    let button = if missing.is_some() {
+        button.on_press(load_model)
+    } else if enabled {
+        button.on_press(move |st: &mut AppState| run_function(st, id))
+    } else {
+        button
+    };
     let text_w = W - 8.0 - 16.0 - 8.0 - 8.0 - Ui::btn_w(action) - 4.0;
     let head = row()
         .key(format!("ai-row-{id}"))
@@ -389,8 +435,13 @@ fn details(ui: &Ui, f: &'static Function, enabled: bool) -> El {
     if !enabled {
         out = out.child(ui.paragraph("Make a selection first. The function works on the selected area.", w));
     }
-    // A tool has its own options in the bar above the picture.
-    let list: Vec<Control> = if starts_tool(id) { Vec::new() } else { specs(id).iter().map(Control::from).collect() };
+    let missing = missing_model(ui.s, id);
+    if let Some(task) = missing {
+        let what = words(task).to_lowercase();
+        out = out.child(ui.paragraph(format!("This function needs a model file (.rcmodel) for the task \"{what}\". The program has no such model. Press \"Load model\" to select a file."), w));
+    }
+    // A tool has its own options in the bar above the picture, and a window has its own controls.
+    let list: Vec<Control> = if starts_tool(id) || opens_window(id) || missing.is_some() { Vec::new() } else { specs(id).iter().map(Control::from).collect() };
     if !list.is_empty() {
         let empty = Values::new();
         let values = s.values.get(id).unwrap_or(&empty);
@@ -638,7 +689,24 @@ mod tests {
         run_function(&mut s, QUICK_SELECT);
         assert!(s.tools.tool == Tool::QuickSelect);
         run_function(&mut s, commands::OBJECT_SELECT);
-        assert!(s.tools.tool == Tool::ObjectSelect);
+        assert!(s.tools.tool == Tool::ObjectSelect && !s.tools.smart_select.correct);
+        run_function(&mut s, CORRECT);
+        assert!(s.tools.tool == Tool::ObjectSelect && s.tools.smart_select.correct);
+        run_function(&mut s, REMOVE);
+        assert!(s.tools.tool == Tool::SpotHeal && s.tools.heal.remove);
+    }
+
+    #[test]
+    fn a_function_without_its_model_tells_the_task() {
+        let s = AppState::new(true);
+        for (id, _) in NEEDS_MODEL {
+            assert!(commands::exists(id), "{id}");
+        }
+        // The program has only its own model for a larger size.
+        assert_eq!(missing_model(&s, "neural.segment"), Some("segmentation"));
+        assert_eq!(missing_model(&s, "neural.jpegCleanup"), Some("jpegCleanup"));
+        assert_eq!(missing_model(&s, "neural.superRes4x"), None);
+        assert_eq!(missing_model(&s, "ai.dehaze"), None);
     }
 
     #[test]

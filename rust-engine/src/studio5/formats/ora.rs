@@ -962,7 +962,7 @@ pub fn mimetype(bytes: &[u8]) -> Option<String> {
     if !bytes.starts_with(b"PK\x03\x04") {
         return None;
     }
-    let data = zip::Archive::open(bytes).ok()?.get("mimetype", 128).ok()?;
+    let data = zip::Archive::open(bytes).ok()?.read_limited("mimetype", 128).ok()?;
     Some(String::from_utf8_lossy(&data).trim().to_string())
 }
 
@@ -976,7 +976,7 @@ pub fn is_ora(name: &str, bytes: &[u8]) -> bool {
 /// Reads an OpenRaster file.
 pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     let archive = zip::Archive::open(bytes)?;
-    let stack = archive.get("stack.xml", xml::MAX_BYTES as u64).map_err(|e| format!("The OpenRaster file has no valid layer list: {e}"))?;
+    let stack = archive.read_limited("stack.xml", xml::MAX_BYTES as u64).map_err(|e| format!("The OpenRaster file has no valid layer list: {e}"))?;
     let image = xml::parse(&stack).map_err(|e| format!("The OpenRaster layer list is damaged: {e}"))?;
     if image.local() != "image" {
         return Err("The OpenRaster layer list has no image element".into());
@@ -1014,7 +1014,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             if !archive.has(path) {
                 return Err(format!("The OpenRaster file has no picture {src:?}"));
             }
-            let data = archive.get(path, 1 << 30)?;
+            let data = archive.read_limited(path, 1 << 30)?;
             if png::dimensions(&data).is_none() {
                 notes.add(format!("The layer source {src:?} is not a PNG file. The layer is empty"));
             }
@@ -1242,11 +1242,11 @@ pub(super) mod tests {
         assert_eq!(&out.bytes[30..38], b"mimetype");
         assert_eq!(&out.bytes[38..54], MIME.as_bytes(), "the type is stored at a fixed position");
         let a = zip::Archive::open(&out.bytes).unwrap();
-        let merged = png::decode(&a.get("mergedimage.png", 1 << 30).unwrap()).unwrap().surface;
+        let merged = png::decode(&a.read_limited("mergedimage.png", 1 << 30).unwrap()).unwrap().surface;
         assert_eq!(merged.data, s.composite_output().data);
-        let small = png::dimensions(&a.get("Thumbnails/thumbnail.png", 1 << 30).unwrap()).unwrap();
+        let small = png::dimensions(&a.read_limited("Thumbnails/thumbnail.png", 1 << 30).unwrap()).unwrap();
         assert_eq!(small, (256, 12));
-        let xml = xml::parse(&a.get("stack.xml", 1 << 30).unwrap()).unwrap();
+        let xml = xml::parse(&a.read_limited("stack.xml", 1 << 30).unwrap()).unwrap();
         assert_eq!((xml.attr("w"), xml.attr("h"), xml.attr("xres"), xml.attr("yres")), (Some("640"), Some("30"), Some("300"), Some("300")));
         let root = xml.child("stack").unwrap();
         let names: Vec<_> = root.elements().map(|e| e.attr("name").unwrap()).collect();

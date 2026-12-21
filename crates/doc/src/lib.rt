@@ -11,6 +11,10 @@ use color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use geom::{MAX_DIM, clamp_u32};
 use raster::{Mask8, Surface};
 
+/// The ids from this value up stay free, so that a document from a file can always get new
+/// layers. The value is `u32::MAX - 2^20`.
+pub const LAYER_ID_LIMIT: u32 = 4293918719;
+
 #[derive(Clone, Copy)]
 pub enum LayerKind {
     Raster,
@@ -333,6 +337,42 @@ impl Document {
         self.layers.push(layer);
         self.active_layer = idx;
         idx
+    }
+
+    /// Makes the layer ids safe after a document was read from a file. A layer gets a new id if
+    /// its id is 0, is not below `LAYER_ID_LIMIT`, or belongs to a layer before it. After the
+    /// call all ids are different, and `next_layer_id` is larger than each of them.
+    pub fn repair_layer_ids(&mut self) {
+        let mut next: u32 = 1;
+        if self.next_layer_id > next && self.next_layer_id <= LAYER_ID_LIMIT {
+            next = self.next_layer_id;
+        }
+        let mut i: usize = 0;
+        while i < self.layers.len() {
+            let id = self.layers[i].id;
+            if id < LAYER_ID_LIMIT && id >= next {
+                next = id + 1;
+            }
+            i += 1;
+        }
+        let mut k: usize = 0;
+        while k < self.layers.len() {
+            let id = self.layers[k].id;
+            let mut replace = id == 0 || id >= LAYER_ID_LIMIT;
+            let mut j: usize = 0;
+            while j < k {
+                if self.layers[j].id == id {
+                    replace = true;
+                }
+                j += 1;
+            }
+            if replace {
+                self.layers[k].id = next;
+                next += 1;
+            }
+            k += 1;
+        }
+        self.next_layer_id = next;
     }
 
     pub fn find_layer_index(&self, id: u32) -> Option<usize> {

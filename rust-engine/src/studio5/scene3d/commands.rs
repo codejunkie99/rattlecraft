@@ -10,13 +10,14 @@ use super::extrude::{self, BEVEL_SHAPES, ExtrudeParams, FONTS};
 use super::material::{AlphaMode, MAP_NAMES, MapSlot, Material};
 use super::math::{Aabb, Quat, Ray, Vec3, vec3};
 use super::mesh::Mesh;
+use super::paint::{self, Brush, Painted};
 use super::presets;
 use super::primitives::{self, DEPTH_SHAPES, SHAPES, ShapeSize};
 use super::raster;
 use super::scene::{Camera, Light, LightKind, MAX_LIGHTS, NodeKind, Projection, Scene, ShadowMode, ToneMap, View, ViewMode, light_angles, light_rotation};
 use super::stage::{LayerTextures, Resources, SceneHit, Stage};
 use super::texture::{Channel, HdrImage, MapRef, MapSource, Texture, color_from_srgb8, color_to_srgb8};
-use super::{export, import};
+use super::{export, import, unwrap};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer};
 use crate::rt_core::raster::Surface;
@@ -44,6 +45,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("scene3d.setMaterial", "3D Material…", "Layer", "Change the material of an object"),
     cmd("scene3d.applyPreset", "3D Material Preset…", "Layer", "Give an object a material of the library"),
     cmd("scene3d.setTexture", "3D Texture…", "Layer", "Use an image file or a layer of the document as a map of a material"),
+    cmd("scene3d.paint", "Paint on 3D Object", "Layer", "Paint a stroke on the surface that the camera sees: color, roughness, metal, height, light or opacity"),
+    cmd("scene3d.unwrap", "3D UV Unwrap…", "Layer", "Make new UV coordinates for an object, so that a texture or paint has a place for each part"),
+    cmd("scene3d.saveCamera", "Save 3D Camera…", "Layer", "Keep the present view of the scene under a name"),
+    cmd("scene3d.useCamera", "Use Saved 3D Camera", "Layer", "Go to a saved view"),
+    cmd("scene3d.renameCamera", "Rename 3D Camera…", "Layer", "Give a saved view another name"),
+    cmd("scene3d.deleteCamera", "Delete 3D Camera", "Layer", "Remove a saved view"),
     cmd("scene3d.addLight", "3D Light…", "Layer", "Add a directional, point, spot, area or ambient light"),
     cmd("scene3d.setLight", "3D Light Settings…", "Layer", "Change a light of the scene"),
     cmd("scene3d.setEnvironment", "3D Environment…", "Layer", "Set the light from the surroundings: studio, sky, color, gradient or panorama"),
@@ -61,6 +68,7 @@ pub const COMMANDS: &[CommandSpec] = &[
 
 const LAYER: P = P::int("layer", "3D layer id (0 = active layer)", Unit::None, 0, i32::MAX, 0);
 const NODE: P = P::int("node", "Object id (0 = the last mesh)", Unit::None, 0, i32::MAX, 0);
+const CAMERA: P = P::int("camera", "Camera id (0 = the last saved camera)", Unit::None, 0, i32::MAX, 0);
 const BEVELS: [P; 5] = [
     P::float("depth", "Depth, percent of the height", Unit::Percent, 0.1, 1000.0, 25.0),
     P::float("bevel", "Bevel width, percent of the height", Unit::Percent, 0.0, 50.0, 2.0),
@@ -149,6 +157,29 @@ pub fn params(id: &str) -> &'static [P] {
             P::bool("clear", "Remove the map", false),
             LAYER,
         ] },
+        "scene3d.paint" => const { &[
+            P::float("size", "Size", Unit::Pixels, 0.1, 10_000.0, 40.0),
+            P::float("hardness", "Hardness", Unit::Percent, 0.0, 100.0, 50.0),
+            P::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
+            P::float("flow", "Flow", Unit::Percent, 0.0, 100.0, 100.0),
+            P::choice("map", "Map", paint::MAPS, 0),
+            P::color("color", "Color", [214, 84, 42]),
+            P::float("value", "Value for a map without color", Unit::None, 0.0, 1.0, 0.2),
+            P::bool("erase", "Erase", false),
+            P::int("textureSize", "Size of a new texture", Unit::Pixels, 16, 8192, 1024),
+            P::int("node", "Object id (0 = each visible object)", Unit::None, 0, i32::MAX, 0),
+            LAYER,
+        ] },
+        "scene3d.unwrap" => const { &[
+            NODE,
+            P::choice("method", "Method", unwrap::METHODS, 0),
+            P::float("angle", "Largest angle in one part", Unit::Degrees, 1.0, 85.0, 50.0),
+            P::float("margin", "Space around a part", Unit::Percent, 0.0, 10.0, 1.0),
+            LAYER,
+        ] },
+        "scene3d.saveCamera" => const { &[P::text("name", "Name", ""), LAYER] },
+        "scene3d.useCamera" | "scene3d.deleteCamera" => const { &[CAMERA, LAYER] },
+        "scene3d.renameCamera" => const { &[CAMERA, P::text("name", "Name", ""), LAYER] },
         "scene3d.addLight" | "scene3d.setLight" => LIGHT,
         "scene3d.setEnvironment" => const { &[
             P::choice("kind", "Source", ENV_KINDS, 0),
@@ -183,6 +214,8 @@ pub fn params(id: &str) -> &'static [P] {
             P::float("roll", "Roll", Unit::Degrees, -180.0, 180.0, 0.0),
             P::float("distance", "Distance", Unit::None, 0.0001, 1e6, 5.0),
             P::float("fov", "Field of view", Unit::Degrees, 1.0, 170.0, 35.0),
+            P::float("aperture", "Aperture, percent of the focus distance", Unit::Percent, 0.0, 50.0, 0.0),
+            P::float("focusDistance", "Focus distance (0 = target)", Unit::None, 0.0, 1e6, 0.0),
             P::float("targetX", "Target X", Unit::None, -1e6, 1e6, 0.0),
             P::float("targetY", "Target Y", Unit::None, -1e6, 1e6, 0.0),
             P::float("targetZ", "Target Z", Unit::None, -1e6, 1e6, 0.0),
@@ -200,6 +233,7 @@ pub fn params(id: &str) -> &'static [P] {
             P::choice("shadows", "Shadows", ShadowMode::NAMES, 1),
             P::float("occlusion", "Ambient occlusion", Unit::Percent, 0.0, 100.0, 70.0),
             P::float("occlusionRadius", "Occlusion radius, percent of the scene", Unit::Percent, 0.1, 100.0, 8.0),
+            P::int("lensSamples", "Samples for the depth of field", Unit::None, 4, 256, 32),
             LAYER,
         ] },
         "scene3d.pick" => const { &[P::float("x", "X", Unit::Pixels, -1e6, 1e6, 0.0), P::float("y", "Y", Unit::Pixels, -1e6, 1e6, 0.0), LAYER] },
@@ -355,6 +389,78 @@ pub fn move_camera(s: &mut StudioSession, layer: u32, history: bool, f: impl FnO
     store(s, layer, scene, history.then_some("3D Camera"))
 }
 
+/// Paints a stroke on the objects of a 3D layer as one undo step. A point is x, y and the
+/// pressure from 0 to 1, in pixels of the document. Without `node`, each visible object below
+/// the brush gets paint. An object without UV coordinates or without a texture gets them.
+pub fn paint_stroke(s: &mut StudioSession, layer: u32, node: Option<u32>, brush: &Brush, points: &[[f32; 3]]) -> Result<Value, String> {
+    let i = s.doc.find_layer_index(layer).ok_or("The layer does not exist")?;
+    let locked = |l: &Layer| l.flags.locked_all || l.flags.locked_pixels;
+    if locked(&s.doc.layers[i]) {
+        return Err("The 3D layer is locked".into());
+    }
+    let (w, h) = (s.doc.layers[i].pixels.w, s.doc.layers[i].pixels.h);
+    let (done, picture) = painted(s, layer, node, brush, points, w, h)?;
+    if done.texels == 0 {
+        return Ok(json!({"layer": layer, "texels": 0, "objects": done.nodes}));
+    }
+    if done.layers.iter().filter_map(|(id, _)| s.doc.find_layer_index(*id)).any(|k| locked(&s.doc.layers[k])) {
+        return Err("The layer with the texture is locked".into());
+    }
+    s.push_history("Paint on 3D Object");
+    for (id, pixels) in done.layers {
+        if let Some(k) = s.doc.find_layer_index(id) {
+            s.doc.layers[k].pixels = pixels;
+        }
+    }
+    s.doc.layers[i].pixels = picture;
+    s.v5.scene3d.insert(layer, done.scene);
+    s.dirty = true;
+    Ok(json!({"layer": layer, "texels": done.texels, "objects": done.nodes}))
+}
+
+/// The picture of a 3D layer with a stroke, while the pointer moves. The document does not
+/// change. The picture has at most `max_side` pixels on the longer side.
+pub fn paint_preview(s: &StudioSession, layer: u32, node: Option<u32>, brush: &Brush, points: &[[f32; 3]], max_side: u32) -> Result<Surface, String> {
+    let l = s.doc.find_layer_index(layer).map(|i| &s.doc.layers[i]).ok_or("The layer does not exist")?;
+    let k = (max_side.max(1) as f32 / l.pixels.w.max(l.pixels.h).max(1) as f32).min(1.0);
+    let size = |v: u32| ((v as f32 * k).round() as u32).max(1);
+    Ok(painted(s, layer, node, brush, points, size(l.pixels.w), size(l.pixels.h))?.1)
+}
+
+/// The scene after a stroke, and its picture with the size `w` x `h`.
+fn painted(s: &StudioSession, layer: u32, node: Option<u32>, brush: &Brush, points: &[[f32; 3]], w: u32, h: u32) -> Result<(Painted, Surface), String> {
+    let scene = s.v5.scene3d.scene(layer).ok_or("The layer is not a 3D layer")?;
+    let l = s.doc.find_layer_index(layer).map(|i| &s.doc.layers[i]).ok_or("The layer does not exist")?;
+    if let Some(n) = node.filter(|n| scene.node(*n).is_none()) {
+        return Err(format!("The scene has no object with the id {n}"));
+    }
+    let points: Vec<[f32; 3]> = points.iter().map(|p| [p[0] - l.offset_x as f32, p[1] - l.offset_y as f32, p[2]]).collect();
+    let mut images = layer_textures(s, scene);
+    let done = paint::stroke(scene, &images, l.pixels.w, l.pixels.h, node, brush, &points)?;
+    for (id, pixels) in &done.layers {
+        images.insert(*id, Arc::new(Texture::from_surface("Layer", pixels)?));
+    }
+    let picture = raster::render(&done.scene, &images, w, h);
+    Ok((done, picture))
+}
+
+/// The saved camera of the `camera` parameter. 0 is the last one.
+fn camera_id(scene: &Scene, p: &Params) -> Result<u32, String> {
+    let id = p.u32("camera", 0, 0..=u32::MAX)?;
+    scene
+        .nodes
+        .iter()
+        .rev()
+        .find(|n| matches!(n.kind, NodeKind::Camera { .. }) && (id == 0 || n.id == id))
+        .map(|n| n.id)
+        .ok_or_else(|| if id == 0 { "The scene has no saved camera. Use scene3d.saveCamera first.".into() } else { format!("The scene has no saved camera with the id {id}") })
+}
+
+/// The ids and the names of the saved cameras.
+fn cameras(scene: &Scene) -> Vec<Value> {
+    scene.nodes.iter().filter(|n| matches!(n.kind, NodeKind::Camera { .. })).map(|n| json!({"id": n.id, "name": n.name})).collect()
+}
+
 /// Renders the scene, and then changes the document. An error changes nothing.
 fn store(s: &mut StudioSession, layer: u32, scene: Scene, history: Option<&str>) -> Result<(), String> {
     let i = s.doc.find_layer_index(layer).ok_or("The layer does not exist")?;
@@ -388,7 +494,7 @@ fn new_layer(s: &mut StudioSession, name: &str, scene: Scene, label: &str) -> Re
 
 /// Opens a model file as a new document with a white background and one 3D layer.
 pub fn open_model(s: &mut StudioSession, name: &str, bytes: &[u8]) -> Result<(), String> {
-    let base = Path::new(name).parent().unwrap_or(Path::new("")).to_path_buf();
+    let base = s.open_folder.clone().unwrap_or_else(|| Path::new(name).parent().unwrap_or(Path::new("")).to_path_buf());
     let io = s.io.clone();
     let model = import::read(name, bytes, &|file: &str| io.read(base.join(file)))?;
     let stem = Path::new(name).file_stem().map_or("Model".to_string(), |n| n.to_string_lossy().into_owned());
@@ -877,6 +983,94 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
                 Ok(json!({"node": id, "map": slot.name(), "materials": mats, "width": size.map(|s| s.0), "height": size.map(|s| s.1)}))
             })
         }
+        "scene3d.paint" => {
+            let layer = need_layer(s, &p)?;
+            let list = p.array("points")?.ok_or("Missing `points`: a list of [x, y, pressure] in pixels of the document")?;
+            if list.len() > paint::MAX_POINTS {
+                return Err(format!("`points` can have at most {} entries", paint::MAX_POINTS));
+            }
+            let mut points = Vec::with_capacity(list.len());
+            for v in list {
+                let a = v.as_array().filter(|a| a.len() == 2 || a.len() == 3).ok_or("Each entry of `points` must be [x, y] or [x, y, pressure]")?;
+                let mut q = [0.0f32, 0.0, 1.0];
+                for (q, v) in q.iter_mut().zip(a) {
+                    *q = v.as_f64().ok_or("`points` must have numbers only")? as f32;
+                }
+                points.push(q);
+            }
+            let d = Brush::default();
+            let map = p.str_or("map", "baseColor")?;
+            let c = p.color("color", Rgba8::new(d.color[0], d.color[1], d.color[2], 255))?;
+            let brush = Brush {
+                size: p.f32("size", d.size, 0.1..=10_000.0)?,
+                hardness: p.f32("hardness", 50.0, 0.0..=100.0)? / 100.0,
+                opacity: p.f32("opacity", 100.0, 0.0..=100.0)? / 100.0,
+                flow: p.f32("flow", 100.0, 0.0..=100.0)? / 100.0,
+                map: paint::map_slot(map).ok_or_else(|| format!("`map` must be one of {}", paint::MAPS.join(", ")))?,
+                color: [c.r, c.g, c.b],
+                value: p.f32("value", d.value, 0.0..=1.0)?,
+                erase: p.bool("erase", false)?,
+                texture_size: p.u32("textureSize", d.texture_size, 16..=8192)?,
+            };
+            let node = p.u32("node", p.u32("mesh", 0, 0..=u32::MAX)?, 0..=u32::MAX)?;
+            paint_stroke(s, layer, (node != 0).then_some(node), &brush, &points)
+        }
+        "scene3d.unwrap" => change(s, &p, "3D UV Unwrap", |scene| {
+            let id = node_id(scene, &p, false)?;
+            let method = choice(&p, "method", unwrap::METHODS, 0)?;
+            let (margin, angle) = (p.f32("margin", 1.0, 0.0..=10.0)? / 100.0, p.f32("angle", 50.0, 1.0..=85.0)?);
+            let mut done: Vec<u32> = Vec::new();
+            let mut vertices = 0;
+            for n in scene.subtree(id) {
+                let Some(NodeKind::Mesh { mesh, .. }) = scene.node(n).map(|n| n.kind.clone()) else { continue };
+                if done.contains(&mesh) {
+                    continue;
+                }
+                let Some(old) = scene.meshes.get(&mesh).cloned() else { continue };
+                let new = unwrap::unwrap(&old, method, margin, angle);
+                vertices += new.positions.len();
+                scene.meshes.insert(mesh, Arc::new(new));
+                done.push(mesh);
+            }
+            // The textures must use the new coordinates.
+            edit_materials(scene, id, -1, |m| {
+                m.projection = super::material::Projection::Uv;
+                Ok(())
+            })?;
+            Ok(json!({"node": id, "method": unwrap::METHODS[method], "meshes": done.len(), "vertices": vertices}))
+        }),
+        "scene3d.saveCamera" => change(s, &p, "Save 3D Camera", |scene| {
+            let name = match p.str_or("name", "")?.trim() {
+                "" => format!("Camera {}", cameras(scene).len() + 1),
+                n => n.to_string(),
+            };
+            let camera = scene.camera;
+            let id = scene.add_node(name.clone(), None, NodeKind::Camera { camera });
+            Ok(json!({"camera": id, "name": name, "cameras": cameras(scene)}))
+        }),
+        "scene3d.useCamera" => change(s, &p, "Use 3D Camera", |scene| {
+            let id = camera_id(scene, &p)?;
+            if let Some(NodeKind::Camera { camera }) = scene.node(id).map(|n| n.kind.clone()) {
+                scene.camera = camera;
+            }
+            Ok(json!({"node": id, "camera": scene.camera}))
+        }),
+        "scene3d.renameCamera" => change(s, &p, "Rename 3D Camera", |scene| {
+            let id = camera_id(scene, &p)?;
+            let name = p.required_str("name")?.trim().to_string();
+            if name.is_empty() {
+                return Err("`name` must not be empty".into());
+            }
+            if let Some(n) = scene.node_mut(id) {
+                n.name = name;
+            }
+            Ok(json!({"node": id, "cameras": cameras(scene)}))
+        }),
+        "scene3d.deleteCamera" => change(s, &p, "Delete 3D Camera", |scene| {
+            let id = camera_id(scene, &p)?;
+            scene.remove_node(id);
+            Ok(json!({"node": id, "cameras": cameras(scene)}))
+        }),
         "scene3d.addLight" => change(s, &p, "Add 3D Light", |scene| {
             if scene.nodes.iter().filter(|n| matches!(n.kind, NodeKind::Light { .. })).count() >= MAX_LIGHTS {
                 return Err(format!("A scene can have {MAX_LIGHTS} lights"));
@@ -956,6 +1150,8 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             c.roll = p.f32("roll", c.roll, -180.0..=180.0)?;
             c.distance = p.f32("distance", c.distance, 0.0001..=1e6)?;
             c.fov = p.f32("fov", c.fov, 1.0..=170.0)?;
+            c.aperture = p.f32("aperture", c.aperture, 0.0..=50.0)?;
+            c.focus = p.f32("focusDistance", c.focus, 0.0..=1e6)?;
             c.target = vec3(p.f32("targetX", c.target.x, -1e6..=1e6)?, p.f32("targetY", c.target.y, -1e6..=1e6)?, p.f32("targetZ", c.target.z, -1e6..=1e6)?);
             Ok(json!({"camera": scene.camera}))
         }),
@@ -994,6 +1190,7 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             r.shadows = ShadowMode::ALL[choice(&p, "shadows", ShadowMode::NAMES, r.shadows as usize)?];
             r.occlusion = p.f32("occlusion", r.occlusion * 100.0, 0.0..=100.0)? / 100.0;
             r.occlusion_radius = p.f32("occlusionRadius", r.occlusion_radius, 0.1..=100.0)?;
+            r.lens_samples = p.u32("lensSamples", r.lens_samples, 4..=256)?;
             Ok(json!({"settings": scene.settings}))
         }),
         "scene3d.refresh" => change(s, &p, "Update 3D Layer", |scene| Ok(json!({"triangles": scene.triangle_count()}))),

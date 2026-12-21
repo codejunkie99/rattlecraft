@@ -1,5 +1,5 @@
 -- Studio v5, part 2: tiles, regions, selections and image sizes
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- The tile size is a variable. So the statements hold for the document tiles (256 pixels), for
 -- the tiles of the undo history and for the tiles of a neural network.
 

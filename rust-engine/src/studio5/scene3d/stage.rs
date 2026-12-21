@@ -812,8 +812,11 @@ impl Mat<'_> {
         match &self.maps[slot as usize] {
             None => factor,
             Some(b) => {
-                let v = b.channel.of(self.sample(b, f));
-                factor * if b.invert { 1.0 - v } else { v }
+                let t = self.sample(b, f);
+                let v = b.channel.of(t);
+                let v = if b.invert { 1.0 - v } else { v };
+                // Paint lies on the material: a transparent part shows the factor.
+                if b.over { factor + (v - factor) * t.w } else { factor * v }
             }
         }
     }

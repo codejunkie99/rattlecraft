@@ -5,12 +5,14 @@
 //! the handlers are stored without it and check the type when they run.
 
 use std::any::Any;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
+use crate::motion::{Anim, Transition};
 use crate::shape::{Icon, Pixels, Shape};
-use crate::style::{Cursor, ImageFilter, ScrollSpec, SurfaceFit, TextStyle};
+use crate::style::{Cursor, ImageFilter, ImagePlace, ScrollSpec, SurfaceFit, TextStyle};
 
 /// An element of the user interface.
 #[must_use = "an element has an effect only as a child of another element or as the result of a view"]
@@ -20,6 +22,8 @@ pub(crate) type PressFn = Rc<dyn Fn(&mut dyn Any, &mut Tx)>;
 pub(crate) type DragFn = Rc<dyn Fn(&mut dyn Any, &mut Drag, &mut Tx)>;
 pub(crate) type WheelFn = Rc<dyn Fn(&mut dyn Any, WheelEvent, &mut Tx) -> bool>;
 pub(crate) type MoveFn = Rc<dyn Fn(&mut dyn Any, PointerEvent, &mut Tx)>;
+pub(crate) type DropFn = Rc<dyn Fn(&mut dyn Any, &[PathBuf], &mut Tx)>;
+pub(crate) type DropHoverFn = Rc<dyn Fn(&mut dyn Any, bool, &mut Tx)>;
 pub(crate) type EditFn = Rc<dyn for<'a> Fn(&'a mut dyn Any) -> &'a mut TextEdit>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,7 +94,10 @@ pub(crate) struct Style {
     pub scroll: Option<ScrollSpec>,
     pub color: Option<Color>,
     pub font: Option<TextStyle>,
-    pub image: Option<(Pixels, SurfaceFit)>,
+    pub image: Option<(Pixels, ImagePlace)>,
+    /// The six numbers of `transform_matrix`, and the point that stays in place.
+    pub matrix: Option<[f32; 6]>,
+    pub origin: [f32; 2],
     pub image_filter: ImageFilter,
     pub shape: Option<Shape>,
     pub cursor: Option<Cursor>,
@@ -104,6 +111,8 @@ pub(crate) struct Handlers {
     pub drag: Option<DragFn>,
     pub wheel: Option<WheelFn>,
     pub pointer_move: Option<MoveFn>,
+    pub drop_files: Option<DropFn>,
+    pub drop_hover: Option<DropHoverFn>,
     /// The text input widget of `rune-kit` sets this.
     pub edit: Option<EditFn>,
 }
@@ -145,6 +154,8 @@ fn node(kind: Kind, dir: Dir) -> El {
             color: None,
             font: None,
             image: None,
+            matrix: None,
+            origin: [0.5, 0.5],
             image_filter: ImageFilter::Linear,
             shape: None,
             cursor: None,
@@ -428,12 +439,73 @@ impl El {
 
     /// Draws an image in the element, below its children.
     pub fn pixels_fit(mut self, pixels: &Pixels, fit: SurfaceFit) -> Self {
-        self.0.style.image = Some((pixels.clone(), fit));
+        let place = match fit {
+            SurfaceFit::Fill => ImagePlace::Cover,
+        };
+        self.0.style.image = Some((pixels.clone(), place));
+        self
+    }
+
+    /// Draws an image with the size of the element, below its children.
+    pub fn pixels(mut self, pixels: &Pixels) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Stretch));
+        self
+    }
+
+    /// Fills the element with copies of an image. `tile` is the size of a copy in points.
+    pub fn pixels_tile(mut self, pixels: &Pixels, tile: [f32; 2]) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Repeat(tile)));
+        self
+    }
+
+    /// Draws the element and its subtree through a matrix in the order of `matrix()` in CSS. The harness draws
+    /// this only for an element that is opaque and that the pointer ignores.
+    pub fn transform_matrix(mut self, matrix: [f32; 6]) -> Self {
+        self.0.style.matrix = Some(matrix);
+        self
+    }
+
+    /// The point of the element that a transform keeps in place. (0, 0) is the top left corner, (1, 1) the bottom right.
+    pub fn origin(mut self, x: f32, y: f32) -> Self {
+        self.0.style.origin = [x, y];
+        self
+    }
+
+    /// Changes in the subtree have no motion. No effect here.
+    pub fn instant_changes(self) -> Self {
         self
     }
 
     pub fn image_filter(mut self, filter: ImageFilter) -> Self {
         self.0.style.image_filter = filter;
+        self
+    }
+
+    /// The size of the element while the pointer holds it. No effect here.
+    pub fn press_scale(self, _scale: f32) -> Self {
+        self
+    }
+
+    /// How the hover color appears and disappears. No effect here: a frame shows the final color.
+    pub fn hover_motion(self, _enter: impl Into<Anim>, _exit: impl Into<Anim>) -> Self {
+        self
+    }
+
+    /// How the element appears and disappears. No effect here.
+    pub fn transition(self, _transition: Transition) -> Self {
+        self
+    }
+
+    pub fn transition_motion(self, _enter: impl Into<Anim>, _exit: impl Into<Anim>) -> Self {
+        self
+    }
+
+    /// An open element has the height of its content, a closed element has no height. The frame shows the final state.
+    pub fn animated_height_auto(mut self, open: bool, _anim: impl Into<Anim>) -> Self {
+        if !open {
+            self.0.style.height = Len::Px(0.0);
+            self.0.style.clip = Some(0.0);
+        }
         self
     }
 
@@ -470,6 +542,18 @@ impl El {
     /// Runs `handler` for a turn of the wheel. The result `true` stops the event.
     pub fn on_wheel<S: 'static>(mut self, handler: impl Fn(&mut S, WheelEvent, &mut Tx) -> bool + 'static) -> Self {
         self.0.handlers.wheel = Some(Rc::new(move |state, event, tx| handler(downcast(state), event, tx)));
+        self
+    }
+
+    /// Runs `handler` for files of another program that a person drops on the element.
+    pub fn on_drop_files<S: 'static>(mut self, handler: impl Fn(&mut S, &[PathBuf], &mut Tx) + 'static) -> Self {
+        self.0.handlers.drop_files = Some(Rc::new(move |state, files, tx| handler(downcast(state), files, tx)));
+        self
+    }
+
+    /// Runs `handler` with `true` when files come over the element, and with `false` when they leave it.
+    pub fn on_drop_hover<S: 'static>(mut self, handler: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+        self.0.handlers.drop_hover = Some(Rc::new(move |state, over, tx| handler(downcast(state), over, tx)));
         self
     }
 

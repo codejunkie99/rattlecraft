@@ -1,5 +1,5 @@
 -- The theorems of the first nine files that `rattlecraft_verified_suite` does not use
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- The value in `All.antt` names 38 of the 100 theorems. `rattlecraft_remaining_suite` names the
 -- other 62. So a check of the two values with `antt-core` covers all 100 theorems.
 

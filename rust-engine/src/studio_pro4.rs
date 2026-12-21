@@ -6,8 +6,6 @@
 //! - Local Print Queue / IPP-Ready PDF Spooler (job tracking, copies, status, spool-to-disk, optional safe `lp` submission)
 //! - Stylus Pressure / Tilt Simulation Curve (velocity-sensitive dynamic brush radius & opacity)
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 
@@ -100,7 +98,7 @@ impl TimelineState {
             active_frame: 0,
             playing: false,
             loop_forever: true,
-            out_path: std::env::temp_dir().join("rattlecraft_anim.gif").display().to_string(),
+            out_path: crate::studio5::clock::output_dir().join("rattlecraft_anim.gif").display().to_string(),
         }
     }
 
@@ -181,7 +179,11 @@ pub fn export_animated_gif_session(
                 }
             }
             let flat = crate::studio5::compositor::composite_doc(session, &d);
-            let scaled = if (scale - 1.0).abs() > 0.01 { flat.resample_bilinear(tw, th) } else { flat };
+            let scaled = if (scale - 1.0).abs() > 0.01 {
+                crate::studio5::transform::resample::resize_surface(&flat, tw, th, &Default::default())?
+            } else {
+                flat
+            };
             let mut img = RgbaImage::new(scaled.w, scaled.h);
             for y in 0..scaled.h {
                 for x in 0..scaled.w {
@@ -509,11 +511,12 @@ pub fn ai_auto_subject_mask(src: &Surface) -> Mask8 {
     m
 }
 
-/// 2× Edge-Directed Super-Resolution Upscale (bilinear + edge-aware unsharp refinement).
+/// 2× Edge-Directed Super-Resolution Upscale (high-quality resize + edge-aware unsharp refinement).
 pub fn ai_super_res_2x(src: &Surface) -> Surface {
     let nw = (src.w * 2).min(4096);
     let nh = (src.h * 2).min(4096);
-    let up = src.resample_bilinear(nw, nh);
+    let up = crate::studio5::transform::resample::resize_surface(src, nw, nh, &Default::default())
+        .unwrap_or_else(|_| src.resample_bilinear(nw, nh));
     let mut out = up.clone_surface();
     if nw >= 3 && nh >= 3 {
         for y in 1..(nh - 1) {
@@ -781,11 +784,11 @@ pub struct PrintQueueState {
 
 impl PrintQueueState {
     pub fn new() -> Self {
-        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: std::env::temp_dir().join("rattlecraft_spool").display().to_string() }
+        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: crate::studio5::clock::temp_dir().join("rattlecraft_spool").display().to_string() }
     }
 
     pub fn submit_pdf_job(&mut self, flat: &Surface, doc_title: &str, cfg: &PrintSettings, io: &crate::io_policy::IoPolicy) -> Result<PrintJob, String> {
-        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let ts = crate::studio5::clock::unix_seconds();
         let pdf = export_print_pdf(flat, cfg)?;
         let dir = if io.is_confined() { io.default_output("spool") } else { std::path::PathBuf::from(&self.spool_dir) };
         let id = self.next_id;

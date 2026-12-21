@@ -1,17 +1,28 @@
 //! The Batch window: one action for all pictures of a folder, with the results in another folder.
 //!
+//! The batch runs in its own thread (see [`crate::jobs`]). The window shows the file that runs now and the progress. The
+//! person can hide the window. Then the status bar shows the progress, and the menu command opens the window again.
+//!
 //! This file also has the fields for a group of output files (folder, name, format, conflict). Layer comps and data sets
 //! write groups of files too, and use [`WriteFiles`].
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
+use rattlecraft_engine::studio5::automate::batch;
 use rattlecraft_engine::studio5::automate::expr::{Pattern, Val};
 use rattlecraft_engine::studio5::automate::scope::SessionScope;
+use rattlecraft_engine::studio5::params::Params;
 use rune::{El, TextEdit, Tx, col, el, row};
 use serde_json::{Value, json};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
+use crate::jobs;
 use crate::panels::actions;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Edit, Look, Num, Ui, icons, measure};
@@ -22,6 +33,8 @@ const SIDE_W: f32 = 296.0;
 const LIST_W: f32 = 299.0;
 /// A longer list shows only its first files, because each line is an element of the window.
 const MAX_ROWS: usize = 200;
+/// The time between two looks at the counters of the engine.
+const LOOK: Duration = Duration::from_millis(20);
 
 /// The name in the engine, the name for a person, and true if the format has a quality.
 const FORMATS: [(&str, &str, bool); 7] = [
@@ -175,6 +188,8 @@ struct Report {
     lines: Vec<FileLine>,
     total: usize,
     failed: usize,
+    /// Files that did not start, after an error or after Cancel.
+    not_run: usize,
     /// The engine only made the list of names. No file was written.
     plan: bool,
 }
@@ -185,13 +200,15 @@ impl Report {
         let text = |v: &Value, key: &str| v[key].as_str().unwrap_or_default().to_string();
         let files = v["files"].as_array().map(Vec::as_slice).unwrap_or_default();
         let plan = v["dryRun"].as_bool().unwrap_or(false);
+        let not_started = if v["cancelled"].as_bool() == Some(true) { "Not started, because you cancelled the batch" } else { "Not started, because an earlier file had an error" };
+        let is_open = |f: &&Value| f["cancelled"].as_bool() == Some(true);
         let line = |f: &Value| {
             let file = file_name(&text(f, "file"));
             if let Some(e) = f["error"].as_str() {
                 return FileLine { file, detail: e.to_string(), failed: true };
             }
-            if f["cancelled"].as_bool() == Some(true) {
-                return FileLine { file, detail: "Not started, because an earlier file had an error".into(), failed: false };
+            if is_open(&f) {
+                return FileLine { file, detail: not_started.into(), failed: false };
             }
             let outputs = f["outputs"].as_array().map(Vec::as_slice).unwrap_or_default();
             let mut detail = outputs
@@ -207,11 +224,21 @@ impl Report {
             }
             FileLine { file, detail, failed: false }
         };
-        Self { lines: files.iter().map(line).collect(), total: files.len(), failed: files.iter().filter(|f| f["error"].is_string()).count(), plan }
+        Self {
+            lines: files.iter().map(line).collect(),
+            total: files.len(),
+            failed: files.iter().filter(|f| f["error"].is_string()).count(),
+            not_run: files.iter().filter(is_open).count(),
+            plan,
+        }
     }
 
     fn summary(&self) -> String {
-        let files = if self.total == 1 { "1 file".to_string() } else { format!("{} files", self.total) };
+        let files = match (self.total, self.not_run) {
+            (1, 0) => "1 file".to_string(),
+            (n, 0) => format!("{n} files"),
+            (n, open) => format!("{} of {n} files", n - open),
+        };
         match (self.plan, self.failed) {
             (true, 0) => format!("{files}, nothing is written yet"),
             (false, 0) => format!("{files} done"),
@@ -220,21 +247,96 @@ impl Report {
     }
 }
 
+/// A batch in its own thread. The window reads the counters, and the end of the work writes the result.
+pub struct Run {
+    progress: Arc<batch::Progress>,
+    /// The files in the order in which they start.
+    files: Vec<String>,
+    /// The engine only makes the list of names.
+    plan: bool,
+    result: RefCell<Option<Result<Rc<Report>, String>>>,
+}
+
+impl Run {
+    fn is_running(&self) -> bool {
+        self.result.borrow().is_none()
+    }
+
+    /// The file that runs now. The engine completes the files in the order of the list, so this is the first file that is
+    /// not complete.
+    fn current(&self) -> Option<&str> {
+        self.files.get(self.progress.counts().0).map(String::as_str)
+    }
+}
+
+/// Starts a batch beside the window. Without a window (tests and scenes) it is complete after this call.
+fn start(st: &mut AppState, params: &Value, plan: bool) -> Result<Rc<Run>, String> {
+    let given = Params(params);
+    // The job has its own copy of the action and of the file limits. Later changes in the window do not reach it.
+    let job = batch::plan(st.session(), &given)?;
+    let files: Vec<String> = batch::image_list(st.session(), &given)?.iter().map(|f| f.display().to_string()).collect();
+    if files.is_empty() {
+        return Err("The source folder has no picture. Select another folder.".into());
+    }
+    let progress = Arc::new(batch::Progress::default());
+    let run = Rc::new(Run { progress: progress.clone(), files, plan, result: RefCell::new(None) });
+    st.panels.actions.batch = Some(run.clone());
+    let work = move |status: &jobs::Progress| {
+        // The engine has its own counters and its own cancel. This loop connects them with the status bar.
+        std::thread::scope(|scope| {
+            let work = scope.spawn(|| batch::run(&job, &progress));
+            while !work.is_finished() {
+                let (done, _, total) = progress.counts();
+                if !status.step(done, total) {
+                    progress.cancel();
+                }
+                std::thread::sleep(LOOK);
+            }
+            work.join().unwrap_or_else(|_| Err("The batch stopped because of an internal error.".into()))
+        })
+    };
+    let end = run.clone();
+    jobs::start_with(st, if plan { "Check files" } else { "Batch" }, work, move |st, result| {
+        let result = result.map(|v| Rc::new(Report::read(&v)));
+        // The person does not see the list while the window is hidden.
+        if !plan && !st.headless && st.dialog_ref::<Batch>().is_none() {
+            let keep = matches!(&result, Ok(r) if r.failed > 0);
+            match &result {
+                Ok(r) if keep => st.error(format!("Batch: {}. Open Batch again to see the list.", r.summary())),
+                Ok(r) => st.info(format!("Batch: {}.", r.summary())),
+                Err(e) => st.error(e.clone()),
+            }
+            // A newer batch keeps its place.
+            if st.panels.actions.batch.as_ref().is_none_or(|b| Rc::ptr_eq(b, &end)) {
+                st.panels.actions.batch = keep.then(|| end.clone());
+            }
+        }
+        *end.result.borrow_mut() = Some(result);
+    });
+    Ok(run)
+}
+
 pub struct Batch {
     /// Position in the list of all actions. None changes only the format.
     action: Option<usize>,
     subfolders: bool,
     stop: bool,
-    report: Option<Report>,
+    run: Option<Rc<Run>>,
+    /// The reason why the batch did not start.
     problem: Option<String>,
+    /// The window closes and the batch goes on.
+    hide: bool,
 }
 
-/// Opens the window with the active action.
+/// Opens the window with the active action, or with the batch that runs now or that ended while the window was hidden.
 pub fn open(st: &mut AppState) {
-    let folder = st.session().io.default_output("batch").display().to_string();
-    st.panels.actions.files = Files::new(&folder, "{name}", 0);
+    let run = st.panels.actions.batch.clone();
+    if run.is_none() {
+        let folder = st.session().io.default_output("batch").display().to_string();
+        st.panels.actions.files = Files::new(&folder, "{name}", 0);
+    }
     let action = actions::active_index(st);
-    st.open_dialog(Batch { action, subfolders: false, stop: false, report: None, problem: None });
+    st.open_dialog(Batch { action, subfolders: false, stop: false, run, problem: None, hide: false });
 }
 
 impl Batch {
@@ -256,19 +358,40 @@ impl Batch {
     }
 
     fn run(&mut self, st: &mut AppState, plan: bool) {
-        let params = self.params(st, plan);
-        (self.report, self.problem) = match st.session_mut().dispatch("file.automate.batch", &params) {
-            Ok(v) => (Some(Report::read(&v)), None),
-            Err(e) => (None, Some(e)),
-        };
-        if self.report.as_ref().is_some_and(|r| r.total == 0) {
-            self.problem = Some("The source folder has no picture. Select another folder.".into());
-            self.report = None;
+        if self.is_running() {
+            return;
         }
+        let params = self.params(st, plan);
+        (self.run, self.problem) = match start(st, &params, plan) {
+            Ok(run) => (Some(run), None),
+            Err(e) => {
+                st.panels.actions.batch = None;
+                (None, Some(e))
+            }
+        };
+    }
+
+    fn is_running(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| r.is_running())
+    }
+
+    fn report(&self) -> Option<Rc<Report>> {
+        self.run.as_ref()?.result.borrow().as_ref()?.as_ref().ok().cloned()
+    }
+
+    fn error(&self) -> Option<String> {
+        self.problem.clone().or_else(|| self.run.as_ref()?.result.borrow().as_ref()?.as_ref().err().cloned())
     }
 
     fn is_done(&self) -> bool {
-        self.report.as_ref().is_some_and(|r| !r.plan)
+        self.report().is_some_and(|r| !r.plan)
+    }
+
+    /// The list belongs to the old settings. A batch that runs now keeps its own settings.
+    fn forget_result(&mut self) {
+        if !self.is_running() {
+            self.run = None;
+        }
     }
 
     fn settings(&self, ui: &Ui) -> El {
@@ -278,7 +401,7 @@ impl Batch {
         let action = ui.select_inline("batch-action", &options, Some(now), SIDE_W, |st, i| {
             st.with_dialog::<Batch>(|d, _| {
                 d.action = i.checked_sub(1);
-                d.report = None;
+                d.forget_result();
             });
         });
         let f = &ui.s.panels.actions.files;
@@ -286,7 +409,7 @@ impl Batch {
         let deep = ui.switch_row("batch-subfolders", "Include subfolders", self.subfolders, |st, on| {
             st.with_dialog::<Batch>(|d, _| {
                 d.subfolders = on;
-                d.report = None;
+                d.forget_result();
             });
         });
         let stop = ui.segmented("batch-error", &["Go on", "Stop"], self.stop as usize, SIDE_W, |st, i| st.with_dialog::<Batch>(|d, _| d.stop = i == 1));
@@ -299,14 +422,40 @@ impl Batch {
             .child(field(ui, "After an error", SIDE_W, stop))
     }
 
+    /// The counters of a batch that runs now, with the name of the file.
+    fn running(ui: &Ui, run: &Run) -> El {
+        let t = ui.t;
+        let (done, failed, _) = run.progress.counts();
+        let total = run.files.len();
+        let mut head = row().w(LIST_W).h(size::BUTTON_H).items_center().justify_between().child(ui.label(format!("{done} of {total} files")));
+        let now = if run.progress.is_cancelled() {
+            "Stops after the files that run now".to_string()
+        } else {
+            let progress = run.progress.clone();
+            head = head.child(ui.btn("batch-stop", "Cancel batch", Button::Quiet).on_press(move |_: &mut AppState| progress.cancel()));
+            run.current().map(file_name).unwrap_or_default()
+        };
+        let share = (done as f32 / total.max(1) as f32).min(1.0);
+        let bar = el().size(LIST_W, 4.0).radius(2.0).fill(t.track).child(el().absolute(0.0, 0.0).size((LIST_W * share).round(), 4.0).radius(2.0).fill(t.accent));
+        let mut out = col().key("batch-progress").role("status").w(LIST_W).gap(8.0).child(head).child(bar).child(ui.label2(measure::fit_middle(&now, LIST_W, 12.0, 450.0)));
+        if failed > 0 {
+            let text = if failed == 1 { "1 file has an error".to_string() } else { format!("{failed} files have an error") };
+            out = out.child(row().gap(6.0).items_center().child(ui.icon(&icons::WARNING, 14.0, t.danger)).child(ui.text(text, TY_SMALL, t.danger)));
+        }
+        out.child(ui.paragraph("Hide the window to continue your work. The list of the files comes at the end.", LIST_W))
+    }
+
     fn results(&self, ui: &Ui) -> El {
         let t = ui.t;
         let check = |kind| ui.btn("batch-check", "Check files", kind).on_press(|st: &mut AppState| st.with_dialog::<Batch>(|d, st| d.run(st, true)));
         let mut out = col().w(LIST_W).gap(8.0);
-        if let Some(e) = &self.problem {
-            out = out.child(problem_line(ui, e, LIST_W));
+        if let Some(run) = self.run.as_ref().filter(|r| r.is_running()) {
+            return out.child(Self::running(ui, run));
         }
-        let Some(r) = &self.report else {
+        if let Some(e) = self.error() {
+            out = out.child(problem_line(ui, &e, LIST_W));
+        }
+        let Some(r) = self.report() else {
             return out.child(ui.empty("No files yet", "A check lists the files and their new names. It writes nothing.", Some(check(Button::Secondary))));
         };
         let head = row().w(LIST_W).h(size::BUTTON_H).items_center().justify_between().child(ui.label(measure::fit(&r.summary(), LIST_W - 100.0, 12.0, 450.0)));
@@ -350,12 +499,29 @@ impl Dialog for Batch {
 
     fn can_confirm(&self, st: &AppState) -> bool {
         let f = &st.panels.actions.files;
-        self.is_done() || (!f.source.text.trim().is_empty() && f.is_complete(st))
+        self.is_done() || (!self.is_running() && !f.source.text.trim().is_empty() && f.is_complete(st))
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
+        if self.run.as_ref().is_some_and(|r| r.is_running() && !r.plan) {
+            return Some(ui.btn("batch-hide", "Hide window", Button::Quiet).help("The batch goes on. The status bar shows it.").on_press(|st: &mut AppState| {
+                st.with_dialog::<Batch>(|d, _| d.hide = true);
+                st.cancel_dialog();
+            }));
+        }
         let again = || ui.btn("batch-again", "Run again", Button::Quiet).on_press(|st: &mut AppState| st.with_dialog::<Batch>(|d, st| d.run(st, false)));
         self.is_done().then(again)
+    }
+
+    /// Cancel also stops the batch. Files that are complete stay in the folder.
+    fn cancel(&mut self, st: &mut AppState) {
+        if self.hide {
+            return;
+        }
+        if let Some(run) = &self.run {
+            run.progress.cancel();
+        }
+        st.panels.actions.batch = None;
     }
 
     fn view(&self, ui: &Ui) -> El {
@@ -366,6 +532,7 @@ impl Dialog for Batch {
     /// The first press runs the batch and keeps the window open for the list of results. The second press closes it.
     fn confirm(&mut self, st: &mut AppState) -> bool {
         if self.is_done() {
+            st.panels.actions.batch = None;
             return true;
         }
         self.run(st, false);
@@ -439,7 +606,7 @@ impl Dialog for WriteFiles {
 // ---- Scenes ----
 
 pub fn scenes() -> Vec<crate::scenes::Scene> {
-    vec![("batch", scene_settings), ("batch-results", scene_results)]
+    vec![("batch", scene_settings), ("batch-running", scene_running), ("batch-results", scene_results)]
 }
 
 fn scene_settings(st: &mut AppState) {
@@ -448,6 +615,21 @@ fn scene_settings(st: &mut AppState) {
     let f = &mut st.panels.actions.files;
     f.source = TextEdit::new("/home/person/Pictures/Coast");
     f.pattern = TextEdit::new("{name}_{index:03}");
+}
+
+fn show_run(st: &mut AppState, files: &[&str], result: Option<Report>) -> Arc<batch::Progress> {
+    let progress = Arc::new(batch::Progress::default());
+    let files = files.iter().map(|f| f.to_string()).collect();
+    let run = Run { progress: progress.clone(), files, plan: false, result: RefCell::new(result.map(|r| Ok(Rc::new(r)))) };
+    st.with_dialog::<Batch>(|d, _| d.run = Some(Rc::new(run)));
+    progress
+}
+
+fn scene_running(st: &mut AppState) {
+    scene_settings(st);
+    let progress = show_run(st, &["coast at dusk.png", "harbor.tif", "old scan.psd", "pier.jpg", "rocks.png"], None);
+    progress.done.store(3, Ordering::Relaxed);
+    progress.failed.store(1, Ordering::Relaxed);
 }
 
 fn scene_results(st: &mut AppState) {
@@ -459,11 +641,14 @@ fn scene_results(st: &mut AppState) {
         line("old scan.psd", "The file is not complete. Open it in the program that made it and save it again.", true),
         line("pier.jpg", "pier_004.jpg", false),
     ];
-    st.with_dialog::<Batch>(|d, _| d.report = Some(Report { total: lines.len(), failed: 1, lines, plan: false }));
+    show_run(st, &[], Some(Report { total: lines.len(), failed: 1, not_run: 0, lines, plan: false }));
 }
 
 #[cfg(test)]
 mod tests {
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::session::StudioSession;
+
     use super::*;
 
     #[test]
@@ -485,10 +670,55 @@ mod tests {
         st.panels.actions.files.source = TextEdit::new("no such folder");
         st.confirm_dialog();
         let d = st.dialog_ref::<Batch>().expect("the window stays open");
-        assert!(d.problem.is_some() && d.report.is_none());
+        assert!(d.error().is_some() && d.report().is_none() && !d.is_running());
         st.cancel_dialog();
         assert!(st.dialog.is_none());
         assert_eq!(st.session().past.len(), steps);
+    }
+
+    #[test]
+    fn a_batch_writes_a_file_for_each_picture_and_lists_an_error() {
+        let mut st = AppState::new(true);
+        let dir = std::env::temp_dir().join(format!("rattlecraft-batch-window-{}", std::process::id()));
+        let (from, to) = (dir.join("in"), dir.join("out"));
+        std::fs::create_dir_all(&from).unwrap();
+        for name in ["a.png", "c.png"] {
+            StudioSession::new_blank(name, 3, 2, Rgba8::new(200, 40, 10, 255)).save_path(from.join(name), &json!({})).unwrap();
+        }
+        std::fs::write(from.join("b.png"), b"this is not a picture").unwrap();
+        open(&mut st);
+        st.with_dialog::<Batch>(|d, _| d.action = None);
+        let f = &mut st.panels.actions.files;
+        (f.source, f.folder) = (TextEdit::new(from.display().to_string()), TextEdit::new(to.display().to_string()));
+        f.format = PNG;
+        st.confirm_dialog();
+        let r = st.dialog_ref::<Batch>().and_then(Batch::report).expect("the window shows the list");
+        assert_eq!((r.total, r.failed, r.not_run, r.plan), (3, 1, 0, false));
+        assert!(r.lines.iter().any(|l| l.failed && l.file == "b.png"), "{:?}", r.lines);
+        assert!(to.join("a.png").is_file() && to.join("c.png").is_file());
+        // The second press closes the window and forgets the list.
+        st.confirm_dialog();
+        assert!(st.dialog.is_none() && st.panels.actions.batch.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hidden_window_keeps_the_batch_and_cancel_stops_it() {
+        let mut st = AppState::new(true);
+        open(&mut st);
+        let progress = show_run(&mut st, &["in/a.png", "in/b.png"], None);
+        st.with_dialog::<Batch>(|d, st| st.panels.actions.batch = d.run.clone());
+        let d = st.dialog_ref::<Batch>().unwrap();
+        assert!(d.is_running() && !d.can_confirm(&st));
+        assert_eq!(d.run.as_ref().and_then(|r| r.current()), Some("in/a.png"));
+        st.with_dialog::<Batch>(|d, _| d.hide = true);
+        st.cancel_dialog();
+        assert!(st.dialog.is_none() && !progress.is_cancelled());
+        // The menu command shows the same batch again.
+        open(&mut st);
+        assert!(st.dialog_ref::<Batch>().is_some_and(Batch::is_running));
+        st.cancel_dialog();
+        assert!(progress.is_cancelled() && st.panels.actions.batch.is_none());
     }
 
     #[test]
@@ -503,7 +733,7 @@ mod tests {
         assert_eq!(r.lines[0].detail, "a.jpg, 2 steps did not run");
         assert!(r.lines[1].failed && r.lines[1].detail.contains("Step 1"));
         assert!(r.lines[2].detail.starts_with("Not started"));
-        assert_eq!(r.summary(), "3 files, 1 with an error");
+        assert_eq!(r.summary(), "2 of 3 files, 1 with an error");
         assert_eq!(Report::read(&json!({})).total, 0);
     }
 }

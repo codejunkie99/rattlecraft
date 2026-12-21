@@ -5,13 +5,14 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::plugins::API_VERSION;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::raster::Surface;
+use crate::studio5::clock::Instant;
 
 const MAX_LINE: u64 = 64 << 10;
 /// The largest side of a result, and the largest number of bytes.
@@ -142,10 +143,10 @@ impl Drop for Files<'_> {
 /// Runs the program one time. It is stopped if it needs more time than the limit.
 pub fn run(io: &IoPolicy, job: &Job) -> Result<Output, String> {
     if !io.allows_external_process() {
-        return Err("This session cannot start other programs".into());
+        return Err(io.external_process_error().into());
     }
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let folder = format!("rattlecraft-plugin-{}-{}-{}", job.id, std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed));
+    let folder = format!("rattlecraft-plugin-{}-{}-{}", job.id, crate::studio5::clock::process_id(), COUNTER.fetch_add(1, Ordering::Relaxed));
     let folder = io.create_dir_all(io.default_output(&folder))?;
     let mut files = Files { io, paths: Vec::new() };
     for (name, data) in job.files {

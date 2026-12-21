@@ -1,7 +1,9 @@
 //! The Paths panel: the vector paths of the document with their actions.
 
+
 use rattlecraft_engine::pro_tools::{BezierNode, VectorPath};
 use rattlecraft_engine::session::StudioSession;
+use rune::time::Instant;
 use rune::{Color, El, Icon, LineCap, Shape, canvas, col, el, row, text};
 use serde_json::json;
 
@@ -19,7 +21,9 @@ const PICTURE: [f32; 2] = [34.0, 24.0];
 const MAX_PATHS: usize = 24;
 
 #[derive(Default)]
-pub struct State {}
+pub struct State {
+    last_press: Option<(usize, Instant)>,
+}
 
 // ---- Actions ----
 
@@ -27,6 +31,27 @@ fn select(st: &mut AppState, i: usize) {
     if i < st.session().paths.len() {
         st.session_mut().active_path_idx = i;
         st.touch();
+    }
+}
+
+/// A press on a row. The second press in a short time opens the text field for the name.
+fn press_row(st: &mut AppState, i: usize) {
+    let now = Instant::now();
+    let double = st.panels.paths.last_press.is_some_and(|(k, t)| k == i && now.duration_since(t).as_millis() < 400);
+    st.panels.paths.last_press = (!double).then_some((i, now));
+    select(st, i);
+    let Some(old) = st.session().paths.get(i).filter(|_| double).map(|p| p.name.clone()) else { return };
+    st.begin_typing(&format!("path-name-{i}"), &old, move |st, text| rename(st, i, text));
+}
+
+fn rename(st: &mut AppState, i: usize, name: &str) {
+    let name = name.trim().to_string();
+    if !name.is_empty() && st.session().paths.get(i).is_some_and(|p| p.name != name) {
+        st.edit_once("Rename Path", |s| {
+            if let Some(p) = s.paths.get_mut(i) {
+                p.name = name;
+            }
+        });
     }
 }
 
@@ -148,7 +173,7 @@ fn path_row(ui: &Ui, i: usize, p: &VectorPath, on: bool) -> El {
     let note = if p.nodes.is_empty() { "Empty" } else if p.closed { "Closed" } else { "Open" };
     let note_w = measure::small(note).ceil();
     let name = measure::fit(&p.name, W - PICTURE[0] - note_w - 36.0, 12.0, 450.0);
-    row()
+    let r = row()
         .key(format!("path-row-{i}"))
         .role("option")
         .w(W)
@@ -160,10 +185,13 @@ fn path_row(ui: &Ui, i: usize, p: &VectorPath, on: bool) -> El {
         .fill(if on { t.selection } else { Color::TRANSPARENT })
         .hover(if on { t.selection } else { t.hover })
         .hit()
-        .on_press(move |st: &mut AppState| select(st, i))
-        .child(picture(ui, p))
-        .child(row().grow(1.0).child(text(name).font(TY).color(t.text)))
-        .child(text(note).font(TY_SMALL).color(t.text3))
+        .on_press(move |st: &mut AppState| press_row(st, i));
+    let r = r.child(picture(ui, p));
+    if ui.is_typing(&format!("path-name-{i}")) {
+        let w = W - PICTURE[0] - 24.0;
+        return r.child(ui.input("typing-input", &ui.s.controls.typing_edit.0, "Name", w, |st: &mut AppState| &mut st.controls.typing_edit.0));
+    }
+    r.child(row().grow(1.0).child(text(name).font(TY).color(t.text))).child(text(note).font(TY_SMALL).color(t.text3))
 }
 
 /// A small drawing of the path in the frame of the document.
@@ -250,6 +278,18 @@ mod tests {
         delete_path(&mut st);
         delete_path(&mut st);
         assert_eq!(active(st.session()), None);
+    }
+
+    #[test]
+    fn two_fast_presses_open_the_name_field() {
+        let mut st = AppState::new(true);
+        press_row(&mut st, 0);
+        assert!(st.controls.typing.is_none());
+        press_row(&mut st, 0);
+        assert!(st.controls.typing.is_some());
+        rename(&mut st, 0, " Arc ");
+        rename(&mut st, 0, "  ");
+        assert_eq!(st.session().paths[0].name, "Arc");
     }
 
     #[test]

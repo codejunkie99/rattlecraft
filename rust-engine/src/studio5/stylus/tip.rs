@@ -204,7 +204,7 @@ fn unpack(r: &RawImage) -> Result<Vec<u8>, String> {
         return Err("`bits` must be 8 or 16".into());
     }
     let n = r.width as u64 * r.height as u64;
-    check_size(r.width, r.height, n.min(1 << 32) as usize)?;
+    check_size(r.width, r.height, n.min(1 << 32).min(usize::MAX as u64) as usize)?;
     let len = n * (r.bits / 8) as u64;
     let packed = base64_decode(&r.data)?;
     // zlib cannot reduce data by more than a factor of about 1032.

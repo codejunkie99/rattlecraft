@@ -6,9 +6,8 @@ A 3D layer is a pixel layer that shows a 3D scene. The scene has objects, materi
 camera, an environment and a ground plane. The scene stays editable. Each change renders the
 scene again and writes the result with alpha into the pixels of the layer.
 
-**State of this page:** the geometry, the materials, the environment, the scene and the renderer
-were compiled. The commands, the import, the export, the presets, the project data and their tests
-were written, but not compiled, when this page was written. See "Checks".
+**State of this page:** only the unit tests of the geometry ran when this page was written. See
+"Checks".
 
 ## Commands
 
@@ -43,9 +42,21 @@ A command that adds an object makes a new 3D layer if the active layer is not a 
 | `scene3d.frame` | Move the camera so that all objects, or one object, fit in the image | `node` 0 to 2147483647 (0); `layer` id (0 = active) | camera |
 | `scene3d.renderSettings` | Set the view mode, anti-aliasing, exposure, tone mapping, shadows and occlusion | `mode` shaded / wireframe / shadedWireframe / normals / uv / depth (shaded); `samples` 1 / 4 / 8 (4); `exposure` -16.0 to 16.0 (0.0); `tone` none / neutral / filmic / aces (neutral); `shadows` off / map / ray (map); `occlusion` 0.0 to 100.0 % (70.0); `occlusionRadius` 0.1 to 100.0 % (8.0); `layer` id (0 = active) | settings |
 | `scene3d.refresh` | Render the 3D layer again, for example after paint on a layer that is a texture | `layer` id (0 = active) | triangles |
+| `scene3d.paint` | Paint a stroke on the surface that the camera sees | `points` list, necessary; `size` 0.1 to 10000 px (40); `hardness`, `opacity`, `flow` 0 to 100 % (50, 100, 100); `map` baseColor / roughness / metallic / height / emissive / opacity (baseColor); `color` (#d6542a); `value` 0 to 1 (0.2); `erase` (false); `textureSize` 16 to 8192 px (1024); `node` or `mesh` object id (0 = each visible object); `layer` id (0 = active) | texels, objects |
+| `scene3d.unwrap` | Make new UV coordinates for an object | `node` id (0 = the last object); `method` auto / box / planar / spherical / cylindrical (auto); `angle` 1 to 85 degrees (50); `margin` 0 to 10 % (1); `layer` id (0 = active) | node, method, meshes, vertices |
+| `scene3d.saveCamera` | Keep the present view under a name | `name` text ("Camera N"); `layer` id (0 = active) | camera, name, cameras |
+| `scene3d.useCamera` | Go to a saved view | `camera` id (0 = the last saved camera); `layer` id (0 = active) | node, camera |
+| `scene3d.renameCamera` | Give a saved view another name | `camera` id (0 = last); `name` text, necessary; `layer` id (0 = active) | node, cameras |
+| `scene3d.deleteCamera` | Remove a saved view | `camera` id (0 = last); `layer` id (0 = active) | node, cameras |
 | `scene3d.pick` | Find the object, the surface point and the UV position at a pixel | `x` -1e6 to 1e6 px (0.0); `y` -1e6 to 1e6 px (0.0); `layer` id (0 = active) | hit, node, slot, triangle, point, normal, uv, distance |
 | `scene3d.turntable` | Write PNG frames of the camera that turns around the scene | `frames` 1 to 720 (36); `size` 16 to 4096 px (512); `path` file; `layer` id (0 = active) | frames, files |
 
+- `points` of `scene3d.paint` is a list of `[x, y]` or `[x, y, pressure]`, in pixels of the document.
+  The pressure is 0 to 1 and changes the size. `color` is for `baseColor` and `emissive`. `value` is
+  for the other maps. The height 0.5 is the surface itself. `normal` is another name for `height`.
+- `scene3d.setCamera` also has `aperture` (0 to 50 % of the focus distance, 0 = all objects are sharp)
+  and `focusDistance` (0 = the target). `scene3d.renderSettings` also has `lensSamples` (4 to 256, 32).
+  An orthographic camera has no depth of field.
 - Colors are sRGB. The renderer works with linear light.
 - `scene3d.setNode`, `setMaterial`, `setLight`, `setGround`, `setCamera` and `renderSettings` change
   only the parameters that are in the call.
@@ -57,6 +68,10 @@ A command that adds an object makes a new 3D layer if the active layer is not a 
 
 - `State::scene(layer)`, `State::layers()`, `State::insert(layer, scene)`.
 - `commands::preview(session, layer, max_side)`: renders a small image and does not change the document.
+- `commands::paint_stroke(session, layer, node, &Brush, points)`: a stroke as one undo step.
+- `commands::paint_preview(session, layer, node, &Brush, points, max_side)`: the picture with a stroke
+  while the pointer moves. The document does not change.
+- `paint::stroke(scene, layers, w, h, node, &Brush, points)`: the same work without a session.
 - `commands::pick(session, layer, x, y)`: the object, the surface point and the UV position.
 - `commands::move_camera(session, layer, history, |camera| ...)`: orbit, pan and dolly for the pointer.
   Use `Camera::orbit`, `Camera::pan` and `Camera::dolly`. Set `history` to true one time for each drag.
@@ -67,6 +82,21 @@ A command that adds an object makes a new 3D layer if the active layer is not a 
 
 Call `scene3d.refresh` after paint on a layer that is a texture. The 3D layer does not follow the
 paint by itself.
+
+## Paint
+
+The brush makes a mask on the canvas. Each texel of a triangle finds its place on the canvas and
+takes the mask from there. A ray removes the texels that another surface hides. Triangles that look
+away get no paint, unless the material is double-sided. A margin of 2 to 8 texels around each part of
+the UV layout gets paint too, so that a seam shows no gap.
+
+- A material without the map gets a new texture. If another object uses the same material, the
+  painted object gets a copy of the material.
+- A mesh without UV coordinates gets an automatic unwrap. This also occurs when the faces share the
+  image, as on a box, and the object has no textures.
+- If the material has a texture and the faces share it, the paint shows on each of these faces. Use
+  `scene3d.unwrap` first.
+- If the map is a document layer, the stroke changes the pixels of that layer.
 
 ## File formats
 
@@ -91,9 +121,7 @@ Limits: 12,000,000 vertices and triangles, 20,000 objects, 10,000 materials, 4,0
 ## Checks
 
 - Geometry (math, triangulation, BVH, mesh, shapes, extrusion): 37 unit tests passed.
-- `cargo check` of the library passed with the materials, the environment, the scene and the renderer.
-  After that check, six settings that had no function were removed from `scene.rs`.
-- Not compiled and not run: `commands.rs`, `import.rs`, `export.rs`, `presets.rs`, `project.rs`, `mod.rs`
+- The tests of these files did not run: `commands.rs`, `import.rs`, `export.rs`, `presets.rs`, `project.rs`, `mod.rs`
   and `tests.rs`.
 - Not run: the unit tests in `texture.rs`, `material.rs`, `brdf.rs`, `env.rs` and `scene.rs`.
 - Not done: a look at rendered images, and a check of GLB and OBJ files with a separate program.
@@ -107,8 +135,8 @@ Not measured.
 These parts do not exist:
 
 - a path tracer and noise reduction,
-- depth of field,
-- texture painting on the model, UV layout, automatic UV unwrap, and baked normal and occlusion maps,
+- the UV layout as an image or as paths, and baked normal and occlusion maps,
+- a camera value for keyframes, because `motion` does not read values of a scene,
 - handles to move, rotate and scale an object with the pointer,
 - a time limit for the preview.
 

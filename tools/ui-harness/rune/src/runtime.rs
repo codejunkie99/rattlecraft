@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use crate::el::{El, PressFn};
-use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, Tx, WheelEvent};
+use crate::event::{ClipboardContent, Drag, FileDialogResult, Key, KeyEvent, Mods, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -30,6 +30,9 @@ impl<S> Cx<S> {
     pub fn window_size(&self) -> (f32, f32) {
         self.size
     }
+
+    /// Replaces the setting of the system for this frame. No effect here.
+    pub fn reduced_motion(&mut self, _on: bool) {}
 }
 
 type ViewFn<S> = Box<dyn Fn(&S, &mut Cx<S>) -> El>;
@@ -54,11 +57,19 @@ pub(crate) struct Core {
     pub clock: f32,
     /// The answers for the next file dialogs.
     pub files: VecDeque<PathBuf>,
+    /// The pen that makes the next pointer events.
+    pen: Option<PointerMetrics>,
+    /// The modifier keys that are down.
+    mods: Mods,
+    /// The clipboard of the system.
+    clipboard: ClipboardContent,
 }
 
 /// The element that got the last press, until the release.
 struct Pressed {
     id: String,
+    mods: Mods,
+    start: (f32, f32),
     last: (f32, f32),
 }
 
@@ -77,6 +88,9 @@ impl<S: 'static> Runtime<S> {
                 focus: None,
                 clock: 0.0,
                 files: VecDeque::new(),
+                clipboard: ClipboardContent::default(),
+                mods: Mods::default(),
+                pen: None,
             },
         }
     }
@@ -103,6 +117,45 @@ impl<S: 'static> Runtime<S> {
         result
     }
 
+    /// The harness only: the modifier keys that are down for the next pointer events.
+    pub fn set_mods(&mut self, mods: Mods) {
+        self.core.mods = mods;
+    }
+
+    /// The harness only: the clipboard of the system.
+    pub fn clipboard(&self) -> &ClipboardContent {
+        &self.core.clipboard
+    }
+
+    /// The harness only: another program writes to the clipboard of the system.
+    pub fn set_clipboard(&mut self, content: ClipboardContent) {
+        self.core.clipboard = content;
+    }
+
+    /// The harness only: a person drops files of another program at this point. False when no element takes them.
+    pub fn drop_files(&mut self, x: f32, y: f32, files: &[PathBuf]) -> bool {
+        // A drop target takes no pointer events, so elements above it do not hide it.
+        let tree = &self.core.tree;
+        let target = (0..tree.items.len()).rev().find(|&i| {
+            let item = &tree.items[i];
+            item.handlers.drop_files.is_some() && item.rect.contains(x, y) && !tree.is_inert(i)
+        });
+        let Some(index) = target else { return false };
+        let handlers = &self.core.tree.items[index].handlers;
+        let (Some(drop), hover) = (handlers.drop_files.clone(), handlers.drop_hover.clone()) else { return false };
+        if let Some(hover) = &hover {
+            self.call(|state, tx| hover(state, true, tx));
+            self.call(|state, tx| hover(state, false, tx));
+        }
+        self.call(|state, tx| drop(state, files, tx));
+        true
+    }
+
+    /// The harness only: the next pointer events come from this pen, or from a mouse for `None`.
+    pub fn set_pen(&mut self, pen: Option<PointerMetrics>) {
+        self.core.pen = pen;
+    }
+
     pub fn pointer_down(&mut self, x: f32, y: f32) {
         self.core.pointer = Some((x, y));
         let tree = &self.core.tree;
@@ -116,7 +169,7 @@ impl<S: 'static> Runtime<S> {
         let item = &tree.items[index];
         let id = item.id.clone();
         self.core.focus = item.handlers.edit.is_some().then(|| id.clone());
-        self.core.pressed = Some(Pressed { id, last: (x, y) });
+        self.core.pressed = Some(Pressed { id, mods: self.core.mods, start: (x, y), last: (x, y) });
         self.drag(x, y, Phase::Down, false);
     }
 
@@ -153,27 +206,38 @@ impl<S: 'static> Runtime<S> {
     }
 
     fn drag(&mut self, x: f32, y: f32, phase: Phase, cancelled: bool) {
+        let metrics = self.core.pen;
         let Some(pressed) = &mut self.core.pressed else { return };
-        let (dx, dy) = (x - pressed.last.0, y - pressed.last.1);
+        let (dx, dy) = (x - pressed.start.0, y - pressed.start.1);
         pressed.last = (x, y);
+        let press_mods = pressed.mods;
         let tree = &self.core.tree;
         let Some(index) = tree.by_id(&pressed.id) else { return };
         let item = &tree.items[index];
         let Some(handler) = item.handlers.drag.clone() else { return };
-        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, cancelled };
+        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, clicks: 1, cancelled, metrics, press_mods };
         self.call(|state, tx| handler(state, &mut drag, tx));
     }
 
     fn call(&mut self, run: impl FnOnce(&mut dyn Any, &mut Tx)) {
-        let mut tx = Tx::default();
+        let mut tx = Tx { mods: self.core.mods, ..Tx::default() };
         run(&mut self.state, &mut tx);
         self.finish(tx);
     }
 
     /// Does what a handler asked for.
     fn finish(&mut self, mut tx: Tx) {
-        while !tx.file_requests.is_empty() {
+        loop {
+            if let Some(content) = tx.clipboard_write.take() {
+                self.core.clipboard = content;
+            }
+            if tx.file_requests.is_empty() && tx.clipboard_reads.is_empty() {
+                break;
+            }
             let mut next = Tx::default();
+            for read in tx.clipboard_reads {
+                read(&mut self.state, &self.core.clipboard, &mut next);
+            }
             for request in tx.file_requests {
                 let result: FileDialogResult = Ok(self.core.files.pop_front());
                 request(&mut self.state, result, &mut next);
@@ -321,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_has_local_positions_and_the_distance_from_the_last_event() {
+    fn a_drag_has_local_positions_and_the_distance_from_the_press() {
         let mut rt = runtime(|_, _| {
             el().w_full().h_full().child(el().key("pad").absolute(50.0, 40.0).size(60.0, 60.0).hit().on_drag(
                 |s: &mut State, d: &mut Drag, _| {
@@ -336,7 +400,7 @@ mod tests {
         rt.pointer_move(10.0, 10.0);
         assert_eq!(
             rt.state.log,
-            ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 125 0 false", "Up 140 13 0 1 false"]
+            ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 130 2 false", "Up 140 13 130 3 false"]
         );
         rt.state.log.clear();
         rt.pointer_down(60.0, 50.0);

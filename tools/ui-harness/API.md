@@ -21,6 +21,7 @@ matches of a text search, so it is approximate for short names.
 | `icon(icon: &'static Icon, size: f32) -> El` | `overlays.rs:643` | 19 |
 | `canvas(shape: Shape) -> El` | `view.rs:1460` | 4 |
 | `is_headless() -> bool` | `main.rs:286` | 1 |
+| `time::Instant`, on the desktop the type of the standard library | `app.rs:11` | 1 |
 | `set_app_id(id: &str)` | `main.rs:290` | 1 |
 
 ## `El`: identity and accessibility
@@ -170,7 +171,7 @@ These rules are decisions of the test double. The real framework can be differen
   on one line, so **line breaks in a text are not proven**. Use `flex_wrap()` for rows.
 - The innermost element with a handler gets a press. Its ancestors get nothing. `on_press` runs at
   the release if the pointer is still on the element.
-- `Drag::dx` and `Drag::dy` are the distance from the previous event.
+- `Drag::dx` and `Drag::dy` are the distance from the press, as in the real source (`rune-el/src/el/handlers.rs:101`).
 - `Icon::body` can have `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon`. The
   old UI proves only `path`, `rect`, `circle` and `ellipse`. An other element gives a panic. Repeat
   `fill`, `stroke`, `stroke-width` and the caps on each element: attributes of a parent do not exist.
@@ -186,3 +187,22 @@ The proven parts that can carry an animation are `std::time::Instant` in the sta
 for opacity. A view can calculate an eased value from the elapsed time. It is not proven that the
 real framework draws a new frame without an input event, so each animation must also look correct
 in its end state.
+
+## Functions from the real source
+
+The table at the top has a proof in the old UI for each function. The functions below were added later. Their
+signatures come from the real source (`crates/` in the Rune repository, branch `dev`, read on 2026-12-21).
+
+| Function | Source | In the harness |
+| --- | --- | --- |
+| `El::press_scale` | `rune-el/src/el/visuals/interaction.rs:160` | no effect |
+| `El::hover_motion` | `rune-el/src/el/visuals/motion.rs:396` | no effect |
+| `El::transition`, `El::transition_motion` | `rune-el/src/el/motion.rs:461` | no effect |
+| `El::instant_changes` | `rune-el/src/el/motion.rs:411` | no effect |
+| `El::animated_height_auto` | `rune-el/src/el/layout/animated.rs:65` | open: the height of the content, closed: 0 |
+| `El::pixels`, `El::pixels_tile` | `rune-el/src/el/visuals/image.rs:11` | drawn |
+| `El::transform_matrix`, `El::origin` | `rune-el/src/el/visuals/motion.rs:110` | drawn, but the pointer does not follow the matrix |
+| `Pixels::update_rects` | `rune-image/src/pixels/update.rs:314` | drawn |
+| `Curve::tween`, `Easing::cubic`, `Anim`, `Transition` | `rune-motion/src/curve.rs`, `easing.rs`, `transition.rs` | no effect |
+| `Tx::instant`, `Tx::animated` | `rune-el/src/el/tx.rs:681` | no effect |
+| `Cx::reduced_motion` | `rune-el/src/runtime/cx.rs:620` | no effect |

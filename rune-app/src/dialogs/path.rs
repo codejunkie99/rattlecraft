@@ -1,7 +1,7 @@
 //! The window that asks for a file, and the functions that save a document.
 //!
-//! The framework has a dialog of the system to open a file, but none to save one. So this module has its own window with
-//! places, folders and files. All access goes through the file policy of the session.
+//! The dialog of the system asks for the file. A system without such a dialog and the tests use the window of this module,
+//! with places, folders and files. All access goes through the file policy of the session.
 //!
 //! The other windows of the application use the small functions at the end of this file.
 
@@ -14,13 +14,12 @@ use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::LayerKind;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::SaveRequest;
-use rune::{El, Icon, Key, KeyEvent, TextEdit, col, el, row, text};
+use rune::{El, FileDialogOptions, Icon, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
 use rune_kit::TextInput;
 use serde_json::json;
 
 use super::{Dialog, Place};
-use crate::app::AppState;
-use crate::tools::input::debug_text;
+use crate::app::{AppState, FileKind, Picked};
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Look, Ui, icons, measure};
@@ -126,7 +125,7 @@ fn format_of_path(p: &Path) -> Option<Format> {
 
 pub(super) fn home() -> Option<PathBuf> {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("HOME").or_else(|| var("USERPROFILE")).filter(|p| p.is_dir())
+    var("HOME").or_else(|| var("USERPROFILE")).filter(|p| crate::platform::is_dir(p))
 }
 
 /// A folder of the user, for example the pictures folder. Linux systems keep the names in a small text file.
@@ -139,24 +138,32 @@ fn user_folder(kind: &str, usual: &str) -> Option<PathBuf> {
             let v = t.lines().find_map(|l| l.trim().strip_prefix(key.as_str()).map(|v| v.trim().trim_matches('"').to_string()))?;
             Some(v.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(&v), |rest| home.join(rest)))
         });
-        if let Some(p) = named.filter(|p| p.is_dir()) {
+        if let Some(p) = named.filter(|p| crate::platform::is_dir(p)) {
             return Some(p);
         }
     }
-    Some(home.join(usual)).filter(|p| p.is_dir())
+    Some(home.join(usual)).filter(|p| crate::platform::is_dir(p))
 }
 
 /// The folder for a new file: the folder of the document, the folder from the settings, the pictures folder, or the home
 /// folder.
 pub fn default_folder(st: &AppState) -> PathBuf {
+    if crate::platform::IN_BROWSER {
+        return PathBuf::from(rattlecraft_engine::studio5::memory_files::DOWNLOADS);
+    }
     let of_document = st.session().path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
     let of_settings = st.settings.folder.as_ref().map(PathBuf::from);
     [of_document, of_settings, user_folder("PICTURES", "Pictures"), home()]
         .into_iter()
         .flatten()
-        .find(|p| p.is_dir())
+        .find(|p| crate::platform::is_dir(p))
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
+}
+
+/// The folder where a dialog of the system starts. Without a folder, the system decides.
+pub(crate) fn start_folder(st: &AppState) -> Option<PathBuf> {
+    Some(default_folder(st)).filter(|p| p.is_dir())
 }
 
 /// The title of a document as a file name without extension. Characters that a file system does not permit become `_`.
@@ -273,6 +280,35 @@ fn open_save(st: &mut AppState, then: Option<After>) {
     let own = s.path.as_ref().and_then(|p| format_of_path(p)).filter(|f| f.layers || is_flat(s));
     let ext = own.map_or("rcraft", |f| f.ext);
     let name = format!("{}.{ext}", stem(&s.title));
+    if st.headless {
+        return open_own_save(st, name, ext, then);
+    }
+    // The first file type is the type that the dialog selects.
+    let mut types = formats().to_vec();
+    types.sort_by_key(|f| f.ext != ext);
+    let mut options = FileDialogOptions { title: "Save as".into(), directory: start_folder(st), file_name: Some(name.clone()), ..Default::default() };
+    for f in types {
+        options = options.filter(f.name, &[f.ext]);
+    }
+    st.ask_system(FileKind::Save, options, move |st, picked| match picked {
+        Picked::Path(p) => {
+            // The dialog asked before it replaces a file. It did not ask for a name that gets an extension here.
+            let path = if format_of_path(&p).is_some() { p.clone() } else { PathBuf::from(format!("{}.{ext}", p.display())) };
+            if path != p && path.exists() {
+                return st.error(format!("{} exists already. Choose another name.", file_name(&path)));
+            }
+            if write(st, &path) == Some(true)
+                && let Some(f) = then
+            {
+                f(st);
+            }
+        }
+        Picked::Cancelled => {}
+        Picked::NoDialog => open_own_save(st, name, ext, then),
+    });
+}
+
+fn open_own_save(st: &mut AppState, name: String, ext: &'static str, then: Option<After>) {
     let d = Files::new(st, name, Purpose::Save { ext, then });
     st.open_dialog(d);
 }
@@ -334,7 +370,7 @@ impl Files {
     fn new(st: &AppState, name: String, purpose: Purpose) -> Self {
         let mut spots: Vec<Spot> = Vec::new();
         let mut add = |name: &str, icon: &'static Icon, p: Option<PathBuf>| {
-            if let Some(path) = p.filter(|p| p.is_dir() && !spots.iter().any(|s| s.path == *p)) {
+            if let Some(path) = p.filter(|p| crate::platform::is_dir(p) && !spots.iter().any(|s| s.path == *p)) {
                 spots.push(Spot { name: name.into(), path, icon });
             }
         };
@@ -380,7 +416,7 @@ impl Files {
             typed
         } else {
             let folder = folder_of(&self.folder.text);
-            if !folder.is_dir() {
+            if !crate::platform::is_dir(&folder) {
                 return Err("This folder does not exist. Choose another folder.".into());
             }
             folder.join(check_name(&self.name.text)?)
@@ -420,7 +456,7 @@ impl Files {
             Ok(paths) => {
                 let mut all: Vec<Entry> = paths
                     .into_iter()
-                    .map(|p| Entry { name: file_name(&p), folder: p.is_dir(), path: p })
+                    .map(|p| Entry { name: file_name(&p), folder: crate::platform::is_dir(&p), path: p })
                     .filter(|e| !e.name.starts_with('.'))
                     .collect();
                 all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
@@ -615,12 +651,12 @@ impl Dialog for Files {
         match &mut self.purpose {
             Purpose::Open { done } => {
                 // Enter on a folder opens the folder.
-                if target.is_dir() {
+                if crate::platform::is_dir(&target) {
                     self.go(&target);
                     self.name.text.clear();
                     return false;
                 }
-                if !target.is_file() {
+                if !crate::platform::is_file(&target) {
                     st.error(format!("{} does not exist.", file_name(&target)));
                     return false;
                 }
@@ -630,11 +666,11 @@ impl Dialog for Files {
                 true
             }
             Purpose::Save { then, .. } => {
-                if target.is_dir() {
+                if crate::platform::is_dir(&target) {
                     st.error("A folder has this name. Type another name.");
                     return false;
                 }
-                if target.exists() && self.asked.as_ref() != Some(&target) {
+                if crate::platform::exists(&target) && self.asked.as_ref() != Some(&target) {
                     self.asked = Some(target);
                     return false;
                 }
@@ -663,6 +699,21 @@ pub(super) fn edit_of<D: Dialog>(st: &mut AppState, get: fn(&mut D) -> &mut Text
     }
     let d = st.dialog.as_mut().and_then(|d| (d.as_mut() as &mut dyn Any).downcast_mut::<D>()).expect("the line above checks the type");
     get(d)
+}
+
+/// A text field for a folder, with a button that opens the folder dialog of the system.
+pub(super) fn folder_field<D: Dialog>(ui: &Ui, key: &'static str, edit: &TextEdit, placeholder: &str, w: f32, get: fn(&mut D) -> &mut TextEdit) -> El {
+    let choose = ui.icon_btn_sm(format!("{key}-choose"), &icons::FOLDER, "Choose a folder", Look::Idle).on_press(move |st: &mut AppState, tx: &mut Tx| {
+        st.commit_typing();
+        let start = folder_of(&edit_of(st, get).text);
+        st.pick_folder(start, move |st, p| {
+            if st.dialog_ref::<D>().is_some() {
+                *edit_of(st, get) = TextEdit::new(p.display().to_string());
+            }
+        });
+        st.flush(tx);
+    });
+    row().w(w).gap(4.0).items_center().child(text_field(ui, key, edit, placeholder, w - 28.0, move |st| edit_of(st, get))).child(choose)
 }
 
 /// A text field with an exact width.
@@ -743,8 +794,7 @@ pub(super) fn select_list(
 pub(super) fn key_name(ev: &KeyEvent) -> String {
     match &ev.key {
         Key::Text(t) => t.clone(),
-        Key::Backspace => "backspace".into(),
-        other => debug_text!(other).unwrap_or_default().trim_start_matches("Arrow").to_lowercase(),
+        other => crate::tools::input::key_name(other).unwrap_or_default(),
     }
 }
 

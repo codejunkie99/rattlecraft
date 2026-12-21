@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::args::{choice, layer_ids, opt_id};
+use super::args::{choice, layer_ids, opt_id, opt_ids};
 use super::artboards;
 use super::geom::{BOUNDS_NAMES, BoundsMode, IRect, Tree, layer_bounds, selection_bounds};
 use super::moves::{Shift, run_shifts};
@@ -405,12 +405,36 @@ struct Input {
     key: Option<u32>,
 }
 
+/// The layers of a command: `layerIds`, `ids`, `id`, the selected layers or the active layer. One
+/// layer alone stands for all layers that are linked with it.
+fn target_ids(session: &StudioSession, p: Params) -> Result<Vec<u32>, String> {
+    let c = &session.v5.compositor;
+    let known = |id: &u32| session.doc.find_layer_index(*id).is_some();
+    let mut ids = match opt_ids(p, "layerIds")? {
+        Some(ids) if ids.is_empty() => return Err("`layerIds` must contain at least one layer id".into()),
+        Some(ids) => ids,
+        None => layer_ids(session, p)?,
+    };
+    if let Some(id) = ids.iter().find(|id| !known(id)) {
+        return Err(format!("The document has no layer with the id {id}"));
+    }
+    let given = opt_ids(p, "layerIds")?.is_some() || opt_ids(p, "ids")?.is_some() || opt_id(p, "id")?.is_some();
+    if !given && ids.iter().all(|id| c.selected.contains(id)) {
+        ids = c.selected.iter().copied().filter(known).collect();
+    }
+    if let [one] = ids[..] {
+        let linked = c.links.iter().filter(|g| g.contains(&one)).flatten();
+        ids.extend(linked.copied().filter(|id| *id != one && known(id)).collect::<Vec<_>>());
+    }
+    Ok(ids)
+}
+
 fn read_input(session: &StudioSession, p: Params) -> Result<Input, String> {
     let defaults = session.v5.layout.prefs.align;
     let mode = BoundsMode::from_index(choice(p, "bounds", BOUNDS_NAMES, defaults.bounds.index())?);
     let to = TO[choice(p, "to", TO_NAMES, defaults.to as usize)?];
     let tree = Tree::new(&session.doc);
-    let mut ids = layer_ids(session, p)?;
+    let mut ids = target_ids(session, p)?;
     let mut key = opt_id(p, "keyId")?;
     if to == AlignTo::Key {
         let id = key.ok_or("Missing `keyId`")?;

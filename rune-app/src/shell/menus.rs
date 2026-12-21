@@ -11,7 +11,7 @@ use crate::commands;
 use crate::keymap;
 use crate::panels::Panel;
 use crate::ui::tokens::*;
-use crate::ui::{Ui, icons, measure};
+use crate::ui::{Ui, icons, measure, motion};
 
 #[derive(Default)]
 pub struct MenuState {
@@ -55,6 +55,7 @@ const MENUS: [(&str, &[Fixed]); 10] = [
         &[
             C("file.new"), C("file.open"), Recent, Sep, C("ui.closeTab"), C("file.save"), C("ui.saveAs"), C("file.revert"), Sep,
             C("file.export.quickExportAsPng"), C("file.export.exportAs"), G("Export", "file.export."), G("Import", "file.import."), Sep,
+            C("file.placeEmbedded"), C("file.placeLinked"), Sep,
             G("Automate", "file.automate."), G("Scripts", "file.scripts."), Sep, C("file.print"), G("Print", "file.print"),
         ],
     ),
@@ -63,7 +64,7 @@ const MENUS: [(&str, &[Fixed]); 10] = [
         &[
             C("edit.undo"), C("edit.redo"), C("edit.toggleLastState"), Sep, C("edit.cut"), C("edit.copy"), C("edit.copyMerged"), C("edit.paste"),
             G("Paste Special", "edit.pasteSpecial."), C("edit.clear"), Sep, C("edit.search"), Sep, C("edit.fill"), C("edit.stroke"), C("edit.contentAwareFill"),
-            C("edit.fade"), Sep, C("edit.freeTransform"), G("Transform", "edit.transform."), C("edit.puppetWarp"), C("edit.perspectiveWarp"), C("edit.warpCage"), Sep,
+            C("edit.fade"), Sep, C("edit.contentAwareScale"), C("edit.freeTransform"), G("Transform", "edit.transform."), C("edit.puppetWarp"), C("edit.perspectiveWarp"), C("edit.warpCage"), Sep,
             G("Presets", "presets."), G("Actions", "actions."), C("edit.colorPicker"),
         ],
     ),
@@ -403,8 +404,7 @@ pub fn view(ui: &Ui) -> Option<El> {
     let s = ui.s;
     let menu = s.menu.open?;
     let (_, _, x, _) = titles().nth(menu)?;
-    let mut out = el()
-        .key("menu-layer")
+    let mut out = motion::layer(el().key("menu-layer"))
         .absolute(0.0, size::TITLE_H)
         .size(ui.win[0], ui.win[1] - size::TITLE_H)
         .hit()

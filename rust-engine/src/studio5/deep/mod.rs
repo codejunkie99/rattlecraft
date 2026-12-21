@@ -284,6 +284,9 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        if id.starts_with("filter.deep.") && let Some(result) = super::smart::apply_as_smart_filter(session, id, params) {
+            return result;
+        }
         let p = Params(params);
         let result = mode::dispatch(session, id, p).or_else(|| edits::dispatch(session, id, p)).or_else(|| info::dispatch(session, id, p));
         result.unwrap_or_else(|| Err(format!("Unknown command: {id}")))

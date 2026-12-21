@@ -5,17 +5,19 @@
 
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::SaveRequest;
 use rattlecraft_engine::studio5::params::ParamKind;
-use rune::{Drag, El, ImageFilter, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
+use rune::{Drag, El, ImageFilter, Phase, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
 use serde_json::{Map, Value, json};
 
-use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_of, format_of, formats, is_flat, stem, text_field};
+use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, is_flat, stem, text_field};
 use super::preferences::short_folder;
 use super::{Dialog, Place};
 use crate::app::AppState;
@@ -67,6 +69,8 @@ pub struct Export {
     /// `None` shows the complete picture.
     zoom: Option<f32>,
     offset: [f32; 2],
+    /// The part of the current drag that the preview already followed.
+    panned: [f32; 2],
     result: Shown,
     bytes: usize,
     /// Number of the result, so that the view knows when its picture is old.
@@ -111,6 +115,7 @@ pub fn open(st: &mut AppState) {
         folder: TextEdit::new(default_folder(st).display().to_string()),
         zoom: None,
         offset: [0.0; 2],
+        panned: [0.0; 2],
         result: Shown::Document,
         bytes: 0,
         round: 0,
@@ -243,7 +248,7 @@ impl Export {
     /// The files that the window writes: path and size in percent.
     fn files(&self) -> Result<Vec<(PathBuf, u32)>, String> {
         let folder = folder_of(&self.folder.text);
-        if !folder.is_dir() {
+        if !crate::platform::is_dir(&folder) {
             return Err("This folder does not exist. Choose another folder.".into());
         }
         let name = check_name(&self.name.text)?;
@@ -362,8 +367,15 @@ impl Export {
         )
         .hit()
         .on_drag(|st: &mut AppState, d: &mut Drag, _: &mut Tx| {
-            let (by, doc) = ([d.dx, d.dy], st.doc_size());
-            st.with_dialog::<Export>(|e, _| e.pan(by, doc));
+            let (moved, doc) = ([d.dx, d.dy], st.doc_size());
+            st.with_dialog::<Export>(|e, _| {
+                if d.phase == Phase::Down {
+                    e.panned = [0.0; 2];
+                }
+                let by = [moved[0] - e.panned[0], moved[1] - e.panned[1]];
+                e.panned = moved;
+                e.pan(by, doc);
+            });
         })
         .on_wheel(|st: &mut AppState, w: WheelEvent, _: &mut Tx| {
             let doc = st.doc_size();
@@ -525,7 +537,7 @@ impl Export {
             .child(ui.section("File"))
             .child(text_field(ui, "export-name", &self.name, "File name", SIDE, |st| edit_of(st, |d: &mut Export| &mut d.name)))
             .child(ui.gap(4.0))
-            .child(text_field(ui, "export-folder", &self.folder, "Folder", SIDE, |st| edit_of(st, |d: &mut Export| &mut d.folder)))
+            .child(folder_field(ui, "export-folder", &self.folder, "Folder", SIDE, |d: &mut Export| &mut d.folder))
             .child(ui.gap(8.0))
     }
 
@@ -636,7 +648,7 @@ impl Dialog for Export {
             st.error("This is the file of the document. Choose another name, so that the layers are not lost.");
             return false;
         }
-        let exist: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).filter(|p| p.exists()).collect();
+        let exist: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).filter(|p| crate::platform::exists(p)).collect();
         if exist.iter().any(|p| !self.asked.contains(p)) {
             self.asked = exist;
             return false;

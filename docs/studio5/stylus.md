@@ -101,8 +101,8 @@ The built-in library has 56 brushes and 10 patterns. Formulas draw all of them.
 ## Checks
 
 - 51 tests passed on 2026-12-21 for the pen data, the pressure curve, the symmetry, the brush settings, the tips and the dabs.
-- The painter and the mixer compiled without errors, but no test ran on them. The stroke also compiled, but its last change (the mask of a new selection) was not compiled.
-- These parts are written, but they were not compiled when this page was written: the library, the previews, the commands, the ABR and GIMP files, the state, and the 23 tests in `tests.rs`.
+- No test ran on the painter, the mixer and the last change of the stroke (the mask of a new selection).
+- The tests of these parts did not run when this page was written: the library, the previews, the commands, the ABR and GIMP files, the state, and the 23 tests in `tests.rs`.
 - No file from a different program was read. The ABR layout comes from the public description of the format.
 
 Two tests do not run by default. `contact_sheet` writes a picture of all brushes to the file in `STYLUS_SHEET`. `stroke_speed` measures the time for each input batch.

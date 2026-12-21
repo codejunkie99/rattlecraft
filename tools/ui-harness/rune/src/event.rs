@@ -10,11 +10,46 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Key {
-    Escape,
+    Text(String),
     Enter,
     Backspace,
-    Text(String),
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Escape,
+    Tab,
     Command(char),
+    Function(u8),
+}
+
+/// The data of a pen or a finger. A mouse has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct PointerMetrics {
+    /// 0 to 1.
+    pub pressure: Option<f32>,
+    /// Degrees to the right and to the person.
+    pub tilt_x: f32,
+    pub tilt_y: f32,
+    /// Rotation in degrees.
+    pub twist: f32,
+    /// The wheel of the barrel, -1 to 1.
+    pub tangential_pressure: Option<f32>,
+    pub eraser: bool,
+}
+
+impl PointerMetrics {
+    /// The harness only: a pen with these values. The real type has a `const fn` for each value.
+    pub fn pen(pressure: f32, tilt: [f32; 2], twist: f32) -> Self {
+        Self { pressure: Some(pressure), tilt_x: tilt[0], tilt_y: tilt[1], twist, ..Self::default() }
+    }
 }
 
 /// The modifier keys of a [`KeyEvent`].
@@ -47,14 +82,28 @@ pub struct Drag {
     /// Position of the pointer from the top left corner of the element.
     pub x: f32,
     pub y: f32,
-    /// Distance from the previous event of this drag.
+    /// Distance from the press, in points of the window.
     pub dx: f32,
     pub dy: f32,
     pub phase: Phase,
+    /// 2 for a double press, 3 for a triple press.
+    pub clicks: u32,
     pub(crate) cancelled: bool,
+    pub(crate) metrics: Option<PointerMetrics>,
+    pub(crate) press_mods: Mods,
 }
 
 impl Drag {
+    /// The data of the pen, if a pen makes this drag.
+    pub fn metrics(&self) -> Option<PointerMetrics> {
+        self.metrics
+    }
+
+    /// The modifier keys that were down at the start of the drag. [`Tx::mods`] has the keys that are down now.
+    pub fn press_mods(&self) -> Mods {
+        self.press_mods
+    }
+
     /// True for a `Phase::Up` that the system sent because the drag stopped without a release.
     pub fn cancelled(&self) -> bool {
         self.cancelled
@@ -90,10 +139,23 @@ impl TextEdit {
     }
 }
 
-/// The options of a file dialog.
-#[derive(Clone, Debug, Default)]
-#[non_exhaustive]
-pub struct FileDialogOptions {}
+/// The options of a file dialog. The harness shows no dialog. It has the fields that the application uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileDialogOptions {
+    pub title: String,
+    pub directory: Option<PathBuf>,
+    pub file_name: Option<String>,
+    pub filters: Vec<(String, Vec<String>)>,
+    pub confirm_label: Option<String>,
+}
+
+impl FileDialogOptions {
+    /// Adds a file type with its extensions.
+    pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
+        self.filters.push((name.into(), extensions.iter().map(|e| (*e).into()).collect()));
+        self
+    }
+}
 
 /// The result of a file dialog: a path, `None` after Cancel, or an error of the system.
 pub(crate) type FileDialogResult = Result<Option<PathBuf>, String>;
@@ -104,12 +166,73 @@ type FileCallback = Box<dyn FnOnce(&mut dyn Any, FileDialogResult, &mut Tx)>;
 pub struct Tx {
     pub(crate) file_requests: Vec<FileCallback>,
     pub(crate) wakes: Vec<std::time::Duration>,
+    pub(crate) clipboard_write: Option<ClipboardContent>,
+    pub(crate) clipboard_reads: Vec<ClipboardCallback>,
+    pub(crate) mods: Mods,
+}
+
+type ClipboardCallback = Box<dyn FnOnce(&mut dyn Any, &ClipboardContent, &mut Tx)>;
+
+/// A PNG file in the clipboard of the system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipboardImage {
+    png: std::sync::Arc<[u8]>,
+}
+
+impl ClipboardImage {
+    /// `None` when the bytes do not start with the header of a PNG file.
+    pub fn from_png(png: impl Into<std::sync::Arc<[u8]>>) -> Option<Self> {
+        let png = png.into();
+        png.starts_with(b"\x89PNG\r\n\x1a\n").then_some(Self { png })
+    }
+
+    pub fn png(&self) -> &[u8] {
+        &self.png
+    }
+}
+
+/// The contents of the clipboard of the system.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClipboardContent {
+    image: Option<ClipboardImage>,
+}
+
+impl ClipboardContent {
+    pub fn with_image(mut self, image: ClipboardImage) -> Self {
+        self.image = Some(image);
+        self
+    }
+
+    pub fn image(&self) -> Option<&ClipboardImage> {
+        self.image.as_ref()
+    }
 }
 
 impl Tx {
+    /// The modifier keys that are down while this handler runs.
+    pub fn mods(&self) -> Mods {
+        self.mods
+    }
+
+    /// Shows this change without motion. No effect here.
+    pub fn instant(&mut self) {}
+
+    /// Shows this change with motion, also when no input caused it. No effect here.
+    pub fn animated(&mut self) {}
+
     /// Asks for a call of `poll` after this time. The harness has no clock, so it only keeps the request.
     pub fn wake_after(&mut self, duration: std::time::Duration) {
         self.wakes.push(duration);
+    }
+
+    /// Writes to the clipboard of the system. The harness keeps the contents in the runtime.
+    pub fn copy_rich(&mut self, content: ClipboardContent) {
+        self.clipboard_write = Some(content);
+    }
+
+    /// Reads the clipboard of the system. `f` runs after the handler returns.
+    pub fn read_clipboard<S: 'static>(&mut self, f: impl FnOnce(&mut S, &ClipboardContent, &mut Tx) + 'static) {
+        self.clipboard_reads.push(Box::new(move |state, content, tx| f(downcast(state), content, tx)));
     }
 
     /// Opens a file dialog. `done` gets the result after the handler returns.
@@ -124,6 +247,24 @@ impl Tx {
         self.file_requests.push(Box::new(move |state, result, tx| {
             done(downcast(state), result, tx);
         }));
+    }
+
+    /// Asks for the name of a new file. The harness answers in the same way as for `open_file`.
+    pub fn save_file<S: 'static>(
+        &mut self,
+        options: FileDialogOptions,
+        done: impl FnOnce(&mut S, Result<Option<PathBuf>, String>, &mut Tx) + 'static,
+    ) {
+        self.open_file(options, done);
+    }
+
+    /// Asks for a folder. The harness answers in the same way as for `open_file`.
+    pub fn open_folder<S: 'static>(
+        &mut self,
+        options: FileDialogOptions,
+        done: impl FnOnce(&mut S, Result<Option<PathBuf>, String>, &mut Tx) + 'static,
+    ) {
+        self.open_file(options, done);
     }
 }
 

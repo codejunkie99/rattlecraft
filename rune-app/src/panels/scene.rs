@@ -5,7 +5,9 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::Layer;
@@ -299,7 +301,7 @@ fn show_picture(st: &mut AppState, layer: u32, m: &StudioSession, info: Rc<Value
 }
 
 /// Scales a picture to the size of another one with a linear filter.
-fn enlarge(small: &Surface, like: &Surface) -> Surface {
+pub fn enlarge(small: &Surface, like: &Surface) -> Surface {
     let mut out = like.clone();
     if small.w == 0 || small.h == 0 || out.w == 0 || out.h == 0 {
         return out;
@@ -918,18 +920,23 @@ fn light_tab(ui: &Ui, info: &Value) -> El {
 fn environment(ui: &Ui, e: &Value) -> El {
     let id = "scene3d.setEnvironment";
     let kind = e["source"]["kind"].as_str().unwrap_or("none").to_string();
-    let kinds = options(id, "kind");
+    // An image comes from a file. Only a button can open the window for files, so the list has no line for a new image.
+    let kinds: Vec<String> = options(id, "kind").into_iter().filter(|k| k != "image" || kind == "image").collect();
     let at = kinds.iter().position(|k| *k == kind);
     let labels: Vec<String> = kinds.iter().map(|k| words(k)).collect();
-    let mut out = col().w(W).gap(8.0).child(ui.section("Environment")).child(ui.select_inline("scene-env", &labels, at, W, move |st, i| {
-        let Some(k) = kinds.get(i) else { return };
-        if k == "image" {
-            // The panorama comes from a file. The next event opens the window for it.
-            st.pick_file(|st, path| drop(st.apply("scene3d.setEnvironment", &json!({"kind": "image", "path": path.display().to_string()}))));
-        } else {
+    let list = ui.select_inline("scene-env", &labels, at, W, move |st, i| match kinds.get(i) {
+        Some(k) if k != "image" => {
             once(st, "scene3d.setEnvironment", &json!({}), "kind", json!(k));
         }
-    }));
+        _ => {}
+    });
+    let image = ui.btn("scene-env-image", "Open an image…", Button::Secondary).on_press(|st: &mut AppState, tx: &mut Tx| {
+        st.pick_file(|st, path| {
+            st.apply("scene3d.setEnvironment", &json!({"kind": "image", "path": path.display().to_string()}));
+        });
+        st.flush(tx);
+    });
+    let mut out = col().w(W).gap(8.0).child(ui.section("Environment")).child(list).child(row().child(image));
     if kind == "studio" {
         let names = options(id, "studio");
         let now = e["source"]["preset"].as_u64().and_then(|i| names.get(i as usize)).cloned().unwrap_or_default();

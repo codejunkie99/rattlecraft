@@ -72,7 +72,8 @@ impl Target {
 #[derive(Clone, Debug, Default)]
 pub struct Request {
     pub target: Target,
-    /// Layer ids for [`Target::Layers`]. An empty list means the active layer.
+    /// The ids of the layers. Empty: the selected layers, or else the active layer. The layers that
+    /// are linked with them follow.
     pub layers: Vec<u32>,
     pub options: Options,
     /// Transform a copy and keep the original.
@@ -83,11 +84,24 @@ fn active(session: &StudioSession) -> Result<&Layer, String> {
     session.doc.layers.get(session.active_layer_idx()).ok_or_else(|| "The document has no layer".to_string())
 }
 
-/// The positions of the target layers and of all layers in target groups.
+/// The positions of the target layers, of the layers that are linked with them, and of all layers
+/// in target groups. An empty list means the selected layers, or else the active layer.
 pub fn target_layers(session: &StudioSession, ids: &[u32]) -> Result<Vec<usize>, String> {
-    let ids = if ids.is_empty() { vec![active(session)?.id] } else { ids.to_vec() };
+    let c = &session.v5.compositor;
+    let mut ids = ids.to_vec();
+    if ids.is_empty() {
+        let id = active(session)?.id;
+        // An old list without the active layer is not the selection of the user.
+        ids = if c.selected.contains(&id) { c.selected.clone() } else { vec![id] };
+        ids.retain(|id| session.doc.find_layer_index(*id).is_some());
+    }
     if let Some(id) = ids.iter().find(|id| session.doc.find_layer_index(**id).is_none()) {
         return Err(format!("There is no layer with the id {id}"));
+    }
+    for group in &c.links {
+        if group.iter().any(|id| ids.contains(id)) {
+            ids.extend(group.iter().copied());
+        }
     }
     let parents: HashMap<u32, u32> = session.doc.layers.iter().map(|l| (l.id, l.parent_id)).collect();
     let inside = |mut id: u32| {
@@ -557,8 +571,9 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
 }
 
 /// A fast image of the result for a drag on the canvas: the layer pixels in a size that has at
-/// most `max_side` pixels, with bilinear interpolation. The matrix converts preview pixels to
-/// document positions. The session does not change.
+/// most `max_side` pixels, with bilinear interpolation. A smart object comes from its source, as
+/// in the result. The matrix converts preview pixels to document positions. The session does not
+/// change.
 pub fn preview(session: &StudioSession, m: &Mat3, r: &Request, max_side: u32) -> Result<(Surface, Mat3), String> {
     let (w, h) = (session.doc.w, session.doc.h);
     let k = (max_side.clamp(16, MAX_DIM) as f64 / w.max(h) as f64).min(1.0);
@@ -586,7 +601,13 @@ pub fn preview(session: &StudioSession, m: &Mat3, r: &Request, max_side: u32) ->
     };
     for i in list {
         let l = &session.doc.layers[i];
-        if l.kind == LayerKind::Shape {
+        if let Some(o) = session.v5.smart.object(l.id).ok().filter(|_| !pixels_only) {
+            // The result draws a smart object from its source, so the preview does the same.
+            let quad = super::connect::homography(m).map_quad(&o.quad);
+            let quad = quad.ok_or("The transform moves a smart object out of the valid range")?;
+            let r = crate::studio5::smart::preview_transform(session, l.id, &quad)?;
+            put(&r.pixels, r.x, r.y, &Mat3::IDENTITY)?;
+        } else if l.kind == LayerKind::Shape {
             let mut s = Surface::blank(w, h);
             crate::rt_core::vector::rasterize_shape(&mut s, l.shape);
             put(&s, l.offset_x, l.offset_y, m)?;

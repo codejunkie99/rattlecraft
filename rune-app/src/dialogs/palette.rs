@@ -468,7 +468,7 @@ mod tests {
     #[test]
     fn a_search_in_1500_lines_is_fast() {
         let l: Vec<Texts> = (0..1500).map(|i| Texts::new(&format!("Command number {i} with a usual name"), "Filter › Blur gallery")).collect();
-        let start = std::time::Instant::now();
+        let start = rune::time::Instant::now();
         for q in ["blur", "cnu 14", "usual name 7", "xq"] {
             std::hint::black_box(search(q, &l));
         }

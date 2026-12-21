@@ -1,5 +1,5 @@
 -- Root module of the RattleCraft proof files
--- The files StudioV5*, StudioV5 and Complete are new. They are not checked by antt in this environment.
+-- The files StudioV5*, StudioV5 and Complete are new. `tools/verify-antt.sh` checks all files with antt.
 
 pub mod Geom
 pub mod Color

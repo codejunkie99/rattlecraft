@@ -8,7 +8,6 @@ use std::rc::Rc;
 use rattlecraft_engine::studio5::project::history::HistoryEntry;
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::color_modes::{cmyk_to_rgb, lab_to_rgb, rgb_to_cmyk, rgb_to_lab};
-use rattlecraft_engine::doc::Document;
 use rattlecraft_engine::studio_fx::{hsv_to_rgba, rgba_to_hsv};
 use rune::{Cursor, Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
 use serde_json::{Value, json};

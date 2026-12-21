@@ -3,7 +3,7 @@
 pub use super::codegen::Inst;
 use super::codegen::{Arg, Code, Element, PassCode};
 use super::image::{KernelData, View};
-use super::ops::{Bits, Op};
+use super::ops::Bits;
 
 pub const LANES: usize = 64;
 

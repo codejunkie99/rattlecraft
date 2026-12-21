@@ -6,9 +6,8 @@ The compositor draws the layer tree. It uses 32-bit floating point values. It dr
 clipping groups, masks, blend modes, blending options, layer effects, adjustment layers and
 fill layers. It also has the commands for layers, masks, fill layers, layer styles and channels.
 
-**Status: the last change was not compiled when this page was written.** The last change is the
-connection to the other areas (see "Connections"). This page describes the code. It does not
-describe verified behaviour.
+**Status:** The last change is the connection to the other areas (see "Connections"). No test ran
+after this change. This page describes the code. It does not describe verified behaviour.
 
 ## Commands
 
@@ -123,7 +122,7 @@ entries of layers that do not exist.
 
 ## Checks
 
-- The foundation files were compiled one time. 28 of 31 tests passed. The 3 other tests failed.
+- The tests of the foundation files ran one time. 28 of 31 tests passed. The 3 other tests failed.
 - One failure was an overflow in `sources.rs`. The code is corrected. The other 2 tests had wrong
   expected values. The values are corrected. These corrections did not run.
 - This area did not run the tests in `tests.rs`. No independent program checked the output.

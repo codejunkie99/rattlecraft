@@ -1,6 +1,6 @@
 -- Studio v5: all theorems of the Studio v5 files in one value
--- Not checked by antt in this environment. See docs/studio5/verification.md.
--- `studio_v5_suite` uses each of the 136 theorems. So one check of this value with `antt-core`
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- `studio_v5_suite` uses each of the 144 theorems. So one check of this value with `antt-core`
 -- covers all of them. Each field has the statement of the theorem with the same name.
 
 from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
@@ -22,18 +22,21 @@ pub from rattlecraft.StudioV5Raster use
     rows_are_separate, tile_contains_pixel, tile_count_256, tile_end, tile_exists,
     tile_is_unique, tile_not_empty, tile_size_limit, tiles_touch
 pub from rattlecraft.StudioV5Color use
-    blend_exclusion, exclusion_fits_u8, exclusion_stays_above_zero, hard_light_dark_fits_u8,
-    hard_light_stays_above_zero, lerp_lower, lerp_upper, mix_at_0, mix_at_255, mix_channel,
-    mix_color, mix_equal_colors, mix_fits_u8, mix_lower, mix_only_first, mix_only_second,
-    mix_sum_fits_u32, mix_upper, mix_weights_limit, posterize_needs_no_limit,
-    screen_stays_above_zero, soft_light_base_goes_below_zero, soft_light_dark,
-    soft_light_dark_fits_u8, soft_light_dark_stays_above_zero, stretch_black,
+    blend_exclusion, cube_table_limit, exclusion_fits_u8, exclusion_stays_above_zero,
+    hard_light_dark_fits_u8, hard_light_stays_above_zero, lerp_lower, lerp_upper, mix_at_0,
+    mix_at_255, mix_channel, mix_color, mix_equal_colors, mix_fits_u8, mix_lower,
+    mix_only_first, mix_only_second, mix_sum_fits_u32, mix_upper, mix_weights_limit,
+    posterize_needs_no_limit, screen_stays_above_zero, soft_light_base_goes_below_zero,
+    soft_light_bright, soft_light_bright_fits_u8, soft_light_curve,
+    soft_light_curve_above_input, soft_light_curve_limit, soft_light_dark_stays_above_zero,
+    soft_light_product_fits_u32, soft_light_removed, soft_light_removed_fits, stretch_black,
     stretch_needs_no_limit, stretch_white
 pub from rattlecraft.StudioV5History use
     budget_decreases, budget_for_image, budget_limits_steps, jump_keeps_all_states,
     jump_reaches_target, labels_after_push, layer_ids_increase, layer_insert_keeps_rule,
-    load_keeps_ids_free, next_after_load, path_balance, path_component_source, path_pop_at_root,
-    path_pop_below_root, undo_entry, undo_full_push_moves, undo_has_newest,
+    load_id_stays_below_limit, load_keeps_ids_free, next_after_load, path_balance,
+    path_component_source, path_pop_at_root, path_pop_below_root, repaired_id_is_new,
+    repaired_ids_leave_room, undo_entry, undo_full_push_moves, undo_has_newest,
     undo_has_only_newest, undo_keeps_order, undo_len, undo_limit, undo_newest_is_last,
     undo_push_keeps, undo_push_length
 pub from rattlecraft.StudioV5Time use
@@ -127,12 +130,19 @@ pub record StudioV5ProofSuite : Type 0 where
   pub v5_exclusion_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_exclusion d s ≤ 255
   pub v5_soft_light_base_goes_below_zero : (x : ℕ) → x ≤ 63 → 16 * x < 12 * 255
   pub v5_soft_light_dark_stays_above_zero : (x : ℕ) → x ≤ 63 → 3060 * x ≤ 16 * x * x + 260100
-  pub v5_soft_light_dark_fits_u8 : (x : ℕ) → x ≤ 63 → soft_light_dark x ≤ 252
+  pub v5_soft_light_curve_limit : (x : ℕ) → x ≤ 63 → soft_light_curve x ≤ 252 * 255
   pub v5_posterize_needs_no_limit : (v k : ℕ) → v ≤ 255 → 2 ≤ k → v * k / 256 * 255 / (k - 1) ≤ 255
   pub v5_stretch_needs_no_limit : (v lo hi : ℕ) → lo ≤ v → v ≤ hi → lo < hi →
     ((v - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≤ 255
   pub v5_stretch_black : (lo hi : ℕ) → lo < hi → ((lo - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 0
   pub v5_stretch_white : (lo hi : ℕ) → lo < hi → ((hi - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 255
+  pub v5_soft_light_curve_above_input : (x : ℕ) → x ≤ 63 → 255 * x ≤ soft_light_curve x
+  pub v5_soft_light_product_fits_u32 : (d s c : ℕ) → s ≤ 255 → c ≤ 65025 →
+    (2 * s - 255) * (c - 255 * d) + 32512 ≤ 4294967295
+  pub v5_soft_light_bright_fits_u8 : (d s c : ℕ) → s ≤ 255 → 255 * d ≤ c → c ≤ 65025 →
+    soft_light_bright d s c ≤ 255
+  pub v5_soft_light_removed_fits : (d s : ℕ) → soft_light_removed d s ≤ d
+  pub v5_cube_table_limit : (n : ℕ) → n ≤ 256 → n * n * n ≤ 16777216
   pub v5_undo_limit : (n limit : ℕ) → undo_len n limit ≤ limit
   pub v5_undo_push_length : (n limit : ℕ) → undo_len (n + 1) limit ≡ min (undo_len n limit + 1) limit
   pub v5_undo_newest_is_last : (n limit : ℕ) → 0 < limit →
@@ -163,6 +173,12 @@ pub record StudioV5ProofSuite : Type 0 where
   pub v5_budget_decreases : (left cost : ℕ) → 0 < cost → cost ≤ left → left - cost < left
   pub v5_budget_limits_steps : (steps cost budget : ℕ) → 0 < cost → steps * cost ≤ budget → steps ≤ budget
   pub v5_budget_for_image : (w h used budget : ℕ) → used ≤ budget → w * h * used ≤ w * h * budget
+  pub v5_load_id_stays_below_limit : (next id limit : ℕ) → next ≤ limit → id < limit →
+    next_after_load next id ≤ limit
+  pub v5_repaired_id_is_new : (next id j k : ℕ) → id < next → j < k →
+    (id < next + k) × (next + j < next + k)
+  pub v5_repaired_ids_leave_room : (next n : ℕ) → next ≤ 4293918719 → n ≤ 1024 →
+    next + n + 1047552 ≤ 4294967295
   pub v5_frame_round_trip : (n num d : ℕ) → 0 < num → num ≤ d →
     frame_at (frame_start n num d) num d ≡ n
   pub v5_frame_start_is_first : (n num d : ℕ) → 0 < n → 0 < num → num ≤ d →
@@ -293,11 +309,16 @@ studio_v5_suite = record {
   v5_exclusion_fits_u8 = exclusion_fits_u8;
   v5_soft_light_base_goes_below_zero = soft_light_base_goes_below_zero;
   v5_soft_light_dark_stays_above_zero = soft_light_dark_stays_above_zero;
-  v5_soft_light_dark_fits_u8 = soft_light_dark_fits_u8;
+  v5_soft_light_curve_limit = soft_light_curve_limit;
   v5_posterize_needs_no_limit = posterize_needs_no_limit;
   v5_stretch_needs_no_limit = stretch_needs_no_limit;
   v5_stretch_black = stretch_black;
   v5_stretch_white = stretch_white;
+  v5_soft_light_curve_above_input = soft_light_curve_above_input;
+  v5_soft_light_product_fits_u32 = soft_light_product_fits_u32;
+  v5_soft_light_bright_fits_u8 = soft_light_bright_fits_u8;
+  v5_soft_light_removed_fits = soft_light_removed_fits;
+  v5_cube_table_limit = cube_table_limit;
   v5_undo_limit = undo_limit;
   v5_undo_push_length = undo_push_length;
   v5_undo_newest_is_last = undo_newest_is_last;
@@ -319,6 +340,9 @@ studio_v5_suite = record {
   v5_budget_decreases = budget_decreases;
   v5_budget_limits_steps = budget_limits_steps;
   v5_budget_for_image = budget_for_image;
+  v5_load_id_stays_below_limit = load_id_stays_below_limit;
+  v5_repaired_id_is_new = repaired_id_is_new;
+  v5_repaired_ids_leave_room = repaired_ids_leave_room;
   v5_frame_round_trip = frame_round_trip;
   v5_frame_start_is_first = frame_start_is_first;
   v5_frame_start_has_no_drift = frame_start_has_no_drift;
