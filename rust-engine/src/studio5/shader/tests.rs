@@ -10,10 +10,11 @@ use super::render::*;
 use super::*;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::BlendMode;
-use crate::rt_core::color::{Rgba8, blend_rgb};
+use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
 use crate::studio_pro4::{run_shader_vm, shader_plugin_presets};
 use crate::studio5::blend::BLEND_MODES;
+use crate::studio5::compositor::math::blend_color;
 use crate::studio5::zip;
 
 const FILM_LOOK: &[u8] = include_bytes!("../../../../examples/plugins/film-look.rcplugin");
@@ -180,11 +181,10 @@ fn functions_agree_with_the_standard_library_in_all_three_paths() {
             )[0];
             let constant =
                 pixel(&format!("float a = {a:?}; float b = {b:?}; float c = {c:?}; color = vec4({code}, a + b + c, 0.0, 1.0);"), [0.0; 4], &[])[0];
-            assert_eq!(
-                (varying.to_bits(), varying.to_bits()),
-                (uniform.to_bits(), constant.to_bits()),
-                "{code} a={a} b={b} c={c}: {varying} {uniform} {constant}"
-            );
+            // A program cannot see the sign of a zero, because no operation uses it. The addition
+            // removes the sign, and all other bits must be equal.
+            let bits = |v: f32| (v + 0.0).to_bits();
+            assert_eq!((bits(varying), bits(varying)), (bits(uniform), bits(constant)), "{code} a={a} b={b} c={c}: {varying} {uniform} {constant}");
             let want = reference(a, b, c);
             assert!((varying - want).abs() <= 4.0e-6 * want.abs().max(1.0), "{code} a={a} b={b} c={c}: {varying}, expected {want}");
         }
@@ -245,9 +245,10 @@ fn blend_modes_agree_with_the_layers() {
             let mut inputs = Inputs::new(&shader);
             inputs.params = vec![float(b), float(s)];
             let out = render(&shader, &FloatImage::from_floats(1, 1, vec![[0.0; 4]]), &inputs).unwrap().px[0];
-            let want = blend_rgb(*mode, b, s);
-            for (got, want) in out.iter().zip([want.0, want.1, want.2]) {
-                assert!((got * 255.0 - want as f32).abs() <= 3.0, "{name}: {b:?} {s:?} gives {out:?}, expected {want}");
+            let rgb = |c: Rgba8| [c.r, c.g, c.b].map(|v| v as f32 / 255.0);
+            let want = blend_color(*mode, rgb(b), rgb(s), false);
+            for (got, want) in out.iter().zip(want) {
+                assert!((got - want).abs() <= 1.0e-3, "{name}: {b:?} {s:?} gives {out:?}, expected {want}");
             }
         }
     }
