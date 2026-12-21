@@ -1,6 +1,9 @@
 //! Trains the neural networks of the RattleCraft engine.
 #![forbid(unsafe_code)]
 
+mod autograd;
+mod rng;
+
 use std::time::Instant;
 
 use rattlecraft_engine::studio5::neural::conv::{ConvSpec, conv2d};
