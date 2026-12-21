@@ -8,7 +8,6 @@ use crate::app::AppState;
 use crate::commands;
 use crate::panels::Panel;
 use crate::tools::Tool;
-use crate::ui::tokens::*;
 use crate::ui::{Look, Ui, icons, measure};
 
 type Action = (&'static str, &'static Icon, &'static str, fn(&mut AppState));
