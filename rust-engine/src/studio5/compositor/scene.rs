@@ -14,7 +14,7 @@ use super::hash::{Hasher, of_json};
 use super::options::{BlendOptions, Knockout, MaskOptions};
 use super::paint::{Paint, decode};
 use super::sources::{Grid, MaskData, MaskSource, PixelSource, Pixels, finite};
-use super::style::{BlendRange, LayerStyle, PatternFill};
+use super::style::{BlendRange, EffectFill, LayerStyle, PatternFill};
 use super::{field, legacy};
 use crate::rt_core::algo::eval_adjustment_pixel;
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
@@ -347,6 +347,26 @@ impl<'a> Builder<'a> {
         MaskSource::new(MaskData::Soft(soft), dw as u32, dh as u32, (dw, dh), density, need)
     }
 
+    /// The box of a fill layer: the part of the document that its masks show. Photoshop aligns a gradient with this box.
+    fn visible_part(&self, l: &Layer) -> Rect {
+        let mut out = self.rect;
+        let masks = [Some(&l.mask).filter(|_| l.has_mask && l.flags.mask_enabled), self.session.vector_masks.get(&l.id)];
+        for m in masks.into_iter().flatten() {
+            let w = m.w as usize;
+            if w == 0 || m.data.len() < w * m.h as usize {
+                continue;
+            }
+            let mut r = Rect::EMPTY;
+            for (y, row) in m.data.chunks_exact(w).take(m.h as usize).enumerate() {
+                if let (Some(a), Some(b)) = (row.iter().position(|v| *v != 0), row.iter().rposition(|v| *v != 0)) {
+                    r = r.union(&Rect::new(a as i32, y as i32, b as i32 + 1, y as i32 + 1));
+                }
+            }
+            out = out.intersect(&r);
+        }
+        if out.is_empty() { self.rect } else { out }
+    }
+
     fn node(&mut self, i: usize, need: Rect, clip: bool) -> Option<Node<'a>> {
         // Copies of the references: the closures below must not borrow the builder.
         let (session, doc, rect) = (self.session, self.doc, self.rect);
@@ -396,7 +416,9 @@ impl<'a> Builder<'a> {
                     }
                     (None, Some(f)) => {
                         h.key(of_json(3, f));
-                        context(rect, linear).paint(f, rect)
+                        let area = if matches!(f, EffectFill::Gradient(g) if g.align_with_layer) { self.visible_part(l) } else { rect };
+                        [area.x0, area.y0, area.x1, area.y1].into_iter().for_each(|v| h.word(v as u64));
+                        context(rect, linear).paint(f, area)
                     }
                     (None, None) => {
                         h.bytes(format!("{:?}", l.fill).as_bytes());

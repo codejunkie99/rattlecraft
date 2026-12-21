@@ -712,6 +712,7 @@ pub(crate) mod tests {
                 reverse: false,
                 align_with_layer: true,
                 dither: false,
+                smoothness: 0.0,
             };
             let o = Overlay { enabled: true, blend: BlendMode::Normal, opacity: 1.0, fill: EffectFill::Gradient(g) };
             StyleState { style: Some(LayerStyle { enabled: true, overlays: vec![o], ..Default::default() }), ..Default::default() }

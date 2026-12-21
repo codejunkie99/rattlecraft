@@ -32,7 +32,7 @@ const BASE: &[Scene] = &[
     ("flyout", |s| s.controls.open_select = Some(format!("tools-{}", Tool::Rectangle.group().index()))),
     ("selection", |s| {
         s.cmd("select.all");
-        s.apply("select.modify.contract", &json!({"radius": 90}));
+        s.apply("select.modify.contract", &json!({"radius": 90, "applyAtCanvasBounds": true}));
     }),
     ("rulers", |s| {
         s.view.rulers = true;

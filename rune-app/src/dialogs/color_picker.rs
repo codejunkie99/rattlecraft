@@ -8,6 +8,7 @@ use std::rc::Rc;
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::color_modes::{cmyk_to_rgb, lab_to_rgb, rgb_to_cmyk, rgb_to_lab};
 use rattlecraft_engine::studio_fx::{hsv_to_rgba, rgba_to_hsv};
+use rattlecraft_engine::studio5::color::commands::ask_colors;
 use rattlecraft_engine::studio5::project::history::HistoryEntry;
 use rune::{Cursor, Drag, El, Phase, Pixels, SurfaceFit, col, el, row, text};
 use serde_json::{Value, json};
@@ -308,13 +309,9 @@ const CONVERT: &str = "image.convertColors";
 /// Smaller differences come from the tables of the profile, and nobody sees them.
 const VISIBLE: f32 = 5.0;
 
-fn convert(st: &mut AppState, from: &str, to: &str, c: &[f32]) -> Option<Vec<f32>> {
-    let s = st.session_mut();
-    // This is a question, not a step of an action.
-    let recording = std::mem::replace(&mut s.recording, false);
-    let r = s.dispatch(CONVERT, &json!({"from": from, "to": to, "colors": [c]}));
-    s.recording = recording;
-    let r = r.ok()?;
+fn convert(st: &AppState, from: &str, to: &str, c: &[f32]) -> Option<Vec<f32>> {
+    // This is a question, and not a command: the preview of the dialog below stays open.
+    let r = ask_colors(st.session(), &json!({"from": from, "to": to, "colors": [c]})).ok()?;
     r["colors"][0].as_array()?.iter().map(|v| v.as_f64().map(|v| v as f32)).collect()
 }
 

@@ -4,13 +4,14 @@
 //! a new import of that file and changes only the parts that are different.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
 use super::adjust::{self, Adjustment};
 use super::bytes::{Blob, Put, to_code_page};
 use super::codec::{self, Compression};
-use super::color::{Encoder, Source as Samples, gray8};
+use super::color::{self, Encoder, Source as Samples, gray8};
 use super::effects;
 use super::import::{self, Import, LIVE, base_fill, baseline, bit_depth, color_mode, decode_planes};
 use super::mask::{MaskInfo, flags};
@@ -26,6 +27,7 @@ use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::automate::comps::{self, Comps};
 use crate::studio5::blend;
+use crate::studio5::compositor::composite_output_deep;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
@@ -546,6 +548,7 @@ impl Writer<'_> {
                 reverse: false,
                 align_with_layer: true,
                 dither: false,
+                smoothness: 0.0,
             })
         };
         match l.fill {
@@ -564,8 +567,12 @@ impl Writer<'_> {
         patterns: &mut Patterns,
     ) -> Result<(), String> {
         let shape = rec.blocks.block(b"vscg").filter(|_| !no_shape).is_some();
-        let (key, new) = effects::fill_layer_to(now, patterns);
-        let old = before.map(|b| effects::fill_layer_to(b, patterns));
+        let mut fill = |f| {
+            let (key, mut d) = effects::fill_layer_to(f, patterns);
+            color::encode_colors(&mut d, self.enc.depth);
+            (key, d)
+        };
+        let ((key, new), old) = (fill(now), before.map(fill));
         let mut data = None;
         if let (Some((old_key, old)), Some((file_key, bytes))) = (old, import::fill_block(rec))
             && old_key == key
@@ -607,7 +614,7 @@ impl Writer<'_> {
         if self.base.and_then(|b| b.shapes.get(&l.id)).is_some_and(|b| **b == new) {
             return Ok(false);
         }
-        shape::write(rec, &new, (self.s.doc.w, self.s.doc.h), self.wide)
+        shape::write(rec, &new, (self.s.doc.w, self.s.doc.h), self.wide, self.enc.depth)
     }
 
     /// The PostScript name of a font. The name of a missing font comes from the file.
@@ -678,11 +685,15 @@ impl Writer<'_> {
             if multi && !many {
                 continue;
             }
-            let new = effects::to_descriptor(style, multi, patterns);
+            let mut descriptor = |s| {
+                let mut d = effects::to_descriptor(s, multi, patterns);
+                color::encode_colors(&mut d, self.enc.depth);
+                d
+            };
+            let new = descriptor(style);
             let mut data = None;
             if let (Some(before), Some(bytes)) = (before, rec.blocks.block(key).filter(|b| b.len() > 4)) {
-                let old = effects::to_descriptor(before, multi, patterns);
-                data = descriptor::patch_versioned(&bytes[4..], &old, &new).ok();
+                data = descriptor::patch_versioned(&bytes[4..], &descriptor(before), &new).ok();
             }
             let mut v = vec![0; 4];
             match data {
@@ -791,9 +802,11 @@ impl Writer<'_> {
             self.precise(v, &rgba)
         });
         let mut planes = self.enc.planes(Samples { rgba: &rgba, deep: deep.as_deref() })?;
-        if keep && let (Some(b), Some(f)) = (before, self.original) {
-            // Pixels without a change keep the samples of the file.
-            let (colors, alpha) = decode_planes(f, rec)?;
+        // Pixels without a change keep the samples of the file. Damaged samples cannot stay.
+        if keep
+            && let (Some(b), Some(f)) = (before, self.original)
+            && let Ok((colors, alpha)) = decode_planes(f, rec)
+        {
             let old_deep = self.base.and_then(|i| i.deep.get(&b.id)).map(|d| d.rgba.as_slice());
             let equal = same_pixels(&b.pixels.data, &rgba, old_deep, deep.as_deref());
             keep_samples(&mut planes, colors.iter().chain([&alpha]).map(Option::as_ref), &equal, self.enc.depth);
@@ -1307,14 +1320,32 @@ fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, f
         return Err("The composite has a different size than the document.".into());
     }
     let transparent = image.data.par_chunks_exact(4).any(|p| p[3] != 255) && !flat;
-    // Photoshop shows the merged image on white.
+    // The merged image of a document with 16 or 32 bits has the same precision as its layers.
+    let precise = match one {
+        _ if depth <= 8 => None,
+        Some(l) => s.v5.deep.layers.get(&l.id).map(|d| d.rgba.to_vec()),
+        None if opt.maximize_compatibility || flat => Some(Arc::unwrap_or_clone(composite_output_deep(s).rgba)),
+        None => None,
+    };
+    let precise = precise.filter(|d| d.len() == image.data.len()).map(|d| w.precise(d, &image.data));
+    // Photoshop shows the merged image on white. It mixes the numbers of the document. In a document with 32 bits, these
+    // numbers are linear light.
     let mut matte = image.data.clone();
-    matte.par_chunks_exact_mut(4).filter(|p| p[3] != 255).for_each(|p| {
-        let a = p[3] as u32;
-        (0..3).for_each(|i| p[i] = ((p[i] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
-    });
-    let deep = one.and_then(|l| s.v5.deep.layers.get(&l.id)).filter(|d| depth > 8 && d.rgba.len() == matte.len());
-    let deep = deep.map(|d| w.precise(d.rgba.to_vec(), &matte));
+    let mut deep = None;
+    if depth > 8 {
+        let mut d = precise.clone().unwrap_or_else(|| image.data.chunks_exact(4).flat_map(|p| w.enc.deepen([p[0], p[1], p[2], p[3]])).collect());
+        d.par_chunks_exact_mut(4).zip(matte.par_chunks_exact_mut(4)).filter(|(d, _)| d[3] < 1.0).for_each(|(d, m)| {
+            let a = d[3].max(0.0);
+            (0..3).for_each(|i| d[i] = d[i] * a + 1.0 - a);
+            m.copy_from_slice(&w.enc.flatten([d[0], d[1], d[2], d[3]]));
+        });
+        deep = Some(d);
+    } else {
+        matte.par_chunks_exact_mut(4).filter(|p| p[3] != 255).for_each(|p| {
+            let a = p[3] as u32;
+            (0..3).for_each(|i| p[i] = ((p[i] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
+        });
+    }
     let mut data = Vec::new();
     if mode == Mode::Bitmap {
         for row in matte.chunks_exact(width * 4) {
@@ -1334,7 +1365,7 @@ fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, f
             && let Ok(old) = import::merged_planes(f)
         {
             let old_deep = b.deep.get(&o.id).map(|d| d.rgba.as_slice());
-            let equal = same_pixels(&o.pixels.data, &l.pixels.data, old_deep, deep.as_deref());
+            let equal = same_pixels(&o.pixels.data, &l.pixels.data, old_deep, precise.as_deref());
             keep_samples(&mut planes, old.iter().map(Some), &equal, depth);
         }
         planes.iter().for_each(|p| data.extend_from_slice(p));

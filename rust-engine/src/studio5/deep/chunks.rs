@@ -195,7 +195,7 @@ pub(super) fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
     }
     // The session still has the mode of a new document. `mode_of` sees this value and gives the
     // mode of the file, also before the hook after the open step sets the session fields.
-    state.undone = (state.seen != Seen::default()).then(Seen::default);
+    state.stale = (state.seen != Seen::default()).then(Seen::default);
     state.loaded = true;
     Ok(())
 }

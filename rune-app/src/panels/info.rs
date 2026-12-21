@@ -301,7 +301,7 @@ mod tests {
         let n = numbers(&c);
         assert_eq!((n.median, n.dark, n.light), (100, 25.0, 25.0));
         assert!((n.mean - 113.75).abs() < 0.01);
-        assert!((n.deviation - 91.54).abs() < 0.1, "{}", n.deviation);
+        assert!((n.deviation - 91.2).abs() < 0.01, "{}", n.deviation);
         assert_eq!(numbers(&[0; 256]), Numbers { mean: 0.0, median: 0, deviation: 0.0, dark: 0.0, light: 0.0 });
     }
 

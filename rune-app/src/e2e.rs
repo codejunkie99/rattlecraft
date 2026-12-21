@@ -625,10 +625,11 @@ fn each_command_works_or_gives_a_reason() {
     for c in commands::all().filter(|c| !needs_a_person(c.id)) {
         check(&mut problems, c.id, || {
             let mut a = App::small(&dir);
+            // Some dialogs show their preview at once, so the picture comes from before the command.
+            let before = a.picture();
             a.run(c.id, json!({}));
             if a.dialog() {
                 dialogs += 1;
-                let before = a.picture();
                 a.escape();
                 assert!(!a.dialog(), "Escape does not close the dialog");
                 assert_eq!(a.picture(), before, "a dialog that is cancelled changes the picture");
@@ -657,6 +658,8 @@ fn undo_brings_back_the_picture_after_each_command() {
             && !c.id.starts_with("view.")
             && !c.id.starts_with("ui.")
             && !c.id.starts_with("file.")
+            // The eye of a channel changes only the view.
+            && c.id != "channels.toggleVisibility"
     }) {
         check(&mut problems, c.id, || {
             let mut a = App::small(&dir);

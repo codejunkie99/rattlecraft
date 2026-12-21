@@ -531,8 +531,9 @@ fn a_project_file_keeps_the_complete_session() {
     let dir = TempDir::new("project");
     let mut s = full_session();
     dir.confine(&mut s);
-    // The smart object area owns the content of smart object layers. It takes the data from the
-    // old list when a file opens, so it must have this data before the comparison too.
+    // Two areas own data of the session: the content of smart object layers, and the data sets. They take the data from the
+    // old lists when a file opens, so they must have this data before the comparison too.
+    run(&mut s, "image.variables.list", json!({}));
     s.doc.layers.iter_mut().find(|l| l.id == 1).unwrap().kind = LayerKind::SmartObject;
     crate::studio5::smart::sync(&mut s);
     assert!(s.smart_objects.is_empty() && s.v5.smart.objects.contains_key(&1));

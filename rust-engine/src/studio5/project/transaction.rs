@@ -47,8 +47,10 @@ pub struct Pending {
     /// The command is a history command that has not changed anything yet, so `base` is an exact
     /// copy of the document. Undo then does not compare the pixels again.
     untouched: bool,
-    /// The document is equal to its file. A later change in the same command resets this.
+    /// The last command inside this command saved the document, so the document is equal to its file.
     clean: bool,
+    /// The document at the last save inside this command.
+    saved: Option<Arc<Snapshot>>,
     /// The number of commands that ran inside the outermost command.
     commands: u32,
 }
@@ -192,6 +194,7 @@ fn attempt<T>(s: &mut StudioSession, start: &Rollback, f: impl FnOnce(&mut Studi
             maybe_changed: true,
             untouched: false,
             clean: false,
+            saved: None,
             commands,
         },
     });
@@ -239,7 +242,7 @@ fn commit(s: &mut StudioSession, label: &str, merge: Option<String>, area: Optio
     }
     match (changed, p.base) {
         (true, Some(base)) => {
-            s.dirty = !p.clean;
+            s.dirty = !p.clean && p.saved.is_none_or(|saved| saved.change_in(s) == Change::Document);
             s.push_entry(p.label.unwrap_or_else(|| label.to_string()), base, p.merge.or(merge));
         }
         _ => s.enforce_history_limits(),
@@ -293,16 +296,9 @@ impl StudioSession {
     /// document. Undo, redo and open also call this function. A command that changed nothing
     /// does not, because the work costs time in a document with more than 8 bits.
     pub(super) fn update_areas(&mut self) {
-        // The deep area can follow an old undo step with its own copy of the mode. The history
-        // of the session already restored the correct mode, so this mode stays.
-        let (color, depth, palette) = (self.color_mode, self.bit_depth, self.indexed_palette.clone());
         // An error means that a color profile cannot convert the pixels. The 8-bit pixels of the
         // command are correct, and the next change tries again, so the command does not fail.
         guarded(self, |s| drop(studio5::deep::sync(s)));
-        if (self.color_mode, self.bit_depth) != (color, depth) {
-            (self.color_mode, self.bit_depth, self.indexed_palette) = (color, depth, palette);
-            guarded(self, |s| drop(studio5::deep::sync(s)));
-        }
         // This draws all vector masks, so it runs only for a deleted layer or a missing mask.
         let gone = |id: &u32| self.doc.find_layer_index(*id).is_none();
         let vector = &self.v5.vector;
@@ -364,8 +360,23 @@ impl StudioSession {
     /// Reports that the document is equal to its file.
     pub(super) fn mark_clean(&mut self) {
         self.dirty = false;
-        if let Some(p) = &mut self.history.pending {
-            p.clean = true;
+        if self.history.pending.is_some() {
+            let state = self.capture_state();
+            if let Some(p) = &mut self.history.pending {
+                (p.clean, p.saved) = (true, Some(state));
+            }
+        }
+    }
+
+    /// True when the document has changes that are not in its file. `dirty` gets its value at the end of the outermost
+    /// command, so an action must ask this function between its steps.
+    pub(in crate::studio5) fn has_unsaved_changes(&self) -> bool {
+        let Some(p) = &self.history.pending else { return self.dirty };
+        let differs = |state: &Arc<Snapshot>| state.change_in(self) == Change::Document;
+        match &p.saved {
+            _ if p.clean => false,
+            Some(saved) => differs(saved),
+            None => self.dirty || p.requested || p.base.as_ref().is_some_and(differs),
         }
     }
 
@@ -391,7 +402,7 @@ impl StudioSession {
         if let Some(p) = &mut self.history.pending {
             p.requested = true;
             p.untouched = false;
-            p.clean = false;
+            (p.clean, p.saved) = (false, None);
             // The name of a nested command is not the name of the complete step.
             if p.depth == 1 && p.label.is_none() {
                 p.label = Some(label);
@@ -423,6 +434,9 @@ impl StudioSession {
     /// The running command went to another state of the history, or it replaced the document.
     pub(super) fn rebase_pending(&mut self, base: Option<Arc<Snapshot>>) {
         if let Some(p) = &mut self.history.pending {
+            if base.is_none() {
+                p.saved = None;
+            }
             (p.base, p.requested, p.label) = (base, false, None);
             (p.maybe_changed, p.untouched) = (false, false);
         }

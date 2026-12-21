@@ -143,7 +143,8 @@ impl IoPolicy {
             .write(true)
             .create_new(true)
             .open(&temp)
-            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.flush()))
+            // The data must be on the disk before the rename. Else a power failure can leave an empty file under the old name.
+            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_data()))
             .and_then(|()| fs::rename(&temp, &target));
         if let Err(e) = result {
             let _ = fs::remove_file(&temp);

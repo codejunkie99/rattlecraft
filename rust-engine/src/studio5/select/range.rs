@@ -74,12 +74,8 @@ impl ColorRange {
             let ch = |key: &str, v: u8| p.u32(key, v as u32, 0..=255).map(|v| v as u8);
             plus.push(Sample { lab: lab(ch("r", c.r)?, ch("g", c.g)?, ch("b", c.b)?), at: None });
         }
-        let cluster = if p.bool("localized", false)? {
-            let diagonal = (img.w as f32).hypot(img.h as f32);
-            Some((p.f32("clusterRange", 100.0, 0.0..=100.0)? / 100.0 * 2.0 * diagonal).max(1.0))
-        } else {
-            None
-        };
+        let reach = p.f32("clusterRange", 100.0, 0.0..=100.0)? / 100.0 * 2.0 * (img.w as f32).hypot(img.h as f32);
+        let cluster = p.bool("localized", false)?.then(|| reach.max(1.0));
         Ok(Self {
             preset,
             plus,

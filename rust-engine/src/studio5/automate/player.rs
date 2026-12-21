@@ -479,7 +479,7 @@ impl Playback {
                     return Ok(Some(Pause { reason: PauseReason::Dialog, note, params, allow_continue: true }));
                 }
                 let params = resolve(params, &self.scope(session))?;
-                if !self.options.replace_changed && session.dirty && opens_document(id) {
+                if !self.options.replace_changed && opens_document(id) && session.has_unsaved_changes() {
                     let e = "This step opens another document, and the open document has changes that are not saved. Save the document first, or use `replaceChanged`";
                     return Err(Fault::Step(e.into()));
                 }

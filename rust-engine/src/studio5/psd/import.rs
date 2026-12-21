@@ -12,7 +12,7 @@ use serde_json::json;
 use super::adjust::Adjustment;
 use super::bytes::{Blob, Reader, from_code_page};
 use super::codec;
-use super::color::{Ink, Space, press, to_u8};
+use super::color::{self, Ink, Space, press, sample, to_u8};
 use super::effects::{self, Light};
 use super::mask::{MaskInfo, flags};
 use super::model::{Blocks, File, LayerRecord, Mode, Rect};
@@ -351,8 +351,9 @@ pub fn style(file: &File, rec: &LayerRecord, patterns: &Patterns, light: Light) 
     let mut out = None;
     for key in [b"lmfx", b"lfxs", b"lfx2"] {
         if let Some(d) = rec.blocks.block(key).filter(|d| d.len() > 4)
-            && let Ok((d, _)) = Descriptor::parse_versioned(&d[4..])
+            && let Ok((mut d, _)) = Descriptor::parse_versioned(&d[4..])
         {
+            color::decode_colors(&mut d, file.header.depth);
             out = Some(effects::from_descriptor(&d, light, patterns));
             break;
         }
@@ -426,8 +427,9 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
     let mut fill = None;
     let stroked = rec.blocks.block(b"vstk").and_then(|d| Descriptor::parse_versioned(d).ok()).and_then(|d| d.0.bool("strokeEnabled"));
     if let Some((key, data)) = fill_block(rec)
-        && let Ok((d, _)) = Descriptor::parse_versioned(&data)
+        && let Ok((mut d, _)) = Descriptor::parse_versioned(&data)
     {
+        color::decode_colors(&mut d, head.depth);
         fill = effects::fill_layer_from(&key, &d, &cx.patterns);
     }
     let mut text = None;
@@ -459,7 +461,11 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
                 layer.pixels = Surface::new(cx.w, cx.h, Rgba8::transparent());
             }
         } else {
-            let (colors, alpha) = decode_planes(cx.file, rec).map_err(|e| format!("the layer \"{title}\": {e}"))?;
+            // A layer with damaged pixels is empty. The writer keeps its bytes, so nothing gets lost.
+            let (colors, alpha) = decode_planes(cx.file, rec).unwrap_or_else(|e| {
+                warning = Some(format!("The pixels of the layer \"{title}\" are damaged, so it is empty: {e}."));
+                (Vec::new(), Some(vec![0; codec::row_bytes(r.width(), head.depth) * r.height()]))
+            });
             let p = cx.space.to_pixels(&colors, alpha.as_deref(), r.width() * r.height(), r.width(), head.depth);
             // A layer larger than the limit of the editor keeps the part on the canvas.
             let c = if r.width() > MAX_DIM as usize || r.height() > MAX_DIM as usize {
@@ -522,7 +528,7 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         if key == *b"SoCo"
             && let Some((path, false)) = vector_path(rec)
         {
-            shape = shape::read(rec, &path, &data, (layer.offset_x, layer.offset_y), (cx.w, cx.h));
+            shape = shape::read(rec, &path, &data, (layer.offset_x, layer.offset_y), (cx.w, cx.h), head.depth);
         }
     }
     let options = Some(blend_options(rec)).filter(|o| !o.is_default());
@@ -562,6 +568,34 @@ fn crop<T: Copy>(px: Vec<T>, from: Rect, to: Rect) -> Vec<T> {
 fn check_size(r: Rect, depth: u16) -> Result<u64, String> {
     let n = r.width() as u64 * r.height() as u64 * if depth > 8 { 20 } else { 4 };
     if n > BUDGET { Err("a layer is too large for this program".into()) } else { Ok(n) }
+}
+
+/// Photoshop mixes the merged image of a transparent document with white. This function gives the colors of the document.
+/// `neutral` is for the channels a and b of Lab, where white has the value in the middle.
+fn remove_white(plane: &mut [u8], alpha: &[u8], neutral: bool, depth: u16) {
+    if depth == 1 {
+        return;
+    }
+    let white = match (neutral, depth) {
+        (false, _) => 1.0,
+        (true, 16) => 32768.0 / 65535.0,
+        (true, _) => 128.0 / 255.0,
+    };
+    let step = depth as usize / 8;
+    plane.par_chunks_mut(step * 4096).zip(alpha.par_chunks(step * 4096)).for_each(|(plane, alpha)| {
+        for (v, a) in plane.chunks_exact_mut(step).zip(alpha.chunks_exact(step)) {
+            let a = sample(a, 0, depth);
+            if a <= 0.0 || a >= 1.0 {
+                continue;
+            }
+            let c = white + (sample(v, 0, depth) - white) / a;
+            match depth {
+                16 => v.copy_from_slice(&((c.clamp(0.0, 1.0) * 65535.0).round() as u16).to_be_bytes()),
+                32 => v.copy_from_slice(&c.max(0.0).to_be_bytes()),
+                _ => v[0] = (c.clamp(0.0, 1.0) * 255.0).round() as u8,
+            }
+        }
+    });
 }
 
 /// The planes of the merged image with 8, 16 or 32 bits.
@@ -716,7 +750,10 @@ pub fn import_with(file: &File, merged_only: bool, session: Option<&StudioSessio
     if out.doc.layers.is_empty() {
         let planes = planes.as_ref().ok_or("the file has no image")?;
         let alpha = planes.get(colors).filter(|_| transparent);
-        let color: Vec<Option<Vec<u8>>> = planes.iter().take(colors).cloned().map(Some).collect();
+        let mut color: Vec<Option<Vec<u8>>> = planes.iter().take(colors).cloned().map(Some).collect();
+        if let Some(alpha) = alpha {
+            color.iter_mut().flatten().enumerate().for_each(|(c, p)| remove_white(p, alpha, head.mode == Mode::Lab && c > 0, head.depth));
+        }
         let p = cx.space.to_pixels(&color, alpha.map(Vec::as_slice), w as usize * h as usize, w as usize, head.depth);
         let mut l = Layer::new_raster(1, b"Background", w, h, Rgba8::transparent());
         l.pixels.data = p.rgba;

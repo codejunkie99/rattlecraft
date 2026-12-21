@@ -38,8 +38,10 @@ pub struct DocTab {
 }
 
 impl DocTab {
-    pub fn new(session: StudioSession) -> Self {
+    pub fn new(mut session: StudioSession) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
+        // The panels show the complete preset library from the start.
+        rattlecraft_engine::studio5::formats::library::sync(&mut session);
         Self { session, view: DocView::default(), id: NEXT.fetch_add(1, Ordering::Relaxed) }
     }
 
@@ -290,7 +292,6 @@ impl AppState {
         if !self.headless {
             session.autosave_path = self.session().autosave_path.clone();
         }
-        rattlecraft_engine::studio5::formats::library::sync(&mut session);
         crate::panels::actions::carry_over(self.session(), &mut session);
         if self.home {
             self.docs.clear();
@@ -478,6 +479,15 @@ impl AppState {
         self.controls.open_select = None;
         self.menu.close();
         commands::run(self, id, params)
+    }
+
+    /// Runs a command at once. [`AppState::run`] opens the window of a command that has no parameters yet. A button that does
+    /// its work with the default values needs this function.
+    pub fn run_now(&mut self, id: &str, params: Value) -> bool {
+        self.commit_typing();
+        self.controls.open_select = None;
+        self.menu.close();
+        commands::execute(self, id, &params)
     }
 
     /// Runs a command without parameters.
@@ -713,7 +723,9 @@ impl AppState {
 
     /// Runs the main action of the dialog. The dialog stays open if the action reports a problem.
     pub fn confirm_dialog(&mut self) -> bool {
-        self.commit_typing();
+        if !self.dialog.as_ref().is_some_and(|d| d.takes_text()) {
+            self.commit_typing();
+        }
         let Some(mut d) = self.dialog.take() else { return false };
         self.controls.open_select = None;
         if d.confirm(self) {

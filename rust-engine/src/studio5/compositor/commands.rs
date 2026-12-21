@@ -222,6 +222,7 @@ const GRADIENT: &[ParamSpec] = &[
     ParamSpec::bool("reverse", "Reverse", false),
     ParamSpec::bool("alignWithLayer", "Align with Layer", true),
     ParamSpec::bool("dither", "Dither", false),
+    ParamSpec::float("smoothness", "Smoothness", Unit::Percent, 0.0, 100.0, 0.0),
 ];
 const PATTERN: &[ParamSpec] = &[
     ENABLED,
@@ -351,7 +352,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
     }
 }
 
-const GRADIENT_FILL: [ParamSpec; 8] = [
+const GRADIENT_FILL: [ParamSpec; 9] = [
     ParamSpec::color("startColor", "Start Color", [0, 0, 0]),
     ParamSpec::color("endColor", "End Color", [255, 255, 255]),
     ParamSpec::choice("style", "Style", &["linear", "radial", "angle", "reflected", "diamond"], 0),
@@ -360,6 +361,7 @@ const GRADIENT_FILL: [ParamSpec; 8] = [
     ParamSpec::bool("reverse", "Reverse", false),
     ParamSpec::bool("alignWithLayer", "Align with Layer", true),
     ParamSpec::bool("dither", "Dither", false),
+    ParamSpec::float("smoothness", "Smoothness", Unit::Percent, 0.0, 100.0, 0.0),
 ];
 
 pub const PRESETS: &[&str] =
@@ -1308,6 +1310,7 @@ fn gradient(p: &Params, d: GradientFill) -> Result<GradientFill, String> {
     g.reverse = p.bool("reverse", g.reverse)?;
     g.align_with_layer = p.bool("alignWithLayer", g.align_with_layer)?;
     g.dither = p.bool("dither", g.dither)?;
+    g.smoothness = p.f32("smoothness", g.smoothness * 100.0, 0.0..=100.0)? / 100.0;
     Ok(g)
 }
 
@@ -1324,6 +1327,7 @@ fn plain_gradient(a: [u8; 3], b: [u8; 3], angle: f32) -> GradientFill {
         reverse: false,
         align_with_layer: true,
         dither: false,
+        smoothness: 0.0,
     }
 }
 

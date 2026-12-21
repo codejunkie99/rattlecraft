@@ -61,8 +61,16 @@ pub struct Command {
     values: Shared,
 }
 
-/// Opens the window of a command. The result is false if the command has no parameters.
+/// Commands with a name as their only parameter. The engine makes a good name, so they run at once, and a person can change
+/// the name in the panel.
+const NAME_ONLY: &[&str] =
+    &["layer.new.layer", "layer.new.group", "layer.groupLayers", "paths.new", "select.saveToAlpha", "history.newSnapshot", "timeline.createGroup"];
+
+/// Opens the window of a command. The result is false if the command needs no window.
 pub fn open(st: &mut AppState, id: &str) -> bool {
+    if NAME_ONLY.contains(&id) {
+        return false;
+    }
     let Some(spec) = commands::spec(id) else {
         return false;
     };

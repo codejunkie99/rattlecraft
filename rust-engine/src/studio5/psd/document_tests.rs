@@ -6,10 +6,10 @@ use serde_json::json;
 
 use super::bytes::Blob;
 use super::export::{Options, decide_version, export};
-use super::model::{File, LayerRecord, Version};
+use super::model::{Channel, File, LayerRecord, Version};
 use super::tests::{FILES, Random, damage, file};
 use super::{Module, import};
-use crate::rt_core::color::{BlendMode, Rgba8};
+use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind};
 use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
@@ -235,6 +235,51 @@ fn commands_have_results_and_reject_bad_values() {
     assert_eq!(decide_version(30_000, 30_000, 1 << 30), Version::Psd);
     assert_eq!(decide_version(30_001, 1, 0), Version::Psb);
     assert_eq!(decide_version(1, 1, 1 << 31), Version::Psb);
+}
+
+#[test]
+fn a_layer_with_damaged_pixels_is_empty_and_keeps_its_bytes() {
+    let mut f = File::parse(&Blob::from(&file("layers.psd")[..])).unwrap();
+    let records = &mut f.layer_info_mut().unwrap().layers;
+    let at = records.iter().position(|r| !r.rect.is_empty() && r.channel(0).is_some()).unwrap();
+    // The code 2 says that the data has ZIP compression, but these bytes have none.
+    let bad: Vec<Channel> = records[at].channels.iter().map(|c| Channel { id: c.id, data: Blob::new(vec![0, 2, 0, 255, 0, 1]) }).collect();
+    records[at].channels = bad.clone();
+    let name = import::name(&records[at]);
+    let bytes = f.write().unwrap();
+    let mut s = StudioSession::new_blank("t", 4, 4, Rgba8::white());
+    s.open_bytes("damaged.psd", &bytes, None).unwrap();
+    assert!(s.v5.psd.warnings.iter().any(|w| w.contains("damaged") && w.contains(&name)), "{:?}", s.v5.psd.warnings);
+    let l = &s.doc.layers[index(&s, &name)];
+    assert!(l.pixels.data.chunks_exact(4).all(|p| p[3] == 0));
+    assert!(export(&s, &Options::default()).unwrap().bytes == bytes);
+    // A change of another layer does not change the damaged data.
+    let other = s.doc.layers.iter().position(|l| l.name != name.as_bytes()).unwrap();
+    s.doc.layers[other].opacity = 77;
+    let out = save(&s);
+    let kept = out.records().iter().find(|r| import::name(r) == name).unwrap();
+    assert!(kept.channels.iter().zip(&bad).all(|(a, b)| a.id == b.id && a.data[..] == b.data[..]));
+}
+
+#[test]
+fn the_merged_image_of_a_transparent_document_keeps_its_colors() {
+    for depth in [BitDepth::U8, BitDepth::U16, BitDepth::F32] {
+        let mut s = StudioSession::new_blank("t", 8, 4, Rgba8::transparent());
+        for x in 0..8 {
+            (0..4).for_each(|y| s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(200, 60, 10, (x * 36) as u8)));
+        }
+        s.bit_depth = depth;
+        let bytes = export(&s, &Options::default()).unwrap().bytes;
+        let f = File::parse(&Blob::new(bytes)).unwrap();
+        assert!(f.layer_info().unwrap().merged_alpha);
+        let merged = import::import(&f, true).unwrap();
+        for (x, p) in merged.doc.layers[0].pixels.data[..32].chunks_exact(4).enumerate() {
+            assert_eq!(p[3] as usize, x * 36, "{depth:?}");
+            // With 8 bits, a low opacity gives a large rounding error.
+            let limit = if depth == BitDepth::U8 { (255 / (2 * x * 36).max(1) + 2) as u8 } else { 1 };
+            assert!(x == 0 || p.iter().zip([200u8, 60, 10]).all(|(a, b)| a.abs_diff(b) <= limit), "{depth:?} {x}: {p:?}");
+        }
+    }
 }
 
 #[test]

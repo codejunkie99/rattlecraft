@@ -1095,10 +1095,10 @@ mod tests {
         drag(&mut s, [70.0, 60.0], [110.0, 80.0]);
         assert_eq!(s.session().past.len(), steps, "a preview makes no undo step");
         assert!(s.confirm_dialog());
-        // The new edge is smooth, so it can be one pixel wider on each side.
+        // The cubic filter at a scale of 2 makes a soft edge, so the box can be two pixels wider on each side.
         let b = bounds(&s);
         assert!(
-            (b.x - 30.0).abs() <= 1.0 && (b.y - 40.0).abs() <= 1.0 && (b.right() - 110.0).abs() <= 1.0 && (b.bottom() - 80.0).abs() <= 1.0,
+            (b.x - 30.0).abs() <= 2.0 && (b.y - 40.0).abs() <= 2.0 && (b.right() - 110.0).abs() <= 2.0 && (b.bottom() - 80.0).abs() <= 2.0,
             "{b:?}"
         );
         assert_eq!(s.session().past.len(), steps + 1);

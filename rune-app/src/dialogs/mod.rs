@@ -83,6 +83,12 @@ pub trait Dialog: Any {
         "OK"
     }
 
+    /// True if [`Dialog::confirm`] reads the open text field itself. For other dialogs, the text goes to its control first, as
+    /// with the Enter key.
+    fn takes_text(&self) -> bool {
+        false
+    }
+
     /// False dims the main button.
     fn can_confirm(&self, _st: &AppState) -> bool {
         true

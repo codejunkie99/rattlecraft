@@ -2,6 +2,7 @@
 //! together with the path in `vmsk` or `vsms`.
 
 use super::bytes::Put;
+use super::color::{decode_colors, encode_colors};
 use super::model::{Blocks, LayerRecord};
 use super::path::{Knot, Operation, PathData, Subpath as FilePath};
 use crate::studio5::descriptor::{Descriptor, Item};
@@ -100,12 +101,15 @@ fn parameters(rec: &LayerRecord, path: &Path) -> Option<Shape> {
 
 /// The shape of a layer with a solid fill and a solid stroke. `offset` is the place of its
 /// pixels. `None`: the layer stays a pixel layer, and the blocks stay in the file.
-pub fn read(rec: &LayerRecord, path: &PathData, fill: &[u8], offset: (i32, i32), size: (u32, u32)) -> Option<ShapeLayer> {
-    let (s, _) = Descriptor::parse_versioned(rec.blocks.block(b"vstk")?).ok()?;
+pub fn read(rec: &LayerRecord, path: &PathData, fill: &[u8], offset: (i32, i32), size: (u32, u32), depth: u16) -> Option<ShapeLayer> {
+    let (mut s, _) = Descriptor::parse_versioned(rec.blocks.block(b"vstk")?).ok()?;
+    let (mut fill, _) = Descriptor::parse_versioned(fill).ok()?;
+    decode_colors(&mut s, depth);
+    decode_colors(&mut fill, depth);
     let ppi = s.number("strokeStyleResolution").filter(|v| (1.0..1e5).contains(v)).unwrap_or(72.0);
     let fill = match s.bool("fillEnabled") {
         Some(false) => Paint::None,
-        _ => color(&Descriptor::parse_versioned(fill).ok()?.0)?,
+        _ => color(&fill)?,
     };
     let width = length(&s, "strokeStyleLineWidth", ppi)?.max(0.0);
     let dashes = s.list("strokeStyleLineDashSet").unwrap_or_default().iter();
@@ -157,10 +161,13 @@ fn solid(p: &Paint) -> Option<Descriptor> {
 
 /// Writes a shape. `false`: the file format or this module has no form for the paint, and the
 /// record did not change.
-pub fn write(rec: &mut LayerRecord, l: &ShapeLayer, size: (u32, u32), wide: bool) -> Result<bool, String> {
+pub fn write(rec: &mut LayerRecord, l: &ShapeLayer, size: (u32, u32), wide: bool, depth: u16) -> Result<bool, String> {
     let black = Paint::solid([0, 0, 0, 255]);
     let paint = l.stroke.as_ref().map_or(&black, |s| &s.paint);
-    let (Some(fill), Some(line)) = (solid(if l.fill == Paint::None { &black } else { &l.fill }), solid(paint)) else { return Ok(false) };
+    let fill = solid(if l.fill == Paint::None { &black } else { &l.fill });
+    let (Some(mut fill), Some(mut line)) = (fill, solid(paint)) else { return Ok(false) };
+    encode_colors(&mut fill, depth);
+    encode_colors(&mut line, depth);
     let style = l.stroke.as_ref().map(|s| s.style.clone()).unwrap_or_default();
     let px = |v: f64| Item::Unit(*b"#Pxl", v);
     let name = |t: &str, v: &str| Item::Enum(t.into(), v.into());
@@ -267,24 +274,24 @@ mod tests {
         let shape = Shape::Rectangle { x: 10.0, y: 12.0, w: 40.0, h: 20.0, radii: [1.0, 2.0, 3.0, 4.0] };
         let l = ShapeLayer { offset: (6, 8), ..ShapeLayer::new(shape, Paint::solid([200, 100, 50, 255]), stroke) };
         let mut rec = file.records()[0].clone();
-        assert!(write(&mut rec, &l, (128, 64), false).unwrap());
+        assert!(write(&mut rec, &l, (128, 64), false, 8).unwrap());
         let path = PathData::parse(&rec.blocks.block(b"vmsk").unwrap()[8..]);
         let fill = rec.blocks.block(b"vscg").unwrap()[4..].to_vec();
-        assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64)), Some(l));
+        assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64), 8), Some(l));
 
         // The opacity of the stroke goes into the file, and the flags of the mask stay.
-        let mut half = read(&rec, &path, &fill, (6, 8), (128, 64)).unwrap();
+        let mut half = read(&rec, &path, &fill, (6, 8), (128, 64), 8).unwrap();
         half.stroke.as_mut().unwrap().paint = Paint::solid([1, 2, 3, 128]);
         let mut mask = rec.blocks.block(b"vmsk").unwrap().to_vec();
         mask[7] = 2;
         rec.blocks.set_block(b"vmsk", mask, false);
-        assert!(write(&mut rec, &half, (128, 64), false).unwrap());
-        assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64)), Some(half));
+        assert!(write(&mut rec, &half, (128, 64), false, 8).unwrap());
+        assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64), 8), Some(half));
         assert_eq!(rec.blocks.block(b"vmsk").unwrap()[7], 2);
 
         // The parameters do not describe a second subpath or a path with changed points.
         let is_path = |rec: &LayerRecord, path: &PathData| {
-            let l = read(rec, path, &fill, (6, 8), (128, 64)).unwrap();
+            let l = read(rec, path, &fill, (6, 8), (128, 64), 8).unwrap();
             matches!(&l.items[0].shape, Shape::Path { path: p } if p.subpaths.len() == path.subpaths.len())
         };
         let mut two = path.clone();

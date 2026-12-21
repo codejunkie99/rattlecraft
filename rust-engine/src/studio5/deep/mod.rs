@@ -143,8 +143,8 @@ pub struct State {
     pub samplers: Vec<info::Sampler>,
     /// The state comes from a project file, and the session does not have its mode yet.
     loaded: bool,
-    /// The mode fields of the session before an undo step that changed the mode.
-    undone: Option<Seen>,
+    /// The mode fields that the session has while a project file opens. They are not the fields of the file.
+    stale: Option<Seen>,
 }
 
 impl State {
@@ -159,11 +159,9 @@ impl AreaState for State {
     }
 
     fn restore_from(&mut self, snapshot: &Self) {
-        // The mode fields are in the session, and this function cannot change the session.
-        // It remembers the old values, so `mode_of` and `sync` can see that they are stale.
-        let before = self.undone.take().unwrap_or_else(|| self.seen.clone());
+        // The history also restores the mode fields of the session, so these fields decide. The copy in `seen` can be older:
+        // it follows only at the end of a command.
         *self = snapshot.clone();
-        self.undone = (before != self.seen).then_some(before);
     }
 
     fn save_chunks(&self) -> Vec<Chunk> {
@@ -175,40 +173,39 @@ impl AreaState for State {
     }
 }
 
-/// The restored mode fields, if an undo step changed the mode and the session still has the
-/// values from before this step.
-fn restored(session: &StudioSession) -> Option<&Seen> {
+/// The mode fields of the project file that opens now, while the session still has the old values.
+fn from_file(session: &StudioSession) -> Option<&Seen> {
     let state = &session.v5.deep;
-    let before = state.undone.as_ref()?;
-    (before.color == session.color_mode && before.depth == session.bit_depth).then_some(&state.seen)
+    let old = state.stale.as_ref()?;
+    (old.color == session.color_mode && old.depth == session.bit_depth).then_some(&state.seen)
 }
 
-/// Brings the mode fields of the session up to date after an undo step.
-fn follow_undo(session: &mut StudioSession) {
-    if let Some(seen) = restored(session).cloned() {
+/// Brings the mode fields of the session, of its document and of this area up to date.
+fn follow_mode(session: &mut StudioSession) {
+    if let Some(seen) = from_file(session).cloned() {
         session.color_mode = seen.color;
         session.bit_depth = seen.depth;
         session.indexed_palette = seen.palette;
     }
     session.doc.mode = session.color_mode;
     session.doc.depth = session.bit_depth;
-    session.v5.deep.undone = None;
+    session.v5.deep.stale = None;
     remember(session);
 }
 
-/// Records the mode fields of the session for the undo history.
+/// Records the mode fields of the session for the project file.
 fn remember(session: &mut StudioSession) {
     let seen = Seen { color: session.color_mode, depth: session.bit_depth, palette: session.indexed_palette.clone() };
     session.v5.deep.seen = seen;
 }
 
 fn color_of(session: &StudioSession) -> ColorMode {
-    restored(session).map_or(session.color_mode, |s| s.color)
+    from_file(session).map_or(session.color_mode, |s| s.color)
 }
 
 /// The bit depth of the document.
 pub fn depth_of(session: &StudioSession) -> BitDepth {
-    restored(session).map_or(session.bit_depth, |s| s.depth)
+    from_file(session).map_or(session.bit_depth, |s| s.depth)
 }
 
 /// The value of `StudioSession::color_mode` for a mode.
@@ -263,7 +260,7 @@ pub fn inks_of(session: &StudioSession) -> &[Ink] {
 
 /// The color table of an indexed document.
 pub fn palette_of(session: &StudioSession) -> Vec<[u8; 3]> {
-    let table = restored(session).map_or(&session.indexed_palette, |s| &s.palette);
+    let table = from_file(session).map_or(&session.indexed_palette, |s| &s.palette);
     table.iter().take(256).map(|c| [c.r, c.g, c.b]).collect()
 }
 
@@ -311,7 +308,7 @@ impl Area for Module {
             let seen = session.v5.deep.seen.clone();
             (session.color_mode, session.bit_depth, session.indexed_palette) = (seen.color, seen.depth, seen.palette);
             (session.doc.mode, session.doc.depth) = (session.color_mode, session.bit_depth);
-            session.v5.deep.undone = None;
+            session.v5.deep.stale = None;
         }
     }
 }

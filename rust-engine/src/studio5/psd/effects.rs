@@ -134,7 +134,7 @@ fn glow_from(d: &Descriptor) -> Glow {
 fn glow_to(g: &Glow, class: &str) -> Item {
     let mut d = effect(class, g.enabled).with("Md  ", blend_to(g.blend));
     d = match &g.fill {
-        EffectFill::Gradient(f) => d.with("Grad", Item::Descriptor(super::gradient::stops_to(&f.stops, "Custom"))),
+        EffectFill::Gradient(f) => d.with("Grad", Item::Descriptor(super::gradient::stops_to(&f.stops, f.smoothness, "Custom"))),
         EffectFill::Color(c) => d.with("Clr ", color::to_descriptor(*c)),
         // A glow has no pattern in Photoshop.
         EffectFill::Pattern(_) => d.with("Clr ", color::to_descriptor([255, 255, 190])),
@@ -780,6 +780,7 @@ pub fn from_base(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> Option<Lay
                     reverse: false,
                     align_with_layer: true,
                     dither: false,
+                    smoothness: 0.0,
                 }),
             });
         }

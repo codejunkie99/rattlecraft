@@ -796,7 +796,7 @@ impl State {
 /// colors of the document mode, gives a duplicated layer its own deep pixels, and removes the
 /// data of deleted layers. It does nothing in an 8-bit RGB document.
 pub fn sync(session: &mut StudioSession) -> Result<(), String> {
-    super::follow_undo(session);
+    super::follow_mode(session);
     let rgb = space_of(session) == Space::Rgb;
     let empty = |s: &State| s.layers.is_empty() && s.links.is_empty();
     if rgb && session.bit_depth == BitDepth::U8 {
@@ -1097,7 +1097,6 @@ mod tests {
         let after = s.v5.clone();
         s.undo();
         s.v5.restore_from(&snapshot);
-        // The mode fields of the session are still old. The area reports the correct mode.
         assert_eq!((depth_of(&s), space_of(&s)), (BitDepth::U16, Space::Rgb));
         assert_eq!(get(&s), want);
         s.redo();

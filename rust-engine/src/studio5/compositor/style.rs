@@ -41,6 +41,13 @@ pub struct GradientFill {
     pub reverse: bool,
     pub align_with_layer: bool,
     pub dither: bool,
+    /// 0: straight lines between the stops. 1: the curve of Photoshop, which has no corners at the stops.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub smoothness: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
 }
 
 /// A tiled image. The pixels are not part of the JSON form. The project file and the PSD

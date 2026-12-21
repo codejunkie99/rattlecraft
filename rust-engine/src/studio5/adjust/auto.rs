@@ -7,19 +7,21 @@ use super::tone::{UNIT, luma, to_byte, unit3};
 use crate::rt_core::raster::Surface;
 
 /// Pixel counts of an image. Transparent pixels and pixels outside the selection do not count.
+///
+/// The tables are on the heap: the parallel loop moves this value many times, and the stack of a worker thread has only 2 MB.
 #[derive(Clone)]
 pub struct Histogram {
     /// Luminosity, red, green, blue.
-    pub counts: [[u64; 256]; 4],
+    pub counts: Box<[[u64; 256]; 4]>,
     /// The sum of red, green and blue for each luminosity.
-    sums: [[u64; 3]; 256],
+    sums: Box<[[u64; 3]; 256]>,
     pub total: u64,
 }
 
 impl Histogram {
     /// `keep` selects the pixels by their position in the surface.
     pub fn new(s: &Surface, keep: impl Fn(u32, u32) -> bool + Sync) -> Self {
-        let empty = || Self { counts: [[0; 256]; 4], sums: [[0; 3]; 256], total: 0 };
+        let empty = || Self { counts: Box::new([[0; 256]; 4]), sums: Box::new([[0; 3]; 256]), total: 0 };
         let row_bytes = (s.w as usize * 4).max(4);
         let row = |mut h: Self, (y, row): (usize, &[u8])| {
             for (x, p) in row.chunks_exact(4).enumerate() {

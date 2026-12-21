@@ -71,7 +71,7 @@ fn delete_path(st: &mut AppState) {
 }
 
 fn fill_path(st: &mut AppState) {
-    st.run("paths.fill", json!({}));
+    st.run_now("paths.fill", json!({}));
 }
 
 /// Draws the path with the foreground color and a radius of 3 pixels.
@@ -80,7 +80,7 @@ fn stroke_path(st: &mut AppState) {
 }
 
 fn path_to_selection(st: &mut AppState) {
-    st.run("paths.makeSelection", json!({}));
+    st.run_now("paths.makeSelection", json!({}));
 }
 
 fn toggle_closed(st: &mut AppState) {
@@ -89,7 +89,7 @@ fn toggle_closed(st: &mut AppState) {
 
 fn selection_to_path(st: &mut AppState) {
     if commands::exists("paths.makeWorkPath") {
-        st.run("paths.makeWorkPath", json!({}));
+        st.run_now("paths.makeWorkPath", json!({}));
         return;
     }
     let s = st.session();
@@ -249,7 +249,7 @@ const SCENES: &[Scene] = &[
     ("paths_list", |s| {
         s.show_lower(super::Lower::Paths);
         s.cmd("select.all");
-        s.apply("select.modify.contract", &json!({"radius": 120}));
+        s.apply("select.modify.contract", &json!({"radius": 120, "applyAtCanvasBounds": true}));
         s.session_mut().paths.extend(outline_paths(vec![vec![[120.0, 120.0], [840.0, 120.0], [840.0, 480.0], [120.0, 480.0]]]));
         new_path(s);
         select(s, 1);
@@ -317,7 +317,7 @@ mod tests {
     fn a_selection_becomes_a_path_with_few_points() {
         let mut st = AppState::new(true);
         st.cmd("select.all");
-        st.apply("select.modify.contract", &json!({"radius": 100}));
+        st.apply("select.modify.contract", &json!({"radius": 100, "applyAtCanvasBounds": true}));
         let s = st.session();
         let paths = outline_paths(render::mask_outline(&s.doc.selection, [0, 0, s.doc.w as i32, s.doc.h as i32], 1));
         assert!(!paths.is_empty());

@@ -598,6 +598,12 @@ fn scale_of(space: Space) -> f64 {
     }
 }
 
+/// The same as the command `image.convertColors`. The window can ask while a preview is open: this function reads the session,
+/// and a command would close the preview.
+pub fn ask_colors(session: &StudioSession, params: &Value) -> Result<Value, String> {
+    convert_colors(session, &Params(params))
+}
+
 fn convert_colors(session: &StudioSession, p: &Params) -> Result<Value, String> {
     let from = from_params(session, p, "from", "fromPath", "Document")?;
     let to = from_params(session, p, "to", "toPath", "Press")?;

@@ -335,6 +335,7 @@ fn new_gradient() -> GradientFill {
         reverse: false,
         align_with_layer: true,
         dither: false,
+        smoothness: 0.0,
     }
 }
 
@@ -1685,12 +1686,18 @@ fn gradient_controls(out: El, c: &Controls, g: &GradientFill) -> El {
             g.dither = v
         }
     });
+    let smoothness = c.slider("Smoothness", Num::new((g.smoothness * 100.0).round(), 0.0, 100.0, "%"), 0.0, |s, at, v| {
+        if let Some(g) = gradient_of(s, at) {
+            g.smoothness = v / 100.0
+        }
+    });
     out.child(current)
         .child(stops)
         .child(col().w(RIGHT).gap(6.0).child(ui.label2("Library")).child(presets))
         .child(pair(style, angle))
-        .child(pair(scale, reverse))
-        .child(pair(align, dither))
+        .child(pair(scale, smoothness))
+        .child(pair(reverse, align))
+        .child(dither)
 }
 
 fn pattern_controls(out: El, c: &Controls, p: &PatternFill) -> El {

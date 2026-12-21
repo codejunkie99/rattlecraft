@@ -1,6 +1,9 @@
 //! The Libraries panel: swatches, gradients, patterns and color tables (LUT).
 
+use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use rattlecraft_engine::color::Rgba8;
@@ -16,10 +19,10 @@ use crate::commands;
 use crate::dialogs::color_picker::{fill, per_line};
 use crate::render;
 use crate::tools::paint;
-use crate::ui::tokens::{TY, TY_SMALL, size};
-use crate::ui::{Look, Ui, icons, measure};
+use crate::ui::tokens::{TY, TY_MED, TY_SMALL, size};
+use crate::ui::{Look, Ui, icons, measure, motion};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tab {
     #[default]
     Swatches,
@@ -64,6 +67,54 @@ pub struct State {
     lut: Option<usize>,
     /// Color tables from files. The engine has no list for them.
     luts: Vec<Lut3D>,
+    /// The groups that a person opened or closed. At the start, only the first group of a tab is open.
+    changed: HashSet<(Tab, String)>,
+}
+
+/// A group of presets: its name, and the positions of its presets in the list of the session.
+struct Group {
+    name: String,
+    items: Range<usize>,
+    open: bool,
+}
+
+fn groups(st: &AppState, tab: Tab) -> Vec<Group> {
+    let (s, changed) = (st.session(), &st.panels.library.changed);
+    let library = &s.v5.formats.library;
+    let (names, len): (Vec<(&str, usize)>, usize) = match tab {
+        Tab::Swatches => (library.swatches.groups.iter().map(|g| (g.name.as_str(), g.items.len())).collect(), s.swatches.len()),
+        Tab::Gradients => (library.gradients.groups.iter().map(|g| (g.name.as_str(), g.items.len())).collect(), s.gradients.len()),
+        Tab::Patterns => (library.patterns.groups.iter().map(|g| (g.name.as_str(), g.items.len())).collect(), s.patterns.len()),
+        Tab::Luts => return Vec::new(),
+    };
+    let mut parts = Vec::new();
+    let mut at = 0;
+    for (name, n) in names.into_iter().filter(|(_, n)| *n > 0) {
+        parts.push((name.to_string(), at..at + n));
+        at += n;
+    }
+    match at.cmp(&len) {
+        Ordering::Equal => {}
+        // The color picker adds a color to the list. The library takes it with its next command.
+        Ordering::Less => parts.push(("New".to_string(), at..len)),
+        Ordering::Greater => parts = vec![("All presets".to_string(), 0..len)],
+    }
+    let is_open = |first: bool, name: &String| first != changed.contains(&(tab, name.clone()));
+    parts.into_iter().enumerate().map(|(i, (name, items))| Group { open: is_open(i == 0, &name), name, items }).collect()
+}
+
+fn toggle_group(st: &mut AppState, tab: Tab, name: &str) {
+    let (changed, key) = (&mut st.panels.library.changed, (tab, name.to_string()));
+    if !changed.remove(&key) {
+        changed.insert(key);
+    }
+}
+
+/// Opens the group of a preset.
+fn reveal(st: &mut AppState, tab: Tab, i: usize) {
+    if let Some(g) = groups(st, tab).into_iter().find(|g| !g.open && g.items.contains(&i)) {
+        toggle_group(st, tab, &g.name);
+    }
 }
 
 const LUTS: [&str; 4] = ["Teal & Orange", "Kodak 2383", "Fuji Classic", "Bleach Bypass"];
@@ -104,7 +155,9 @@ fn add_swatch(st: &mut AppState) {
     if let Some(r) = st.apply("presets.addSwatch", &json!({})) {
         // An engine with groups puts the color at the end of its group, and not at the end of the list.
         let last = st.session().swatches.len().saturating_sub(1);
-        st.panels.library.swatch = Some(r["index"].as_u64().map_or(last, |i| i as usize));
+        let i = r["index"].as_u64().map_or(last, |i| i as usize);
+        st.panels.library.swatch = Some(i);
+        reveal(st, Tab::Swatches, i);
     }
 }
 
@@ -279,6 +332,9 @@ pub fn import_file(st: &mut AppState, path: PathBuf) {
                 Some(t) => {
                     st.show_panel(super::Panel::Library);
                     st.panels.library.tab = t;
+                    let s = st.session();
+                    let len = [s.swatches.len(), s.gradients.len(), s.patterns.len(), 0][t as usize];
+                    reveal(st, t, len.saturating_sub(1));
                 }
                 None => st.show_panel(super::Panel::Brushes),
             }
@@ -390,6 +446,39 @@ fn detail(ui: &Ui, sample: El, name: &str, actions: Vec<El>) -> El {
         .child(right)
 }
 
+/// The groups of a tab with their title lines. `content` draws the presets of an open group.
+fn in_groups(ui: &Ui, tab: Tab, content: impl Fn(Range<usize>) -> El) -> El {
+    let t = ui.t;
+    let mut out = col().w(W);
+    for (n, g) in groups(ui.s, tab).into_iter().enumerate() {
+        let count = g.items.len().to_string();
+        let name_w = W - 14.0 - 6.0 - 8.0 - measure::small(&count).ceil() - 4.0;
+        let name = g.name.clone();
+        out = out.child(
+            row()
+                .key(format!("lib-group-{n}"))
+                .role("button")
+                .w(W)
+                .h(28.0)
+                .gap(6.0)
+                .items_center()
+                .radius(size::R_BUTTON)
+                .hover(t.hover)
+                .hit()
+                .on_press(move |st: &mut AppState| toggle_group(st, tab, &name))
+                .child(ui.icon(if g.open { &icons::CHEVRON_DOWN } else { &icons::CHEVRON_RIGHT }, 14.0, t.text3))
+                .child(el().w(name_w).child(text(measure::fit(&g.name, name_w - 4.0, 12.0, 500.0)).font(TY_MED).color(t.text)))
+                .child(text(count).font(TY_SMALL).color(t.text3)),
+        );
+        let mut part = motion::fold(col().key(format!("lib-fold-{n}")).w(W), g.open);
+        if g.open {
+            part = part.child(ui.gap(4.0)).child(content(g.items)).child(ui.gap(8.0));
+        }
+        out = out.child(part);
+    }
+    out
+}
+
 fn swatches(ui: &Ui) -> El {
     let st = ui.s;
     let list = &st.session().swatches;
@@ -400,19 +489,27 @@ fn swatches(ui: &Ui) -> El {
     let side = 20.0;
     let at = st.panels.library.swatch.filter(|i| *i < list.len());
     let n = per_line(W, side);
-    let mut grid = col().w(W).gap(4.0);
-    for (r, line) in list.chunks(n).enumerate() {
-        let mut out = row().gap(4.0);
-        for (c, (name, color)) in line.iter().enumerate() {
-            let i = r * n + c;
-            let mut e = ui.swatch(format!("lib-swatch-{i}"), fill(*color), side).role("button").help(name.clone()).hit().on_press(move |st: &mut AppState| use_swatch(st, i));
-            if at == Some(i) {
-                e = e.border(2.0, ui.t.accent);
+    let grid = |items: Range<usize>| {
+        let mut grid = col().w(W).gap(4.0);
+        for (r, line) in list[items.clone()].chunks(n).enumerate() {
+            let mut out = row().gap(4.0);
+            for (c, (name, color)) in line.iter().enumerate() {
+                let i = items.start + r * n + c;
+                let mut e = ui
+                    .swatch(format!("lib-swatch-{i}"), fill(*color), side)
+                    .role("button")
+                    .help(name.clone())
+                    .hit()
+                    .on_press(move |st: &mut AppState| use_swatch(st, i));
+                if at == Some(i) {
+                    e = e.border(2.0, ui.t.accent);
+                }
+                out = out.child(e);
             }
-            out = out.child(e);
+            grid = grid.child(out);
         }
-        grid = grid.child(out);
-    }
+        grid
+    };
     let foot = match at {
         Some(i) => {
             let (name, c) = &list[i];
@@ -428,7 +525,7 @@ fn swatches(ui: &Ui) -> El {
         }
         None => row().h(32.0).items_center().child(ui.hint("Press a swatch to use its color.")),
     };
-    col().w(W).gap(8.0).child(grid).child(foot).child(row().w(W).child(add))
+    col().w(W).gap(8.0).child(in_groups(ui, Tab::Swatches, grid)).child(foot).child(row().w(W).child(add))
 }
 
 fn strip_color(g: &GradientPreset, p: f32) -> Rgba8 {
@@ -472,30 +569,29 @@ fn gradients(ui: &Ui) -> El {
     if list.is_empty() {
         return ui.empty("No gradients", "Press the import button above to read gradients from a GRD file.", None);
     }
-    let mut out = col().w(W).gap(2.0);
-    for (i, g) in list.iter().enumerate() {
+    let line = |i: usize| {
+        let g = &list[i];
         let px = st.panels.color.pictures.get(&format!("lib-gradient-{i}"), &g.stops, || gradient_picture(g, 112, 20));
         let name_w = W - 8.0 - 112.0 - 10.0 - 28.0;
-        out = out.child(
-            row()
-                .key(format!("lib-gradient-{i}"))
-                .role("button")
-                .help("Fill the layer with this gradient")
-                .w(W)
-                .h(32.0)
-                .px(4.0)
-                .gap(10.0)
-                .radius(size::R_BUTTON)
-                .items_center()
-                .hover(ui.t.hover)
-                .hit()
-                .on_press(move |st: &mut AppState| apply_gradient(st, i))
-                .child(ui.thumb(&px, 112.0, 20.0))
-                .child(el().w(name_w - 6.0).child(ui.label(measure::fit(&g.name, name_w - 8.0, 12.0, 450.0))))
-                .child(ui.icon_btn_sm(format!("lib-gradient-delete-{i}"), &icons::TRASH, "Delete the gradient", Look::Idle).on_press(move |st: &mut AppState| delete(st, Tab::Gradients, i))),
-        );
-    }
-    out.child(ui.gap(6.0)).child(ui.hint("Press a gradient to fill the active layer."))
+        row()
+            .key(format!("lib-gradient-{i}"))
+            .role("button")
+            .help("Fill the layer with this gradient")
+            .w(W)
+            .h(32.0)
+            .px(4.0)
+            .gap(10.0)
+            .radius(size::R_BUTTON)
+            .items_center()
+            .hover(ui.t.hover)
+            .hit()
+            .on_press(move |st: &mut AppState| apply_gradient(st, i))
+            .child(ui.thumb(&px, 112.0, 20.0))
+            .child(el().w(name_w - 6.0).child(ui.label(measure::fit(&g.name, name_w - 8.0, 12.0, 450.0))))
+            .child(ui.icon_btn_sm(format!("lib-gradient-delete-{i}"), &icons::TRASH, "Delete the gradient", Look::Idle).on_press(move |st: &mut AppState| delete(st, Tab::Gradients, i)))
+    };
+    let lines = |items: Range<usize>| items.map(line).fold(col().w(W).gap(2.0), El::child);
+    col().w(W).child(in_groups(ui, Tab::Gradients, lines)).child(ui.gap(6.0)).child(ui.hint("Press a gradient to fill the active layer."))
 }
 
 /// A cheap fingerprint of a pattern, because the view needs it in each frame.
@@ -540,15 +636,18 @@ fn patterns(ui: &Ui) -> El {
     }
     let at = st.panels.library.pattern.min(list.len() - 1);
     let picture = |i: usize| st.panels.color.pictures.get(&format!("lib-pattern-{i}"), fingerprint(&list[i]), || pattern_picture(&list[i], 43));
-    let mut grid = col().w(W).gap(4.0);
-    for r in 0..list.len().div_ceil(5) {
-        let mut out = row().gap(4.0);
-        for i in r * 5..(r * 5 + 5).min(list.len()) {
-            let t = tile(ui, format!("lib-pattern-{i}"), &picture(i), [49.0, 49.0], i == at, &list[i].name);
-            out = out.child(t.on_press(move |st: &mut AppState| st.panels.library.pattern = i));
+    let grid = |items: Range<usize>| {
+        let mut grid = col().w(W).gap(4.0);
+        for from in items.clone().step_by(5) {
+            let mut out = row().gap(4.0);
+            for i in from..(from + 5).min(items.end) {
+                let t = tile(ui, format!("lib-pattern-{i}"), &picture(i), [49.0, 49.0], i == at, &list[i].name);
+                out = out.child(t.on_press(move |st: &mut AppState| st.panels.library.pattern = i));
+            }
+            grid = grid.child(out);
         }
-        grid = grid.child(out);
-    }
+        grid
+    };
     let p = &list[at];
     let foot = detail(
         ui,
@@ -557,7 +656,7 @@ fn patterns(ui: &Ui) -> El {
         vec![ui.icon_btn_sm("lib-delete", &icons::TRASH, "Delete the pattern", Look::Idle).on_press(move |st: &mut AppState| delete(st, Tab::Patterns, at))],
     );
     let use_it = ui.action_btn("lib-fill", &icons::BUCKET, "Fill the layer").on_press(move |st: &mut AppState| fill_pattern(st, at));
-    col().w(W).gap(8.0).child(grid).child(foot).child(row().w(W).child(use_it))
+    col().w(W).gap(8.0).child(in_groups(ui, Tab::Patterns, grid)).child(foot).child(row().w(W).child(use_it))
 }
 
 fn luts(ui: &Ui) -> El {
@@ -674,6 +773,29 @@ mod tests {
     }
 
     #[test]
+    fn each_preset_is_in_one_group() {
+        let mut st = AppState::new(true);
+        let s = st.session();
+        for (tab, len) in [(Tab::Swatches, s.swatches.len()), (Tab::Gradients, s.gradients.len()), (Tab::Patterns, s.patterns.len())] {
+            let list = groups(&st, tab);
+            assert!(list.len() > 1 && list[0].open && list[1..].iter().all(|g| !g.open), "{tab:?}");
+            assert_eq!(list.iter().flat_map(|g| g.items.clone()).collect::<Vec<_>>(), (0..len).collect::<Vec<_>>(), "{tab:?}");
+        }
+        let (n, last) = (st.session().swatches.len(), |st: &AppState| groups(st, Tab::Swatches).pop().unwrap());
+        // The color picker adds a color to the list. The next command of the library takes it.
+        st.session_mut().swatches.push(("Picked".into(), Rgba8::new(9, 8, 7, 255)));
+        assert_eq!((last(&st).name.as_str(), last(&st).items), ("New", n..n + 1));
+        add_swatch(&mut st);
+        assert_eq!(st.panels.library.swatch, Some(n + 1));
+        assert!(last(&st).open && last(&st).items.contains(&n), "the group with the new color opens");
+        let name = last(&st).name;
+        toggle_group(&mut st, Tab::Swatches, &name);
+        assert!(!last(&st).open);
+        st.session_mut().swatches.truncate(3);
+        assert_eq!(groups(&st, Tab::Swatches)[0].items, 0..3);
+    }
+
+    #[test]
     fn a_locked_layer_does_not_change() {
         let mut st = AppState::new(true);
         st.select_layer(0);
@@ -698,7 +820,7 @@ mod tests {
         let c = Rgba8::new(120, 90, 60, 255);
         st.edit_once("Fill", |s| s.doc.layers[at].pixels.fill_all(c));
         st.apply("select.all", &json!({}));
-        st.apply("select.modify.contract", &json!({"radius": 40}));
+        st.apply("select.modify.contract", &json!({"radius": 40, "applyAtCanvasBounds": true}));
         assert!(st.session().doc.has_selection);
         apply_lut(&mut st, 3);
         let l = st.active_layer().unwrap();

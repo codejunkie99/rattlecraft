@@ -2,6 +2,7 @@
 
 use rattlecraft_engine::pro_tools::{BezierNode, VectorPath};
 use rune::{El, Mods, Shape};
+use serde_json::json;
 
 use super::{StageInput, Tool, command, handles};
 use crate::app::AppState;
@@ -408,7 +409,7 @@ pub fn options(ui: &Ui, tool: Tool, mut bar: Bar) -> El {
         bar = bar.check("pen-auto", "Add and remove points", o.auto, |st, on| st.tools.pen.auto = on).sep();
     }
     bar.button("path-select", "Make selection", Button::Secondary, Look::enabled(nodes > 2), |st| {
-        st.cmd("paths.makeSelection");
+        st.run_now("paths.makeSelection", json!({}));
     })
     .button("path-mask", "Vector mask", Button::Secondary, Look::enabled(nodes > 2), |st| {
         st.cmd("layer.vectorMask.fromPath");

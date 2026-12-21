@@ -195,7 +195,8 @@ pub struct Render {
     navigator: Option<(u64, Pixels)>,
     histogram: Option<(u64, Histogram)>,
     outline: Option<(StageKey, Outline)>,
-    before: Option<(u64, Tiles)>,
+    /// The revision of the window, the tab with the revision of its history, and the picture.
+    before: Option<(u64, (u64, u64), Tiles)>,
     bounds: (u64, HashMap<u32, Option<Rect>>),
 }
 
@@ -315,11 +316,14 @@ impl AppState {
     /// The state before the open preview or before the last step, for the compare view.
     pub fn tiles_before(&self) -> Option<Tiles> {
         let mut r = self.render.borrow_mut();
-        if r.before.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
+        let step = (self.tab().id, self.session().revision());
+        // A stroke does not change the state before the stroke, so its picture stays while the pointer moves.
+        let valid = r.before.as_ref().is_some_and(|(rev, at, _)| *rev == self.revision || (*at == step && self.gesture_active()));
+        if !valid {
             let before = Tiles::new(&self.picture_before()?);
-            r.before = Some((self.revision, before));
+            r.before = Some((self.revision, step, before));
         }
-        r.before.as_ref().map(|(_, t)| t.clone())
+        r.before.as_ref().map(|(.., t)| t.clone())
     }
 
     /// The place of the visible content of a layer in the document.

@@ -145,7 +145,7 @@ pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
             if st.tools.tool == Tool::ObjectSelect && st.tools.smart_select.output > 0 {
                 find(st, "Select Subject", crate::commands::SELECT_SUBJECT, json!({}));
             } else {
-                st.cmd(crate::commands::SELECT_SUBJECT);
+                st.run_now(crate::commands::SELECT_SUBJECT, json!({}));
             }
         })
         .button("select-and-mask", "Select and mask", crate::ui::Button::Secondary, crate::ui::Look::enabled(ui.s.session().doc.has_selection), |st| {

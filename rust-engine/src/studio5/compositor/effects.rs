@@ -497,7 +497,7 @@ impl Fx {
                         stops.iter_mut().for_each(|s| s.pos = 1.0 - s.pos);
                         stops.reverse();
                     }
-                    GlowFill::Ramp(Ramp::new(&stops, cx.linear))
+                    GlowFill::Ramp(Ramp::new(&stops, g.smoothness, cx.linear))
                 }
                 // A glow has no position for a pattern.
                 EffectFill::Pattern(_) => continue,

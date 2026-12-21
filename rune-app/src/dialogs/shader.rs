@@ -587,6 +587,11 @@ impl Dialog for Editor {
         self.compiled(&self.source_now(st)).ready().is_ok()
     }
 
+    // The Enter key adds a line, and the main button must not.
+    fn takes_text(&self) -> bool {
+        true
+    }
+
     fn confirm(&mut self, st: &mut AppState) -> bool {
         self.leave_line(st);
         let source = self.source();

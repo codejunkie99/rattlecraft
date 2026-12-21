@@ -140,7 +140,7 @@ fn at(list: &[(f32, [f32; 3])], pos: f32) -> [f32; 3] {
     }
 }
 
-pub fn stops_to(stops: &[GradientStop], name: &str) -> Descriptor {
+pub fn stops_to(stops: &[GradientStop], smoothness: f32, name: &str) -> Descriptor {
     let place =
         |d: Descriptor, s: &GradientStop| d.with("Lctn", Item::Int((s.pos.clamp(0.0, 1.0) * SCALE).round() as i32)).with("Mdpn", Item::Int(50));
     let colors = stops
@@ -156,7 +156,7 @@ pub fn stops_to(stops: &[GradientStop], name: &str) -> Descriptor {
     d.name = "Gradient".into();
     d.with("Nm  ", text(name))
         .with("GrdF", enumeration("GrdF", "CstS"))
-        .with("Intr", Item::Double(SCALE as f64))
+        .with("Intr", Item::Double(round(smoothness.clamp(0.0, 1.0) * SCALE)))
         .with("Clrs", Item::List(colors))
         .with("Trns", Item::List(opacity.collect()))
 }
@@ -173,6 +173,7 @@ pub fn fill_from(d: &Descriptor) -> Option<GradientFill> {
         reverse: d.bool("Rvrs").unwrap_or(false),
         align_with_layer: d.bool("Algn").unwrap_or(true),
         dither: d.bool("Dthr").unwrap_or(false),
+        smoothness: g.number("Intr").map_or(0.0, |v| (v as f32 / SCALE).clamp(0.0, 1.0)),
     })
 }
 
@@ -184,7 +185,7 @@ fn style_from(d: &Descriptor) -> GradientStyle {
 /// Adds the keys that [`fill_from`] reads.
 pub fn fill_to(d: Descriptor, g: &GradientFill) -> Descriptor {
     let style = STYLES.iter().find(|s| s.0 == g.style).map_or("Lnr ", |s| s.1);
-    d.with("Grad", Item::Descriptor(stops_to(&g.stops, "Custom")))
+    d.with("Grad", Item::Descriptor(stops_to(&g.stops, g.smoothness, "Custom")))
         .with("Angl", angle(g.angle_deg))
         .with("Type", enumeration("GrdT", style))
         .with("Rvrs", Item::Bool(g.reverse))
@@ -247,7 +248,7 @@ mod tests {
         // The midpoint of the colors is at 25 %. The hard edge at 50 % has two stops.
         assert_eq!(got, [(0.0, 0, 1.0), (0.25, 100, 0.5), (0.5, 133, 0.0), (0.5, 133, 0.5), (1.0, 200, 0.5)]);
         // A second conversion does not change the list.
-        assert_eq!(stops_from(&stops_to(&s, "x")), s);
+        assert_eq!(stops_from(&stops_to(&s, 0.0, "x")), s);
     }
 
     #[test]

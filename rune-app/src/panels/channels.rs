@@ -25,7 +25,8 @@ pub struct State {
     /// The alpha channel that the buttons of the footer use. None means the composite or the solo channel.
     alpha: Option<usize>,
     /// Small gray pictures of the color channels, with the revision that they show.
-    thumbs: RefCell<Option<(u64, ColorMode, Vec<Pixels>)>>,
+    /// The tab, the revision, the color mode and the pictures.
+    thumbs: RefCell<Option<(u64, u64, ColorMode, Vec<Pixels>)>>,
 }
 
 /// The channels of a color mode.
@@ -76,16 +77,18 @@ fn value(mode: ColorMode, channel: Option<usize>, [r, g, b]: [u8; 3]) -> u8 {
 /// The pictures of the composite and of each color channel. A view of one channel does not change them.
 fn thumbs(st: &AppState) -> Vec<Pixels> {
     let s = st.session();
-    let mode = s.color_mode;
+    let (tab, mode) = (st.tab().id, s.color_mode);
     let mut cache = st.panels.channels.thumbs.borrow_mut();
     let complete = s.solo_channel.is_none() && s.channel_vis == [true; 4];
-    if let Some((revision, m, list)) = &*cache
-        && *m == mode
+    if let Some((t, revision, m, list)) = &*cache
+        && (*t, *m) == (tab, mode)
         && (*revision == st.revision || !complete)
     {
         return list.clone();
     }
-    let (size, rgba) = render::thumbnail(&st.flat(), [0, 0], st.doc_size(), THUMB);
+    let picture = |p: &Surface| render::thumbnail(p, [0, 0], st.doc_size(), THUMB);
+    // The picture of the stage shows only the visible channels.
+    let (size, rgba) = if complete { picture(&st.flat()) } else { picture(&s.composite_output()) };
     let mut list = vec![Pixels::from_rgba(size[0], size[1], rgba.clone())];
     for c in 0..names(mode).len() {
         let mut data = rgba.clone();
@@ -95,9 +98,7 @@ fn thumbs(st: &AppState) -> Vec<Pixels> {
         }
         list.push(Pixels::from_rgba(size[0], size[1], data));
     }
-    if complete {
-        *cache = Some((st.revision, mode, list.clone()));
-    }
+    *cache = Some((tab, st.revision, mode, list.clone()));
     list
 }
 
@@ -349,9 +350,9 @@ fn footer(ui: &Ui, s: &StudioSession, alpha: Option<usize>) -> El {
 const SCENES: &[Scene] = &[("channels_saved", |s| {
     s.show_lower(super::Lower::Channels);
     s.cmd("select.all");
-    s.apply("select.modify.contract", &json!({"radius": 90}));
+    s.apply("select.modify.contract", &json!({"radius": 90, "applyAtCanvasBounds": true}));
     s.apply("select.saveToAlpha", &json!({"name": "Frame"}));
-    s.apply("select.modify.contract", &json!({"radius": 60}));
+    s.apply("select.modify.contract", &json!({"radius": 60, "applyAtCanvasBounds": true}));
     s.apply("select.saveToAlpha", &json!({"name": "Center"}));
     s.panels.channels.alpha = Some(1);
 })];
@@ -410,7 +411,7 @@ mod tests {
     fn a_selection_can_be_saved_loaded_and_deleted() {
         let mut st = AppState::new(true);
         st.cmd("select.all");
-        st.apply("select.modify.contract", &json!({"radius": 40}));
+        st.apply("select.modify.contract", &json!({"radius": 40, "applyAtCanvasBounds": true}));
         let saved = st.session().doc.selection.data.clone();
         save_selection(&mut st);
         assert_eq!(chosen(&st), Some(0));

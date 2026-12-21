@@ -171,8 +171,8 @@ fn apply_mask(st: &mut AppState) {
 
 fn remove_background(st: &mut AppState) {
     if commands::exists(REMOVE_BACKGROUND) {
-        st.cmd(REMOVE_BACKGROUND);
-    } else if st.cmd(commands::SELECT_SUBJECT) && st.cmd("select.inverse") {
+        st.run_now(REMOVE_BACKGROUND, json!({}));
+    } else if st.run_now(commands::SELECT_SUBJECT, json!({})) && st.cmd("select.inverse") {
         // Without the command: hide all pixels that are not part of the subject.
         st.cmd("layer.layerMask.hideSelection");
         st.cmd("select.deselect");
@@ -280,7 +280,7 @@ fn quick_actions(ui: &Ui) -> El {
         .child(ui.section("Quick actions"))
         .child(ui.action_btn("properties-remove-background", &icons::CUTOUT, "Remove background").on_press(remove_background))
         .child(ui.action_btn("properties-select-subject", &icons::SUBJECT, "Select subject").on_press(|st: &mut AppState| {
-            st.cmd(commands::SELECT_SUBJECT);
+            st.run_now(commands::SELECT_SUBJECT, json!({}));
         }))
 }
 

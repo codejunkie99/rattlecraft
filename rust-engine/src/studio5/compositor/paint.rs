@@ -86,25 +86,39 @@ pub fn shaped(c: &Option<Curve>, v: f32) -> f32 {
 #[derive(Clone, Debug)]
 pub struct Ramp {
     stops: Vec<(f32, [f32; 3], f32)>,
-    linear: bool,
+    /// For each stop: the change of the three colors and of the opacity in one interval. Empty: straight lines.
+    slopes: Vec<[f32; 4]>,
+    smoothness: f32,
 }
 
 impl Ramp {
-    pub fn new(stops: &[GradientStop], linear: bool) -> Self {
+    /// The interpolation uses the numbers of the document, as in Photoshop: encoded colors with 8 and 16 bits,
+    /// linear light with 32 bits.
+    pub fn new(stops: &[GradientStop], smoothness: f32, linear: bool) -> Self {
         let mut s: Vec<(f32, [f32; 3], f32)> = stops
             .iter()
             .map(|s| {
                 let pos = if s.pos.is_finite() { s.pos.clamp(0.0, 1.0) } else { 0.0 };
                 let op = if s.opacity.is_finite() { s.opacity.clamp(0.0, 1.0) } else { 1.0 };
-                (pos, working(s.color, false), op)
+                (pos, working(s.color, linear), op)
             })
             .collect();
         s.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Self { stops: s, linear }
+        let smoothness = if smoothness.is_finite() { smoothness.clamp(0.0, 1.0) } else { 0.0 };
+        let mut slopes = Vec::new();
+        if smoothness > 0.0 {
+            let value = |i: usize| [s[i].1[0], s[i].1[1], s[i].1[2], s[i].2];
+            // Two stops at one position make a hard edge, so the curve ends there.
+            let near = |i: usize, j: usize| if s[i].0 == s[j].0 { value(i) } else { value(j) };
+            slopes.extend((0..s.len()).map(|i| {
+                let (a, b) = (near(i, i.saturating_sub(1)), near(i, (i + 1).min(s.len() - 1)));
+                std::array::from_fn(|k| (b[k] - a[k]) * 0.5)
+            }));
+        }
+        Self { stops: s, slopes, smoothness }
     }
 
-    /// The color and the opacity at `t`. The interpolation uses encoded colors, also in a
-    /// 32-bit document, so a gradient has the same look in each bit depth.
+    /// The color and the opacity at `t`.
     #[inline]
     pub fn eval(&self, t: f32) -> ([f32; 3], f32) {
         let n = self.stops.len();
@@ -115,17 +129,27 @@ impl Ramp {
         while i < n && self.stops[i].0 <= t {
             i += 1;
         }
-        let (c, o) = if i == 0 {
-            (self.stops[0].1, self.stops[0].2)
-        } else if i == n {
-            (self.stops[n - 1].1, self.stops[n - 1].2)
-        } else {
-            let (a, b) = (&self.stops[i - 1], &self.stops[i]);
-            let k = (t - a.0) / (b.0 - a.0);
-            let f = |x: f32, y: f32| x + (y - x) * k;
-            ([f(a.1[0], b.1[0]), f(a.1[1], b.1[1]), f(a.1[2], b.1[2])], f(a.2, b.2))
-        };
-        (if self.linear { c.map(decode) } else { c }, o)
+        if i == 0 {
+            return (self.stops[0].1, self.stops[0].2);
+        }
+        if i == n {
+            return (self.stops[n - 1].1, self.stops[n - 1].2);
+        }
+        let (a, b) = (&self.stops[i - 1], &self.stops[i]);
+        let k = (t - a.0) / (b.0 - a.0);
+        let f = |x: f32, y: f32| x + (y - x) * k;
+        let (mut c, mut o) = ([f(a.1[0], b.1[0]), f(a.1[1], b.1[1]), f(a.1[2], b.1[2])], f(a.2, b.2));
+        if let (Some(p), Some(q)) = (self.slopes.get(i - 1), self.slopes.get(i)) {
+            // A cubic Hermite curve minus the straight line. The limits keep the colors between the two stops.
+            let bend = |x: f32, y: f32, line: f32, p: f32, q: f32| {
+                let d = y - x;
+                let v = line + self.smoothness * k * (1.0 - k) * ((p - d) * (1.0 - k) - (q - d) * k);
+                mn(mx(v, mn(x, y)), mx(x, y))
+            };
+            c = [0, 1, 2].map(|j| bend(a.1[j], b.1[j], c[j], p[j], q[j]));
+            o = bend(a.2, b.2, o, p[3], q[3]);
+        }
+        (c, o)
     }
 
     fn is_opaque(&self) -> bool {
@@ -162,7 +186,7 @@ impl GradientPaint {
         let (w, h) = (area.w().max(1) as f32, area.h().max(1) as f32);
         let half = (w * cos.abs() + h * sin.abs()) * 0.5 * finite(g.scale, 1.0).clamp(0.01, 100.0);
         Self {
-            ramp: Ramp::new(&g.stops, linear),
+            ramp: Ramp::new(&g.stops, g.smoothness, linear),
             style: g.style,
             center: ((area.x0 as f32 + area.x1 as f32) * 0.5, (area.y0 as f32 + area.y1 as f32) * 0.5),
             dir: (cos, -sin),
@@ -433,6 +457,7 @@ mod tests {
             reverse: false,
             align_with_layer: false,
             dither: false,
+            smoothness: 0.0,
         }
     }
 
@@ -471,13 +496,34 @@ mod tests {
     #[test]
     fn stops_interpolate_color_and_opacity_and_can_have_a_hard_edge() {
         let s = |pos, v: u8, opacity| GradientStop { pos, color: [v; 3], opacity };
-        let r = Ramp::new(&[s(0.2, 0, 1.0), s(0.5, 100, 0.0), s(0.5, 200, 1.0), s(0.9, 255, 1.0)], false);
+        let r = Ramp::new(&[s(0.2, 0, 1.0), s(0.5, 100, 0.0), s(0.5, 200, 1.0), s(0.9, 255, 1.0)], 0.0, false);
         assert_eq!(r.eval(0.1), ([0.0; 3], 1.0));
         let (c, o) = r.eval(0.35);
         assert!((c[0] - 50.0 / 255.0).abs() < 1e-5 && (o - 0.5).abs() < 1e-5);
         assert_eq!(r.eval(0.5).0[0], 200.0 / 255.0);
         assert_eq!(r.eval(1.0).0[0], 1.0);
-        assert_eq!(Ramp::new(&[], false).eval(0.5).1, 0.0);
+        assert_eq!(Ramp::new(&[], 0.0, false).eval(0.5).1, 0.0);
+    }
+
+    #[test]
+    fn a_smooth_gradient_has_the_curve_of_photoshop() {
+        let r = Ramp::new(&two([0; 3], [255; 3]), 1.0, false);
+        // The values come from the merged image of a file that Photoshop wrote: a gradient over 94 pixels.
+        for (row, v) in [(5, 0.03069), (12, 0.08619), (26, 0.23189), (47, 0.5), (68, 0.76811), (89, 0.96931)] {
+            assert!((r.eval(row as f32 / 94.0).0[0] - v).abs() < 2e-4, "{row}: {:?}", r.eval(row as f32 / 94.0));
+        }
+        let half = Ramp::new(&two([0; 3], [255; 3]), 0.5, false).eval(0.25).0[0];
+        assert!((half - (0.25 + r.eval(0.25).0[0]) / 2.0).abs() < 1e-6);
+        // A hard edge and a constant part stay.
+        let s = |pos, v: u8| GradientStop { pos, color: [v; 3], opacity: 1.0 };
+        let r = Ramp::new(&[s(0.0, 100), s(0.5, 100), s(0.5, 200), s(1.0, 200)], 1.0, false);
+        assert_eq!((r.eval(0.3).0[0], r.eval(0.7).0[0]), (100.0 / 255.0, 200.0 / 255.0));
+    }
+
+    #[test]
+    fn a_gradient_in_a_document_with_32_bits_uses_linear_light() {
+        let (c, _) = Ramp::new(&two([0; 3], [255; 3]), 0.0, true).eval(0.5);
+        assert!((c[0] - 0.5).abs() < 1e-6);
     }
 
     #[test]

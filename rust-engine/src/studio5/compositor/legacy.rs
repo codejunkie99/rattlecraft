@@ -151,6 +151,7 @@ pub fn convert(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> Option<(Laye
                     reverse: false,
                     align_with_layer: false,
                     dither: false,
+                    smoothness: 0.0,
                 }),
             });
             any = true;

@@ -2,6 +2,7 @@
 
 use rattlecraft_engine::doc::LayerKind;
 use rune::{El, Icon, row};
+use serde_json::json;
 
 use super::Areas;
 use crate::app::AppState;
@@ -15,10 +16,10 @@ type Action = (&'static str, &'static Icon, &'static str, fn(&mut AppState));
 fn cmd_action(id: &'static str) -> fn(&mut AppState) {
     match id {
         "subject" => |st| {
-            st.cmd(commands::SELECT_SUBJECT);
+            st.run_now(commands::SELECT_SUBJECT, json!({}));
         },
         "cutout" => |st| {
-            if st.cmd(commands::SELECT_SUBJECT) && st.session().doc.has_selection {
+            if st.run_now(commands::SELECT_SUBJECT, json!({})) && st.session().doc.has_selection {
                 st.cmd("layer.layerMask.hideSelection");
                 st.cmd("layer.layerMask.invert");
                 st.cmd("select.deselect");

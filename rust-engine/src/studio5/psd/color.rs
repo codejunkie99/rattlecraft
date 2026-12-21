@@ -138,6 +138,36 @@ pub fn to_descriptor(c: [u8; 3]) -> Item {
     )
 }
 
+/// The colors in the descriptors of a 32-bit file are samples of the document, so they are linear light.
+/// The editor has encoded colors.
+pub fn decode_colors(d: &mut Descriptor, depth: u16) {
+    if depth == 32 {
+        convert_colors(d, &linear_to_srgb);
+    }
+}
+
+/// The opposite of [`decode_colors`].
+pub fn encode_colors(d: &mut Descriptor, depth: u16) {
+    if depth == 32 {
+        convert_colors(d, &srgb_to_linear);
+    }
+}
+
+fn convert_colors(d: &mut Descriptor, f: &dyn Fn(f32) -> f32) {
+    for (key, item) in &mut d.items {
+        match item {
+            Item::Double(v) if ["Rd  ", "Grn ", "Bl  "].contains(&key.as_str()) && v.is_finite() => *v = f64::from(f(*v as f32 / 255.0)) * 255.0,
+            Item::Descriptor(d) => convert_colors(d, f),
+            Item::List(list) => list.iter_mut().for_each(|i| {
+                if let Item::Descriptor(d) = i {
+                    convert_colors(d, f);
+                }
+            }),
+            _ => {}
+        }
+    }
+}
+
 /// The color of one channel of a multichannel file, or of a spot channel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
@@ -183,7 +213,7 @@ pub struct Pixels {
 }
 
 /// One big-endian sample as a number from 0 to 1. 32-bit samples keep values above 1.
-fn sample(plane: &[u8], i: usize, depth: u16) -> f32 {
+pub fn sample(plane: &[u8], i: usize, depth: u16) -> f32 {
     match depth {
         16 => u16::from_be_bytes([plane[i * 2], plane[i * 2 + 1]]) as f32 / 65535.0,
         32 => {
