@@ -4,6 +4,8 @@ use std::fmt;
 use std::ops::{Deref, Range};
 use std::sync::Arc;
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 /// A part of a shared buffer. A clone copies no data, so the parts of a file that did not
 /// change can go into a new file and into undo steps without cost.
 #[derive(Clone, Default)]
@@ -72,6 +74,24 @@ impl PartialEq for Blob {
 }
 
 impl Eq for Blob {}
+
+/// JSON has the bytes as hexadecimal text.
+impl Serialize for Blob {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let text: String = self.iter().flat_map(|b| [DIGITS[(b >> 4) as usize] as char, DIGITS[(b & 15) as usize] as char]).collect();
+        s.serialize_str(&text)
+    }
+}
+
+impl<'de> Deserialize<'de> for Blob {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        let digit = |b: u8| (b as char).to_digit(16).map(|v| v as u8);
+        let bytes = text.as_bytes().chunks(2).map(|c| Some(digit(c[0])? << 4 | digit(*c.get(1)?)?)).collect::<Option<Vec<u8>>>();
+        bytes.map(Self::new).ok_or_else(|| serde::de::Error::custom("the text is not hexadecimal"))
+    }
+}
 
 impl fmt::Debug for Blob {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -370,5 +390,10 @@ mod tests {
         assert_eq!(b.from_offset(9).len(), 0);
         assert_eq!(Blob::default(), Blob::new(Vec::new()));
         assert_ne!(b, s);
+        assert_eq!(serde_json::to_string(&s).unwrap(), "\"020304\"");
+        assert_eq!(serde_json::from_str::<Blob>("\"020304\"").unwrap(), s);
+        for bad in ["\"123\"", "\"xy\"", "\"é\""] {
+            assert!(serde_json::from_str::<Blob>(bad).is_err());
+        }
     }
 }
