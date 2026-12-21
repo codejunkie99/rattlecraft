@@ -114,6 +114,8 @@ impl StudioSession {
             s.future.clear();
             s.history_labels = vec![format!("Open {name}")];
             studio5::after_open(s, name, bytes);
+            s.update_areas();
+            studio5::vector::refresh(s);
             s.rebase_pending(None);
             s.mark_clean();
             Ok(())
@@ -241,6 +243,7 @@ pub fn new(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
     let mut doc = Document::new(w, h, bg);
     doc.ppi = ppi as _;
     s.replace_document(doc, title, None);
+    studio5::color::tag_new_document(s);
     Ok(json!({"ok": true, "width": w, "height": h, "ppi": ppi, "title": s.title}))
 }
 

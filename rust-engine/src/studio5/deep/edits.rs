@@ -18,6 +18,7 @@ use super::sync::{Tools, Version, commit, current};
 use super::tone::exposure;
 use super::{DeepBuffer, depth_of, remember, space_of};
 use crate::rt_core::color::Rgba8;
+use crate::rt_core::doc::LayerKind;
 use crate::rt_core::geom::MAX_DIM;
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::adjust::PixelAdjustment;
@@ -176,6 +177,12 @@ pub fn edit_active(session: &mut StudioSession, label: &str, domain: Domain, f: 
     }
     if layer.flags.locked_all || layer.flags.locked_pixels {
         return Err("The active layer is locked".into());
+    }
+    if layer.kind == LayerKind::SmartObject {
+        return Err("The active layer is a smart object. Edit its contents, or use Rasterize Layer to change its pixels.".into());
+    }
+    if crate::studio5::vector::is_shape_layer(session, layer.id) {
+        return Err("The active layer is a live shape. Use Rasterize Layer to change its pixels.".into());
     }
     let (id, offset) = (layer.id, (layer.offset_x, layer.offset_y));
     let version = current(session, id)?.ok_or("The active layer has no valid pixels")?;

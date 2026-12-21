@@ -17,6 +17,10 @@ pub fn fade(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
     let opacity = p.f32("opacity", 50.0, 0.0..=100.0)?;
     let mode = p.str_or("mode", "Normal")?;
     let mode = blend::from_name(mode).ok_or_else(|| format!("The blend mode \"{mode}\" is not known"))?;
+    // After a filter, the area of the filters knows more: masks, channels and 16 or 32 bits.
+    if let Ok(out) = crate::studio5::filters::fade(s, opacity, mode) {
+        return Ok(out);
+    }
     let step = s.past.last().ok_or("There is no step to fade")?.label.clone();
     let layer = s.doc.layers.get(s.active_layer_idx()).ok_or("The document has no layer")?;
     if layer.flags.locked_all || layer.flags.locked_pixels {

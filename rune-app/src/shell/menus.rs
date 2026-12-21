@@ -130,6 +130,30 @@ const HIDDEN: &[&str] = &[
     "image.ai.studio",
     "file.printQueue",
     "file.submitPrintJob",
+    // These commands need the points of a stroke. The tools of the toolbar make them.
+    "retouch.cloneStamp",
+    "retouch.historyBrush",
+    "retouch.patternStamp",
+    "retouch.healingBrush",
+    "retouch.spotHealing",
+    "retouch.patch",
+    "retouch.redEye",
+    "retouch.paintBucket",
+    "retouch.magicEraser",
+    "retouch.backgroundEraser",
+    "retouch.colorReplacement",
+    "retouch.dodge",
+    "retouch.burn",
+    "retouch.sponge",
+    "retouch.blur",
+    "retouch.sharpen",
+    "retouch.smudge",
+    "retouch.mixerBrush",
+    "retouch.artHistoryBrush",
+    "retouch.gradient",
+    "retouch.removeLine",
+    "ai.refineObject",
+    "ai.removeStroke",
 ];
 
 enum Item {
@@ -157,6 +181,22 @@ fn words(s: &str) -> String {
         last_lower = c.is_lowercase() || c.is_ascii_digit();
     }
     if out.len() == 2 { out.to_uppercase() } else { out }
+}
+
+/// The name of a submenu for the first part of an id.
+fn area_name(first: &str) -> String {
+    match first {
+        "ai" => "Local AI".into(),
+        "neural" => "Neural Model".into(),
+        "raw" => "Camera Raw".into(),
+        "scene3d" | "studio3d" => "3D".into(),
+        "psd" => "PSD Data".into(),
+        "color" => "Color Management".into(),
+        "note" => "Notes".into(),
+        "comps" => "Layer Comps".into(),
+        "paint" => "Brushes and Strokes".into(),
+        _ => words(first),
+    }
 }
 
 /// Sorts ids into submenus by the parts of the id. `skip` is the number of parts that the menu itself uses.
@@ -220,9 +260,27 @@ static LAYOUT: LazyLock<Vec<Vec<Item>>> = LazyLock::new(|| {
                 .map(|c| c.id)
                 .filter(free)
                 .collect();
-            if !rest.is_empty() {
-                items.push(Item::Sep);
-                items.extend(group(rest, 1));
+            // The commands of other areas get a submenu with the name of the area: "retouch.whiten" is in Retouch.
+            let own = menu.to_lowercase();
+            let mut areas: Vec<(&str, Vec<&'static str>)> = Vec::new();
+            for id in rest {
+                let first = id.split('.').next().unwrap_or_default();
+                match areas.iter_mut().find(|(n, _)| *n == first) {
+                    Some((_, v)) => v.push(id),
+                    None => areas.push((first, vec![id])),
+                }
+            }
+            areas.sort_by_key(|(name, _)| *name != own);
+            for (name, ids) in areas {
+                if name == own {
+                    items.push(Item::Sep);
+                    items.extend(group(ids, 1));
+                    items.push(Item::Sep);
+                } else if let [one] = ids[..] {
+                    items.push(Item::Cmd(one));
+                } else {
+                    items.push(Item::Sub(area_name(name), group(ids, 1)));
+                }
             }
             tidy(items)
         })

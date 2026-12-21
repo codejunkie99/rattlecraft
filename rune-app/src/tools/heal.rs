@@ -1,8 +1,9 @@
 //! Spot healing, healing brush, patch and red eye.
 
 use rune::{El, Shape};
+use serde_json::json;
 
-use super::{StageInput, Tool, handles, paint, stamp};
+use super::{StageInput, Tool, handles, live, paint, stamp};
 use crate::app::AppState;
 use crate::geometry::ViewXform;
 use crate::ui::{Bar, Ui};
@@ -11,7 +12,6 @@ use crate::ui::{Bar, Ui};
 pub struct State {
     /// Distance from the selection to the area that replaces it.
     patch: Option<[f32; 2]>,
-    active: bool,
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
@@ -23,10 +23,8 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
                     st.error(why);
                     return;
                 }
-                let radius = (st.tools.paint.tip(tool).size * 0.5).max(2.0) as u32;
-                let p = e.pixel();
-                st.session_mut().red_eye(p[0], p[1], radius);
-                st.touch();
+                let radius = (st.tools.paint.tip(tool).size * 0.5).clamp(4.0, 1000.0) as u32;
+                st.run("retouch.redEye", json!({"points": [[e.doc[0], e.doc[1]]], "searchRadius": radius}));
             }
         }
         _ => stroke(st, tool, e),
@@ -54,28 +52,10 @@ fn patch(st: &mut AppState, e: &StageInput) {
 }
 
 fn stroke(st: &mut AppState, tool: Tool, e: &StageInput) {
-    if e.down() {
-        let ready = tool == Tool::SpotHeal || stamp::start(st, e).is_some();
-        st.tools.heal.active = ready && paint::begin(st, tool.name());
-    }
-    if !st.tools.heal.active {
+    if e.down() && tool == Tool::HealBrush && stamp::start(st, e).is_none() {
         return;
     }
-    if e.cancelled {
-        st.tools.heal.active = false;
-        paint::abort(st);
-        return;
-    }
-    let radius = (st.tools.paint.tip(tool).size * 0.5).max(1.0) as u32;
-    let p = e.pixel();
-    match st.tools.stamp.offset {
-        Some(d) if tool == Tool::HealBrush => st.session_mut().healing_brush(p[0], p[1], d[0].round() as i32, d[1].round() as i32, radius),
-        _ => st.session_mut().spot_heal(p[0], p[1], radius),
-    }
-    if e.up() {
-        st.tools.heal.active = false;
-    }
-    st.touch();
+    live::input(st, tool, e);
 }
 
 pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
@@ -103,11 +83,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
     st.tools.heal.patch = None;
-    if std::mem::take(&mut st.tools.heal.active) {
-        paint::abort(st);
-        return true;
-    }
-    false
+    live::stop(st)
 }
 
 pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {

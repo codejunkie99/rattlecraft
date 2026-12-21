@@ -269,6 +269,17 @@ impl AreaState for State {
 }
 
 impl State {
+    /// Gives a copied layer the text with the styles of its single characters.
+    pub fn copy_layer(&mut self, from: u32, to: u32) {
+        if let Some(v) = self.layers.get(&from).cloned() {
+            self.layers.insert(to, v);
+        }
+    }
+
+    pub fn remove(&mut self, layer: u32) {
+        self.layers.remove(&layer);
+    }
+
     fn uses_family(&self, family: &str) -> bool {
         self.layers
             .values()

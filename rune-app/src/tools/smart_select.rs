@@ -66,7 +66,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
                     select_with(st, "Object Selection", crate::commands::OBJECT_SELECT, params);
                 }
             } else {
-                select_with(st, "Select Subject", crate::commands::SELECT_SUBJECT, json!({}));
+                select_with(st, "Object Selection", crate::commands::OBJECT_SELECT, json!({"points": [[e.doc[0], e.doc[1]]]}));
             }
         }
     }

@@ -15,6 +15,8 @@ pub struct Pen {
     pub tilt: Option<[f32; 2]>,
     /// Rotation of the barrel in degrees.
     pub twist: Option<f32>,
+    /// The wheel of the barrel, -1 to 1.
+    pub wheel: Option<f32>,
 }
 
 /// Two traits with the same method name. The compiler finds the method for `Probe<T>` first. If `T` does not implement
@@ -79,6 +81,7 @@ fn parse(text: &str) -> Pen {
         pressure: number(text, &["pressure", "force"]).filter(|p| (0.0..=1.0).contains(p)),
         tilt: tilt.map(|(x, y)| [x.clamp(-90.0, 90.0), y.clamp(-90.0, 90.0)]),
         twist: number(text, &["twist"]),
+        wheel: number(text, &["tangential_pressure"]).map(|v| v.clamp(-1.0, 1.0)),
     }
 }
 
@@ -89,7 +92,7 @@ mod tests {
     #[test]
     fn the_debug_text_shows_the_pen_data() {
         let p = parse("Drag { x: 1.0, y: 2.0, phase: Move, pressure: Some(0.25), tilt_x: -30.0, tilt_y: 12.5, twist: 90 }");
-        assert_eq!(p, Pen { pressure: Some(0.25), tilt: Some([-30.0, 12.5]), twist: Some(90.0) });
+        assert_eq!(p, Pen { pressure: Some(0.25), tilt: Some([-30.0, 12.5]), twist: Some(90.0), wheel: None });
         assert_eq!(parse("Drag { x: 1.0, y: 2.0, dx: 0.0, pressure: None }"), Pen::default());
         assert_eq!(parse("Drag { max_pressure: 5.0 }").pressure, None);
     }

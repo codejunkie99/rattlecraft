@@ -18,11 +18,11 @@ use crate::rt_core::algo::{
     high_pass, pixelate_mosaic, render_clouds, select_ellipse, select_magic_wand, select_rect,
     twirl_filter, unsharp_mask, vignette_filter,
 };
-use crate::color_modes::{DataSet, SmartObjectData, TemplateVar, bit_depth_label, color_mode_label};
+use crate::color_modes::{DataSet, SmartObjectData, TemplateVar};
 use crate::formats_pro::{
     BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings, default_brushes,
     default_gradients, default_patterns, default_plugins, default_swatches, encode_abr, encode_aco,
-    encode_grd_preset, encode_pat_preset, export_print_pdf, decode_raw_bytes,
+    encode_grd_preset, encode_pat_preset, decode_raw_bytes,
 };
 use crate::pro_tools::{BrushDynamics, TransformParams, VectorPath};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8, lerp_u8};
@@ -941,16 +941,6 @@ impl StudioSession {
                 }
                 Ok(json!({"ok": true}))
             }
-            // Image Mode & Bit Depth
-            "image.mode.rgb" => { self.convert_mode(ColorMode::Rgb); Ok(json!({"mode": "RGB"})) }
-            "image.mode.grayscale" => { self.convert_mode(ColorMode::Gray); Ok(json!({"mode": "Gray"})) }
-            "image.mode.cmyk" => { self.convert_mode(ColorMode::Cmyk); Ok(json!({"mode": "CMYK"})) }
-            "image.mode.lab" => { self.convert_mode(ColorMode::Lab); Ok(json!({"mode": "Lab"})) }
-            "image.mode.indexed" => { self.convert_mode(ColorMode::Indexed); Ok(json!({"mode": "Indexed", "palette": self.indexed_palette.len()})) }
-            "image.mode.bitmap" => { self.convert_mode(ColorMode::Bitmap); Ok(json!({"mode": "Bitmap"})) }
-            "image.mode.8BitsPerChannel" => { self.set_bit_depth(BitDepth::U8); Ok(json!({"depth": "8"})) }
-            "image.mode.16BitsPerChannel" => { self.set_bit_depth(BitDepth::U16); Ok(json!({"depth": "16"})) }
-            "image.mode.32BitsPerChannel" => { self.set_bit_depth(BitDepth::F32); Ok(json!({"depth": "32F"})) }
             "image.adjustments.curvesSpline" => {
                 self.apply_curves_lut_active()?;
                 Ok(json!({"ok": true}))
@@ -1650,17 +1640,17 @@ impl StudioSession {
         }
     }
 
+    /// The color mode and the bit depth for the status line, for example `CMYK/16`.
     pub fn mode_badge(&self) -> String {
-        format!("{}/{}", color_mode_label(self.color_mode), bit_depth_label(self.bit_depth))
+        crate::studio5::deep::badge(self)
     }
 
     pub fn export_pdf_print(&self, out_path: &str) -> Result<usize, String> {
-        let flat = self.composite_rgba();
-        let mut cfg = self.print_settings.clone();
-        cfg.out_path = out_path.to_string();
-        let bytes = export_print_pdf(&flat, &cfg)?;
-        self.io.write(out_path, &bytes)?;
-        Ok(bytes.len())
+        use crate::studio5::print::{commands, output, pdf::DateTime};
+        let (request, _) = commands::request(self, "file.print", &json!({}))?;
+        let pdf = output::pdf(self, &request, Some(DateTime::now()))?;
+        self.io.write(out_path, &pdf.bytes)?;
+        Ok(pdf.bytes.len())
     }
 
     pub fn blend_mode_label(mode: BlendMode) -> &'static str {

@@ -292,15 +292,15 @@ pub type ObjectSelector = fn(&Surface, (u32, u32, u32, u32)) -> Result<Mask8, St
 
 static OBJECT_SELECTOR: OnceLock<ObjectSelector> = OnceLock::new();
 
-/// Sets the function that finds objects. The area with the function calls this once. The
-/// result is false if a function is set already.
+/// Sets a different function that finds objects. Without a call, the graph cut of the area `ai`
+/// does this work. The result is false if a function is set already.
 pub fn set_object_selector(f: ObjectSelector) -> bool {
     OBJECT_SELECTOR.set(f).is_ok()
 }
 
 /// Selects the object inside of a rectangle, for the rectangle mode of the object tool.
 pub fn select_object(s: &mut StudioSession, rect: (u32, u32, u32, u32), op: Combine, all_layers: bool) -> Result<Value, String> {
-    let find = OBJECT_SELECTOR.get().ok_or("No function for object selection is available")?;
+    let find: ObjectSelector = OBJECT_SELECTOR.get().copied().unwrap_or(super::ai::segment::object_in_rect);
     let (x, y, w, h) = rect;
     if x >= s.doc.w || y >= s.doc.h || w == 0 || h == 0 {
         return Err("The rectangle is outside of the canvas".into());

@@ -144,8 +144,9 @@ pub fn run_command(session: &mut StudioSession, params: &Value) -> Result<Value,
     Ok(json!({"ok": true, "applied": applied, "count": applied.len(), "width": size.0, "height": size.1}))
 }
 
-/// Reads the texture image from a layer or from a file.
-fn texture_source(session: &StudioSession, p: &Params) -> Result<Option<Surface>, String> {
+/// Reads the texture image from a layer or from a file: the parameters `textureLayer` and
+/// `texturePath`. The result is `None` when both are missing.
+pub(in crate::studio5::filters) fn texture_source(session: &StudioSession, p: &Params) -> Result<Option<Surface>, String> {
     match (p.get("textureLayer"), p.str("texturePath")?) {
         (Some(_), Some(_)) => Err("Give only one of `textureLayer` and `texturePath`".into()),
         (Some(_), None) => {

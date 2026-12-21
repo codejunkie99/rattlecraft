@@ -414,7 +414,7 @@ impl<'a> Renderer<'a> {
             }
             Content::Adjust(adj) => {
                 straight(under, r, g, b, a);
-                adj.apply(r, g, b);
+                adj.apply(r, g, b, x0, y);
                 a.fill(1.0);
                 keep_inside(self.scene.doc, y, x0, a);
                 return true;

@@ -103,9 +103,15 @@ type FileCallback = Box<dyn FnOnce(&mut dyn Any, FileDialogResult, &mut Tx)>;
 #[derive(Default)]
 pub struct Tx {
     pub(crate) file_requests: Vec<FileCallback>,
+    pub(crate) wakes: Vec<std::time::Duration>,
 }
 
 impl Tx {
+    /// Asks for a call of `poll` after this time. The harness has no clock, so it only keeps the request.
+    pub fn wake_after(&mut self, duration: std::time::Duration) {
+        self.wakes.push(duration);
+    }
+
     /// Opens a file dialog. `done` gets the result after the handler returns.
     ///
     /// The harness has no dialog. It answers with the path that a script gives, or with

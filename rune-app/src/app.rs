@@ -458,6 +458,25 @@ impl AppState {
         }
     }
 
+    /// Runs at the start of a frame. `now` is the clock of the framework in seconds. The result is true if the window must be
+    /// drawn again.
+    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if crate::panels::timeline::is_playing(self) {
+            changed = true;
+            if let Some(next) = crate::panels::timeline::tick(self, now) {
+                tx.wake_after(next);
+            }
+        }
+        // A message disappears when its time ends.
+        let count = self.toasts.len();
+        self.toasts.retain(|t| t.created.elapsed() < t.life());
+        if let Some(rest) = self.toasts.iter().map(|t| t.life().saturating_sub(t.created.elapsed())).min() {
+            tx.wake_after(rest);
+        }
+        changed || self.toasts.len() != count
+    }
+
     pub fn visible_toasts(&self) -> impl Iterator<Item = (usize, &Toast)> {
         self.toasts.iter().enumerate().filter(|(_, t)| t.created.elapsed() < t.life())
     }

@@ -10,6 +10,7 @@ use crate::rt_core::color::{Rgba8, coord_hash_u8, lerp_u8};
 use crate::rt_core::doc::FillSpec;
 use crate::rt_core::geom::{cos_deg_fp, isqrt_u64, sin_deg_fp};
 use crate::rt_core::raster::Surface;
+use crate::studio5::retouch::LiveGradient;
 
 /// Linear light for 4097 steps of encoded values. Linear interpolation between the steps
 /// has an error below 1e-6.
@@ -347,6 +348,8 @@ pub enum Paint {
     Pattern(PatternPaint),
     /// A fill layer of the base format, with the formula of the base format.
     Base { fill: FillSpec, w: i32, h: i32, linear: bool },
+    /// A gradient layer of the retouch area. The flag selects linear light.
+    Live(Box<LiveGradient>, bool),
     /// A pattern without pixels: the pattern is not in the library.
     Nothing,
 }
@@ -377,6 +380,14 @@ impl Paint {
                     let p = base_fill_pixel(*fill, x0 + i as i32, y, *w, *h);
                     let c = working([p.r, p.g, p.b], *linear);
                     (r[i], g[i], b[i], a[i]) = (c[0], c[1], c[2], p.a as f32 / 255.0);
+                }
+            }
+            Paint::Live(live, linear) => {
+                for i in 0..a.len() {
+                    let c = live.gradient.color(live.from, live.to, x0 + i as i32, y).map(|v| mn(mx(v, 0.0), 1.0));
+                    let rgb = [c[0], c[1], c[2]];
+                    let rgb = if *linear { rgb.map(decode) } else { rgb };
+                    (r[i], g[i], b[i], a[i]) = (rgb[0], rgb[1], rgb[2], c[3]);
                 }
             }
             Paint::Nothing => a.fill(0.0),

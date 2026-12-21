@@ -106,6 +106,23 @@ A parameter without a default is mandatory. All commands return a JSON object.
 
 `studio5::project::export::flat_pixels(session, &request)` gives the pixels of a flat export. `studio5::project::clipboard::Clipboard` has `from_surface`, `from_image_bytes` and `to_png` for the clipboard of the operating system.
 
+## Connection to the other areas
+
+| Event | Call |
+|---|---|
+| A command, a transaction or a preview changed the document; undo, redo, jump, restore of a snapshot, open | `deep::sync` |
+| The same events, when a layer with vector data is gone or a vector mask is missing; each open | `vector::refresh` |
+| The outermost command was successful | `automate::record`, but not for undo, redo and the `history.` commands |
+| `file.new` | `color::tag_new_document` |
+| `add_type_layer`, `rerasterize_type_layer` | `typography::redraw` |
+| `convert_mode`, `set_bit_depth` | The commands `image.mode.*` of the deep area |
+| `mode_badge` | `deep::badge` |
+| `export_pdf_print` | `print::commands::request` and `print::output::pdf` |
+
+A command that changed nothing does not call `deep::sync`, because this function also writes the mode fields of the document. When `deep::sync` or `vector::refresh` fails after a command, the result of the command stays.
+
+The project file stores the blocks of all areas from `save_chunks`. When it opens, each area gets its blocks separately, so damaged data of one area does not stop the others.
+
 ## File formats
 
 ### Project file (`.rcraft`)
@@ -140,7 +157,7 @@ JPEG, BMP, PPM and PDF have no transparency. The export puts the image on the ma
 
 ## Checks
 
-No compiler and no test has run on the final code of this page. The common build of all areas is the first check. The project has these tests:
+The first version of this area compiled in the common build of all areas. The connection to the other areas is newer and has no build yet. There are no test results yet. The project has these tests:
 
 | Test module | Content |
 |---|---|
@@ -177,5 +194,5 @@ It measures 10 layers of 1920 x 1080 pixels: the time of `push_history`, undo, r
 - `scale` works only with flat image formats.
 - An action skips steps that play actions. Other commands can run in each other to a depth of 16.
 - If another area implements `Area::save` for a flat format, this area must use `export::flat_pixels` to support `scale`, `resampling` and `matte`.
-- `embedProfile` goes to `Area::after_encode` in `SaveRequest::params`. The color area must read it.
+- `embedProfile` goes to `Area::after_encode` in `SaveRequest::params`. The color area reads it there.
 - The autosave function returns an error while a preview is open.

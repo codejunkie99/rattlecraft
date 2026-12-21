@@ -6,9 +6,9 @@ The compositor draws the layer tree. It uses 32-bit floating point values. It dr
 clipping groups, masks, blend modes, blending options, layer effects, adjustment layers and
 fill layers. It also has the commands for layers, masks, fill layers, layer styles and channels.
 
-**Status: only the foundation files were compiled and tested.** The files `scene.rs`,
-`render.rs`, `legacy.rs`, `persist.rs`, `commands.rs` and `tests.rs` were not compiled when this
-page was written. This page describes the code. It does not describe verified behaviour.
+**Status: the last change was not compiled when this page was written.** The last change is the
+connection to the other areas (see "Connections"). This page describes the code. It does not
+describe verified behaviour.
 
 ## Commands
 
@@ -85,6 +85,20 @@ Functions for the UI:
 - `commands::style_of(session, id)`: the style and the blending options of a layer.
 - `cache.stats()`: the number of entries and the memory of the cache.
 
+## Connections
+
+- Adjustment layers use `v5.adjust.adjustment_for_layer(layer)`: all 16 types with all
+  parameters. A document with 16 bits uses `apply_row`, and a document with 32 bits uses
+  `apply_row_linear`. A document with 8 bits uses `apply_row_u8` if the adjustment has dither.
+- A gradient layer of `v5.retouch.live_gradients` has priority over the entry in `fills`.
+- `composite_doc` draws artboards with `layout::artboards::composite`.
+- `composite_view` draws the spot channels with `select::channels::draw_spots`. The export
+  functions do not draw them. The view of a single channel does not show them.
+- Duplicate, layer via copy and layer via cut copy the data of the areas `adjust`, `vector`,
+  `smart`, `deep`, `retouch`, `scene3d`, `layout` and `motion`. Delete and merge remove it.
+- `studio_pro3::export_ora_session` and `studio_pro4::export_animated_gif_session` draw with
+  this compositor. The functions without a session draw without styles.
+
 ## File formats
 
 The block `compositor.json` has styles, fills, options, mask options, links and the global light.
@@ -97,7 +111,8 @@ entries of layers that do not exist.
 - The foundation files were compiled one time. 28 of 31 tests passed. The 3 other tests failed.
 - One failure was an overflow in `sources.rs`. The code is corrected. The other 2 tests had wrong
   expected values. The values are corrected. These corrections did not run.
-- The tests in `tests.rs` did not run. No independent program checked the output.
+- This area did not run the tests in `tests.rs`. No independent program checked the output.
+- No test covers the connections to the other areas yet.
 
 ## Performance
 
@@ -107,7 +122,12 @@ Not measured.
 
 - `layer.layerStyle.createLayers` (make layers from a style) does not exist.
 - The commands that move layers do not use `links` yet.
-- Undo restores the styles only if the undo history also stores `session.v5`.
+- A copy of a type layer keeps only the values of its `TypeLayerSpec`. The area `typography` has
+  no public function that copies or removes the text model of a layer.
+- The area `scene3d` has no public function that removes a scene. The scene of a deleted or
+  rasterized layer stays in the state.
+- With artboards, `composite_output_deep` has the precision of 8 bits per channel, and
+  `composite_region` draws the complete document.
 - Merge commands cut the pixels at the edge of the document.
 - The satin and the bevel of the base format become the nearest new effect. The look is not equal.
 - The stroke of the base format is visible now. The old renderer did not draw it.
