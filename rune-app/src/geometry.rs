@@ -331,4 +331,50 @@ mod tests {
         let far = DocView { center: [-5000.0, 0.0], ..v };
         assert_eq!(far.xform([400.0, 200.0]).visible([400.0, 200.0], [960, 600]), None);
     }
+
+    #[test]
+    fn a_turned_and_mirrored_view_moves_with_the_pointer() {
+        let mut v = DocView { zoom: 1.5, center: [480.0, 300.0], angle: 30.0, flip: true, fit: Fit::Screen };
+        let p = [500.0, 280.0];
+        let before = v.xform(STAGE).to_stage(p);
+        v.pan_by([40.0, -25.0], STAGE, [960, 600]);
+        near(v.xform(STAGE).to_stage(p), [before[0] + 40.0, before[1] - 25.0]);
+        assert_eq!(v.fit, Fit::Free);
+    }
+
+    #[test]
+    fn a_quarter_turn_with_a_mirror_keeps_lengths_and_exchanges_the_sides() {
+        let x = DocView { zoom: 2.0, center: [480.0, 300.0], angle: 90.0, flip: true, fit: Fit::Free }.xform(STAGE);
+        assert!(!x.straight);
+        let (a, b) = (x.to_stage([100.0, 50.0]), x.to_stage([103.0, 54.0]));
+        near(x.vector([3.0, 4.0]), [b[0] - a[0], b[1] - a[1]]);
+        assert!((distance([0.0, 0.0], x.vector([3.0, 4.0])) - 10.0).abs() < 0.01);
+        // The stage shows 534 x 382 document pixels, and the turn exchanges the two sides.
+        let part = x.visible(STAGE, [960, 600]).expect("the picture is visible");
+        for (is, wanted) in part.into_iter().zip([289, 33, 671, 567]) {
+            assert!((is - wanted).abs() <= 1, "{part:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_fit_modes_follow_the_size_of_the_stage() {
+        let doc = [4000, 3000];
+        for (fit, follows) in [(Fit::Free, false), (Fit::Open, true), (Fit::Screen, true)] {
+            let mut v = DocView { zoom: 0.25, center: [2000.0, 1500.0], fit, ..DocView::default() };
+            v.update_fit(STAGE, doc);
+            let large = v.zoom;
+            v.update_fit([534.0, 382.0], doc);
+            assert_eq!(v.zoom < large, follows, "{fit:?}");
+        }
+        let zoom = |fit: Fit| {
+            let mut v = DocView { fit, ..DocView::default() };
+            v.update_fit(STAGE, [100, 100]);
+            v.zoom
+        };
+        assert!(zoom(Fit::Open) == 1.0 && zoom(Fit::Screen) > 1.0);
+        // A stage without a size, for example during the start, changes nothing.
+        let mut v = DocView::default();
+        v.update_fit([0.0, 0.0], doc);
+        assert_eq!(v, DocView::default());
+    }
 }

@@ -282,7 +282,7 @@ impl Dialog for Comps {
         true
     }
 
-    /// The layers get their state from before the window. The list of comps stays.
+    /// The layers get their state from before the window.
     fn cancel(&mut self, st: &mut AppState) {
         for _ in 0..std::mem::take(&mut self.steps) {
             st.session_mut().undo();

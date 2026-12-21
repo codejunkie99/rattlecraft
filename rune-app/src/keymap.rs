@@ -245,6 +245,8 @@ fn digit(st: &mut AppState, d: u8) {
 
 #[cfg(test)]
 mod tests {
+    use rune::Mods;
+
     use super::*;
 
     fn press(s: &mut AppState, key: Key, mods: Mods) -> bool {
@@ -294,5 +296,15 @@ mod tests {
         assert_eq!(s.session().background, fg);
         // Escape has nothing to close.
         assert!(!press(&mut s, Key::Escape, none));
+    }
+
+    #[test]
+    fn labels_have_the_form_of_the_operating_system() {
+        let label = |s: &str| Chord::parse(s).expect("a correct shortcut").label();
+        let all = label("Cmd+Alt+Shift+W");
+        assert_eq!(all, if cfg!(target_os = "macos") { "⌥⇧⌘W" } else { "Ctrl+Alt+Shift+W" });
+        // A key without modifiers has the same name on all systems.
+        assert_eq!(label("F5"), "F5");
+        assert_eq!(label("Backspace"), "Backspace");
     }
 }
