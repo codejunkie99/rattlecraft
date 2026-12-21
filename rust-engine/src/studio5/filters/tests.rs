@@ -453,3 +453,143 @@ fn bands_give_the_same_result_as_the_complete_image() {
         assert_eq!(progress.load(Ordering::Relaxed), PROGRESS_DONE);
     }
 }
+
+/// The default values, the smallest and the largest values, and each value of each choice.
+fn variants(f: &FilterSpec) -> Vec<Value> {
+    use crate::studio5::params::ParamKind;
+    let all = |pick: &dyn Fn(&ParamKind) -> Option<Value>| -> Value {
+        Value::Object(f.params.iter().filter_map(|p| Some((p.key.to_string(), pick(&p.kind)?))).collect())
+    };
+    let mut out = vec![
+        json!({}),
+        all(&|k| match *k {
+            ParamKind::Int { min, .. } => Some(json!(min)),
+            ParamKind::Float { min, .. } => Some(json!(min)),
+            ParamKind::Bool { .. } => Some(json!(false)),
+            _ => None,
+        }),
+        all(&|k| match *k {
+            ParamKind::Int { max, .. } => Some(json!(max)),
+            ParamKind::Float { max, .. } => Some(json!(max)),
+            ParamKind::Bool { .. } => Some(json!(true)),
+            _ => None,
+        }),
+    ];
+    for p in f.params {
+        if let ParamKind::Choice { options, .. } = p.kind {
+            out.extend(options.iter().map(|o| Value::Object([(p.key.to_string(), json!(o))].into_iter().collect())));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_filter_accepts_all_its_values_and_small_images() {
+    use rayon::prelude::*;
+    let list: Vec<&FilterSpec> = all().collect();
+    assert!(list.len() >= 70, "{} filters", list.len());
+    list.par_iter().for_each(|f| {
+        for p in variants(f) {
+            let v = f.values(&p).unwrap_or_else(|e| panic!("{} {p}: {e}", f.id));
+            for (w, h) in [(1, 1), (1, 40), (40, 1), (64, 48)] {
+                for transparent in [false, true] {
+                    let s = picture(w, h, transparent);
+                    let map = picture(w, h, false);
+                    let ctx = FilterContext { map: Some(&map), ..Default::default() };
+                    match (f.run)(&s, &v, &ctx) {
+                        Ok(out) => assert_eq!((out.w, out.h, out.data.len()), (w, h, s.data.len()), "{} {p}", f.id),
+                        // Only a picture without any visible pixel can be a reason to refuse.
+                        Err(e) => assert!(s.data.chunks(4).all(|p| p[3] == 0), "{} {p} {w}x{h}: {e}", f.id),
+                    }
+                    if let Some(deep) = f.run_deep() {
+                        let d = DeepBuffer::from_surface(&s);
+                        if let Ok(out) = deep(&d, &v, &ctx) {
+                            assert_eq!((out.w, out.h, out.rgba.len()), (w, h, s.data.len()), "{} {p}", f.id);
+                            assert!(out.rgba.iter().all(|v| v.is_finite()), "{} {p}", f.id);
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn the_number_of_threads_has_no_effect() {
+    let pool = |n| rayon::ThreadPoolBuilder::new().num_threads(n).build().unwrap();
+    let (one, many) = (pool(1), pool(5));
+    let s = picture(150, 110, true);
+    for f in all() {
+        let v = f.values(&json!({})).unwrap();
+        let ctx = FilterContext { map: Some(&s), ..Default::default() };
+        let go = || (f.run)(&s, &v, &ctx).map(|o| o.data);
+        assert!(one.install(go) == many.install(go), "{}", f.id);
+        if let Some(deep) = f.run_deep() {
+            let d = DeepBuffer::from_surface(&s);
+            let go = || deep(&d, &v, &ctx).map(|o| o.rgba);
+            assert!(one.install(go) == many.install(go), "{} (float)", f.id);
+        }
+    }
+}
+
+#[test]
+fn neutral_values_do_not_change_a_pixel() {
+    let s = picture(64, 48, true);
+    let map = picture(64, 48, false);
+    for (id, p) in [
+        ("filter.blur.gaussianBlur", json!({"radius": 0})),
+        ("filter.blur.lensBlur", json!({"radius": 0})),
+        ("filter.blur.tiltShift", json!({"radius": 0})),
+        ("filter.blur.irisBlur", json!({"radius": 0})),
+        ("filter.blur.fieldBlur", json!({"radius": 0})),
+        ("filter.blur.pathBlur", json!({"speed": 0})),
+        ("filter.blur.spinBlur", json!({"angle": 0})),
+        ("filter.sharpen.unsharpMask", json!({"amount": 0})),
+        ("filter.sharpen.smartSharpen", json!({"amount": 0})),
+        ("filter.noise.addNoise", json!({"amount": 0})),
+        ("filter.distort.displace", json!({"horizontalScale": 0, "verticalScale": 0})),
+        ("filter.distort.pinch", json!({"amount": 0})),
+        ("filter.distort.ripple", json!({"amount": 0})),
+        ("filter.distort.shear", json!({"top": 0, "middle": 0, "bottom": 0})),
+        ("filter.distort.spherize", json!({"amount": 0})),
+        ("filter.distort.twirl", json!({"angle": 0})),
+        ("filter.distort.wave", json!({"amplitudeMin": 0, "amplitudeMax": 0})),
+        ("filter.distort.zigZag", json!({"amount": 0})),
+        ("filter.distort.lensDistortion", json!({"amount": 0})),
+        ("filter.pixelate.mosaic", json!({"cell": 1})),
+        ("filter.other.offset", json!({"horizontal": 0, "vertical": 0})),
+        ("filter.other.hsbHsl", json!({"output": "rgb"})),
+        ("filter.lens.vignette", json!({"amount": 0})),
+        ("filter.lens.chromaticAberration", json!({"strength": 0})),
+        ("filter.lens.lensCorrection", json!({})),
+    ] {
+        let f = find(id).unwrap_or_else(|| panic!("{id} is not in the list"));
+        let ctx = FilterContext { map: Some(&map), ..Default::default() };
+        let out = (f.run)(&s, &f.values(&p).unwrap(), &ctx).unwrap();
+        // The color of a transparent pixel is not visible, so it can change.
+        let same = out.data.chunks(4).zip(s.data.chunks(4)).all(|(a, b)| a == b || (a[3] == 0 && b[3] == 0));
+        assert!(same, "{id}");
+    }
+}
+
+/// Filters that average or move pixels must not mix the hidden color of transparent pixels
+/// into visible ones.
+#[test]
+fn hidden_colors_do_not_become_visible() {
+    let mut s = Surface::new(48, 48, Rgba8::new(0, 255, 0, 0));
+    for y in 12..36 {
+        for x in 12..36 {
+            s.set_pixel(x, y, Rgba8::new(200, 40, 90, 255));
+        }
+    }
+    let averages = all().filter(|f| ["Blur", "Blur Gallery", "Distort", "Pixelate"].contains(&f.category));
+    let skip = ["filter.pixelate.pointillize", "filter.pixelate.mezzotint", "filter.pixelate.colorHalftone"];
+    for f in averages.filter(|f| f.id.starts_with("filter.") && !skip.contains(&f.id)) {
+        let ctx = FilterContext { map: Some(&s), ..Default::default() };
+        let out = (f.run)(&s, &f.values(&json!({})).unwrap(), &ctx).unwrap();
+        for p in out.data.chunks(4).filter(|p| p[3] > 16) {
+            let near = [200, 40, 90].iter().zip(p).all(|(a, b)| b.abs_diff(*a) <= 16);
+            assert!(near, "{}: {p:?}", f.id);
+        }
+    }
+}
