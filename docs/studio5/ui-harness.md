@@ -26,11 +26,14 @@ $B list
 $B render default --out out --scale 2
 $B render all --out out --size 1440x900 --scale 1
 $B tree default
+$B script steps.jsonl --out out --scene default --scale 2
+$B report all --json report.json
 ```
 
 `tree` prints one JSON object for each element: identifier, box, text, font, colors and events.
 The scenes come from `AppSpec::scenes`. `tools/ui-harness/README.md` shows how a test sends
-presses, drags and keys.
+presses, drags and keys. It also has the format of a script and the list of the checks in the
+layout report.
 
 ## Session state
 
@@ -47,7 +50,11 @@ by the scale.
 - Text widths are equal to the widths of HarfBuzz (through Pillow) within 0.01 px for four texts.
 - 261 texts of eight pictures in `docs/screenshots` (2880x1800: `ai_studio`, `default`,
   `print_queue`, `proofs`, `shader_lab`, `studio_3d`, `sym_paint`, `timeline`) were compared with
-  the harness. All have the correct horizontal device pixel.
+  the harness. All have the correct horizontal device pixel. The rule for the baselines gives the
+  correct vertical device pixel for 253 of them, and the other eight differ by one pixel. The
+  vertical result was calculated from the shifts that a trial build had, not measured again with
+  the final build.
+- The complete test suite of the engine was not run with this change.
 - With the first version of the layout, before the rule for the baselines, 0.8 % to 1.4 % of the
   pixels in these eight pictures differed by more than 8 of 255 levels, and the mean difference was
   0.4 to 1.0 levels.
@@ -65,4 +72,6 @@ pictures with 2880x1800 pixels in 103 s of real time and 56 s of processor time.
   Mono file in `assets/fonts`. The widths are equal.
 - The text input has no ring and no shadow.
 - `Cursor` and `ColorScheme` are recorded, but they do not change the picture.
+- `script` and `report`, the new option parser and their 10 tests were written while all builds were
+  stopped. They were not compiled and not run when this page was written.
 - There is no animation API, because the old user interface proves none. See `API.md`.

@@ -5,15 +5,13 @@ use crate::event::Tx;
 use crate::runtime::{Cx, KeyFn};
 use crate::style::ColorScheme;
 
-/// A named change of the state that shows one part of the user interface.
-pub(crate) type Scene<S> = (&'static str, fn(&mut S));
-
 /// The description of an application. `rune-app/src/main.rs` sets the first three fields and
 /// takes the others from [`AppSpec::new`].
 pub struct AppSpec<S: 'static> {
     pub min_size: Option<(f32, f32)>,
     /// Gets a key that no text input used. The result `true` means that the key had an effect.
     pub on_key: Option<fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool>,
+    /// Names and functions that change the state to show one part of the user interface.
     pub scenes: &'static [(&'static str, fn(&mut S))],
     /// A struct update needs access to all fields. The names of these fields are not proven.
     #[doc(hidden)]

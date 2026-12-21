@@ -275,7 +275,7 @@ impl AppState {
 }
 
 /// The parameters that a command describes.
-pub fn params(id: &str) -> &'static [studio5::ParamSpec] {
+pub fn params(id: &str) -> &'static [studio5::params::ParamSpec] {
     studio5::params(id)
 }
 

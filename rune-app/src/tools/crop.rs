@@ -196,24 +196,23 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     shape = dim_outside(shape, &q, &xf.quad(canvas_rect(ui.s)), xf.straight);
     let at = |x: f32, y: f32| xf.to_stage([r.x + r.w * x, r.y + r.h * y]);
     let faint = rgba(255, 255, 255, 0.45);
-    let mut inner = |a: [f32; 2], b: [f32; 2]| {
-        shape = handles::line(shape, a, b, faint);
-    };
+    let mut inner: Vec<([f32; 2], [f32; 2])> = Vec::new();
     match ui.s.tools.crop.guide {
         0 | 1 => {
             let n = if ui.s.tools.crop.guide == 0 { 3 } else { 8 };
             for i in 1..n {
                 let k = i as f32 / n as f32;
-                inner(at(k, 0.0), at(k, 1.0));
-                inner(at(0.0, k), at(1.0, k));
+                inner.push((at(k, 0.0), at(k, 1.0)));
+                inner.push((at(0.0, k), at(1.0, k)));
             }
         }
         2 => {
-            inner(at(0.0, 0.0), at(1.0, 1.0));
-            inner(at(1.0, 0.0), at(0.0, 1.0));
+            inner.push((at(0.0, 0.0), at(1.0, 1.0)));
+            inner.push((at(1.0, 0.0), at(0.0, 1.0)));
         }
         _ => {}
     }
+    shape = inner.into_iter().fold(shape, |s, (a, b)| handles::line(s, a, b, faint));
     shape = handles::clear_line(shape, &q, true);
     handles::frame_handles(&q).into_iter().fold(shape, |s, p| handles::handle(s, p, false))
 }
