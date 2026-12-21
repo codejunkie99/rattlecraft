@@ -87,7 +87,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("image.variables.setValue", "Set Value in Data Set…", "Image", "Change one value of a data set"),
     cmd("image.variables.nextDataSet", "Next Data Set", "Image", "Apply the data set after the active one"),
     cmd("image.variables.previousDataSet", "Previous Data Set", "Image", "Apply the data set before the active one"),
-    cmd("image.variables.preview", "Preview Data Set…", "Image", "Show a data set without a change in the history, or write it to a file"),
+    cmd("image.variables.preview", "Preview Data Set…", "Image", "Show a data set as one undo step until the preview ends, or write it to a file"),
     cmd("image.variables.endPreview", "End Data Set Preview", "Image", "Return to the document before the preview"),
     cmd("image.variables.check", "Check Data Sets", "Image", "Find missing values, files and layers, with the row and the column"),
     cmd("image.variables.list", "List Variables and Data Sets", "Image", "Return the variables and the data sets"),

@@ -357,7 +357,10 @@ fn data_sets_from_a_table_fill_a_template() {
 
     let (old, steps) = (print(&s), s.past.len());
     run(&mut s, "image.variables.preview", json!({"index": 0}));
-    assert_eq!(s.type_specs[&text].text, "Änne");
+    assert_eq!((s.type_specs[&text].text.as_str(), s.past.len()), ("Änne", steps + 1));
+    // A second preview takes the place of the first one.
+    run(&mut s, "image.variables.preview", json!({"index": 1}));
+    assert_eq!((s.type_specs[&text].text.as_str(), s.past.len()), ("Bob \"B\"", steps + 1));
     run(&mut s, "image.variables.endPreview", json!({}));
     assert_eq!(print(&s), old, "a preview leaves nothing");
     // A save during a preview writes the document and not the data set.
@@ -540,6 +543,12 @@ fn many_images_on_pages_in_layers_and_as_statistics() {
     assert!(s.composite_output().data.chunks_exact(4).all(|p| p == [90, 90, 90, 255]));
     let r = run(&mut s, "file.scripts.picturePackage", json!({"path": dir.path("in/a00.png"), "ppi": 50, "layout": "4 of 4 x 5"}));
     assert_eq!((&r["pictures"], s.doc.w, s.doc.h), (&json!(4), 400, 500));
+    // Each new document is one undo step, so the old document is not lost.
+    assert_eq!((s.past.len(), s.path.is_none(), s.dirty), (4, true, true));
+    s.undo();
+    assert_eq!((s.doc.w, s.doc.h), (6, 6));
+    while s.undo() {}
+    assert_eq!((s.doc.w, s.doc.h, s.doc.layers.len()), (8, 8, 2));
 }
 
 #[test]

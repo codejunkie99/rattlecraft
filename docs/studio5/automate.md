@@ -92,7 +92,7 @@ table.
 | `image.variables.importDataSets` | `path` file csv, tsv, txt, json; `encoding` one of auto, utf-8, utf-16le, utf-16be, windows-1252 (auto); `separator` one of auto, comma, semicolon, tab, bar (auto); `nameColumn` text (blank); `replace` true or false (true) | Read data sets from a CSV, TSV or JSON file |
 | `image.variables.list` | None | Return the variables and the data sets |
 | `image.variables.nextDataSet` | None | Apply the data set after the active one |
-| `image.variables.preview` | `index` 0 to 99999 (0); `name` text (blank); `path` file png, jpg | Show a data set without a change in the history, or write it to a file |
+| `image.variables.preview` | `index` 0 to 99999 (0); `name` text (blank); `path` file png, jpg | Show a data set as one undo step until the preview ends, or write it to a file |
 | `image.variables.previousDataSet` | None | Apply the data set before the active one |
 | `image.variables.remove` | `name` text (blank); `layer` text (blank); `all` true or false (false) | Remove a variable from its layers |
 | `image.variables.renameDataSet` | `newName` text (blank); `index` 0 to 99999 (0); `name` text (blank) | Change the name of a data set |

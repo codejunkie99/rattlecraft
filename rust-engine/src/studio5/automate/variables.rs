@@ -14,7 +14,7 @@ use super::csv;
 use super::expr::{Pattern, Val};
 use super::images::{POSITIONS, draw, load};
 use super::output::{Conflict, Folder, Named, Target, crop, encode, folder_param};
-use super::player::{keep_without_step, transaction, without_change};
+use super::player::{transaction, without_change};
 use super::resample::resize;
 use super::scope::{SessionScope, layer_bounds};
 use super::text_param;
@@ -122,6 +122,10 @@ pub struct Origin {
 pub struct Preview {
     pub index: usize,
     layers: Vec<(Layer, Option<TypeLayerSpec>)>,
+    /// The document had changes before the preview.
+    dirty: bool,
+    /// The preview has its own undo step. In an action, it is a part of the step of the action.
+    own_step: bool,
 }
 
 enum Change {
@@ -164,10 +168,7 @@ pub fn dispatch(s: &mut StudioSession, id: &str, p: &Params) -> Option<Result<Va
         "image.variables.previousDataSet" => step(s, -1),
         "image.variables.preview" => preview(s, p),
         "image.variables.endPreview" => {
-            let ended = end_preview(s);
-            if ended {
-                keep_without_step(s);
-            }
+            let ended = leave_preview(s);
             Ok(json!({"ok": true, "ended": ended}))
         }
         "image.variables.importDataSets" => import(s, p),
@@ -483,9 +484,9 @@ fn commit(s: &mut StudioSession, changes: Vec<Change>) -> usize {
 }
 
 fn apply_index(s: &mut StudioSession, i: usize) -> Result<Value, String> {
-    if end_preview(s) {
-        // Undo returns to the document before the preview.
-        keep_without_step(s);
+    // Undo returns to the document before the preview.
+    if !undo_preview(s) {
+        end_preview(s);
     }
     let mut warnings = Vec::new();
     let changes = plan(s, i, &mut warnings)?;
@@ -510,7 +511,10 @@ fn step(s: &mut StudioSession, by: i32) -> Result<Value, String> {
     apply_index(s, i)
 }
 
-/// Shows a data set without a history entry. The document can return to its old state.
+/// The name of the undo step of a preview.
+const PREVIEW_STEP: &str = "Preview Data Set";
+
+/// Shows a data set as one undo step. [`leave_preview`] takes this step back.
 fn preview(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let i = set_param(s, p)?;
     let mut warnings = Vec::new();
@@ -523,7 +527,9 @@ fn preview(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         let written = s.io.write(path, &out.bytes)?;
         return Ok(json!({"ok": true, "index": i, "path": written.display().to_string(), "width": out.w, "height": out.h, "warnings": warnings}));
     }
-    end_preview(s);
+    if !undo_preview(s) {
+        end_preview(s);
+    }
     let changes = plan(s, i, &mut warnings)?;
     let layers = changes
         .iter()
@@ -537,12 +543,11 @@ fn preview(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
             (l.clone(), s.type_specs.get(&l.id).cloned())
         })
         .collect();
-    let (dirty, placed) = (s.dirty, s.v5.automate.placed.clone());
+    let (dirty, own_step, placed) = (s.dirty, s.v5.automate.depth == 0, s.v5.automate.placed.clone());
+    s.push_history(PREVIEW_STEP);
     let changed = commit(s, changes);
-    s.dirty = dirty;
     s.v5.automate.placed = placed;
-    s.v5.automate.preview = Some(Arc::new(Preview { index: i, layers }));
-    keep_without_step(s);
+    s.v5.automate.preview = Some(Arc::new(Preview { index: i, layers, dirty, own_step }));
     Ok(json!({"ok": true, "index": i, "name": s.v5.automate.data_sets[i].name, "changed": changed, "warnings": warnings, "preview": true}))
 }
 
@@ -565,11 +570,31 @@ pub fn end_preview(s: &mut StudioSession) -> bool {
     true
 }
 
-/// Ends the preview before a save. The file must have the document and not the data set.
-pub fn leave_preview(s: &mut StudioSession) {
-    if end_preview(s) {
-        keep_without_step(s);
+/// Removes the undo step of the preview when it is the last step. Then the session is the same as
+/// before the preview. The result is false when other steps came after it.
+fn undo_preview(s: &mut StudioSession) -> bool {
+    let Some(p) = s.v5.automate.preview.clone() else { return false };
+    let last = p.own_step && s.v5.automate.depth == 0 && s.past.last().is_some_and(|e| e.label == PREVIEW_STEP);
+    if !last || !s.undo() {
+        return false;
     }
+    s.future.clear();
+    s.history_labels.truncate(s.past.len() + 1);
+    s.dirty = p.dirty;
+    true
+}
+
+/// Ends the preview, also before a save: the file must have the document and not the data set.
+/// When other steps came after the preview, its end is an undo step too.
+pub fn leave_preview(s: &mut StudioSession) -> bool {
+    if undo_preview(s) {
+        return true;
+    }
+    if s.v5.automate.preview.is_none() {
+        return false;
+    }
+    s.push_history("End Data Set Preview");
+    end_preview(s)
 }
 
 fn render(s: &mut StudioSession, set: usize, target: &Target, warnings: &mut Vec<String>) -> Result<super::output::Encoded, String> {
