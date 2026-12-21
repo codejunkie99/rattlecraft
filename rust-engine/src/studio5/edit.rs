@@ -1,7 +1,9 @@
 //! Shared pixel edits: lock checks, one undo step, and the selection as a blend mask.
 
+use rayon::prelude::*;
+
 use crate::rt_core::color::{Rgba8, lerp_u8};
-use crate::rt_core::raster::Surface;
+use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 
 /// Replaces the pixels of the active layer with the result of `f`.
@@ -24,25 +26,45 @@ pub fn edit_active(
     }
     let old = &layer.pixels;
     let mut new = f(old)?;
-    if session.doc.has_selection && new.w == old.w && new.h == old.h {
-        for y in 0..new.h {
-            for x in 0..new.w {
-                let (dx, dy) = (x as i32 + layer.offset_x, y as i32 + layer.offset_y);
-                let m = if dx >= 0 && dy >= 0 && (dx as u32) < session.doc.w && (dy as u32) < session.doc.h {
-                    session.doc.selection.get(dx as u32, dy as u32)
-                } else {
-                    0
-                };
-                if m < 255 {
-                    new.set_pixel(x, y, mix(old.get_pixel(x, y), new.get_pixel(x, y), m));
-                }
-            }
-        }
+    if (new.w, new.h) == (old.w, old.h) && new.data.len() == old.data.len() {
+        let selection = session.doc.has_selection.then_some(&session.doc.selection);
+        keep_unselected(old, &mut new, (layer.offset_x, layer.offset_y), selection, layer.flags.alpha_lock);
     }
     session.push_history(label);
     session.doc.layers[idx].pixels = new;
     session.dirty = true;
     Ok(())
+}
+
+/// Puts the old pixels back where nothing is selected, and mixes them where the selection is
+/// soft. With `alpha_lock`, the layer keeps its old transparency.
+fn keep_unselected(old: &Surface, new: &mut Surface, (ox, oy): (i32, i32), selection: Option<&Mask8>, alpha_lock: bool) {
+    if (selection.is_none() && !alpha_lock) || old.w == 0 {
+        return;
+    }
+    let row = old.w as usize * 4;
+    let color = |p: &[u8]| Rgba8::new(p[0], p[1], p[2], p[3]);
+    new.data.par_chunks_mut(row).zip(old.data.par_chunks(row)).enumerate().for_each(|(y, (new, old))| {
+        let dy = y as i64 + oy as i64;
+        for (x, (new, old)) in new.chunks_exact_mut(4).zip(old.chunks_exact(4)).enumerate() {
+            let dx = x as i64 + ox as i64;
+            let m = match selection {
+                None => 255,
+                Some(m) if dx >= 0 && dy >= 0 && dx < m.w as i64 && dy < m.h as i64 => m.get(dx as u32, dy as u32),
+                Some(_) => 0,
+            };
+            if m < 255 {
+                let c = mix(color(old), color(new), m);
+                new.copy_from_slice(&[c.r, c.g, c.b, c.a]);
+            }
+            if alpha_lock {
+                if new[3] == 0 {
+                    new[..3].copy_from_slice(&old[..3]);
+                }
+                new[3] = old[3];
+            }
+        }
+    });
 }
 
 /// Mixes two straight-alpha colors. `t` = 0 gives `a` and `t` = 255 gives `b`.
@@ -60,4 +82,47 @@ pub fn mix(a: Rgba8, b: Rgba8, t: u8) -> Rgba8 {
     }
     let ch = |x: u8, y: u8| ((x as u32 * wa + y as u32 * wb + sum / 2) / sum) as u8;
     Rgba8::new(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), lerp_u8(a.a, b.a, t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session() -> StudioSession {
+        StudioSession::new_blank("t", 8, 4, Rgba8::new(100, 100, 100, 100))
+    }
+
+    fn white(s: &Surface) -> Result<Surface, String> {
+        Ok(Surface::new(s.w, s.h, Rgba8::white()))
+    }
+
+    #[test]
+    fn a_soft_selection_follows_the_layer_position() {
+        let mut s = session();
+        s.doc.layers[0].offset_x = 2;
+        s.doc.selection = Mask8::new(8, 4, 0);
+        s.doc.selection.set(3, 1, 255);
+        s.doc.selection.set(4, 1, 128);
+        s.doc.has_selection = true;
+        edit_active(&mut s, "White", white).unwrap();
+        let l = &s.doc.layers[0].pixels;
+        assert_eq!(l.get_pixel(1, 1), Rgba8::white());
+        assert_eq!(l.get_pixel(2, 1), mix(Rgba8::new(100, 100, 100, 100), Rgba8::white(), 128));
+        assert_eq!([l.get_pixel(3, 1), l.get_pixel(7, 1), l.get_pixel(1, 2)], [Rgba8::new(100, 100, 100, 100); 3]);
+        assert_eq!((s.past.len(), s.past[0].label.as_str()), (1, "White"));
+    }
+
+    #[test]
+    fn locked_transparency_stays_and_a_lock_or_an_error_changes_nothing() {
+        let mut s = session();
+        s.doc.layers[0].flags.alpha_lock = true;
+        edit_active(&mut s, "White", white).unwrap();
+        assert_eq!(s.doc.layers[0].pixels.get_pixel(0, 0), Rgba8::new(255, 255, 255, 100));
+        assert!(edit_active(&mut s, "Bad", |_| Err("no".into())).is_err());
+        s.doc.layers[0].flags.locked_pixels = true;
+        assert!(edit_active(&mut s, "Locked", white).is_err());
+        s.doc.layers.clear();
+        assert!(edit_active(&mut s, "None", white).is_err());
+        assert_eq!(s.past.len(), 1);
+    }
 }
