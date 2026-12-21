@@ -194,7 +194,7 @@ pub fn run_all(session: &mut StudioSession, steps: &[Step]) -> CliResult<Vec<Val
     for step in steps {
         let cancelled = AtomicBool::new(false);
         let mut context = Context {
-            session,
+            session: &mut *session,
             cancelled: &cancelled,
             progress: &mut |_, _, _| {},
         };
@@ -286,7 +286,7 @@ mod tests {
         assert_eq!(from_actions(list).unwrap().len(), 1);
         let file = format!(r#"[{{"name": "Action", "steps": {list}}}]"#);
         assert_eq!(from_actions(&file).unwrap(), from_actions(list).unwrap());
-        assert_eq!(from_actions("[]").unwrap(), []);
+        assert!(from_actions("[]").unwrap().is_empty());
         assert!(from_actions("{}").is_err() && from_actions("x").is_err());
     }
 }

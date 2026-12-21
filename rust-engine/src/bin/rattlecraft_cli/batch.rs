@@ -122,7 +122,7 @@ pub fn run(args: &Args) -> CliResult {
         target,
         patterns: args
             .all("pattern")
-            .iter()
+            .into_iter()
             .flat_map(|p| p.split(','))
             .map(str::trim)
             .filter(|p| !p.is_empty())

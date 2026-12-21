@@ -86,7 +86,7 @@ impl Args {
                 Some((name, value)) => (name, Some(value.to_string())),
                 None => (text, None),
             };
-            let Some((name, has_value)) = name.strip_prefix("--").and_then(find) else {
+            let Some(&(name, has_value)) = name.strip_prefix("--").and_then(find) else {
                 return Err(usage(format!("unknown option {name}")));
             };
             let value = match (has_value, value) {
@@ -104,19 +104,25 @@ impl Args {
     }
 
     pub fn words(&self) -> Vec<&str> {
-        let word = |i| match i {
-            &Item::Word(ref w) => Some(w.as_str()),
-            Item::Option(..) => None,
-        };
-        self.items.iter().filter_map(word).collect()
+        let mut out = Vec::new();
+        for item in &self.items {
+            if let Item::Word(word) = item {
+                out.push(word.as_str());
+            }
+        }
+        out
     }
 
     pub fn all(&self, wanted: &str) -> Vec<&str> {
-        let value = |i| match i {
-            &Item::Option(name, ref v) if name == wanted => Some(v.as_str()),
-            _ => None,
-        };
-        self.items.iter().filter_map(value).collect()
+        let mut out = Vec::new();
+        for item in &self.items {
+            if let Item::Option(name, value) = item
+                && *name == wanted
+            {
+                out.push(value.as_str());
+            }
+        }
+        out
     }
 
     pub fn has(&self, name: &str) -> bool {
