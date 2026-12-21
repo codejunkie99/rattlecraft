@@ -130,14 +130,14 @@ State on 2026-12-21:
 
 | Group | Tests | State |
 |---|---|---|
-| All algorithm files (all files of this area except `commands.rs`) | 62 | All passed after the last change, in a separate test program that contains only these files |
-| Commands (`commands.rs`) | 17 | Not run after the last change of the algorithms |
+| All algorithm files (all files of this area except `commands.rs`) | 63 | All passed after the last change, in a separate test program that contains only these files |
+| Commands (`commands.rs`) | 18 | Not run after the last change of the algorithms |
 | Window: object tool, remove tool, Colorize, AI panel | 9 | Not run after the last change of the algorithms |
 
 The complete test suite of the engine was not run after the last change of this area.
 
 The confidence of a subject got one more factor on 2026-12-21: how clearly its colors differ from
-the other parts. The values for photographs on this page are older than this factor.
+the other parts. The confidence values for pictures on this page include this factor.
 
 These values come from a separate test program:
 
@@ -175,6 +175,9 @@ measured.
   these parts in a selection from a rectangle. Correct the selection with `ai.refineObject`.
 - Select Subject gives a low confidence for images without a clear contrast, for example 0.15 for a
   group of apples. Examine the candidates in that case. A picture of only a sky gave no candidate.
+- A fill copies only opaque pixels. The sampling area must have an opaque area of 7 x 7 pixels, if
+  not, the command gives an error and changes nothing. For Content-Aware Expand, this is the
+  complete image, so a document with only half transparent pixels cannot be expanded in this way.
 - `ai.selectSky` uses rules. It can take water, snow or a white wall for sky. There is no command
   that replaces the sky.
 - `ai.deblur` reverses only the blur that the user describes. It does not find the blur.

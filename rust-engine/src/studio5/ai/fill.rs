@@ -76,10 +76,12 @@ pub fn fill(image: &Surface, hole: &[bool], source: &[bool], opt: &Options, step
     if w < SIDE || h < SIDE {
         return Err(format!("The image must have at least {SIDE} x {SIDE} pixels"));
     }
-    if !patch_centers(w, h, &(0..w * h).map(|i| source[i] && !hole[i]).collect::<Vec<_>>()).contains(&true) {
-        return Err("The sampling area has no complete patch of 7 x 7 pixels. Make the sampling area larger or the selection smaller.".into());
+    let first = first_level(image, hole, source);
+    // This check must use the pixels of the level: transparent pixels are not in them.
+    if !patch_centers(w, h, &first.source).contains(&true) {
+        return Err("There is no area of 7 x 7 opaque pixels to copy from. Make the sampling area larger or the selection smaller. Transparent pixels cannot be copied.".into());
     }
-    let mut levels = vec![first_level(image, hole, source)];
+    let mut levels = vec![first];
     loop {
         let l = &levels[levels.len() - 1];
         let depth = hole_depth(l);
@@ -811,6 +813,28 @@ mod tests {
         assert_eq!(fill(&s, &side, &all, &opt, &p.whole()).err(), Some(CANCELLED.into()));
         let tiny = Surface::blank(3, 3);
         assert!(fill(&tiny, &[true; 9], &[true; 9], &opt, &Progress::default().whole()).is_err());
+    }
+
+    #[test]
+    fn transparent_pixels_are_not_copied() {
+        let (w, h) = (32usize, 22usize);
+        let hole: Vec<bool> = (0..w * h).map(|i| i % w < 4 || i / w >= h - 3).collect();
+        let run = |alpha: fn(usize) -> u8, near: bool| {
+            let mut s = picture(w, h, |x, y| [x * 4.0, y * 5.0, 90.0]);
+            s.data.chunks_exact_mut(4).enumerate().for_each(|(i, p)| p[3] = alpha(i % w));
+            let (all, opt, progress) = (vec![true; w * h], Options::default(), Progress::default());
+            if near { fill_near(&s, &hole, &all, None, &opt, &progress.whole()) } else { fill(&s, &hole, &all, &opt, &progress.whole()) }
+        };
+        for near in [false, true] {
+            // Transparent, half transparent, and opaque stripes that are smaller than a patch.
+            let alphas: [fn(usize) -> u8; 3] = [|_| 0, |_| 201, |x| if x % 7 == 0 { 0 } else { 255 }];
+            for alpha in alphas {
+                assert!(run(alpha, near).is_err_and(|e| e.contains("opaque")));
+            }
+            // A small opaque area is sufficient.
+            let out = run(|x| if (8..16).contains(&x) { 255 } else { 0 }, near).unwrap();
+            assert!(hole.iter().zip(out.data.chunks_exact(4)).all(|(h, p)| !h || p[3] == 255));
+        }
     }
 
     #[test]
