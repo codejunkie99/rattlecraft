@@ -17,7 +17,7 @@ use crate::studio_pro3::default_web_slices;
 use crate::studio_pro4::{PrintQueueState, TimelineState};
 
 /// The file formats of `file.export.exportAs`.
-pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ppm", "pgm", "pdf", "psd", "rcraft"];
+pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ico", "ppm", "pgm", "pdf", "psd", "rcraft"];
 
 /// True for formats that keep the layers.
 fn keeps_layers(ext: &str) -> bool {

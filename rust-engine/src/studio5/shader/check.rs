@@ -1658,9 +1658,3 @@ impl<'s> Checker<'_, 's, '_> {
         Some(pack(ty, values))
     }
 }
-
-/// The value of a constant `bool`, for the tests of other modules.
-#[cfg(test)]
-pub fn is_true(bits: u32) -> bool {
-    <bool as super::ops::Bits>::load(bits)
-}

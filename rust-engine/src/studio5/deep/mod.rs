@@ -38,6 +38,7 @@ pub mod tone;
 pub use edits::{adjust_active, edit_active};
 pub use flat::{conform, flat_native, flat_pixels};
 pub use mode::{badge, channel_names};
+pub use pixels::is_linear;
 pub use native::{Ink, NativeBuffer, Samples, Space};
 pub use sync::{resolve, resolve_native, store, store_native, sync};
 

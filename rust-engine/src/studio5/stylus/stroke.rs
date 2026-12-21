@@ -433,7 +433,7 @@ impl Stroke {
         let selection = doc.has_selection.then_some(&doc.selection);
         let layer = doc.layers.iter_mut().find(|l| l.id == id).ok_or(gone)?;
         let fine = session.v5.deep.layers.get_mut(&id).ok_or(gone)?;
-        self.painter.composite_deep(Arc::make_mut(&mut fine.rgba), &mut layer.pixels.data, dirty, selection);
+        self.painter.composite_deep(Arc::make_mut(&mut fine.rgba).as_mut_slice(), &mut layer.pixels.data, dirty, selection);
         Ok(())
     }
 

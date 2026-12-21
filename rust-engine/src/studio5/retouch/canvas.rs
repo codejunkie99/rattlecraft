@@ -534,6 +534,10 @@ impl Target {
     pub fn open(session: &mut StudioSession, plane: Plane) -> Result<Target, String> {
         let idx = session.active_layer_idx();
         let canvas = canvas_bounds(&session.doc);
+        // In a document with more than 8 bits, the tool works with the float pixels. A layer that has only an 8-bit
+        // image gets them here, so the paint has the full precision too.
+        let id = session.doc.layers.get(idx).filter(|_| plane == Plane::Pixels).map(|l| l.id);
+        let fine = id.and_then(|id| crate::studio5::deep::resolve(session, id));
         let selection = session.doc.has_selection.then(|| Arc::new(session.doc.selection.clone_mask()));
         let linear = crate::studio5::deep::is_linear(session.bit_depth);
         let layer = session.doc.layers.get_mut(idx).ok_or("The document has no layer")?;
@@ -549,13 +553,15 @@ impl Target {
                 if !layer.has_pixels {
                     return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
                 }
-                let deep = session.v5.deep.layers.get(&layer_id).filter(|d| {
-                    d.w == layer.pixels.w && d.h == layer.pixels.h && d.rgba.len() == d.w as usize * d.h as usize * 4
-                });
+                let stored = session.v5.deep.layers.get(&layer_id).cloned();
+                let deep = fine.filter(|d| d.w == layer.pixels.w && d.h == layer.pixels.h && d.rgba.len() == d.w as usize * d.h as usize * 4);
+                if let Some(d) = &deep {
+                    session.v5.deep.layers.insert(layer_id, d.clone());
+                }
                 let (x, y) = (layer.offset_x, layer.offset_y);
                 let surface = Arc::new(std::mem::replace(&mut layer.pixels, Surface::blank(1, 1)));
                 layer.pixels = surface.clone_surface();
-                let before = match deep {
+                let before = match &deep {
                     Some(d) => Image::deep(x, y, d.clone(), linear),
                     None => Image::bytes(x, y, surface.clone()),
                 };
@@ -568,7 +574,7 @@ impl Target {
                     selection,
                     deep: deep.is_some(),
                     linear,
-                    old: Old::Pixels { surface, x, y, deep: deep.cloned() },
+                    old: Old::Pixels { surface, x, y, deep: stored },
                     written: Bounds::EMPTY,
                 })
             }
@@ -790,8 +796,10 @@ impl Target {
                 drop(self.before);
                 layer.pixels = Arc::try_unwrap(surface).unwrap_or_else(|s| s.clone_surface());
                 (layer.offset_x, layer.offset_y) = (x, y);
-                if let Some(d) = deep {
-                    session.v5.deep.layers.insert(self.layer_id, d);
+                match deep {
+                    Some(d) => drop(session.v5.deep.layers.insert(self.layer_id, d)),
+                    None if self.deep => drop(session.v5.deep.layers.remove(&self.layer_id)),
+                    None => {}
                 }
             }
         }
