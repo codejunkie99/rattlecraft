@@ -182,9 +182,8 @@ fn adjust_image(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut Fl
         f(&mut img)?;
         let out = img.to_surface();
         if let Some(d) = &deep {
-            if d.linear {
-                img.map(|_, c| t.decode3(c));
-            }
+            // Only documents with 32 bits per channel keep values above 1.
+            img.map(|_, c| if d.linear { t.decode3(c) } else { c.map(|v| v.clamp(0.0, 1.0)) });
             result = Some(img.rgba);
         }
         Ok(out)
@@ -401,7 +400,7 @@ impl Numbers<'_> {
 fn adjustment(session: &mut StudioSession, kind: &str, p: &Value) -> Result<Value, String> {
     let base = Adjustment::new(kind).ok_or_else(|| format!("Unknown command: image.adjustments.{kind}"))?;
     let pixels = || session.doc.layers.get(session.active_layer_idx()).map_or_else(|| Surface::blank(1, 1), |l| l.pixels.clone_surface());
-    let (base, p) = auto_weights(base, p, pixels)?;
+    let (base, p) = auto_weights(base, p, pixels);
     let (model, ignored) = read_model(session, base, &p, || layer_histogram(session))?;
     let mut v = adjust(session, model.label(), &*prepare(&model))?;
     v["type"] = json!(model.key());

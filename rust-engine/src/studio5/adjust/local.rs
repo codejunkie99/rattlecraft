@@ -356,7 +356,8 @@ pub fn dehaze(img: &mut FloatImage, amount: f32) {
     let radius = (w.max(h) / 60).clamp(2, 60);
     // Dark channel prior: a part without haze has a dark channel near each pixel.
     let dark = min_filter(&img.plane(1.0, min3), w, h, radius);
-    let level = percentile(&dark, 99.9);
+    let seen: Vec<f32> = img.rgba.chunks_exact(4).zip(&dark).filter(|(p, _)| p[3] > 0.0).map(|(_, d)| *d).collect();
+    let level = percentile(&seen, 99.9);
     let (sum, n) = img.rgba.chunks_exact(4).zip(&dark).filter(|(p, d)| p[3] > 0.0 && **d >= level - 1e-3).fold(([0.0f64; 3], 0u32), |a, (p, _)| {
         (std::array::from_fn(|k| a.0[k] + p[k] as f64), a.1 + 1)
     });

@@ -68,7 +68,7 @@ pub fn to_simple(a: &Adjustment) -> Simple {
             let [reds, yellows, greens, cyans, blues, magentas] = b.weights().map(|v| v as i16);
             Simple::BlackWhite { reds, yellows, greens, cyans, blues, magentas }
         }
-        Adjustment::PhotoFilter(f) => Simple::PhotoFilter { color: rgba(f.color), density: (f.density.clamp(0, 100) * 255 / 100) as u8 },
+        Adjustment::PhotoFilter(f) => Simple::PhotoFilter { color: rgba(f.color), density: ((f.density.clamp(0, 100) * 255 + 50) / 100) as u8 },
         Adjustment::ChannelMixer(m) => {
             let [r, g, b] = if m.monochrome { [m.gray[0], m.gray[1], m.gray[2]] } else { [m.red[0], m.green[1], m.blue[2]] };
             Simple::ChannelMixer { r_pct: r as i16, g_pct: g as i16, b_pct: b as i16, mono: m.monochrome }
@@ -188,7 +188,7 @@ pub fn from_simple(s: Simple) -> Adjustment {
         Simple::PhotoFilter { color, density } => Adjustment::PhotoFilter(PhotoFilter {
             filter: CUSTOM.into(),
             color: [color.r, color.g, color.b],
-            density: (density as i32 * 100 / 255).clamp(1, 100),
+            density: ((density as i32 * 100 + 127) / 255).clamp(1, 100),
             preserve_luminosity: false,
         }),
         Simple::ChannelMixer { r_pct, g_pct, b_pct, mono } => {
@@ -209,6 +209,7 @@ pub fn from_simple(s: Simple) -> Adjustment {
             ranges: [[cyan, magenta, yellow, black].map(|v| (v as i32).clamp(-100, 100)); 9],
             method: InkMethod::Absolute,
         }),
+        Simple::ColorLookup { warmth: 0, contrast: 0, fade: 0 } => Adjustment::ColorLookup(ColorLookup::default()),
         // The three values have no equal in the complete model, so a table keeps their look.
         Simple::ColorLookup { .. } => {
             let f = |c: [f32; 3]| {

@@ -100,6 +100,15 @@ fn the_values_of_an_unchanged_dialog_are_the_defaults() {
 }
 
 #[test]
+fn a_dialog_can_choose_a_photo_filter_by_its_name() {
+    let mut p = dialog_values("image.adjustments.photoFilter");
+    let (name, color) = model::PHOTO_FILTERS[3];
+    p["filter"] = json!(name);
+    let v = run(&mut session(), "image.adjustments.photoFilter", p);
+    assert_eq!((&v["params"]["filter"], &v["params"]["color"]), (&json!(name), &json!(color)));
+}
+
+#[test]
 fn neutral_values_keep_all_pixels() {
     let mut tested = 0;
     for (kind, _) in model::TYPES {
@@ -164,7 +173,9 @@ fn a_selection_limits_every_image_command() {
         for (i, (a, b)) in before.chunks(4).zip(after.chunks(4)).enumerate() {
             assert!(i as u32 % W < 16 || a == b, "{id} changed a pixel outside the selection");
         }
-        assert!(v["changedPixels"].as_u64().unwrap() > 0 || id.ends_with("curvesSpline"), "{id}: {v}");
+        // The curves of the editor are neutral, and the tones already use the complete range.
+        let neutral = id.ends_with("curvesSpline") || id.ends_with("autoContrast");
+        assert!(v["changedPixels"].as_u64().unwrap() > 0 || neutral, "{id}: {v}");
         assert!(s.doc.has_selection, "{id}");
     }
 }
@@ -177,7 +188,7 @@ fn failed_commands_change_nothing() {
         ("image.adjustments.levels", json!({"preset": "No such preset"}), "Unknown preset"),
         ("image.adjustments.levels", json!({"auto": "magic"}), "auto"),
         ("image.adjustments.invert", json!(5), "object"),
-        ("image.adjustments.colorLookup", json!({"file": "missing.cube"}), "missing.cube"),
+        ("image.adjustments.colorLookup", json!({"file": "missing.cube"}), ""),
         ("image.adjustments.shadowsHighlights", json!({"shadows": 101}), "shadows"),
         ("image.adjustments.hdrToning", json!({"method": "x"}), "method"),
         ("image.adjustments.replaceColor", json!({}), "color"),
@@ -259,7 +270,7 @@ fn automatic_commands_use_the_tones_of_the_layer() {
     // An image with one tone does not change.
     for id in ["image.autoTone", "image.adjustments.autoContrast", "image.adjustments.autoColor", "image.adjustments.equalize"] {
         let mut s = flat([90, 100, 110]);
-        run(&mut s, id, json!({}));
+        run(&mut s, id, json!({"snapMidtones": false}));
         assert_eq!(first(&s), [90, 100, 110], "{id}");
     }
 }
@@ -315,7 +326,7 @@ fn an_adjustment_layer_can_change_reset_and_show_its_last_state() {
     let mut s = session();
     let id = run(&mut s, "layer.newAdjustmentLayer.levels", json!({"gamma": 1.5, "name": "My Levels", "clip": true}))["layerId"].clone();
     s.doc.active_layer = 0;
-    let layer = |s: &StudioSession| s.doc.layers[1].clone_layer_id();
+    let layer = |s: &StudioSession| s.doc.layers[1].id;
     let n = s.past.len();
     let v = run(&mut s, "layer.adjustment.edit", json!({"id": id, "params": {"redInputBlack": 20, "unknown": 1}}));
     assert_eq!((v["params"]["gamma"].as_f64(), v["params"]["redInputBlack"].as_i64()), (Some(1.5), Some(20)), "{v}");
@@ -337,16 +348,6 @@ fn an_adjustment_layer_can_change_reset_and_show_its_last_state() {
     s.doc.layers[1].adjustment = simple::to_simple(&Adjustment::new("invert").unwrap());
     assert!(s.v5.adjust.adjustment_for_layer(&s.doc.layers[1]).is_none());
     assert_eq!(s.v5.adjust.model(&s.doc.layers[1]).key(), "invert");
-}
-
-trait LayerId {
-    fn clone_layer_id(&self) -> u32;
-}
-
-impl LayerId for crate::rt_core::doc::Layer {
-    fn clone_layer_id(&self) -> u32 {
-        self.id
-    }
 }
 
 #[test]

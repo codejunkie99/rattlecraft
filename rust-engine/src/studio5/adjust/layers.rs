@@ -96,16 +96,16 @@ pub fn input_histogram(session: &StudioSession, index: usize) -> Histogram {
 
 /// Reads the option `auto` of Black & White, which is true or false. True gives the weights for
 /// the colors of an image.
-pub fn auto_weights(base: Adjustment, p: &Value, image: impl FnOnce() -> Surface) -> Result<(Adjustment, Value), String> {
+pub fn auto_weights(base: Adjustment, p: &Value, image: impl FnOnce() -> Surface) -> (Adjustment, Value) {
     let mut p = p.clone();
     let on = p.get("auto").and_then(Value::as_bool);
     if let (Adjustment::BlackAndWhite(_), Some(on)) = (&base, on) {
         p["auto"] = Value::Null;
         if on {
-            return Ok((Adjustment::BlackAndWhite(auto::black_and_white(&image())), p));
+            return (Adjustment::BlackAndWhite(auto::black_and_white(&image())), p);
         }
     }
-    Ok((base, p))
+    (base, p)
 }
 
 /// The layer with the parameter `id`. A missing id or 0 means the active layer.
@@ -147,7 +147,7 @@ pub fn create(session: &mut StudioSession, kind: &str, p: &Value) -> Result<Valu
     let at = (above + 1).min(session.doc.layers.len());
     let name = params.str_or("name", label)?.trim().to_string();
     let clip = params.bool("clip", false)?;
-    let (base, values) = auto_weights(base, p, || image_below(session, at))?;
+    let (base, values) = auto_weights(base, p, || image_below(session, at));
     let (model, ignored) = read_model(session, base, &values, || input_histogram(session, at))?;
     session.push_history(format!("New {label} Layer"));
     let id = session.doc.next_layer_id;
@@ -203,7 +203,7 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: &Value) -> Result<Valu
             }
             let base = (*session.v5.adjust.model(&session.doc.layers[i])).clone();
             let label = format!("Edit {}", base.label());
-            let (base, values) = auto_weights(base, &values, || image_below(session, i))?;
+            let (base, values) = auto_weights(base, &values, || image_below(session, i));
             let (model, ignored) = read_model(session, base, &values, || input_histogram(session, i))?;
             store(session, i, model, &label, params.bool("history", true)?)?;
             let mut v = describe(session, i);
