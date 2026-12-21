@@ -14,7 +14,7 @@ use crate::session::{CommandSpec, StudioSession};
 
 pub mod style;
 
-use style::LayerStyle;
+use style::{EffectFill, LayerStyle};
 
 pub const COMMANDS: &[CommandSpec] = &[];
 
@@ -22,6 +22,9 @@ pub const COMMANDS: &[CommandSpec] = &[];
 pub struct State {
     /// Layer styles by layer id. A layer without an entry uses the effects of the base format.
     pub styles: HashMap<u32, LayerStyle>,
+    /// Complete parameters of fill layers by layer id. A fill layer without an entry uses the
+    /// parameters in `Layer.fill`.
+    pub fills: HashMap<u32, EffectFill>,
 }
 
 impl AreaState for State {}

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{Area, AreaState};
 use crate::session::{COMMAND_CATALOG, CommandSpec, StudioSession};
-use registry::{FilterContext, FilterSpec, Values};
+use registry::{FilterContext, FilterSpec, ParamSpec, Values};
 
 pub mod core;
 pub mod gallery;
@@ -61,6 +61,10 @@ impl Area for Module {
     fn overrides(&self) -> &'static [&'static str] {
         static OLD: LazyLock<Vec<&'static str>> = LazyLock::new(|| all().map(|f| f.id).filter(|id| in_base_catalog(id)).collect());
         &OLD
+    }
+
+    fn params(&self, id: &str) -> &'static [ParamSpec] {
+        find(id).map_or(&[], |f| f.params)
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {

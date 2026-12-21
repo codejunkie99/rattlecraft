@@ -1,13 +1,109 @@
-//! Typed access to the JSON parameters of a command.
+//! Typed access to the JSON parameters of a command, and the description of parameters.
 //!
-//! A missing key gives the default value. A value of the wrong type or outside the
-//! range gives an error that names the key, so a caller sees the mistake.
+//! [`Params`] reads values. A missing key gives the default value. A value of the wrong type
+//! or outside the range gives an error that names the key, so a caller sees the mistake.
+//!
+//! [`ParamSpec`] describes one parameter. The UI builds a dialog from these descriptions, and
+//! the MCP server and the CLI show them in the command list.
 
 use std::ops::RangeInclusive;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::rt_core::color::Rgba8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ParamKind {
+    Int { min: i32, max: i32, default: i32 },
+    Float { min: f32, max: f32, default: f32 },
+    Bool { default: bool },
+    /// The value is one of `options`, as text in JSON.
+    Choice { options: &'static [&'static str], default: usize },
+    Color { default: [u8; 3] },
+    Text { default: &'static str },
+    /// A file path. `save` is true for an output file. `extensions` is empty for a folder.
+    File { extensions: &'static [&'static str], save: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    None,
+    /// A length in image pixels. A preview at a smaller scale multiplies it by the scale.
+    Pixels,
+    Percent,
+    Degrees,
+}
+
+/// The description of one command parameter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParamSpec {
+    /// JSON key in camelCase.
+    pub key: &'static str,
+    pub label: &'static str,
+    pub unit: Unit,
+    pub kind: ParamKind,
+}
+
+impl ParamSpec {
+    pub const fn int(key: &'static str, label: &'static str, unit: Unit, min: i32, max: i32, default: i32) -> Self {
+        Self { key, label, unit, kind: ParamKind::Int { min, max, default } }
+    }
+
+    pub const fn float(key: &'static str, label: &'static str, unit: Unit, min: f32, max: f32, default: f32) -> Self {
+        Self { key, label, unit, kind: ParamKind::Float { min, max, default } }
+    }
+
+    pub const fn bool(key: &'static str, label: &'static str, default: bool) -> Self {
+        Self { key, label, unit: Unit::None, kind: ParamKind::Bool { default } }
+    }
+
+    pub const fn choice(key: &'static str, label: &'static str, options: &'static [&'static str], default: usize) -> Self {
+        Self { key, label, unit: Unit::None, kind: ParamKind::Choice { options, default } }
+    }
+
+    pub const fn color(key: &'static str, label: &'static str, default: [u8; 3]) -> Self {
+        Self { key, label, unit: Unit::None, kind: ParamKind::Color { default } }
+    }
+
+    pub const fn text(key: &'static str, label: &'static str, default: &'static str) -> Self {
+        Self { key, label, unit: Unit::None, kind: ParamKind::Text { default } }
+    }
+
+    pub const fn file(key: &'static str, label: &'static str, extensions: &'static [&'static str], save: bool) -> Self {
+        Self { key, label, unit: Unit::None, kind: ParamKind::File { extensions, save } }
+    }
+
+    /// The default value in JSON. A file parameter has no default value.
+    pub fn default_json(&self) -> Value {
+        match self.kind {
+            ParamKind::Int { default, .. } => json!(default),
+            ParamKind::Float { default, .. } => json!((default as f64 * 1e4).round() / 1e4),
+            ParamKind::Bool { default } => json!(default),
+            ParamKind::Choice { options, default } => json!(options[default]),
+            ParamKind::Color { default } => json!(default),
+            ParamKind::Text { default } => json!(default),
+            ParamKind::File { .. } => Value::Null,
+        }
+    }
+
+    /// The parameter as a JSON Schema property.
+    pub fn json_schema(&self) -> Value {
+        let mut v = match self.kind {
+            ParamKind::Int { min, max, .. } => json!({"type": "integer", "minimum": min, "maximum": max}),
+            ParamKind::Float { min, max, .. } => json!({"type": "number", "minimum": min, "maximum": max}),
+            ParamKind::Bool { .. } => json!({"type": "boolean"}),
+            ParamKind::Choice { options, .. } => json!({"type": "string", "enum": options}),
+            ParamKind::Color { .. } => json!({"type": ["string", "array"], "description": "\"#rrggbb\" or [r, g, b]"}),
+            ParamKind::Text { .. } => json!({"type": "string"}),
+            ParamKind::File { save, .. } => json!({"type": "string", "description": if save { "Output path" } else { "Input path" }}),
+        };
+        v["title"] = json!(self.label);
+        if !matches!(self.kind, ParamKind::File { .. }) {
+            v["default"] = self.default_json();
+        }
+        v
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct Params<'a>(pub &'a Value);
@@ -131,5 +227,13 @@ mod tests {
         assert_eq!(p.color("c", Rgba8::black()), Ok(Rgba8::new(0x33, 0x66, 0x99, 255)));
         assert!(p.color("bad", Rgba8::black()).is_err());
         assert!(p.required_str("missing").is_err());
+    }
+
+    #[test]
+    fn a_description_gives_the_default_value_and_the_schema() {
+        let s = ParamSpec::int("radius", "Radius", Unit::Pixels, 1, 9, 3);
+        assert_eq!(s.json_schema(), json!({"type": "integer", "minimum": 1, "maximum": 9, "default": 3, "title": "Radius"}));
+        assert_eq!(ParamSpec::choice("m", "M", &["a", "b"], 1).default_json(), json!("b"));
+        assert!(ParamSpec::file("path", "File", &["obj"], false).json_schema().get("default").is_none());
     }
 }

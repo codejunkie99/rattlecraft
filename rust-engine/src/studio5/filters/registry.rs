@@ -3,71 +3,12 @@
 //! The UI builds the filter dialog from the parameter list, so a new filter needs no UI code.
 //! Commands, smart filters and previews also use the registry.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
 use crate::studio5::params::parse_color;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ParamKind {
-    Int { min: i32, max: i32, default: i32 },
-    Float { min: f32, max: f32, default: f32 },
-    Bool { default: bool },
-    /// The value is one of `options`, as text in JSON.
-    Choice { options: &'static [&'static str], default: usize },
-    Color { default: [u8; 3] },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unit {
-    None,
-    /// A length in image pixels. A preview at a smaller scale multiplies it by the scale.
-    Pixels,
-    Percent,
-    Degrees,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ParamSpec {
-    /// JSON key in camelCase.
-    pub key: &'static str,
-    pub label: &'static str,
-    pub unit: Unit,
-    pub kind: ParamKind,
-}
-
-impl ParamSpec {
-    pub const fn int(key: &'static str, label: &'static str, unit: Unit, min: i32, max: i32, default: i32) -> Self {
-        Self { key, label, unit, kind: ParamKind::Int { min, max, default } }
-    }
-
-    pub const fn float(key: &'static str, label: &'static str, unit: Unit, min: f32, max: f32, default: f32) -> Self {
-        Self { key, label, unit, kind: ParamKind::Float { min, max, default } }
-    }
-
-    pub const fn bool(key: &'static str, label: &'static str, default: bool) -> Self {
-        Self { key, label, unit: Unit::None, kind: ParamKind::Bool { default } }
-    }
-
-    pub const fn choice(key: &'static str, label: &'static str, options: &'static [&'static str], default: usize) -> Self {
-        Self { key, label, unit: Unit::None, kind: ParamKind::Choice { options, default } }
-    }
-
-    pub const fn color(key: &'static str, label: &'static str, default: [u8; 3]) -> Self {
-        Self { key, label, unit: Unit::None, kind: ParamKind::Color { default } }
-    }
-
-    pub fn default_json(&self) -> Value {
-        match self.kind {
-            ParamKind::Int { default, .. } => json!(default),
-            ParamKind::Float { default, .. } => json!((default as f64 * 1e4).round() / 1e4),
-            ParamKind::Bool { default } => json!(default),
-            ParamKind::Choice { options, default } => json!(options[default]),
-            ParamKind::Color { default } => json!(default),
-        }
-    }
-}
+pub use crate::studio5::params::{ParamKind, ParamSpec, Unit};
 
 /// Data that a filter reads in addition to its parameters.
 #[derive(Clone, Copy)]
@@ -160,6 +101,9 @@ impl Values {
                     None => default,
                     Some(x) => parse_color(x).map(|c| [c.r, c.g, c.b]).ok_or_else(|| format!("`{key}` must be a color such as \"#336699\""))?,
                 }),
+                ParamKind::Text { .. } | ParamKind::File { .. } => {
+                    return Err(format!("`{key}`: a filter cannot have a text or file parameter"));
+                }
             };
             vals.push((key, s.unit, val));
         }
@@ -239,6 +183,7 @@ fn wrong<T: Default>(key: &str, v: Option<Val>) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     const SPECS: &[ParamSpec] = &[
         ParamSpec::int("radius", "Radius", Unit::Pixels, 0, 100, 4),

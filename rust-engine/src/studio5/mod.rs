@@ -12,6 +12,7 @@ use crate::session::{CommandSpec, StudioSession};
 
 pub mod adjust;
 pub mod ai;
+pub mod automate;
 pub mod blend;
 pub mod color;
 pub mod compositor;
@@ -20,6 +21,7 @@ pub mod descriptor;
 pub mod edit;
 pub mod filters;
 pub mod formats;
+pub mod layout;
 pub mod motion;
 pub mod neural;
 pub mod outline;
@@ -28,14 +30,19 @@ pub mod photo;
 pub mod print;
 pub mod project;
 pub mod psd;
+pub mod retouch;
 pub mod scene3d;
 pub mod select;
 pub mod shader;
+pub mod smart;
 pub mod stylus;
 pub mod transform;
 pub mod typography;
 pub mod vector;
+pub mod warp;
 pub mod zip;
+
+use params::ParamSpec;
 
 /// One named block of binary data in the project file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,6 +82,12 @@ pub trait Area: Sync {
 
     /// Ids of commands in the base catalog that this area implements again.
     fn overrides(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The parameters of a command. The UI opens a dialog with a live preview for a command
+    /// that has parameters. The MCP server and the CLI show them in the command list.
+    fn params(&self, _id: &str) -> &'static [ParamSpec] {
         &[]
     }
 
@@ -170,16 +183,23 @@ macro_rules! areas {
 }
 
 areas!(
-    project, psd, deep, formats, color, print, compositor, adjust, filters, select, transform, stylus, typography,
-    vector, motion, scene3d, shader, ai, neural, photo,
+    project, psd, deep, formats, color, print, compositor, adjust, filters, smart, select, transform, warp, layout, stylus,
+    retouch, typography, vector, motion, scene3d, shader, ai, neural, photo, automate,
 );
+
+/// The area that implements `id`. `None` means that the base session implements the command.
+pub fn area_of(id: &str) -> Option<&'static dyn Area> {
+    AREAS.iter().copied().find(|a| a.commands().iter().any(|c| c.id == id) || a.overrides().contains(&id))
+}
 
 /// Runs `id` if a Studio v5 area owns this command.
 pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Option<Result<Value, String>> {
-    let area = AREAS
-        .iter()
-        .find(|a| a.commands().iter().any(|c| c.id == id) || a.overrides().contains(&id))?;
-    Some(area.dispatch(session, id, params))
+    Some(area_of(id)?.dispatch(session, id, params))
+}
+
+/// The parameter descriptions of a command.
+pub fn params(id: &str) -> &'static [ParamSpec] {
+    area_of(id).map_or(&[], |a| a.params(id))
 }
 
 pub fn open(session: &mut StudioSession, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
@@ -202,6 +222,7 @@ pub fn after_encode(session: &StudioSession, request: &SaveRequest, bytes: Vec<u
 
 #[cfg(test)]
 mod tests {
+    use super::params::ParamKind;
     use super::*;
     use std::collections::HashSet;
 
@@ -217,6 +238,25 @@ mod tests {
             for id in area.overrides() {
                 assert!(base.contains(id), "{} overrides the unknown id {id}", area.name());
                 assert!(overridden.insert(*id), "two areas override {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn parameter_descriptions_are_valid() {
+        for area in AREAS {
+            for id in area.commands().iter().map(|c| c.id).chain(area.overrides().iter().copied()) {
+                let mut keys = HashSet::new();
+                for p in area.params(id) {
+                    assert!(keys.insert(p.key), "{id} has the parameter {} two times", p.key);
+                    assert!(!p.label.is_empty() && !p.key.is_empty(), "{id}");
+                    match p.kind {
+                        ParamKind::Int { min, max, default } => assert!(min <= default && default <= max, "{id} {}", p.key),
+                        ParamKind::Float { min, max, default } => assert!(min <= default && default <= max, "{id} {}", p.key),
+                        ParamKind::Choice { options, default } => assert!(default < options.len(), "{id} {}", p.key),
+                        _ => {}
+                    }
+                }
             }
         }
     }
