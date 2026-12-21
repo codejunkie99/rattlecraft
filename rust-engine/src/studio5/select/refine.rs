@@ -304,9 +304,11 @@ pub fn select_and_mask(s: &mut StudioSession, p: &Params) -> Result<Value, Strin
         v["layerId"] = json!(l.id);
         return Ok(v);
     }
+    // The result shows the pixels of the active layer. If it has none, it shows the merged image.
+    let own = if all { sources::image(s, false).unwrap_or(img) } else { img };
     let mut colors = match o.decontaminate {
-        Some(amount) => decontaminate(&img, &m, amount),
-        None => img,
+        Some(amount) => decontaminate(&own, &m, amount),
+        None => own,
     };
     let base = s.doc.layers.get(active).map(|l| String::from_utf8_lossy(&l.name).into_owned()).unwrap_or_default();
     let name = name.map_or_else(|| format!("{base} copy"), str::to_string);

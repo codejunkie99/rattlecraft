@@ -168,3 +168,60 @@ Functions for the UI (in `studio5::select`):
 The project file gets one block with the name `select.spots`: a JSON object with the name and
 the solidity of each spot channel. `newDocument` writes PNG files.
 
+## Checks
+
+The unit tests are in `rust-engine/src/studio5/select/`. They compare the results with known
+values:
+
+- Shapes: areas of a rectangle, an ellipse, a star, and the four combinations.
+- Distances: comparison with a search of all pixels. Areas of a circle after each modify command.
+- Magnetic lasso: the line follows a known edge.
+- Magic wand, Grow, Similar, Color Range: known colors and hue ranges.
+- Minimum cut: comparison with all possible cuts of small graphs.
+- Quick Selection: a disc with noise.
+- Matting: a synthetic image with a known opacity. The test prints the mean absolute error.
+- Channels, Apply Image, Calculations, Fill, Stroke: known pixel values and undo.
+- All commands: default values, wrong parameters, a document of 1 x 1 pixels, no selection.
+
+The first part (shapes, modify, wand, Color Range, magnetic lasso, outline) ran before the
+other parts were complete: 78 of 80 tests passed. The two causes are corrected (a wrong value in
+a test, and a parameter without a check). The tests of the complete area did not run yet.
+
+## Performance
+
+The test `times_at_1920_x_1080` prints the time of the operations. It did not run yet, so this
+page has no measured values. Run it with this command:
+
+```
+cargo test --release --lib studio5::select::tests::times -- --ignored --nocapture
+```
+
+## Limits
+
+- A selection has 8 bits for each pixel. The tools read the merged image with 8 bits for each
+  channel, also in a document with more bits.
+- The undo history does not contain the channels, because the base history keeps only the
+  document. Undo does not restore a deleted channel.
+- Sky and Focus Area use rules, not a neural network. Sky finds only a smooth blue, bright, or
+  orange area at the top of the image. Focus Area needs edges: an area without edges gets the
+  result of the areas around it.
+- Quick Selection uses a smaller image for more than 600 000 pixels. `autoEnhance` finds the
+  edge again in full resolution at the end of the stroke.
+- Object selection is not in this area. `select_object` returns an error until the `ai` area
+  sets its function.
+- Split Channels makes layers or channels in the same document, not three new documents. Merge
+  Channels makes RGB, not CMYK or Lab.
+- `newDocument` writes a PNG file. The caller opens the file.
+- `select.allLayers` keeps a list of ids. The other layer commands do not read this list.
+- The magnetic lasso does not use the pressure of a pen.
+
+## Decisions
+
+- Old callers get the same defaults: `w` and `h` of 0 select half of the canvas, the tolerance
+  of the magic wand is 28, and the tools read the merged image.
+- The commands `select.modify.*` return an error without a selection. Before, they did nothing
+  and reported success.
+- `edit.fill` and `edit.stroke` have their own check of the layer locks. The shared function
+  for pixel edits multiplies the result with the selection. That removes a stroke outside of
+  the selection, and it applies soft edges two times.
+- An undo step contains one command. A stroke of Quick Selection is one undo step.
