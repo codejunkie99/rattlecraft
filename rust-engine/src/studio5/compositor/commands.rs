@@ -532,7 +532,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
                     c
                 })
                 .collect();
-            s.doc.layers.splice(top + 1..top + 1, copies);
+            drop(s.doc.layers.splice(top + 1..top + 1, copies));
             for (a, b) in &map {
                 copy_data(s, *a, *b);
             }
@@ -1147,7 +1147,8 @@ fn gradient(p: &Params, d: GradientFill) -> Result<GradientFill, String> {
         };
         g.stops = a.iter().map(stop).collect::<Option<_>>().ok_or("`stops` must be a list of [position, color, opacity]")?;
     } else if p.has("startColor") || p.has("endColor") {
-        let (a, b) = (g.stops[0].color, g.stops[g.stops.len() - 1].color);
+        // A style from JSON can have an empty list.
+        let (a, b) = (g.stops.first().map_or([0; 3], |x| x.color), g.stops.last().map_or([255; 3], |x| x.color));
         g.stops = two_stops(rgb(p, "startColor", a)?, rgb(p, "endColor", b)?);
     }
     g.style = choice(p, "style", g.style, &[

@@ -1,0 +1,114 @@
+# Compositor
+
+## Purpose
+
+The compositor draws the layer tree. It uses 32-bit floating point values. It draws groups,
+clipping groups, masks, blend modes, blending options, layer effects, adjustment layers and
+fill layers. It also has the commands for layers, masks, fill layers, layer styles and channels.
+
+**Status: only the foundation files were compiled and tested.** The files `scene.rs`,
+`render.rs`, `legacy.rs`, `persist.rs`, `commands.rs` and `tests.rs` were not compiled when this
+page was written. This page describes the code. It does not describe verified behaviour.
+
+## Commands
+
+All commands accept `layer` (one layer id) or `layers` (a list of layer ids). Without them, a
+command uses the layers of `layer.select`, or the active layer. Exceptions: `layer.new.*`,
+`layer.newFillLayer.*`, `layer.matting.*`, `layer.reorder`, `layer.stampVisible`,
+`layer.mergeVisible`, `layer.flattenImage` and `channels.*`. Each result has `ok` and the ids of
+the changed layers. Opacity of an effect is in percent.
+
+| Command | Parameters (range, default) |
+|---|---|
+| `layer.select`, `layer.selectSimilar` | none |
+| `layer.new.layer`, `layer.new.group`, `layer.groupLayers` | `name` |
+| `layer.rename` | `name` (necessary) |
+| `layer.duplicateLayer`, `layer.delete.layer`, `layer.ungroupLayers`, `layer.linkLayers`, `layer.unlinkLayers`, `layer.hideOthers` | none |
+| `layer.moveToGroup` | `group` (layer id, 0 = no group) |
+| `layer.reorder` | `from`, `to` (positions in the list) |
+| `layer.arrange.bringForward`, `.sendBackward`, `.bringToFront`, `.sendToBack` | none |
+| `layer.mergeDown`, `layer.mergeGroup`, `layer.mergeVisible`, `layer.stampVisible`, `layer.flattenImage`, `layer.rasterizeLayer` | none |
+| `layer.setOpacity`, `layer.setFillOpacity` | `opacity` (0 to 255, 255) |
+| `layer.setBlendMode` | `blend` (name) or `mode` (name or number 0 to 33) |
+| `layer.toggleVisible` | `visible` |
+| `layer.clippingMask` | `clipped` |
+| `layer.setLocks` | `pixels`, `position`, `transparency`, `all` (false) |
+| `layer.setColorLabel` | `label` (0 to 7, 0) |
+| `layer.new.layerViaCopy`, `layer.new.layerViaCut` | none. They use the selection. |
+| `layer.matting.defringe` | `width` (1 to 64, 1) |
+| `layer.matting.removeWhiteMatte`, `.removeBlackMatte` | none |
+| `layer.layerMask.revealAll`, `.hideAll`, `.revealSelection`, `.hideSelection`, `.fromTransparency`, `.apply`, `.invert`, `.delete` | none |
+| `layer.layerMask.toggleEnabled` | `enabled` |
+| `layer.layerMask.setOptions` | `density` (0 to 100, 100), `feather` (0 to 1000, 0), `linked` (true), `vectorDensity`, `vectorFeather`, `vectorEnabled` |
+| `layer.layerMask.copyTo` | `target` (layer id) |
+| `layer.newFillLayer.solidColor` | `color` (foreground color) |
+| `layer.newFillLayer.gradient` | the gradient parameters |
+| `layer.newFillLayer.pattern` | `pattern` (name), `scale` (1 to 1000, 100) |
+| `layer.layerStyle.dropShadow`, `.innerShadow` | `enabled`, `blend`, `color`, `opacity`, `angle`, `useGlobalLight`, `distance` (0 to 30000, 5), `spread`, `size` (0 to 250, 5), `noise`, `knocksOut`, `contour`, `index` |
+| `layer.layerStyle.outerGlow`, `.innerGlow` | `enabled`, `blend`, `color` or `stops`, `opacity`, `spread`, `size` (0 to 250, 7), `noise`, `range` (1 to 100, 50), `jitter`, `precise`, `center`, `contour` |
+| `layer.layerStyle.bevelEmboss` | `enabled`, `style`, `technique`, `depth` (1 to 1000, 100), `up`, `size` (0 to 250, 7), `soften` (0 to 16, 0), `angle`, `altitude` (0 to 90, 30), `useGlobalLight`, `highlightColor`, `highlightOpacity`, `shadowColor`, `shadowOpacity`, `contour`, `gloss`, `texture`, `textureDepth`, `textureInvert` |
+| `layer.layerStyle.satin` | `enabled`, `blend`, `color`, `opacity`, `angle` (19), `distance` (0 to 250, 11), `size` (0 to 250, 14), `invert`, `contour` |
+| `layer.layerStyle.colorOverlay` | `enabled`, `blend`, `color`, `opacity`, `add` |
+| `layer.layerStyle.gradientOverlay` | `enabled`, `blend`, `opacity`, `add`, the gradient parameters |
+| `layer.layerStyle.patternOverlay` | `enabled`, `blend`, `opacity`, `add`, `pattern`, `scale`, `linkWithLayer` |
+| `layer.layerStyle.stroke` | `enabled`, `size` (1 to 250, 3), `position`, `blend`, `opacity`, `color` or `stops` or `pattern`, `index` |
+| `layer.layerStyle.blendingOptions` | `knockout`, `red`, `green`, `blue`, `blendInteriorAsGroup`, `blendClippedAsGroup`, `transparencyShapesLayer`, `layerMaskHidesEffects`, `vectorMaskHidesEffects`, `strokeOverprint`, `blendIf` |
+| `layer.layerStyle.get`, `.set` | `.set`: `style` and `options` in the JSON form of `.get` |
+| `layer.layerStyle.copy`, `.paste`, `.clearLayerStyle`, `.rasterize`, `.presets` | none |
+| `layer.layerStyle.scaleEffects` | `scale` (1 to 1000, 100) |
+| `layer.layerStyle.globalLight` | `angle` (-360 to 360, 120), `altitude` (0 to 90, 30) |
+| `layer.layerStyle.applyPreset` | `name` (one of the names of `.presets`) |
+| `channels.toggleVisibility`, `channels.solo` | `index` (0 to 3) |
+
+Gradient parameters: `stops` (a list of `[position, color, opacity]`) or `startColor` and
+`endColor`, `style`, `angle`, `scale`, `reverse`, `alignWithLayer`, `dither`.
+`contour` and `gloss` are lists of `[x, y]` points from 0 to 1.
+`blendIf` is a list of 4 objects (gray, red, green, blue). Each object has `this_layer` and
+`underlying` with 4 values from 0 to 255 in ascending order.
+
+`dropShadow`, `outerGlow` and `colorOverlay` without parameters switch the effect of the base
+format, if the layer has no style. A different effect command without parameters switches an
+effect that exists, or adds the effect with its defaults.
+
+## Session state
+
+`session.v5.compositor` has these fields: `styles`, `fills`, `options`, `masks` (by layer id),
+`links`, `selected`, `global_light`, `copied` and `cache`.
+
+Functions for the UI:
+
+- `composite_output(session)`: the document in 8 bits.
+- `composite_doc(session, doc)`: a different version of the document.
+- `composite_output_deep(session)`: the document in 32-bit floating point.
+- `composite_region(session, x, y, w, h)`: a part of the document without view settings.
+- `composite_view(session)`: the document with view settings.
+- `commands::style_of(session, id)`: the style and the blending options of a layer.
+- `cache.stats()`: the number of entries and the memory of the cache.
+
+## File formats
+
+The block `compositor.json` has styles, fills, options, mask options, links and the global light.
+Each pattern has a block `compositor.pattern.N`: width, height and name length (32-bit,
+little-endian), the name (UTF-8), and RGBA pixels. After a file opens, the program removes the
+entries of layers that do not exist.
+
+## Checks
+
+- The foundation files were compiled one time. 28 of 31 tests passed. The 3 other tests failed.
+- One failure was an overflow in `sources.rs`. The code is corrected. The other 2 tests had wrong
+  expected values. The values are corrected. These corrections did not run.
+- The tests in `tests.rs` did not run. No independent program checked the output.
+
+## Performance
+
+Not measured.
+
+## Limits
+
+- `layer.layerStyle.createLayers` (make layers from a style) does not exist.
+- The commands that move layers do not use `links` yet.
+- Undo restores the styles only if the undo history also stores `session.v5`.
+- Merge commands cut the pixels at the edge of the document.
+- The satin and the bevel of the base format become the nearest new effect. The look is not equal.
+- The stroke of the base format is visible now. The old renderer did not draw it.
+- A knockout in an isolated group stops at transparency.

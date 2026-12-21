@@ -10,7 +10,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use super::super::deep::DeepBuffer;
-use super::buffer::{Buf, Plane, Rect, TILE, store_u8, store_u8_linear, tile_rect, u16_to_unit, unit_to_u16};
+use super::buffer::{Buf, Plane, Rect, TILE, store_u8, store_u8_linear, tile_rect, unit_to_u16};
 use super::cache::{Cache, Item, Pins};
 use super::effects::{BevelCover, Cover, FLAT, FxGlow, FxShadow, GlowFill, Job, join_tiles};
 use super::field;
@@ -895,9 +895,4 @@ pub fn deep(session: &StudioSession, doc: &Document) -> DeepBuffer {
         }
     });
     DeepBuffer { w: doc.w, h: doc.h, rgba: Arc::new(out) }
-}
-
-/// The alpha of one layer with its masks, for commands that need the shape.
-pub fn plane_value(p: &Plane, x: i32, y: i32) -> f32 {
-    u16_to_unit(p.row(y)[(x - p.rect.x0) as usize])
 }
