@@ -8,6 +8,7 @@ pub mod maxflow;
 pub mod progress;
 pub mod segment;
 pub mod slic;
+pub mod subject;
 #[cfg(test)]
 mod testimg;
 

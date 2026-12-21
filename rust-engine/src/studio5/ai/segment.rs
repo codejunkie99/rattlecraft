@@ -210,12 +210,9 @@ impl Object {
         Ok(Self::finish(model, hints, bias, region, None))
     }
 
-    /// Creates an object from a known label for each superpixel, for example from a saliency map.
+    /// Creates an object from a label for each superpixel, for example from [`cut_labels`].
     /// `bias` is an additional energy: a positive value prefers the object.
-    pub fn from_regions(model: Arc<ImageModel>, start: Vec<bool>, bias: Vec<f32>, background: &[bool]) -> Object {
-        let fixed = Fixed { sp: (0..start.len()).map(|i| if background[i] || model.opaque[i] < 0.03 { -1 } else { 0 }).collect() };
-        let mut region = start;
-        cut_regions(&model, &fixed, &bias, &mut region, 6);
+    pub fn from_labels(model: Arc<ImageModel>, region: Vec<bool>, bias: Vec<f32>) -> Object {
         Self::finish(model, Vec::new(), bias, region, None)
     }
 
@@ -356,17 +353,42 @@ impl Object {
     /// The part of the border that lies on a visible color edge, 0 to 1. A low value means that
     /// the border is a guess.
     pub fn border_quality(&self) -> f32 {
-        let sp = &self.model.sp;
-        let (mut good, mut all) = (0.0, 0.0);
-        for (i, links) in sp.links.iter().enumerate() {
-            for l in links.iter().filter(|l| self.region[i] && !self.region[l.to as usize]) {
-                let d = color_step(sp, i, l);
-                good += l.length * (d / (d + 2.5 * self.model.step + 3.0));
-                all += l.length;
-            }
-        }
-        if all == 0.0 { 0.0 } else { (good / all * 1.25f32).min(1.0) }
+        border_quality(&self.model, &self.region)
     }
+}
+
+/// See [`Object::border_quality`].
+pub fn border_quality(model: &ImageModel, region: &[bool]) -> f32 {
+    let sp = &model.sp;
+    let (mut good, mut all) = (0.0, 0.0);
+    for (i, links) in sp.links.iter().enumerate() {
+        for l in links.iter().filter(|l| region[i] && !region[l.to as usize]) {
+            let d = color_step(sp, i, l);
+            good += l.length * (d / (d + 2.5 * model.step + 3.0));
+            all += l.length;
+        }
+    }
+    if all == 0.0 { 0.0 } else { (good / all * 1.25f32).min(1.0) }
+}
+
+/// The superpixel labels and the additional energies of the object in a rectangle or a lasso.
+pub fn area_labels(model: &ImageModel, area: &Hint) -> Option<(Vec<bool>, Vec<f32>)> {
+    let hints = [area.clone()];
+    let fixed = fix_regions(model, &hints, limits(model, &hints, model.sp.w, model.sp.h).as_ref());
+    if !fixed.sp.contains(&0) {
+        return None;
+    }
+    let mut bias = vec![0.0; model.sp.len()];
+    let label = select_inside_area(model, &fixed, &mut bias);
+    Some((label, bias))
+}
+
+/// Improves the labels of the superpixels with GrabCut. `background` marks regions that can never
+/// belong to the object. Returns the energy of the result.
+pub fn cut_labels(model: &ImageModel, label: &mut [bool], bias: &[f32], background: &[bool], rounds: usize) -> f32 {
+    let fixed = Fixed { sp: background.iter().map(|b| if *b { -1 } else { 0 }).collect() };
+    label.iter_mut().zip(background).for_each(|(l, b)| *l &= !b);
+    cut_regions(model, &fixed, bias, label, rounds)
 }
 
 fn sp_size(sp: &Superpixels) -> f32 {
