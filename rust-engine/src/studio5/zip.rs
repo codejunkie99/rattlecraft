@@ -1,7 +1,9 @@
-//! ZIP archives for OpenRaster files and plug-in packages.
+//! ZIP archives for OpenRaster and Krita files, web exports and plug-in packages.
 //!
-//! The reader accepts stored and deflated entries, checks each CRC-32, rejects unsafe entry
-//! names, and limits the entry count and the unpacked size.
+//! [`Archive`] reads the directory first and unpacks one entry on demand, so a caller can
+//! limit the size of each entry. [`read`] unpacks all entries. The reader accepts stored and
+//! deflated entries, checks each CRC-32, rejects unsafe entry names, and limits the entry
+//! count and the unpacked size.
 
 use std::io::{Read, Write};
 
@@ -100,71 +102,135 @@ pub fn is_safe_name(name: &str) -> bool {
         && !name.split('/').any(|part| part == "..")
 }
 
-/// Reads all files of an archive. Directories are skipped.
-pub fn read(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
-    let bad = || "The ZIP archive is damaged".to_string();
-    let tail = data.len().saturating_sub(22 + 65_535);
-    let end = (tail..data.len().saturating_sub(21))
-        .rev()
-        .find(|&i| data[i..].starts_with(b"PK\x05\x06"))
-        .ok_or("The file is not a ZIP archive")?;
-    let count = u16_at(data, end + 10).ok_or_else(bad)? as usize;
-    let mut pos = u32_at(data, end + 16).ok_or_else(bad)? as usize;
-    if count > MAX_ENTRIES {
-        return Err(format!("The ZIP archive has more than {MAX_ENTRIES} files"));
+/// One entry of the archive directory.
+#[derive(Clone, Debug)]
+struct Record {
+    name: String,
+    encrypted: bool,
+    method: u16,
+    crc: u32,
+    packed_size: usize,
+    size: u64,
+    local: usize,
+}
+
+/// An archive with a parsed directory. The data stays packed until [`Archive::get`].
+#[derive(Clone, Debug)]
+pub struct Archive<'a> {
+    data: &'a [u8],
+    records: Vec<Record>,
+}
+
+impl<'a> Archive<'a> {
+    /// Reads the directory of an archive. Directories are skipped.
+    pub fn open(data: &'a [u8]) -> Result<Self, String> {
+        let bad = || "The ZIP archive is damaged".to_string();
+        let tail = data.len().saturating_sub(22 + 65_535);
+        let end = (tail..data.len().saturating_sub(21))
+            .rev()
+            .find(|&i| data[i..].starts_with(b"PK\x05\x06"))
+            .ok_or("The file is not a ZIP archive")?;
+        let count = u16_at(data, end + 10).ok_or_else(bad)? as usize;
+        let mut pos = u32_at(data, end + 16).ok_or_else(bad)? as usize;
+        if count == u16::MAX as usize || pos == u32::MAX as usize {
+            return Err("ZIP64 archives are not supported".into());
+        }
+        if count > MAX_ENTRIES {
+            return Err(format!("The ZIP archive has more than {MAX_ENTRIES} files"));
+        }
+        let mut records = Vec::with_capacity(count.min(data.len() / 46));
+        for _ in 0..count {
+            if data.get(pos..pos.saturating_add(4)) != Some(b"PK\x01\x02") {
+                return Err(bad());
+            }
+            let flags = u16_at(data, pos + 8).ok_or_else(bad)?;
+            let method = u16_at(data, pos + 10).ok_or_else(bad)?;
+            let crc = u32_at(data, pos + 16).ok_or_else(bad)?;
+            let packed_size = u32_at(data, pos + 20).ok_or_else(bad)? as usize;
+            let size = u32_at(data, pos + 24).ok_or_else(bad)? as u64;
+            let name_len = u16_at(data, pos + 28).ok_or_else(bad)? as usize;
+            let extra_len = u16_at(data, pos + 30).ok_or_else(bad)? as usize;
+            let comment_len = u16_at(data, pos + 32).ok_or_else(bad)? as usize;
+            let local = u32_at(data, pos + 42).ok_or_else(bad)? as usize;
+            let name_bytes = data.get(pos + 46..pos + 46 + name_len).ok_or_else(bad)?;
+            let name = String::from_utf8_lossy(name_bytes).into_owned();
+            pos += 46 + name_len + extra_len + comment_len;
+            if name.ends_with('/') {
+                continue;
+            }
+            if !is_safe_name(&name) {
+                return Err(format!("The ZIP archive has the unsafe file name {name:?}"));
+            }
+            records.push(Record { name, encrypted: flags & 1 != 0, method, crc, packed_size, size, local });
+        }
+        Ok(Self { data, records })
     }
-    let mut total = 0u64;
-    let mut out = Vec::new();
-    for _ in 0..count {
-        if data.get(pos..pos.saturating_add(4)) != Some(b"PK\x01\x02") {
-            return Err(bad());
-        }
-        let flags = u16_at(data, pos + 8).ok_or_else(bad)?;
-        let method = u16_at(data, pos + 10).ok_or_else(bad)?;
-        let crc = u32_at(data, pos + 16).ok_or_else(bad)?;
-        let packed_size = u32_at(data, pos + 20).ok_or_else(bad)? as usize;
-        let size = u32_at(data, pos + 24).ok_or_else(bad)? as u64;
-        let name_len = u16_at(data, pos + 28).ok_or_else(bad)? as usize;
-        let extra_len = u16_at(data, pos + 30).ok_or_else(bad)? as usize;
-        let comment_len = u16_at(data, pos + 32).ok_or_else(bad)? as usize;
-        let local = u32_at(data, pos + 42).ok_or_else(bad)? as usize;
-        let name_bytes = data.get(pos + 46..pos + 46 + name_len).ok_or_else(bad)?;
-        let name = String::from_utf8_lossy(name_bytes).into_owned();
-        pos += 46 + name_len + extra_len + comment_len;
-        if name.ends_with('/') {
-            continue;
-        }
-        if !is_safe_name(&name) {
-            return Err(format!("The ZIP archive has the unsafe file name {name:?}"));
-        }
-        if flags & 1 != 0 {
+
+    /// The names of all files in the order of the directory.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.records.iter().map(|r| r.name.as_str())
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.records.iter().any(|r| r.name == name)
+    }
+
+    /// The unpacked size of a file.
+    pub fn size(&self, name: &str) -> Option<u64> {
+        self.records.iter().find(|r| r.name == name).map(|r| r.size)
+    }
+
+    /// Unpacks one file with at most `limit` bytes.
+    pub fn get(&self, name: &str, limit: u64) -> Result<Vec<u8>, String> {
+        let r = self.records.iter().find(|r| r.name == name);
+        self.unpack(r.ok_or_else(|| format!("The archive has no file {name}"))?, limit)
+    }
+
+    fn unpack(&self, r: &Record, limit: u64) -> Result<Vec<u8>, String> {
+        let bad = || "The ZIP archive is damaged".to_string();
+        let (data, name) = (self.data, &r.name);
+        if r.encrypted {
             return Err(format!("{name} is encrypted"));
         }
-        total = total.saturating_add(size);
-        if total > MAX_UNPACKED {
-            return Err("The ZIP archive is too large when unpacked".into());
+        if r.size > limit {
+            return Err(format!("{name} is too large when unpacked"));
         }
-        if data.get(local..local.saturating_add(4)) != Some(b"PK\x03\x04") {
+        if data.get(r.local..r.local.saturating_add(4)) != Some(b"PK\x03\x04") {
             return Err(bad());
         }
-        let body = local
+        let body = r.local
             + 30
-            + u16_at(data, local + 26).ok_or_else(bad)? as usize
-            + u16_at(data, local + 28).ok_or_else(bad)? as usize;
-        let packed = data.get(body..body.saturating_add(packed_size)).ok_or_else(bad)?;
-        let content = match method {
+            + u16_at(data, r.local + 26).ok_or_else(bad)? as usize
+            + u16_at(data, r.local + 28).ok_or_else(bad)? as usize;
+        let packed = data.get(body..body.saturating_add(r.packed_size)).ok_or_else(bad)?;
+        let content = match r.method {
             0 => packed.to_vec(),
             8 => {
-                let mut v = Vec::new();
-                DeflateDecoder::new(packed).take(size + 1).read_to_end(&mut v).map_err(|e| format!("{name}: {e}"))?;
+                // Do not trust the size in the directory for the first allocation.
+                let mut v = Vec::with_capacity((r.size as usize).min(packed.len().saturating_mul(8)));
+                DeflateDecoder::new(packed).take(r.size + 1).read_to_end(&mut v).map_err(|e| format!("{name}: {e}"))?;
                 v
             }
             m => return Err(format!("{name} uses the unsupported ZIP method {m}")),
         };
-        if content.len() as u64 != size || crc32(&content) != crc {
+        if content.len() as u64 != r.size || crc32(&content) != r.crc {
             return Err(format!("{name} is damaged"));
         }
-        out.push(ZipEntry { name, data: content });
+        Ok(content)
+    }
+}
+
+/// Reads all files of an archive. Directories are skipped.
+pub fn read(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
+    let archive = Archive::open(data)?;
+    let mut left = MAX_UNPACKED;
+    let mut out = Vec::with_capacity(archive.records.len());
+    for r in &archive.records {
+        if r.size > left {
+            return Err("The ZIP archive is too large when unpacked".into());
+        }
+        left -= r.size;
+        out.push(ZipEntry { name: r.name.clone(), data: archive.unpack(r, u64::MAX)? });
     }
     Ok(out)
 }
@@ -199,6 +265,12 @@ mod tests {
         assert!(read(&write(&[("../evil", b"x", false)]).unwrap()).is_err());
         assert!(read(&write(&[("/abs", b"x", false)]).unwrap()).is_err());
         assert!(!is_safe_name("C:\\x"));
+        let a = Archive::open(&zip).unwrap();
+        assert_eq!(a.names().collect::<Vec<_>>(), ["a.txt", "b.txt"]);
+        assert_eq!((a.size("b.txt"), a.has("c")), (Some(5), false));
+        assert_eq!(a.get("a.txt", 23).unwrap(), b"hello hello hello hello");
+        assert!(a.get("a.txt", 22).is_err(), "the limit of the caller applies");
+        assert!(a.get("c", 100).is_err());
         assert!(is_safe_name("a/..b/c..txt"));
     }
 }
