@@ -1,4 +1,4 @@
-//! Adjustments with complete parameters, for adjustment layers and for pixels.
+//! Adjustment layers and image adjustments with the complete Photoshop parameters.
 
 use std::sync::Arc;
 
@@ -7,9 +7,14 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod curve;
+pub mod gradient;
+pub mod lut;
+pub mod tone;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
-/// One adjustment that is ready to run. The compositor calls it for each pixel.
+/// The prepared form of one adjustment: tables and constants that are ready for fast use.
 pub trait PixelAdjustment: Send + Sync {
     /// Changes one straight RGB color. The values use the transfer curve of the document.
     /// The range 0..1 is nominal, and a 32-bit document can contain larger values.
@@ -20,8 +25,8 @@ pub trait PixelAdjustment: Send + Sync {
 pub struct State {}
 
 impl State {
-    /// The complete adjustment of an adjustment layer. `None` means that the layer uses only
-    /// the parameters in `Layer.adjustment`.
+    /// Returns the prepared adjustment of a layer. `None` means that the layer uses the
+    /// parameters in `Layer.adjustment`.
     pub fn adjustment_for(&self, _layer_id: u32) -> Option<Arc<dyn PixelAdjustment>> {
         None
     }
