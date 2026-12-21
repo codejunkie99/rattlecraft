@@ -30,6 +30,9 @@ A parameter in *italics* is mandatory. All other parameters have a default value
 | `presets.addSwatch` | `name` (default: color value), `group` | `count`, `index`, `name`, `group` |
 | `presets.applyGradient` | `index` (0), `shape` (`linear`, `radial`, `angle`, `reflected`, `diamond`), `angle` (-360 to 360, 90), `scale` (1 to 1000 %, 100), `reverse` (false), `opacity` (0 to 100 %, 100) | `index`, `name`, `shape` |
 | `presets.fillPattern` | `index` (0), `scale` (1 to 1000 %, 100), `opacity` (0 to 100 %, 86.27) | `index`, `name`, `tileWidth`, `tileHeight` |
+| `presets.listStyles` | none | the layer styles from ASL files |
+| `presets.applyStyle` | `name` or `index`, `layer` | the name of the style and the layer |
+| `presets.deleteStyle` | `name` or `index` | the number of styles |
 | `presets.exportAco` | `path`, `group` | `path`, `bytes`, `count` |
 | `presets.exportGrd`, `presets.exportPat` | `path`, `group`, `index` | `path`, `bytes`, `count` |
 | `file.fileInfo` | `title`, `author`, `copyright`, `description`, `keywords`, `rating` (-1 to 5) | the values, `camera`, `gps`, `resolution`, `blocks` |
@@ -62,6 +65,7 @@ The state is `session.v5.formats`:
 - `library`: the preset library with `swatches`, `gradients` and `patterns`. Each one has
   `groups`, `get(index)`, `iter()` and `len()`. The library is an application setting. Undo and a
   new document do not change it.
+- `styles`: the layer styles from ASL files. They are an application setting too.
 - `metadata`: EXIF, XMP and IPTC data. `metadata.info()` gives the texts for the dialog.
 - `slices`: the slices of the document. `web::current(session)` gives the list.
 - `previews`: up to four variants with `bytes` and `pixels`.
@@ -84,7 +88,17 @@ The project file keeps the slices and the metadata.
 | PAT (Photoshop), PAT (GIMP) | yes | yes |
 | Gradients as SVG and CSS | no | yes |
 | EXIF, XMP and IPTC in JPEG, PNG, WebP and TIFF | yes | yes (IPTC only in JPEG and TIFF) |
-| ICO with PNG pictures (favicon set) | no | yes |
+| ASL (layer styles) | yes, without the blending options | no |
+| CSH (custom shapes) | yes, into the shapes of the vector area | no |
+| ACV, ALV, AHU, CHA | yes, as user presets of the adjustment area | no |
+| CUBE, 3DL, LOOK | yes, with the reader of the adjustment area | no |
+| SHC (contours) | no. The format is not public. | no |
+| ICO, CUR | yes, one layer for each size | ICO: only the favicon set |
+| ICNS | yes, without pictures in JPEG 2000 | no |
+| PCX, WBMP, XBM, XPM | yes | no |
+| DDS with plain pixels, BC1 to BC5 and BC7 | the first picture | no |
+| XCF, versions 0 to 14 | layers, groups, masks, opacity and blend modes, with 8 bits | no |
+| KRA | only the merged picture | no |
 | PGM | in the deep area | yes, from any document with 8 or 16 bits |
 | AVIF, HEIC, JPEG 2000, JPEG XL | no. The error names the format. | no. The error names the format. |
 
@@ -100,6 +114,13 @@ command saves a `.pgm` file, only a document in RGB mode with 8 bits or in Grays
 `zip::read` permits 64 MB of unpacked data, or 100 times the size of the archive if this is
 more, up to 4 GB. `zip::read_all_limited` and `Archive::read_limited` take the limit from the caller.
 
+All layers of one OpenRaster, XCF or icon file together can use 2 GB. A larger file gives an
+error before the program allocates the memory. The limit does not follow the memory setting of
+the preferences.
+
+The largest size of an icon is visible, and the other sizes are hidden layers. An icon without a
+picture that the program can read gives an error.
+
 ## Checks
 
 These checks ran:
@@ -111,8 +132,14 @@ These checks ran:
 - Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
 
 The author of this page did not run the tests for gradients, patterns, the library, web export,
-slices, assets, metadata, the export commands of single formats and the ZIP limits. No
+slices, assets, metadata, the export commands of single formats, the ZIP limits, and all readers for ASL,
+CSH, ACV, ALV, AHU, CHA, ICO, CUR, ICNS, PCX, DDS, WBMP, XBM, XPM, XCF and KRA files. This code
+was not compiled when this page was written. No
 independent program read these files yet.
+
+Python copies of the functions gave these results: the exported gradient stops of the test have an
+error of 0.0019 or less, all built-in patterns pass the seam test, and the BC7 part tables agree
+with the anchor tables.
 
 ## Performance
 
@@ -133,8 +160,9 @@ Not measured.
 - The reader removes the preview picture and the private notes of the camera maker.
 - `mergedimage.png` in an OpenRaster file shows groups and clipping only if the compositor of the
   program does.
-- These parts of the plan do not exist: ASL, CSH and SHC files, CUBE and 3DL export, ACV, AHU,
-  ALV and CHA files, XCF and KRA readers, an ICO reader, CUR, ICNS, PCX, DDS, WBMP, XBM and
-  XPM code, image maps, and CSS export of layer styles.
+- The XCF reader skips paths, extra channels, text data, the effects of GIMP 3 and a floating
+  selection. The KRA reader does not read layers.
+- These parts of the plan do not exist: SHC files, CUBE and 3DL export, a reader for the layers of
+  KRA files, an export command for one ICO file, image maps, and CSS export of layer styles.
 - Asset export does not accept groups. A layer name can give a size in percent or pixels, not in
   inches or centimeters.

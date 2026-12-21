@@ -108,7 +108,9 @@ fn read_own(bytes: &[u8]) -> Option<Pattern> {
     let n = r.u16be().ok()? as usize;
     let name = r.take(n).ok()?;
     let size = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
-    if size == 0 || r.left() != size {
+    // In a Photoshop file, `h` is the version of the first pattern, which is always 1, and `n`
+    // is the first half of its color mode, which is always 0.
+    if size == 0 || r.left() != size || (h == 1 && n == 0) {
         return None;
     }
     let data = r.take(size).ok()?.to_vec();
@@ -481,7 +483,8 @@ pub fn built_in() -> Vec<(&'static str, Vec<Pattern>)> {
         draw("Checkerboard", 32, |u, v| on((u < 0.5) == (v < 0.5), 0x000000, 0xFFFFFF)),
         draw("Transparency Grid", 16, |u, v| on((u < 0.5) == (v < 0.5), 0xFFFFFF, 0xCCCCCC)),
         draw("Diamonds", 32, |u, v| on(cell(u).abs() + cell(v).abs() < 0.5, 0x7C3AED, 0xEDE9FE)),
-        draw("Triangles", 32, |u, v| on(cell(u).abs() * 2.0 < v, 0x0F766E, 0xCCFBF1)),
+        // Two rows, so the straight base of a row is in the tile and at its edge.
+        draw("Triangles", 32, |u, v| on(cell(u + (v * 2.0).floor() * 0.5).abs() * 2.0 < (v * 2.0).fract(), 0x0F766E, 0xCCFBF1)),
         draw("Chevron", 32, |u, v| on((v * 2.0 + cell(u).abs() * 2.0).fract() < 0.5, 0xF59E0B, 0x1F2937)),
         draw("Zigzag Lines", 32, |u, v| on(cell(v + cell(u).abs()).abs() < 0.12, 0xDB2777, 0xFDF2F8)),
         draw("Bricks", 64, |u, v| {
