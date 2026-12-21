@@ -456,7 +456,7 @@ fn a_loaded_texture_comes_from_a_layer() {
     s.doc.layers[i].pixels = Surface::new(48, 48, Rgba8::new(128, 128, 128, 255));
     let mut l = crate::rt_core::doc::Layer::new_raster(78, b"Stripes", 48, 48, Rgba8::white());
     for y in 0..48 {
-        for x in (0..48).filter(|x| x / 6 % 2 == 0) {
+        for x in (0..48u32).filter(|x| x / 6 % 2 == 0) {
             l.pixels.set_pixel(x, y, Rgba8::black());
         }
     }
