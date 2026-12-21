@@ -55,16 +55,49 @@ struct Function {
     about: &'static str,
 }
 
+/// This function starts the tool Quick Selection.
+const QUICK_SELECT: &str = "select.quickSelect";
+
+/// These functions select a tool. The person then drags or paints on the picture.
+fn starts_tool(id: &str) -> bool {
+    matches!(id, commands::OBJECT_SELECT | QUICK_SELECT)
+}
+
 /// Id, group, icon, name and help of the functions with a known id.
 const KNOWN: &[(&str, usize, &Icon, &str, &str)] = &[
     (commands::SELECT_SUBJECT, 0, &icons::SUBJECT, "Select subject", "Finds the main object"),
     (commands::OBJECT_SELECT, 0, &icons::OBJECT_SELECT, "Object from box", "Drag a box around an object"),
+    (QUICK_SELECT, 0, &icons::QUICK_SELECT, "Quick selection", "Paint on an object"),
+    ("ai.selectSky", 0, &icons::IMAGE, "Select sky", "Uses position and color"),
+    ("ai.similarRegions", 0, &icons::WAND, "Similar regions", "Finds the same colors again"),
     ("select.selectAndMask", 0, &icons::MASK, "Refine edge", "For hair and soft edges"),
-    ("edit.contentAwareFill", 1, &icons::HEAL_SPOT, "Remove object", "Fills the selected area"),
+    ("ai.refineHair", 0, &icons::MASK, "Refine hair", "Finds soft edges automatically"),
+    ("neural.segment", 0, &icons::AI, "Select with a model", "Needs a loaded model"),
+    ("ai.removeBackground", 1, &icons::CUTOUT, "Remove background", "Hides it with a layer mask"),
+    ("ai.removeObject", 1, &icons::HEAL_SPOT, "Remove object", "Fills the selected object"),
+    ("edit.contentAwareFill", 1, &icons::PATCH, "Content-aware fill", "Fills the selected area"),
+    ("ai.fillTransparent", 1, &icons::BUCKET, "Fill transparent areas", "Continues the picture"),
     ("image.ai.generativeExpand", 1, &icons::CROP, "Expand canvas", "Continues the picture outside"),
+    ("ai.contentAwareScale", 1, &icons::TRANSFORM, "Content-aware scale", "Keeps the areas with details"),
     ("image.ai.denoise", 2, &icons::BLUR, "Reduce noise", "Keeps edges and details"),
+    ("neural.denoise", 2, &icons::BLUR, "Reduce noise with a model", "Uses a neural model"),
+    ("ai.deblur", 2, &icons::SHARPEN, "Reduce blur", "For soft focus or motion"),
+    ("ai.reduceJpegArtifacts", 2, &icons::GRID, "Reduce JPEG blocks", "Smooths blocks and ringing"),
+    ("neural.jpegCleanup", 2, &icons::GRID, "Clean JPEG with a model", "Needs a loaded model"),
     ("image.ai.superRes2x", 2, &icons::ZOOM, "Double the size", "Keeps edges sharp"),
+    ("neural.superRes4x", 2, &icons::ZOOM, "Four times the size", "Uses a neural model"),
+    ("ai.autoTone", 2, &icons::CURVES, "Auto tone", "Opens shadows"),
+    ("ai.lowLight", 2, &icons::BRIGHTNESS, "Brighten low light", "For dark pictures"),
+    ("ai.dehaze", 2, &icons::CONTRAST, "Remove haze", "Makes distant areas clear"),
+    ("ai.autoWhiteBalance", 2, &icons::BALANCE, "Auto white balance", "Removes a color cast"),
+    ("ai.autoStraighten", 2, &icons::RULER, "Auto straighten", "Makes the horizon level"),
+    ("ai.colorTransfer", 3, &icons::COLOR, "Match colors", "Uses the colors of an image file"),
+    ("ai.autoCrop", 3, &icons::CROP, "Suggest crop", "Selects a good frame"),
+    ("ai.palette", 3, &icons::SWATCHES, "Dominant colors", "Lists the main colors"),
 ];
+
+/// Functions that work on the selection. The row of a function is not active without a selection.
+const NEEDS_SELECTION: &[&str] = &["ai.similarRegions", "ai.refineHair", "ai.removeObject"];
 
 /// The parameters of base commands. The engine describes only the parameters of its new areas.
 const BASE_PARAMS: &[(&str, &[ParamSpec])] = &[
@@ -81,9 +114,9 @@ const BASE_PARAMS: &[(&str, &[ParamSpec])] = &[
 
 /// Commands that need points on the picture or a file. Tools and the list of models use them.
 const NOT_IN_LIST: &[&str] = &[
-    "ai.selectObject",
     "ai.refineObject",
     "ai.removeStroke",
+    "ai.colorize",
     "neural.runModel",
     "neural.loadModel",
     "neural.listModels",
@@ -163,6 +196,16 @@ fn run_function(st: &mut AppState, id: &'static str) {
         st.info("Drag a box around the object.");
         return;
     }
+    if id == QUICK_SELECT {
+        st.set_tool(Tool::QuickSelect);
+        st.info("Paint on the object. The selection grows to its edges.");
+        return;
+    }
+    if id == "select.selectAndMask" {
+        // Without parameters, the command opens its workspace.
+        st.cmd(id);
+        return;
+    }
     let mut params = params_of(st, id);
     if id == "edit.contentAwareFill" && studio5::area_of(id).is_none() {
         params["apply"] = json!(true);
@@ -183,9 +226,20 @@ fn run_function(st: &mut AppState, id: &'static str) {
         note += &format!(" The new size is {} × {} px.", now[0], now[1]);
     } else if let Some(message) = result.get("message").and_then(Value::as_str) {
         note = message.to_string();
+    } else if let Some(colors) = result.get("colors").and_then(Value::as_array) {
+        note = color_list(colors);
     }
     st.panels.ai.last = Some((id, note));
     st.autosave_if_due();
+}
+
+/// The main colors of the image as text, for example `dark blue #102040, 35 %`.
+fn color_list(colors: &[Value]) -> String {
+    let line = |c: &Value| {
+        let share = c["share"].as_f64().unwrap_or(0.0) * 100.0;
+        format!("{} {}, {share:.0} %", c["name"].as_str().unwrap_or_default(), c["hex"].as_str().unwrap_or_default())
+    };
+    colors.iter().map(line).collect::<Vec<_>>().join("; ")
 }
 
 // ---- View ----
@@ -279,9 +333,9 @@ fn model_list(s: &AppState) -> Vec<Value> {
 fn function_row(ui: &Ui, f: &'static Function) -> El {
     let (t, s) = (ui.t, &ui.s.panels.ai);
     let open = s.open == Some(f.id);
-    let enabled = commands::enabled(ui.s, f.id) && !ui.s.home;
+    let enabled = commands::enabled(ui.s, f.id) && !ui.s.home && (!NEEDS_SELECTION.contains(&f.id) || ui.s.session().doc.has_selection);
     let id = f.id;
-    let action = if f.id == commands::OBJECT_SELECT {
+    let action = if starts_tool(f.id) {
         "Use tool"
     } else if f.id == "select.selectAndMask" {
         "Open"
@@ -335,7 +389,8 @@ fn details(ui: &Ui, f: &'static Function, enabled: bool) -> El {
     if !enabled {
         out = out.child(ui.paragraph("Make a selection first. The function works on the selected area.", w));
     }
-    let list: Vec<Control> = specs(id).iter().map(Control::from).collect();
+    // A tool has its own options in the bar above the picture.
+    let list: Vec<Control> = if starts_tool(id) { Vec::new() } else { specs(id).iter().map(Control::from).collect() };
     if !list.is_empty() {
         let empty = Values::new();
         let values = s.values.get(id).unwrap_or(&empty);
@@ -563,6 +618,36 @@ mod tests {
         }
         assert!(seen.contains(commands::SELECT_SUBJECT));
         assert!(!seen.contains("image.ai.studio"), "this command opens the panel");
+    }
+
+    #[test]
+    fn all_functions_without_points_are_in_the_list() {
+        let ids: Vec<&str> = FUNCTIONS.iter().map(|f| f.id).collect();
+        for (id, ..) in KNOWN {
+            assert!(ids.contains(id), "the engine does not have {id}");
+        }
+        for id in NOT_IN_LIST {
+            assert!(!ids.contains(id) && commands::exists(id), "{id}");
+        }
+        assert!(NEEDS_SELECTION.iter().all(|id| ids.contains(id)));
+    }
+
+    #[test]
+    fn a_function_of_a_tool_selects_the_tool() {
+        let mut s = AppState::new(true);
+        run_function(&mut s, QUICK_SELECT);
+        assert!(s.tools.tool == Tool::QuickSelect);
+        run_function(&mut s, commands::OBJECT_SELECT);
+        assert!(s.tools.tool == Tool::ObjectSelect);
+    }
+
+    #[test]
+    fn the_report_of_the_palette_has_the_colors() {
+        let list = [json!({"name": "dark blue", "hex": "#102040", "share": 0.35}), json!({"name": "white", "hex": "#ffffff", "share": 0.1})];
+        assert_eq!(color_list(&list), "dark blue #102040, 35 %; white #ffffff, 10 %");
+        let mut s = AppState::new(true);
+        run_function(&mut s, "ai.palette");
+        assert!(s.panels.ai.last.as_ref().is_some_and(|(l, note)| *l == "ai.palette" && note.contains('#')));
     }
 
     #[test]
