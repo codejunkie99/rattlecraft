@@ -31,6 +31,7 @@ These parameters have the same meaning in all commands that have them:
 | `image.ai.autoSubject` | `candidate` (0–3, 0); `mode`; `output`; `allLayers` (true) | `has_selection`, `confidence`, `candidate`, `candidates` (list of `confidence`, `coverage`, `bounds`) |
 | `ai.refineHair` | `radius` (1–100, 10); `output`; `allLayers` (true) | `pixels`, `bounds`, `softPixels` |
 | `ai.selectSky` | `mode`; `output`; `allLayers` (true) | `pixels`, `bounds`, `borderQuality` |
+| `ai.similarRegions` | needs a selection as the example; `tolerance` (0–100, 25); `output`; `allLayers` (true) | `pixels`, `bounds`, `output` |
 | `ai.autoCrop` | `ratio` (`any`, `original`, `1:1`, `3:2`, `4:3`, `4:5`, `16:9`; `any`); `candidate` (0–3, 0) | `crop`, `score`, `suggestions`. The crop becomes the selection. Use `image.crop` after it. |
 
 ### Remove and fill
@@ -61,6 +62,8 @@ adds one layer with the new border pixels.
 | `ai.autoWhiteBalance` | `method` (`combined`, `grayWorld`, `whitePatch`, `shadesOfGray`, `grayEdge`); `strength` (0–100, 100) | `light` (linear RGB with the mean 1) |
 | `ai.colorTransfer` | `path` (mandatory); `method` (`optimalTransport`, `statistics`); `strength` (0–100, 100) | `reference` (size) |
 | `ai.autoStraighten` | `limit` (1–30, 15); `corners` (`transparent`, `fill`) | `degrees`, `tilt`, `confidence`, `lines`, `crop`, `changed` |
+| `ai.reduceJpegArtifacts` | `strength` (0–100, 50) | `strength`, `blockiness` |
+| `ai.colorize` | `scribbles` (mandatory): a list of `color` (`#rrggbb`), `points` and an optional `radius`; `radius` (0.5–500, 4) for all others | `scribbles` (count) |
 | `ai.palette` | `count` (1–16, 6) | `colors` (list of `hex`, `rgb`, `name`, `share`) |
 
 ## Methods
@@ -76,6 +79,9 @@ adds one layer with the new border pixels.
 | Blur | Richardson-Lucy with total variation on the luma, for a blur that the user describes |
 | Haze, low light, tone | Dark channel prior; light map with a guided filter; exposure fusion |
 | Color | Sliced optimal transport or Lab statistics; four estimators of the light color; k-means |
+| Similar regions | A mixture of Gaussians from the example, compared with all superpixels |
+| Colorize | Weighted least squares on the lightness (after Levin and others), solved from a small image to the full image |
+| JPEG blocks | Hard limit on the coefficients of an 8 x 8 cosine transform at 16 shifted positions |
 | Straighten | Groups of pixels with similar gradient direction, and one weighted line fit for each group |
 
 ## Session state
@@ -102,4 +108,65 @@ progress handle stays.
 
 This area writes no files. `ai.colorTransfer` reads an image file through `session.io`.
 
-@@CHECKS@@
+## Checks
+
+The tests use images with a known truth. Each module has its tests in its own file.
+
+State on 2026-12-21:
+
+| Group | Tests | State |
+|---|---|---|
+| Object selection, superpixels, color mixtures, max-flow, matting, fill, noise, image helpers, progress | 35 | Passed in the last run |
+| Subject (`subject.rs`) | 7 | 6 passed in the last run. `an_image_without_a_subject_has_no_sure_candidate` failed. The code was changed after that run, and the test was not run again. |
+| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 34 | Written, but not compiled and not run |
+
+The complete test suite of the engine was not run with this area.
+
+These values come from a separate test program:
+
+| Check | Result |
+|---|---|
+| Object from a rectangle with noise (standard deviation 6), 1920 x 1080 | Intersection over union 0.9995 without a correction |
+| Other start: rectangle, added part, removed part | 0.9990, 0.9989, 0.9969 |
+| Largest opacity error at a soft edge | 0.005 (limit in the test: 0.03) |
+| Subject on a synthetic image, 1920 x 1080 | Intersection over union 0.9997, confidence 0.958 |
+
+Object selection and Select Subject were also used on `examples/sierra_dusk.png` and on
+photographs, and the pictures were examined. The sun disc of `sierra_dusk.png` was found with a
+confidence of 0.92. No picture of a fill, an expansion, a noise reduction or a tone correction was
+examined. No result was compared with a different program.
+
+## Performance
+
+Best of 7 runs in a release build, on a computer that also ran other work:
+
+| Step | 1920 x 1080 | 3840 x 2160 |
+|---|---|---|
+| Image model (one time for each image) | 55–71 ms | 99 ms |
+| First selection | 77 ms | 231 ms |
+| Correction | 23 ms | 115 ms |
+| Saliency map | 320 ms | not measured |
+| Subject candidates | 386 ms | not measured |
+
+The first selection was measured before the search with three starts was added. The candidates
+were measured before the central candidate was added. The times of all other functions were not
+measured.
+
+## Limits
+
+- The methods do not know objects. A person with clothes in the colors of the background can lose
+  these parts in a selection from a rectangle. Correct the selection with `ai.refineObject`.
+- Select Subject gives a low confidence for images without a clear contrast, for example 0.14 for a
+  sky and 0.24 to 0.30 for a group of apples. Examine the candidates in that case.
+- `ai.selectSky` uses rules. It can take water, snow or a white wall for sky. There is no command
+  that replaces the sky.
+- `ai.deblur` reverses only the blur that the user describes. It does not find the blur.
+- `ai.reduceJpegArtifacts` measures the blocks on the 8 x 8 grid that starts at the top left pixel.
+  It does not search for the grid of a cropped image.
+- `image.ai.generativeExpand` continues textures and structures of the image. It does not make new
+  objects. The limits are 16384 pixels for each side and 100 megapixels.
+- `grain` of `edit.contentAwareFill` has no effect. It stays so that old scripts work.
+- An undo step of the base stores the document and the text layers. After
+  `image.ai.generativeExpand`, an undo does not restore the size of channels, vector masks and paths.
+- These functions are not available: BM3D, Wiener filter, automatic search for the blur, sky
+  replacement, style transfer, detection of duplicate regions, automatic width for `ai.refineHair`.

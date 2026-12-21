@@ -1317,7 +1317,10 @@ mod tests {
         s.doc.has_selection = false;
         fails(&mut s, "ai.colorize", json!({}), "Missing `scribbles`");
         fails(&mut s, "ai.colorize", json!({"scribbles": [{"points": [[5, 5]]}]}), "color");
-        s.doc.layers[0].pixels.data.chunks_exact_mut(4).for_each(|p| p[..3].fill(p[1]));
+        s.doc.layers[0].pixels.data.chunks_exact_mut(4).for_each(|p| {
+            let gray = p[1];
+            p[..3].fill(gray);
+        });
         let out = run(&mut s, "ai.colorize", json!({"scribbles": [{"color": "#c04030", "points": [[150, 100], [160, 120]]}]}));
         assert_eq!(out["scribbles"], json!(1));
         let c = s.doc.layers[0].pixels.get_pixel(150, 108);
