@@ -9,6 +9,7 @@ use super::colors::SwatchColor;
 use super::gradients::{Gradient, Kind as GradientKind, Stop, StopColor, ToolColors};
 use super::patterns::{self, Pattern};
 use super::swatches::{Swatch, SwatchKind};
+use crate::formats_pro::{GradientPreset, PatternPreset};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
@@ -167,10 +168,29 @@ impl Library {
     }
 }
 
+/// The library and the flat lists of the session before [`sync`] changed them.
+pub struct Before {
+    library: Arc<Library>,
+    swatches: Vec<(String, Rgba8)>,
+    gradients: Vec<GradientPreset>,
+    patterns: Vec<PatternPreset>,
+}
+
+impl Before {
+    /// Takes the change back. A command that fails must not change the session.
+    pub fn restore(self, session: &mut StudioSession) {
+        session.v5.formats.library = self.library;
+        session.swatches = self.swatches;
+        session.gradients = self.gradients;
+        session.patterns = self.patterns;
+    }
+}
+
 /// Makes the library and the flat lists of the session agree. The color picker and other
 /// areas add entries to the flat lists, and this function puts them into the library.
 /// Call it one time after the start, so that the panels show the built-in presets.
-pub fn sync(session: &mut StudioSession) {
+/// The result has the old values. `None` means that the lists did agree already.
+pub fn sync(session: &mut StudioSession) -> Option<Before> {
     let mut library = session.v5.formats.library.clone();
     let tools = ToolColors::new(session.foreground, session.background);
     let same_color = |e: &(String, Rgba8), s: &Swatch| e.0 == s.name && s.color.to_rgb8() == [e.1.r, e.1.g, e.1.b];
@@ -183,15 +203,21 @@ pub fn sync(session: &mut StudioSession) {
             && l.patterns.iter().zip(&session.patterns).all(|(s, e)| s.name == e.name && s.tile.data == e.pixels)
     };
     if flat_ok(&library) {
-        return;
+        return None;
     }
     let lib = Arc::make_mut(&mut library);
     lib.swatches.adopt(&session.swatches, same_color, |e| Some(Swatch::new(e.0.clone(), SwatchColor::from_rgb8([e.1.r, e.1.g, e.1.b]))));
     // The colors of a gradient can depend on the tool colors, so only the name decides.
     lib.gradients.adopt(&session.gradients, |e, g| e.name == g.name, |e| (!e.stops.is_empty()).then(|| Gradient::from_preset(e)));
     lib.patterns.adopt(&session.patterns, |e, p| e.name == p.name && e.pixels == p.tile.data, Pattern::from_preset);
-    session.v5.formats.library = library;
+    let before = Before {
+        library: std::mem::replace(&mut session.v5.formats.library, library),
+        swatches: std::mem::take(&mut session.swatches),
+        gradients: std::mem::take(&mut session.gradients),
+        patterns: std::mem::take(&mut session.patterns),
+    };
     mirror(session, &tools);
+    Some(before)
 }
 
 /// Copies the library to the flat lists of the session.
