@@ -1,0 +1,7 @@
+// A soft blur in two passes. Transparent pixels do not change the color.
+param float radius = 6.0 [0, 150] px "Radius";
+
+kernel gauss(int x)[ceil(radius)] normalized = exp(-4.5 * float(x * x) / max(radius * radius, 0.01));
+
+pass horizontal { color = convolveX(gauss); }
+pass vertical { color = convolveY(gauss); }

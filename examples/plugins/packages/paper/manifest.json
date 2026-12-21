@@ -1,0 +1,14 @@
+{
+  "id": "rattlecraft.paper",
+  "name": "Paper Texture",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "RattleCraft",
+  "license": "MIT",
+  "description": "Generates paper with fibers and light from one side.",
+  "kind": "generator",
+  "runtime": "shader",
+  "entry": "paper.rcsl",
+  "categories": ["Generate"],
+  "permissions": ["pixels"]
+}

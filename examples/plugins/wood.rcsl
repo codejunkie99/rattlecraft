@@ -1,0 +1,15 @@
+// Generates a wooden board with year rings and fibers.
+param float rings = 60.0 [4, 600] px "Ring Width";
+param float waves = 0.8 [0, 4] "Waves";
+param float fibers = 0.35 [0, 1] "Fibers";
+param color light = #d6a56a "Light Wood";
+param color dark = #7a4a22 "Dark Wood";
+
+vec2 p = (coord + origin) / rings + hash2(seed) * 40.0;
+float bend = snoise(vec2(p.x * 0.35, p.y * 0.04)) * waves + snoise(vec2(p.x * 0.9, p.y * 0.12)) * waves * 0.35;
+float ring = fract(p.x * 0.5 + bend);
+// A ring starts light, gets dark slowly and ends with a hard border.
+float tone = ring * ring * (1.0 - smoothstep(0.92, 1.0, ring));
+float fiber = noise(vec2(p.x * 28.0, p.y * 0.7)) * 0.7 + noise(vec2(p.x * 61.0, p.y * 1.9)) * 0.3;
+vec3 rgb = mix(light.rgb, dark.rgb, saturate(tone + (fiber - 0.5) * fibers));
+color = vec4(rgb, src(coord).a);

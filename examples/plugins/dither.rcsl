@@ -1,0 +1,21 @@
+// Reduces the number of tones with an ordered 8 x 8 pattern.
+param int levels = 2 [2, 16] "Levels per Channel";
+param float amount = 1.0 [0, 1] "Pattern Strength";
+param bool gray = false "Gray";
+param int pixel = 1 [1, 16] px "Pixel Size";
+
+float block = float(max(pixel, 1));
+int cell_x = int(floor(coord.x / block));
+int cell_y = int(floor(coord.y / block));
+// The bits of x ^ y and y in reverse order give the Bayer pattern.
+int value = 0;
+int a = (cell_x ^ cell_y) & 7;
+int b = cell_y & 7;
+for (int i = 0; i < 3; i++) {
+    value = value * 4 + ((a >> i) & 1) * 2 + ((b >> i) & 1);
+}
+float threshold = (float(value) + 0.5) / 64.0 - 0.5;
+vec4 c = srcNearest((vec2(float(cell_x), float(cell_y)) + 0.5) * block);
+vec3 rgb = gray ? vec3(luma(c.rgb)) : c.rgb;
+float steps = float(levels - 1);
+color = vec4(saturate(floor(rgb * steps + 0.5 + threshold * amount) / steps), c.a);

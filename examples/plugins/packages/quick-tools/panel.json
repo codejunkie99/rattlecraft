@@ -1,0 +1,8 @@
+{
+  "title": "Quick Tools",
+  "buttons": [
+    { "label": "Sharpen", "command": "shader.presets.run", "params": { "name": "Unsharp Mask", "params": { "amount": 80 } } },
+    { "label": "Dark Corners", "command": "shader.presets.run", "params": { "name": "Vignette" } },
+    { "label": "Film Grain", "command": "shader.presets.run", "params": { "name": "Film Grain" } }
+  ]
+}

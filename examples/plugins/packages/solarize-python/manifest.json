@@ -1,0 +1,17 @@
+{
+  "id": "rattlecraft.solarize-python",
+  "name": "Solarize (Python)",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "RattleCraft",
+  "license": "MIT",
+  "description": "A sample plug-in that is a Python program. It inverts the channels above a limit.",
+  "kind": "filter",
+  "runtime": "process",
+  "command": ["python3", "-I", "{package}/solarize.py"],
+  "categories": ["Samples"],
+  "permissions": ["pixels", "process"],
+  "parameters": [
+    { "name": "limit", "label": "Limit", "type": "int", "min": 0, "max": 255, "default": 128 }
+  ]
+}

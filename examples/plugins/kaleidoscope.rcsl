@@ -1,0 +1,14 @@
+// Repeats a sector of the image around the center.
+edge mirror;
+param int sectors = 6 [2, 32] "Sectors";
+param float angle = 0.0 [0, 360] deg "Angle";
+param float zoom = 1.0 [0.1, 8] "Zoom";
+param float center_x = 0.5 [0, 1] "Center X";
+param float center_y = 0.5 [0, 1] "Center Y";
+
+vec2 middle = vec2(center_x, center_y) * size;
+vec2 p = coord - middle;
+float part = TAU / float(sectors);
+float turn = mod(atan(p.y, p.x), part);
+turn = min(turn, part - turn) + radians(angle);
+color = src(middle + vec2(cos(turn), sin(turn)) * length(p) / zoom);

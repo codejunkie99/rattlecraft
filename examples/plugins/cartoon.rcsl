@@ -1,0 +1,40 @@
+// Flat color areas with dark lines at the edges.
+param int levels = 5 [2, 16] "Color Levels";
+param float line = 1.0 [0, 4] "Line Strength";
+param int radius = 3 [0, 6] "Smooth";
+
+pass flat {
+    // Each quarter around the pixel gives a mean. The quarter with the smallest change wins.
+    vec4 best = src(coord);
+    float smallest = 1000.0;
+    for (int q = 0; q < 4; q++) {
+        vec2 side = vec2(q % 2 == 0 ? -1.0 : 1.0, q < 2 ? -1.0 : 1.0);
+        vec4 sum = vec4(0.0);
+        float squares = 0.0;
+        float count = 0.0;
+        for (int y = 0; y <= radius; y++) {
+            for (int x = 0; x <= radius; x++) {
+                vec4 s = srcNearest(coord + side * vec2(float(x), float(y)));
+                sum += s;
+                squares += dot(s.rgb, s.rgb);
+                count += 1.0;
+            }
+        }
+        sum /= count;
+        float change = squares / count - dot(sum.rgb, sum.rgb);
+        if (change < smallest) {
+            smallest = change;
+            best = sum;
+        }
+    }
+    color = best;
+}
+pass lines {
+    vec4 c = src(coord);
+    vec3 gx = src(coord + vec2(1.0, 0.0)).rgb - src(coord - vec2(1.0, 0.0)).rgb;
+    vec3 gy = src(coord + vec2(0.0, 1.0)).rgb - src(coord - vec2(0.0, 1.0)).rgb;
+    float strength = smoothstep(0.12, 0.45, sqrt(dot(gx, gx) + dot(gy, gy)) * line);
+    vec3 hsv = rgbToHsv(c.rgb);
+    hsv.z = floor(hsv.z * float(levels) + 0.5) / float(levels);
+    color = vec4(hsvToRgb(hsv) * (1.0 - strength), c.a);
+}

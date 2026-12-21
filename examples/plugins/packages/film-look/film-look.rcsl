@@ -1,0 +1,22 @@
+// Soft light, warm colors, grain and dark corners in one step.
+param float glow = 0.35 [0, 1] "Soft Light";
+param float radius = 12.0 [1, 100] px "Light Radius";
+param float warmth = 0.4 [-1, 1] "Warmth";
+param float grain = 0.08 [0, 0.5] "Grain";
+param float corners = 0.4 [0, 1] "Dark Corners";
+
+kernel gauss(int x)[ceil(radius)] normalized = exp(-4.5 * float(x * x) / max(radius * radius, 0.01));
+
+pass horizontal { color = convolveX(gauss); }
+pass vertical { color = convolveY(gauss); }
+pass finish {
+    vec4 image = original(coord);
+    vec3 rgb = mix(image.rgb, blend("screen", image.rgb, src(coord).rgb), glow * 0.5);
+    vec3 lab = rgbToOklab(rgb);
+    lab.yz += vec2(0.01, 0.05) * warmth;
+    rgb = oklabToRgb(lab);
+    rgb += snoise(vec3((coord + origin) / 1.5, float(seed))) * grain;
+    float d = length(uv - 0.5) * 1.414;
+    rgb *= 1.0 - corners * d * d;
+    color = vec4(saturate(rgb), image.a);
+}

@@ -1,0 +1,24 @@
+// Prints the image with round dots in four inks.
+param float dot_size = 8.0 [2, 80] px "Dot Size";
+param float angle = 15.0 [0, 90] deg "Angle";
+param bool one_ink = false "Black Ink Only";
+
+float ink(float turn, float amount) {
+    vec2 p = rotate(coord + origin, radians(angle + turn)) / dot_size;
+    vec2 cell = fract(p) - 0.5;
+    // The area of the dot is equal to the amount of ink. Large dots grow together.
+    float radius = sqrt(saturate(amount) / PI) * (1.0 + 0.26 * saturate(amount));
+    float soft = 0.75 / dot_size;
+    return 1.0 - smoothstep(radius - soft, radius + soft, length(cell));
+}
+
+vec4 c = src(coord);
+if (one_ink) {
+    color = vec4(vec3(1.0 - ink(30.0, 1.0 - luma(c.rgb))), c.a);
+} else {
+    vec3 cmy = 1.0 - c.rgb;
+    float k = min(cmy.r, min(cmy.g, cmy.b));
+    cmy = (cmy - k) / max(1.0 - k, 0.001);
+    vec3 paper = 1.0 - vec3(ink(0.0, cmy.r), ink(60.0, cmy.g), ink(75.0, cmy.b));
+    color = vec4(paper * (1.0 - ink(30.0, k)), c.a);
+}

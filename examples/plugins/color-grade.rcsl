@@ -1,0 +1,20 @@
+// A film look: lift, gamma, gain, contrast, and different colors for shadows and lights.
+param float exposure = 0.0 [-4, 4] "Exposure";
+param float contrast = 1.12 [0, 3] "Contrast";
+param float saturation = 1.05 [0, 3] "Saturation";
+param float lift = 0.02 [-0.5, 0.5] "Lift";
+param float gamma = 1.0 [0.2, 5] "Gamma";
+param float gain = 1.0 [0, 3] "Gain";
+param color shadows = #1c4a5e "Shadow Color";
+param color lights = #ffc98a "Light Color";
+param float split = 0.3 [0, 1] "Color Strength";
+
+vec4 c = src(coord);
+vec3 rgb = linearToSrgb(srgbToLinear(c.rgb) * exp2(exposure));
+rgb = pow(max(rgb * gain + lift * (1.0 - rgb), 0.0), vec3(1.0 / gamma));
+rgb = (rgb - 0.5) * contrast + 0.5;
+vec3 lab = rgbToOklab(saturate(rgb));
+vec3 cold = rgbToOklab(shadows.rgb);
+vec3 warm = rgbToOklab(lights.rgb);
+lab.yz = lab.yz * saturation + mix(cold.yz, warm.yz, smoothstep(0.2, 0.8, lab.x)) * split;
+color = vec4(saturate(oklabToRgb(lab)), c.a);

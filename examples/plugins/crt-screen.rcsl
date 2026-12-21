@@ -1,0 +1,20 @@
+// A picture tube with a curved glass, lines and colored stripes.
+param float curve = 0.12 [0, 0.6] "Curve";
+param float line_size = 4.0 [2, 40] px "Line Size";
+param float lines = 0.35 [0, 1] "Line Strength";
+param float mask = 0.25 [0, 1] "Stripe Strength";
+param float glow = 0.25 [0, 1] "Glow";
+
+vec2 p = uv * 2.0 - 1.0;
+p *= 1.0 + curve * dot(p * p, vec2(0.5));
+vec2 position = (p * 0.5 + 0.5) * size;
+vec4 c = src(position);
+vec4 around = (src(position + vec2(line_size, 0.0)) + src(position - vec2(line_size, 0.0))
+             + src(position + vec2(0.0, line_size)) + src(position - vec2(0.0, line_size))) * 0.25;
+vec3 rgb = c.rgb + around.rgb * around.rgb * glow;
+rgb *= 1.0 - lines * (0.5 - 0.5 * cos(position.y / line_size * TAU + time * 6.0));
+float stripe = mod(floor(position.x / line_size * 3.0), 3.0);
+rgb *= 1.0 - mask * vec3(stripe == 0.0 ? 0.0 : 1.0, stripe == 1.0 ? 0.0 : 1.0, stripe == 2.0 ? 0.0 : 1.0);
+vec2 border = 1.0 - smoothstep(0.98, 1.0, abs(p));
+float inside = border.x * border.y;
+color = vec4(saturate(rgb * (1.0 + lines * 0.5 + mask)) * inside, mix(1.0, c.a, inside));

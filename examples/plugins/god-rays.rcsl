@@ -1,0 +1,32 @@
+// Light rays from a point. Bright areas send the light.
+param float light_x = 0.5 [-1, 2] "Light X";
+param float light_y = 0.1 [-1, 2] "Light Y";
+param float threshold = 0.6 [0, 1] "Threshold";
+param float reach = 0.7 [0, 1] "Length";
+param float intensity = 0.8 [0, 4] "Intensity";
+param color tint = #fff0c8 "Color";
+
+pass bright(scale = 0.5, data) {
+    vec4 c = src(coord * 2.0);
+    color = vec4(c.rgb * smoothstep(threshold - 0.1, threshold + 0.15, luma(c.rgb)) * c.a, 1.0);
+}
+pass spread(scale = 0.5, data) {
+    vec2 light = vec2(light_x, light_y) * size;
+    vec2 direction = (light - coord) * reach;
+    // The random start changes the steps into fine noise.
+    float start = hash(coord);
+    vec3 sum = vec3(0.0);
+    float weight = 1.0;
+    float weights = 0.0;
+    for (int i = 0; i < 48; i++) {
+        sum += tex(bright, coord + direction * (float(i) + start) / 48.0).rgb * weight;
+        weights += weight;
+        weight *= 0.965;
+    }
+    color = vec4(sum / weights, 1.0);
+}
+pass combine {
+    vec4 c = original(coord);
+    vec3 light = tex(spread, coord * 0.5).rgb * tint.rgb * intensity;
+    color = vec4(blend("screen", c.rgb, saturate(light)), c.a);
+}

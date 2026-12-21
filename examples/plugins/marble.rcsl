@@ -1,0 +1,14 @@
+// Generates marble with veins. The image gives only the transparency.
+param float scale = 220.0 [10, 3000] px "Scale";
+param float turbulence = 5.0 [0, 20] "Turbulence";
+param float sharpness = 3.0 [0.5, 12] "Vein Sharpness";
+param color stone = #ece9e4 "Stone";
+param color vein = #4a4f5c "Vein";
+
+vec2 p = (coord + origin) / scale + hash2(seed) * 50.0;
+float bend = fbm(p, 6) * turbulence;
+float wave = abs(sin((p.x + p.y * 0.6) * 3.0 + bend));
+float veins = pow(1.0 - wave, sharpness);
+float cloud = 0.5 + 0.5 * fbm(p * 2.0 + 7.0, 4);
+vec3 rgb = mix(stone.rgb, vein.rgb, saturate(veins * 0.85 + cloud * 0.12));
+color = vec4(rgb, src(coord).a);
