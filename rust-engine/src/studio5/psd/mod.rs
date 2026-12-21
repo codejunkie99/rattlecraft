@@ -13,6 +13,8 @@ pub mod model;
 pub mod path;
 pub mod pattern;
 #[cfg(test)]
+mod document_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashMap;
