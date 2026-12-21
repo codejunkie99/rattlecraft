@@ -11,12 +11,16 @@ use crate::rt_core::color::BitDepth;
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 
-/// True when two images look equal. A compositor can change a value by one level, and the
-/// color of a transparent pixel has no meaning.
+/// True when two images look equal. A compositor can change a value by one level. The color
+/// of a pixel with little coverage can change more, because it has a small effect.
 fn looks_equal(a: &Surface, b: &Surface) -> bool {
     (a.w, a.h) == (b.w, b.h)
         && a.data.par_chunks(1 << 16).zip(b.data.par_chunks(1 << 16)).all(|(a, b)| {
-            a == b || a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(p, q)| (p[3] == 0 && q[3] == 0) || p.iter().zip(q).all(|(p, q)| p.abs_diff(*q) <= 1))
+            a == b
+                || a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(p, q)| {
+                    let a = p[3] as u32;
+                    p[3].abs_diff(q[3]) <= 1 && (0..3).all(|c| p[c].abs_diff(q[c]) as u32 * a <= 510 - a)
+                })
         })
 }
 

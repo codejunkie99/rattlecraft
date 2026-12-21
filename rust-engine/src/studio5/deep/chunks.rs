@@ -9,12 +9,11 @@ use serde_json::{Value, json};
 use super::codec::png::zlib;
 use super::info::Sampler;
 use super::native::{Ink, NativeBuffer, Samples, Space};
-use super::pixels::round16;
+use super::pixels::{round16, surface};
 use super::sync::Version;
 use super::{DeepBuffer, Mode, Seen, State, base_mode};
 use crate::rt_core::color::{BitDepth, Rgba8};
 use crate::rt_core::geom::MAX_DIM;
-use crate::rt_core::raster::Surface;
 use crate::studio5::Chunk;
 
 const SPACES: [Space; 7] = [Space::Rgb, Space::Gray, Space::Cmyk, Space::Cmy, Space::Lab, Space::Indexed, Space::Bitmap];
@@ -167,7 +166,7 @@ pub(super) fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         if copy.space != Space::Rgb || !fits || native.is_none() != (space == Space::Rgb) {
             return Err(damaged());
         }
-        let copy = Surface { w: size.0, h: size.1, data: data.as_ref().clone() };
+        let copy = surface(size.0, size.1, data.as_ref().clone());
         links.insert(id, Version { copy: Arc::new(copy), deep, native, depth });
     }
     *state = State { mode, space, inks, samplers, ..State::default() };

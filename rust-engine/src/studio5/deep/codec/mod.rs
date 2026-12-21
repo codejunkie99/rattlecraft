@@ -198,11 +198,11 @@ fn encode(session: &StudioSession, request: &SaveRequest) -> Result<Vec<u8>, Str
     let native = version.native.clone().filter(|_| !matches!(mode, Mode::Duotone | Mode::Multichannel | Mode::Rgb));
     let rgb = || NativeBuffer::from_planes(&Planes::from(version.pixels()), Space::Rgb, depth);
     let light = |n: NativeBuffer| -> Result<NativeBuffer, String> { Ok(at_depth(&scaled(n, request.scale_pct)?, BitDepth::F32)) };
-    let gray_or_rgb = native.clone().filter(|n| n.space == Space::Gray).unwrap_or_else(rgb);
+    let gray_or_rgb = || native.clone().filter(|n| n.space == Space::Gray).unwrap_or_else(rgb);
     match request.ext {
-        "exr" => exr::encode(&light(gray_or_rgb)?, &exr::Options::from_params(request.params)?),
+        "exr" => exr::encode(&light(gray_or_rgb())?, &exr::Options::from_params(request.params)?),
         "hdr" => simple::encode_hdr(&light(on_white(&rgb()))?),
-        "pfm" => simple::encode_pfm(&light(on_white(&gray_or_rgb))?),
+        "pfm" => simple::encode_pfm(&light(on_white(&gray_or_rgb()))?),
         "tif" | "tiff" => {
             let n = scaled(native.unwrap_or_else(rgb), request.scale_pct)?;
             let n = if matches!(n.space, Space::Indexed | Space::Bitmap) { n } else { at_depth(&n, bits(request.params, depth, &[8, 16, 32])?) };
@@ -220,8 +220,8 @@ fn encode(session: &StudioSession, request: &SaveRequest) -> Result<Vec<u8>, Str
                 (_, Some(n)) => n,
                 ("pbm", None) => return Err("A PBM file has only black and white. Change the document to Bitmap mode.".into()),
                 ("ppm", None) => rgb(),
-                ("pgm", None) if gray_or_rgb.space != Space::Gray => return Err("A PGM file has only gray values. Change the document to Grayscale mode, or use PPM.".into()),
-                _ => gray_or_rgb,
+                ("pgm", None) if native.as_ref().is_none_or(|n| n.space != Space::Gray) => return Err("A PGM file has only gray values. Change the document to Grayscale mode, or use PPM.".into()),
+                _ => gray_or_rgb(),
             };
             let n = scaled(if ext == "pam" { n } else { on_white(&n) }, request.scale_pct)?;
             let default = if depth == BitDepth::U8 { BitDepth::U8 } else { BitDepth::U16 };

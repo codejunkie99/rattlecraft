@@ -31,6 +31,8 @@ pub mod palette;
 pub mod pixels;
 pub mod resample;
 mod sync;
+#[cfg(test)]
+mod tests;
 pub mod tone;
 
 pub use edits::{adjust_active, edit_active};

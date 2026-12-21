@@ -312,7 +312,7 @@ fn pick(channels: &[Channel]) -> Option<Vec<Option<usize>>> {
     let mut layers = vec![""];
     layers.extend(channels.iter().filter_map(|c| c.name.rsplit_once('.').map(|p| p.0)));
     for layer in layers {
-        let find = |name: &str| channels.iter().position(|c| c.name.rsplit_once('.').unwrap_or(("", &c.name)) == (layer, name));
+        let find = |name: &str| channels.iter().position(|c| c.name.rsplit_once('.').unwrap_or(("", c.name.as_str())) == (layer, name));
         let alpha = find("A");
         let rgb = [find("R"), find("G"), find("B")];
         if rgb.iter().any(Option::is_some) {

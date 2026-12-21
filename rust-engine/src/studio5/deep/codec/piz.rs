@@ -388,7 +388,7 @@ pub fn decode(b: &[u8], shapes: &[Shape], top: i64, lines: usize) -> Result<Vec<
     let mut start = 0;
     let mut starts = Vec::with_capacity(shapes.len());
     for s in shapes {
-        for j in 0..s.words {
+        for j in 0..if s.len() > 0 { s.words } else { 0 } {
             wavelet(&mut v[start + j..], s.grid(), max, true);
         }
         starts.push(start);
@@ -438,7 +438,7 @@ pub fn encode(raw: &[u8], shapes: &[Shape], lines: usize) -> Vec<u8> {
     v.iter_mut().for_each(|v| *v = place[*v as usize]);
     let mut start = 0;
     for s in shapes {
-        for j in 0..s.words {
+        for j in 0..if s.len() > 0 { s.words } else { 0 } {
             wavelet(&mut v[start + j..], s.grid(), count, false);
         }
         start += s.len();
