@@ -30,6 +30,16 @@ const NO_UNDO_STEP: &[(&str, &str)] = &[
     ("file.new", "makes a new document, and its history starts again"),
 ];
 
+/// The showcase takes much time to draw, so each thread draws it only one time.
+fn showcase() -> StudioSession {
+    thread_local! {
+        static STATE: Snapshot = Snapshot::capture(&full_session(), None, &MemoryMeter::default());
+    }
+    let mut s = STATE.with(|state| state.to_session("Sierra Dusk.rcraft"));
+    s.art_history_snap = s.composite_output();
+    s
+}
+
 fn row_selection(w: u32, h: u32) -> Mask8 {
     let mut m = Mask8::new(w, h, 0);
     for y in h / 4..h / 2 {
@@ -49,7 +59,7 @@ fn documents() -> Vec<(&'static str, fn() -> StudioSession)> {
         s
     }
     let all: [(&'static str, fn() -> StudioSession); 7] = [
-        ("showcase", full_session),
+        ("showcase", showcase),
         ("1x1", || StudioSession::new_blank("One.rcraft", 1, 1, Rgba8::new(9, 8, 7, 200))),
         ("one empty layer", || StudioSession::new_blank("Empty.rcraft", 20, 10, Rgba8::transparent())),
         ("only a group", || {

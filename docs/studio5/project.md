@@ -138,3 +138,44 @@ The name is `rattlecraft-recovery-<process id>-<number>.rcraft`. The directory i
 
 JPEG, BMP, PPM and PDF have no transparency. The export puts the image on the matte color. BMP files have 24 bits for each pixel. A PDF file has one page with the size of the image at the resolution of the document.
 
+## Checks
+
+No compiler and no test has run on the final code of this page. The common build of all areas is the first check. The project has these tests:
+
+| Test module | Content |
+|---|---|
+| `tiles` | Exact copies for all shapes, shared tiles, exact memory count, NaN values |
+| `wire` | JSON of all sidecar data, exact numbers |
+| `container` | Same bytes as the first writer, truncation at each length, a change of each byte, false lengths |
+| `resample`, `export` | Flat colors, known values, transparent borders, matte color, size limits, structure of the PDF file |
+| `tools` | Selection in document coordinates, locked layers |
+| `tests` | Undo of all sidecar data, transactions, merged steps, limits, snapshots, preview, clipboard, fade, project files, recovery files |
+| `sweep` | Each command of `command_catalog()` with empty parameters on 7 documents |
+| `edit` | Soft selection, locked transparency, errors |
+
+The sweep test finds new commands automatically and prints the command id of each problem. The constant `NO_UNDO_STEP` contains the exceptions and their reasons.
+
+To check the files with other programs, set `RATTLECRAFT_SAMPLES` to a directory and run the ignored test `write_samples`. It writes one file for each format and one project file.
+
+## Performance
+
+There are no measured values yet. The ignored test `studio5::project::bench::measure` prints them. Run it in a release build:
+
+```
+cargo test --release --lib studio5::project::bench::measure -- --ignored --nocapture
+```
+
+It measures 10 layers of 1920 x 1080 pixels: the time of `push_history`, undo, redo, save and open, and the memory of 50 small brush dabs.
+
+## Limits
+
+- Each command copies the state before it starts. The copy compares all pixels with the last copy, so the time of a command includes one comparison of the complete document.
+- The state of an area takes part in the check for changes only through `AreaState::save_chunks`. If an area changes other state and does not call `push_history`, the command makes no step.
+- A command that fails restores the document, the history and the state of all areas. It does not restore the lists of the application: swatches, gradients, patterns, brushes, plugins and actions. The sweep test checks these lists.
+- Undo does not change colors, view settings, playback and the clipboard.
+- `edit.fade` works only when the last step changed the pixels of the active layer.
+- `scale` works only with flat image formats.
+- An action skips steps that play actions. Other commands can run in each other to a depth of 16.
+- If another area implements `Area::save` for a flat format, this area must use `export::flat_pixels` to support `scale`, `resampling` and `matte`.
+- `embedProfile` goes to `Area::after_encode` in `SaveRequest::params`. The color area must read it.
+- The autosave function returns an error while a preview is open.

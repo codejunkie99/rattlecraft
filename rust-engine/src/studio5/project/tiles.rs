@@ -203,7 +203,8 @@ impl<T: Element> Plane<T> {
         Arc::new(Plane { shape, tiles })
     }
 
-    pub fn len(&self) -> usize {
+    #[cfg(test)]
+    fn len(&self) -> usize {
         self.shape.len
     }
 
