@@ -39,7 +39,8 @@ const ORDER: [usize; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15
 /// The quantization of chroma for each luma QP from 30.
 const CHROMA_QP: [u8; 22] = [29, 30, 31, 32, 32, 33, 34, 34, 35, 35, 36, 36, 37, 37, 37, 38, 38, 38, 39, 39, 39, 39];
 
-/// The prediction of 4 x 4 blocks is not ready: a decoder does not give the same picture.
+/// The prediction of 4 x 4 blocks is off. With the compiler option `codegen-units=1`, a decoder
+/// did not give the same picture as the encoder. The reason is not known.
 const SMALL_BLOCKS: bool = false;
 
 type Vector = [i32; 2];

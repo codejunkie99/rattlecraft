@@ -9,6 +9,8 @@ mod cavlc;
 pub mod mp4;
 mod predict;
 mod slice;
+#[cfg(test)]
+mod tests;
 mod transform;
 
 use bits::{BitWriter, nal};
