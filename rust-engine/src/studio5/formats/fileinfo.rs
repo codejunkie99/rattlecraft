@@ -106,6 +106,10 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
 
 /// Reads the metadata of a file that is open now, and turns the picture upright.
 pub fn after_open(session: &mut StudioSession, name: &str, bytes: &[u8]) {
+    // The PSD reader takes the metadata and the resolution from the resources of the file.
+    if bytes.starts_with(b"8BPS") {
+        return;
+    }
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     // Raw camera files have the structure of a TIFF file, but the raw reader owns them.
     let is_tiff = bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*");

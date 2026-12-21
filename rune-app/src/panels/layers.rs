@@ -11,8 +11,7 @@ use rune::time::Instant;
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{Document, FillSpec, Layer, LayerKind};
 use rattlecraft_engine::session::StudioSession;
-use rattlecraft_engine::studio5::compositor::composite_doc;
-use rune::{Color, Drag, El, Icon, LineCap, Phase, Shape, TextEdit, canvas, col, el, icon, row, text};
+use rune::{Color, Drag, El, Icon, LineCap, Mods, Phase, Shape, TextEdit, Tx, canvas, col, el, icon, row, text};
 use serde_json::json;
 
 use super::W;
@@ -55,14 +54,16 @@ pub struct State {
     last_press: Option<(u32, Instant)>,
     /// The place of the document (see [`tab`]) and the chosen layers. The list counts only while it has the active layer.
     chosen: ([usize; 2], Vec<u32>),
-    /// What a press on a row does.
+    /// What a press on a row does without a modifier key.
     pick: Pick,
+    /// The layer that is shown alone, and the layers that were visible before.
+    alone: Option<(u32, Vec<u32>)>,
     /// The work of the open Layer Style window. The color picker changes it while that window is closed.
     pub style: Option<layer_style::Editing>,
 }
 
-/// What a press on a row does with the chosen layers. The events of the pointer have no modifier keys, so a
-/// person selects the way with the control above the list.
+/// What a press on a row does with the chosen layers. The Shift and Command keys select it. Without a keyboard, a person
+/// selects the way with the control above the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Pick {
     /// Chooses only this layer.
@@ -438,6 +439,11 @@ pub fn choose(st: &mut AppState, id: u32, pick: Pick) {
     }
 }
 
+/// Makes a list of layers the chosen layers. The active layer must be one of them.
+pub fn choose_list(st: &mut AppState, ids: Vec<u32>) {
+    st.panels.layers.chosen = (tab(st), ids);
+}
+
 fn choose_all(st: &mut AppState) {
     let all = st.session().doc.layers.iter().map(|l| l.id).collect();
     st.panels.layers.chosen = (tab(st), all);
@@ -468,49 +474,6 @@ fn change_all(st: &mut AppState, label: &str, id: u32, f: impl Fn(&mut Layer)) {
     let chosen = selection(st);
     let ids = if chosen.contains(&id) { chosen } else { vec![id] };
     st.edit_once(label, |s| s.doc.layers.iter_mut().filter(|l| ids.contains(&l.id)).for_each(f));
-}
-
-/// Replaces the chosen layers with one pixel layer in one undo step.
-fn merge(st: &mut AppState) {
-    let ids = selection(st);
-    if ids.len() < 2 {
-        st.cmd("layer.mergeDown");
-        return;
-    }
-    let s = st.session();
-    let mut all: Vec<u32> = Vec::new();
-    for id in &ids {
-        all.extend(family(&s.doc, *id));
-    }
-    if s.doc.layers.iter().any(|l| all.contains(&l.id) && l.flags.locked_all) {
-        st.error("A chosen layer is locked. Unlock it to merge the layers.");
-        return;
-    }
-    let mut part = s.doc.clone_doc();
-    part.layers.retain(|l| all.contains(&l.id));
-    for l in &mut part.layers {
-        if !all.contains(&l.parent_id) {
-            l.parent_id = 0;
-        }
-    }
-    let pixels = composite_doc(s, &part);
-    let Some(top) = ids.last().and_then(|id| s.doc.layers.iter().find(|l| l.id == *id)) else { return };
-    let (top_id, parent, label) = (top.id, top.parent_id, top.name.clone());
-    st.edit_once("Merge Layers", |s| {
-        let id = s.doc.next_layer_id;
-        s.doc.next_layer_id += 1;
-        let mut l = Layer::new_raster(id, &label, 1, 1, Rgba8::transparent());
-        l.pixels = pixels;
-        l.parent_id = if all.contains(&parent) { 0 } else { parent };
-        let at = s.doc.find_layer_index(top_id).map_or(s.doc.layers.len(), |i| i + 1);
-        s.doc.layers.insert(at, l);
-        s.doc.layers.retain(|l| !all.contains(&l.id));
-        s.doc.active_layer = s.doc.find_layer_index(id).unwrap_or(0);
-        for id in &all {
-            s.ext_styles.remove(id);
-            s.v5.compositor.styles.remove(id);
-        }
-    });
 }
 
 /// Links the chosen layers, or removes the link if they have one.
@@ -603,15 +566,80 @@ fn rename(st: &mut AppState, id: u32, new_name: &str) {
     }
 }
 
-/// A press on a row. The second press in a short time opens the text field for the name.
-fn press_row(st: &mut AppState, id: u32) {
+/// How a new selection changes the old one, from the modifier keys. The engine uses the same names.
+pub fn way(mods: Mods) -> &'static str {
+    match (mods.shift, mods.alt) {
+        (true, true) => "intersect",
+        (true, false) => "add",
+        (false, true) => "subtract",
+        (false, false) => "new",
+    }
+}
+
+/// The platform command key: Command on a Mac, Ctrl on other systems.
+pub fn command(mods: Mods) -> bool {
+    mods.cmd || mods.ctrl
+}
+
+/// The left edges of the picture of a layer and of the picture of its mask in a row.
+#[derive(Clone, Copy, Debug)]
+struct Pictures {
+    layer: f32,
+    mask: Option<f32>,
+}
+
+/// A press on a row. The modifier keys and the place in the row select the action.
+fn press(st: &mut AppState, lines: &[Line], k: usize, id: u32, at: [f32; 2], mods: Mods, pictures: Pictures) {
+    let on = |x: f32| at[0] >= x && at[0] < x + 36.0;
+    let on_mask = pictures.mask.is_some_and(on);
+    if command(mods) && (on_mask || on(pictures.layer)) {
+        let source = if on_mask { "select.layerMask" } else { "select.layerTransparency" };
+        st.run(source, json!({"layerId": id, "mode": way(mods)}));
+        return;
+    }
+    if on_mask && mods.shift {
+        return change(st, "Mask Visibility", id, |l| l.flags.mask_enabled ^= true);
+    }
+    if mods.alt
+        && let Some(upper) = above_border(st, lines, k, at[1])
+    {
+        return change(st, "Clipping Mask", upper, |l| l.flags.clipped ^= true);
+    }
+    let pick = match mods {
+        Mods { shift: true, .. } => Pick::Range,
+        m if command(m) => Pick::Toggle,
+        _ => st.panels.layers.pick,
+    };
+    press_row(st, id, pick);
+}
+
+/// The layer directly above the border between two rows, if a position in the list is near this border.
+fn above_border(st: &AppState, lines: &[Line], k: usize, y: f32) -> Option<u32> {
+    const NEAR: f32 = 6.0;
+    let line = lines.get(k)?;
+    let upper = if y > line.top + line.h - NEAR {
+        k
+    } else if y < line.top + NEAR {
+        k.checked_sub(1)?
+    } else {
+        return None;
+    };
+    // The lowest row has no layer below it.
+    let more = lines[upper + 1..].iter().any(|l| matches!(l.kind, Kind::Layer(_)));
+    match lines[upper].kind {
+        Kind::Layer(i) if more => st.session().doc.layers.get(i).map(|l| l.id),
+        _ => None,
+    }
+}
+
+/// Changes the chosen layers. The second press in a short time opens the text field for the name.
+fn press_row(st: &mut AppState, id: u32, pick: Pick) {
     let now = Instant::now();
     let double = st.panels.layers.last_press.is_some_and(|(k, t)| k == id && now.duration_since(t).as_millis() < 400);
     st.panels.layers.last_press = (!double).then_some((id, now));
     if st.session().doc.find_layer_index(id).is_none() {
         return;
     }
-    let pick = st.panels.layers.pick;
     choose(st, id, pick);
     if double && pick == Pick::One {
         start_rename(st, id);
@@ -625,7 +653,7 @@ fn start_rename(st: &mut AppState, id: u32) {
     }
 }
 
-fn row_drag(st: &mut AppState, lines: &Rc<Vec<Line>>, k: usize, id: u32, d: &Drag) {
+fn row_drag(st: &mut AppState, lines: &Rc<Vec<Line>>, k: usize, id: u32, pictures: Pictures, d: &Drag) {
     let at = [d.x, lines.get(k).map_or(0.0, |l| l.top) + d.y];
     match d.phase {
         Phase::Down => {
@@ -652,7 +680,7 @@ fn row_drag(st: &mut AppState, lines: &Rc<Vec<Line>>, k: usize, id: u32, d: &Dra
                 return;
             }
             if !drag.live {
-                press_row(st, id);
+                press(st, lines, k, id, drag.start, d.press_mods(), pictures);
             } else if let Some(t) = drag.target {
                 drop_layer(st, id, &t);
             }
@@ -666,7 +694,7 @@ impl AppState {
     }
 }
 
-/// Shows only one layer and what it needs, or all layers if the others are hidden already.
+/// Shows only one layer and what it needs. A second call shows the layers that were visible before.
 fn solo(st: &mut AppState, id: u32) {
     let doc = &st.session().doc;
     let mut keep = family(doc, id);
@@ -681,9 +709,15 @@ fn solo(st: &mut AppState, id: u32) {
         }
     }
     let alone = doc.layers.iter().all(|l| l.flags.visible == keep.contains(&l.id));
+    let visible: Vec<u32> = doc.layers.iter().filter(|l| l.flags.visible).map(|l| l.id).collect();
+    // Without a list from the first call, all layers become visible.
+    let before = st.panels.layers.alone.take().filter(|(k, _)| alone && *k == id).map(|(_, list)| list);
+    if !alone {
+        st.panels.layers.alone = Some((id, visible));
+    }
     st.edit_once(if alone { "Show All Layers" } else { "Show Only Layer" }, |s| {
         for l in &mut s.doc.layers {
-            l.flags.visible = alone || keep.contains(&l.id);
+            l.flags.visible = if alone { before.as_ref().is_none_or(|list| list.contains(&l.id)) } else { keep.contains(&l.id) };
         }
     });
 }
@@ -909,14 +943,14 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
     if several && active {
         r = r.border(1.0, t.accent);
     }
-    let (lines, for_drag) = (lines.clone(), id);
-    r = r.on_drag(move |st: &mut AppState, d: &mut Drag, _| row_drag(st, &lines, k, for_drag, d));
-
     let shown = f.visible;
     // Label color, eye and indentation.
     let label = LABELS.get(f.color_label as usize).filter(|_| f.color_label > 0);
     let strip = el().w(3.0).h(ROW - 8.0).radius(1.5).fill(label.map_or(Color::TRANSPARENT, |(_, c)| rgb(c[0], c[1], c[2])));
-    r = r.child(row().w(EYE_W - 6.0).h(ROW).items_center().child(strip).child(eye(ui, format!("ly-eye-{id}"), f.visible, "layer").on_press(move |st: &mut AppState| {
+    r = r.child(row().w(EYE_W - 6.0).h(ROW).items_center().child(strip).child(eye(ui, format!("ly-eye-{id}"), f.visible, "layer").on_press(move |st: &mut AppState, tx: &mut Tx| {
+        if tx.mods().alt {
+            return solo(st, id);
+        }
         change_all(st, "Layer Visibility", id, |l| l.flags.visible = !shown);
     })));
     let mut used = EYE_W;
@@ -952,11 +986,15 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
         used += 22.0;
     }
     r = r.child(picture(ui, l));
+    let mut pictures = Pictures { layer: used, mask: None };
     used += if l.kind == LayerKind::Group { 24.0 } else { 40.0 };
     if let Some(m) = l.has_mask.then(|| mask_picture(ui, l)).flatten() {
         r = r.child(m.key(format!("ly-mask-{id}")).help(if f.mask_enabled { "Layer mask" } else { "Layer mask (off)" }));
+        pictures.mask = Some(used);
         used += 40.0;
     }
+    let lines = lines.clone();
+    r = r.on_drag(move |st: &mut AppState, d: &mut Drag, _| row_drag(st, &lines, k, id, pictures, d));
 
     // Signs at the right end.
     let mut signs = row().gap(6.0).items_center();
@@ -1277,8 +1315,7 @@ fn more_menu(ui: &Ui, w: f32) -> (El, f32) {
                 st.controls.open_select = None;
                 match cmd {
                     "layer.layerStyle.dialog" => layer_style::open_blend_if(st),
-                    "layer.mergeDown" => merge(st),
-                    "layer.duplicateLayer" => {
+                    "layer.mergeDown" | "layer.duplicateLayer" => {
                         run_chosen(st, cmd);
                     }
                     _ => {
@@ -1406,6 +1443,8 @@ pub fn scenes() -> Vec<Scene> {
 
 #[cfg(test)]
 mod tests {
+    use rune::{Env, Runtime};
+
     use super::*;
 
     fn ids(doc: &Document) -> Vec<u32> {
@@ -1511,10 +1550,10 @@ mod tests {
     #[test]
     fn two_fast_presses_open_the_name_field() {
         let mut st = AppState::new(true);
-        press_row(&mut st, 4);
+        press_row(&mut st, 4, Pick::One);
         assert_eq!(st.active_layer_id(), Some(4));
         assert!(!st.is_typing_layer(4));
-        press_row(&mut st, 4);
+        press_row(&mut st, 4, Pick::One);
         assert!(st.is_typing_layer(4));
     }
 
@@ -1543,6 +1582,85 @@ mod tests {
         for m in rattlecraft_engine::studio5::blend::BLEND_MODES {
             assert!(mode_list(true).index_of(m.0).is_some(), "{:?} is missing", m.0);
         }
+    }
+
+    const NONE: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: false };
+    const SHIFT: Mods = Mods { shift: true, ..NONE };
+    const ALT: Mods = Mods { alt: true, ..NONE };
+    const CTRL: Mods = Mods { ctrl: true, ..NONE };
+
+    fn window(setup: impl FnOnce(&mut AppState)) -> Runtime<AppState> {
+        let mut st = AppState::new(true);
+        // The Layers panel gets the complete height.
+        st.panel = None;
+        setup(&mut st);
+        let mut rt = Runtime::new(st, crate::shell::view, (1440.0, 900.0), Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        rt
+    }
+
+    /// Presses an element. The position is the distance from its center.
+    fn press_near(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2], mods: Mods) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the window has no element {key}"));
+        rt.set_mods(mods);
+        rt.pointer_down(x + by[0], y + by[1]);
+        rt.pointer_up(x + by[0], y + by[1]);
+        rt.set_mods(NONE);
+        rt.frame(0.0);
+    }
+
+    fn visible(rt: &Runtime<AppState>) -> Vec<u32> {
+        rt.state.session().doc.layers.iter().filter(|l| l.flags.visible).map(|l| l.id).collect()
+    }
+
+    #[test]
+    fn shift_and_the_command_key_choose_more_than_one_layer() {
+        let mut rt = window(|_| {});
+        press_near(&mut rt, "ly-row-7", [40.0, 0.0], NONE);
+        press_near(&mut rt, "ly-row-5", [40.0, 0.0], SHIFT);
+        assert_eq!(selection(&rt.state), [5, 6, 7]);
+        press_near(&mut rt, "ly-row-6", [40.0, 0.0], CTRL);
+        assert_eq!(selection(&rt.state), [5, 7]);
+        press_near(&mut rt, "ly-row-4", [40.0, 0.0], NONE);
+        assert_eq!(selection(&rt.state), [4]);
+    }
+
+    #[test]
+    fn alt_on_the_eye_shows_one_layer_and_then_the_same_layers_as_before() {
+        let mut rt = window(|st| st.session_mut().doc.layers[1].flags.visible = false);
+        let before = visible(&rt);
+        press_near(&mut rt, "ly-eye-5", [0.0, 0.0], ALT);
+        assert_eq!(visible(&rt), [5]);
+        press_near(&mut rt, "ly-eye-5", [0.0, 0.0], ALT);
+        assert_eq!(visible(&rt), before);
+    }
+
+    #[test]
+    fn alt_on_a_border_clips_the_upper_layer() {
+        let mut rt = window(|st| st.select_layer(0));
+        let clipped = |rt: &Runtime<AppState>, i: usize| rt.state.session().doc.layers[i].flags.clipped;
+        press_near(&mut rt, "ly-row-5", [40.0, ROW * 0.5 - 2.0], ALT);
+        assert!(clipped(&rt, 4));
+        press_near(&mut rt, "ly-row-4", [40.0, 2.0 - ROW * 0.5], ALT);
+        assert!(!clipped(&rt, 4), "the same border from the other side");
+    }
+
+    #[test]
+    fn presses_on_the_pictures_load_selections_and_switch_the_mask() {
+        let mut rt = window(|st| {
+            st.select_layer(3);
+            st.cmd("layer.layerMask.revealAll");
+        });
+        let picture = EYE_W + 12.0 - W * 0.5;
+        press_near(&mut rt, "ly-row-4", [picture, 0.0], CTRL);
+        assert!(rt.state.session().doc.has_selection);
+        let full = rt.state.session().doc.selection.data.iter().filter(|v| **v > 0).count();
+        press_near(&mut rt, "ly-row-5", [picture, 0.0], Mods { ctrl: true, ..ALT });
+        let rest = rt.state.session().doc.selection.data.iter().filter(|v| **v > 0).count();
+        assert!(rest < full, "Alt takes the second layer away");
+        assert_eq!(rt.state.active_layer_id(), Some(4), "the chosen layer does not change");
+        press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], SHIFT);
+        assert!(!rt.state.session().doc.layers[3].flags.mask_enabled);
     }
 
     fn chosen(list: &[u32]) -> AppState {
@@ -1598,9 +1716,8 @@ mod tests {
         assert_eq!((st.session().doc.layers.len(), st.session().past.len()), (count - 2, steps + 1));
 
         let mut st = chosen(&[4, 5]);
-        merge(&mut st);
+        assert!(run_chosen(&mut st, "layer.mergeDown"));
         assert_eq!((st.session().doc.layers.len(), st.session().past.len()), (count - 1, steps + 1));
-        assert_eq!(st.session().doc.active_layer, 3, "the new layer has the place of the old ones");
 
         let mut st = chosen(&[4, 5]);
         assert!(run_chosen(&mut st, "layer.groupLayers"));
@@ -1637,7 +1754,7 @@ mod tests {
         let mut st = AppState::new(true);
         st.session_mut().doc.layers.clear();
         assert!(lines(&st).is_empty());
-        press_row(&mut st, 4);
+        press_row(&mut st, 4, Pick::One);
         start_rename(&mut st, 4);
         drop_layer(&mut st, 4, &into(0));
         st.add_doc(StudioSession::new_blank("Dot", 1, 1, Rgba8::white()));

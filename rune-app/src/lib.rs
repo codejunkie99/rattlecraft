@@ -7,7 +7,10 @@ use rune::{App, AppSpec, ColorScheme};
 
 mod app;
 mod commands;
+#[cfg(not(target_arch = "wasm32"))]
+mod control;
 mod dialogs;
+mod display;
 #[cfg(test)]
 mod e2e;
 mod geometry;
@@ -33,6 +36,7 @@ fn init() -> AppState {
     let mut s = AppState::new(headless);
     if !headless {
         prefs::load(&mut s);
+        display::apply(&mut s);
         // Files on the command line open as documents. The tools of the framework use other arguments.
         for a in std::env::args_os().skip(1).filter(|a| std::path::Path::new(a).is_file()) {
             s.open_file(a);
@@ -55,6 +59,16 @@ pub fn start() {
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init, shell::view)
     };
     let app = App::new(spec).color_scheme(ColorScheme::Dark);
+    // Without a window, `rattlecraft-cli control` does the same work.
+    #[cfg(not(target_arch = "wasm32"))]
+    match control::options(std::env::args_os().skip(1)) {
+        Some(Err(e)) => {
+            eprintln!("RattleCraft: {e}");
+            std::process::exit(2);
+        }
+        Some(Ok(io)) if !rune::is_headless() => control::connect(app.handle(), io),
+        _ => {}
+    }
     #[cfg(target_arch = "wasm32")]
     platform::connect(app.handle());
     app.run();

@@ -298,7 +298,7 @@ pub struct FaceInfo {
     pub axes: Vec<Axis>,
     pub instances: Vec<Instance>,
     pub glyphs: u16,
-    /// False for fonts that have only bitmaps.
+    /// False for fonts that have only bitmaps without color.
     pub outlines: bool,
 }
 
@@ -339,6 +339,11 @@ fn read_name(names: Data, id: u16) -> Option<String> {
         }
     }
     best.map(|b| b.1)
+}
+
+/// The font has color layers or pictures.
+pub(super) fn has_pictures(face: &Face) -> bool {
+    [b"COLR", b"sbix", b"CBDT"].iter().any(|tag| face.raw_face().table(ttf_parser::Tag::from_bytes(tag)).is_some())
 }
 
 /// Weight, width in percent and slant that a style name describes.
@@ -431,7 +436,7 @@ impl FaceInfo {
             axes,
             instances,
             glyphs: face.number_of_glyphs(),
-            outlines: face.tables().glyf.is_some() || face.tables().cff.is_some() || face.tables().cff2.is_some(),
+            outlines: face.tables().glyf.is_some() || face.tables().cff.is_some() || face.tables().cff2.is_some() || has_pictures(&face),
         }
     }
 

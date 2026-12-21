@@ -16,13 +16,13 @@ use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::text_engine::TypeLayerSpec;
 use rayon::prelude::*;
-use rune::{El, Key, KeyEvent, Shape, el};
+use rune::{El, Key, KeyEvent, Mods, Shape, el};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::geometry::{Rect, ViewXform, distance};
 use crate::layers;
-use crate::tools::{StageInput, Tool, handles, move_};
+use crate::tools::{StageInput, Tool, command, handles, move_};
 use crate::ui::{Bar, Edit, Look, Num, Ui, icons};
 
 type P = [f32; 2];
@@ -512,18 +512,36 @@ impl FreeTransform {
         }
     }
 
-    /// The new quad for a drag of one handle. `d` is the distance in the document.
-    fn drag_handle(&self, from: &Shape4, i: usize, start: P, to: P) -> Shape4 {
+    /// The mode for a handle with the keys that are down. Cmd or Ctrl distorts. With Shift too, a side skews. With Shift and
+    /// Alt too, a corner gives a perspective.
+    fn mode_of(&self, handle: usize, k: Mods) -> Mode {
+        match (command(k), k.shift, k.alt) {
+            (true, true, _) if handle % 2 == 1 => Mode::Skew,
+            (true, true, true) => Mode::Perspective,
+            (true, ..) => Mode::Distort,
+            _ => self.mode,
+        }
+    }
+
+    /// The new quad for a drag of one handle. When it scales, Shift changes the option for the proportions, and Alt keeps
+    /// the center in place.
+    fn drag_handle(&self, from: &Shape4, i: usize, start: P, to: P, k: Mods) -> Shape4 {
+        let mode = self.mode_of(i, k);
         let d = sub(to, start);
         let mut q = from.quad;
         let side = |i: usize| [i / 2, (i / 2 + 1) % 4];
-        match self.mode {
+        match mode {
             Mode::Scale | Mode::Rotate | Mode::Warp => {
                 let r = self.src;
                 let Some((m, back)) = M3::rect_to_quad(r, &q).and_then(|m| Some((m, m.inverse()?))) else { return *from };
                 let grip = handles::frame_handles(&r.corners())[i];
                 let to = add(grip, sub(back.point(to), back.point(start)));
-                let [x0, y0, x1, y1] = handles::drag_sides(r, i, to, self.link.then(|| r.w / r.h.max(1e-3)));
+                let link = self.link != k.shift;
+                let [mut x0, mut y0, mut x1, mut y1] = handles::drag_sides(r, i, to, link.then(|| r.w / r.h.max(1e-3)));
+                if k.alt {
+                    let (a, b) = (x0 - r.x - (x1 - r.right()), y0 - r.y - (y1 - r.bottom()));
+                    (x0, x1, y0, y1) = (r.x + a, r.right() - a, r.y + b, r.bottom() - b);
+                }
                 let far = |a: f32, b: f32| if (b - a).abs() < 0.5 { a + 0.5f32.copysign(b - a) } else { b };
                 let (x1, y1) = (far(x0, x1), far(y0, y1));
                 let new = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(|p| m.point(p));
@@ -551,7 +569,7 @@ impl FreeTransform {
                 let (dx, dy) = (dot(d, x), dot(d, y));
                 let (step, other) = if dx.abs() >= dy.abs() { (along(x, dx), [1, 0, 3, 2][c]) } else { (along(y, dy), [3, 2, 1, 0][c]) };
                 q[c] = add(q[c], step);
-                if self.mode == Mode::Perspective {
+                if mode == Mode::Perspective {
                     q[other] = sub(q[other], step);
                 }
             }
@@ -589,16 +607,19 @@ impl FreeTransform {
         Some(if inside && self.mode != Mode::Rotate { Grab::Move } else { Grab::Rotate })
     }
 
-    fn drag(&mut self, grab: Grab, from: Shape4, e: &StageInput, snap: bool) {
+    fn drag(&mut self, grab: Grab, from: Shape4, e: &StageInput, k: Mods, snap: bool) {
         self.lines.clear();
         let d = e.delta();
         self.now = from;
         match grab {
-            Grab::Handle(i) => self.now = self.drag_handle(&from, i, e.start, e.doc),
+            Grab::Handle(i) => self.now = self.drag_handle(&from, i, e.start, e.doc, k),
             Grab::Pivot => self.now.pivot = add(from.pivot, d),
             Grab::Move => {
+                // Shift moves along a line with steps of 45 degrees.
+                let d = if k.shift { handles::snap_angle([0.0, 0.0], d, 45.0) } else { d };
                 let mut d = [d[0].round(), d[1].round()];
                 if snap
+                    && !k.shift
                     && let Some(b) = Rect::around(&from.quad)
                 {
                     let reach = move_::SNAP / e.xf.zoom;
@@ -615,9 +636,10 @@ impl FreeTransform {
                 let angle = |p: P| (p[1] - c[1]).atan2(p[0] - c[0]).to_degrees();
                 let before = self.parts().angle;
                 let mut turned = before + angle(e.doc) - angle(e.start);
-                // Close to a multiple of 45 degrees, the angle is exact.
-                let exact = (turned / 45.0).round() * 45.0;
-                if (turned - exact).abs() < 1.5 {
+                // Close to a multiple of 45 degrees, the angle is exact. Shift gives steps of 15 degrees.
+                let step = if k.shift { 15.0 } else { 45.0 };
+                let exact = (turned / step).round() * step;
+                if k.shift || (turned - exact).abs() < 1.5 {
                     turned = exact;
                 }
                 self.set_parts(|p| p.angle = turned);
@@ -879,11 +901,13 @@ impl Dialog for FreeTransform {
         if e.cancelled {
             self.now = from;
         } else if e.moved {
-            self.drag(grab, from, e, st.view.snap);
+            self.drag(grab, from, e, st.tools.keys.now, st.view.snap);
         }
         if e.up() {
             self.grab = None;
             self.lines.clear();
+            // A double press inside confirms.
+            st.tools.confirm_dialog = st.tools.keys.double() && !e.moved && !e.cancelled && contains(&self.now.quad, e.doc);
         }
         if (e.moved || e.cancelled) && grab != Grab::Pivot {
             self.preview(st, e.up());
@@ -1137,6 +1161,48 @@ mod tests {
         let m = &s.session().doc.selection;
         assert_eq!((m.get(15, 15), m.get(65, 35)), (0, 255));
         assert_eq!(pixels(&s), before);
+    }
+
+    /// A drag with keys, and the corners after it.
+    fn with_keys(shift: bool, alt: bool, ctrl: bool, from: P, to: P) -> (Quad, Parts) {
+        let mut s = state();
+        s.view.snap = false;
+        open(&mut s);
+        s.tools.keys = crate::tools::Keys::new(Mods { shift, alt, ctrl, cmd: false }, 1);
+        drag(&mut s, from, to);
+        let d = s.dialog_ref::<FreeTransform>().unwrap();
+        (d.now.quad, d.parts())
+    }
+
+    fn near(a: Quad, b: Quad) -> bool {
+        a.iter().zip(&b).all(|(p, q)| distance(*p, *q) < 0.01)
+    }
+
+    #[test]
+    fn the_keys_change_what_a_handle_does() {
+        let corner = [70.0, 60.0];
+        // The proportions stay the same. Shift switches this off for the drag.
+        let (q, _) = with_keys(false, false, false, corner, [110.0, 60.0]);
+        assert!(near(q, Rect::new(30.0, 40.0, 80.0, 40.0).corners()), "{q:?}");
+        let (q, _) = with_keys(true, false, false, corner, [110.0, 60.0]);
+        assert!(near(q, Rect::new(30.0, 40.0, 80.0, 20.0).corners()), "{q:?}");
+        // Alt keeps the center.
+        let (q, _) = with_keys(false, true, false, corner, [80.0, 65.0]);
+        assert!(near(q, Rect::new(20.0, 35.0, 60.0, 30.0).corners()), "{q:?}");
+        // Ctrl moves only the corner.
+        let (q, _) = with_keys(false, false, true, corner, [85.0, 70.0]);
+        assert!(near(q, [[30.0, 40.0], [70.0, 40.0], [85.0, 70.0], [30.0, 60.0]]), "{q:?}");
+        // Ctrl and Shift on a side skew.
+        let (q, _) = with_keys(true, false, true, [50.0, 40.0], [60.0, 48.0]);
+        assert!(near(q, [[40.0, 40.0], [80.0, 40.0], [70.0, 60.0], [30.0, 60.0]]), "{q:?}");
+    }
+
+    #[test]
+    fn shift_gives_steps_for_rotation_and_movement() {
+        let (_, p) = with_keys(true, false, false, [100.0, 50.0], [98.0, 65.0]);
+        assert!((p.angle - 15.0).abs() < 0.01, "{p:?}");
+        let (q, _) = with_keys(true, false, false, [40.0, 45.0], [90.0, 52.0]);
+        assert!((q[0][1] - 40.0).abs() < 0.01 && q[0][0] > 70.0, "{q:?}");
     }
 
     #[test]

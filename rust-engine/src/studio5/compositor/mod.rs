@@ -228,8 +228,8 @@ pub fn composite_region(session: &StudioSession, x: i32, y: i32, w: u32, h: u32)
 /// soft mask, artboards, spot channels, an exposure for the view. The picture did not change
 /// then, and the caller needs a new one from [`composite_view`].
 ///
-/// The caller must know that nothing else changed after the picture was made. A debug build
-/// compares the result with a complete picture.
+/// The caller must know that nothing else changed after the picture was made. The tests of this
+/// crate compare each result with a complete picture.
 pub fn update_view(session: &StudioSession, view: &mut Surface, x: i32, y: i32, w: u32, h: u32) -> bool {
     let doc = &session.doc;
     let exposure = session.bit_depth == BitDepth::F32 && session.hdr_ev_stops.abs() > 0.01;
@@ -253,7 +253,9 @@ pub fn update_view(session: &StudioSession, view: &mut Surface, x: i32, y: i32, 
             view.data[at..at + line].copy_from_slice(row);
         }
     }
-    debug_assert!(view.data == composite_view(session).data, "a change outside the rectangle ({x}, {y}, {w}, {h})");
+    if cfg!(test) {
+        assert!(view.data == composite_view(session).data, "a change outside the rectangle ({x}, {y}, {w}, {h})");
+    }
     true
 }
 

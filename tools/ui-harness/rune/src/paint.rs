@@ -8,7 +8,7 @@ use crate::layout::{Rect, Tree};
 use crate::path::{Cap, Join, Polyline, StrokeStyle, stroke};
 use crate::raster::{Area, Clip, Paint, RoundBox, Surface};
 use crate::shape::{Shape, ShapeItem};
-use crate::style::{ImagePlace, LineCap};
+use crate::style::{ImagePlace, LineCap, PixelsWrap};
 use crate::{svg, text};
 
 pub(crate) struct Options<'a> {
@@ -46,13 +46,24 @@ fn image_targets(place: ImagePlace, shape: &RoundBox, image: [f32; 2], scale: f3
             let (dx, dy) = ((image[0] * k - w) * 0.5, (image[1] * k - h) * 0.5);
             vec![[shape.x0 - dx, shape.y0 - dy, shape.x1 + dx, shape.y1 + dy]]
         }
-        ImagePlace::Repeat(tile) => {
-            let (tw, th) = ((tile[0] * scale).max(1.0), (tile[1] * scale).max(1.0));
-            let (cols, rows) = ((w / tw).ceil() as usize, (h / th).ceil() as usize);
-            let at = |i: usize| (shape.x0 + (i % cols) as f32 * tw, shape.y0 + (i / cols) as f32 * th);
-            (0..cols * rows).map(at).map(|(x, y)| [x, y, x + tw, y + th]).collect()
+        ImagePlace::Repeat([w, h]) => copies([0.0, 0.0, w, h], shape, scale),
+        ImagePlace::Wrap(rect, PixelsWrap::Repeat) => copies(rect, shape, scale),
+        // The painter repeats the outermost pixels only for the rest of a device pixel at the edge.
+        ImagePlace::Wrap([x, y, w, h], PixelsWrap::Extend) => {
+            let (x, y) = (shape.x0 + x * scale, shape.y0 + y * scale);
+            vec![[x, y, x + w * scale, y + h * scale]]
         }
     }
+}
+
+/// Copies of the box `rect` side by side, until they cover the element.
+fn copies(rect: [f32; 4], shape: &RoundBox, scale: f32) -> Vec<[f32; 4]> {
+    let [x, y, w, h] = rect.map(|v| v * scale);
+    let (w, h) = (w.max(1.0), h.max(1.0));
+    let (left, top) = (shape.x0 + x.rem_euclid(w) - w, shape.y0 + y.rem_euclid(h) - h);
+    let (cols, rows) = (((shape.x1 - left) / w).ceil() as usize, ((shape.y1 - top) / h).ceil() as usize);
+    let at = |i: usize| (left + (i % cols) as f32 * w, top + (i / cols) as f32 * h);
+    (0..cols * rows).map(at).map(|(x, y)| [x, y, x + w, y + h]).collect()
 }
 
 fn paint_of(color: Color) -> Paint {

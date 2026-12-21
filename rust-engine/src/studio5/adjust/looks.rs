@@ -47,7 +47,7 @@ pub fn table(name: &str) -> Option<Arc<Lut>> {
     static TABLES: [OnceLock<Arc<Lut>>; ALL.len()] = [const { OnceLock::new() }; ALL.len()];
     let i = ALL.iter().position(|l| l.name == name)?;
     let make = || Arc::new(Lut::from_fn(name, SIZE, |c| (ALL[i].color)(c).map(|v| v.clamp(0.0, 1.0))));
-    Some(TABLES[i].get_or_init(make).clone())
+    Some(crate::studio5::once::once(&TABLES[i], make).clone())
 }
 
 // --- Parts of the formulas ---------------------------------------------------------------

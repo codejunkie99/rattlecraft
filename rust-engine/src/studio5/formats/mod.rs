@@ -12,27 +12,33 @@ use crate::session::{CommandSpec, StudioSession};
 pub mod assets;
 pub mod bytes;
 pub mod colors;
+pub mod dds;
 pub mod fileinfo;
 pub mod gif;
 pub mod gradients;
 pub mod groups;
+pub mod icons;
 pub mod kra;
 pub mod library;
 pub mod metadata;
 pub mod ora;
 pub mod patterns;
+pub mod pictures;
 pub mod png;
 pub mod presets;
 #[cfg(test)]
 mod samples;
 pub mod quantize;
 pub mod scale;
+pub mod styles;
 pub mod swatches;
+pub mod tones;
 pub mod web;
 pub mod writers;
+pub mod xcf;
 pub mod xml;
 
-const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, writers::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
+const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, styles::COMMANDS, web::COMMANDS, writers::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
 
 const fn count(lists: &[&[CommandSpec]]) -> usize {
     let (mut n, mut i) = (0, 0);
@@ -86,6 +92,8 @@ pub struct State {
     pub open_notes: Vec<String>,
     /// The preset library. It is an application setting.
     pub library: Arc<library::Library>,
+    /// The layer styles from ASL files. They are an application setting.
+    pub styles: Arc<Vec<styles::Style>>,
     /// EXIF, XMP and IPTC data of the document.
     pub metadata: Arc<metadata::Metadata>,
     /// The slices of the document. `None` before the first slice command.
@@ -96,7 +104,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { open_notes: Vec::new(), library: library::Library::built_in(), metadata: Arc::default(), slices: None, previews: Vec::new() }
+        Self { open_notes: Vec::new(), library: library::Library::built_in(), styles: Arc::default(), metadata: Arc::default(), slices: None, previews: Vec::new() }
     }
 }
 
@@ -179,7 +187,7 @@ impl Area for Module {
     fn params(&self, id: &str) -> &'static [ParamSpec] {
         match id {
             "file.export.exportOra" => const { &[ParamSpec::file("path", "OpenRaster file", &["ora"], true)] },
-            _ if id.starts_with("presets.") => presets::params(id),
+            _ if id.starts_with("presets.") => styles::params(id).unwrap_or_else(|| presets::params(id)),
             "file.fileInfo" | "file.metadata.remove" => fileinfo::params(id),
             "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::params(id),
             _ => writers::params(id).unwrap_or_else(|| web::params(id)),
@@ -203,7 +211,10 @@ impl Area for Module {
                     "notes": out.notes,
                 }))
             }
-            _ if id.starts_with("presets.") => presets::dispatch(session, id, params),
+            _ if id.starts_with("presets.") => match styles::dispatch(session, id, params) {
+                Some(result) => result,
+                None => presets::dispatch(session, id, params),
+            },
             "file.fileInfo" | "file.metadata.remove" => fileinfo::dispatch(session, id, params),
             "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::dispatch(session, id, params),
             _ => match writers::dispatch(session, id, params) {
@@ -216,6 +227,15 @@ impl Area for Module {
     fn open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         if ora::is_ora(name, bytes) {
             return Some(ora::import(bytes).map(|f| install(session, name, f)));
+        }
+        if xcf::is_xcf(bytes) {
+            return Some(xcf::import(bytes).map(|f| install(session, name, f)));
+        }
+        if kra::is_kra(name, bytes) {
+            return Some(kra::import(bytes).map(|f| install(session, name, f)));
+        }
+        if let Some(result) = pictures::read(name, bytes) {
+            return Some(result.map(|list| install(session, name, pictures::document(list))));
         }
         let format = decoder_missing(bytes)?;
         Some(Err(format!("This is a {format} file. This program has no decoder for {format}. Save the image as PNG, TIFF or JPEG in another program first.")))

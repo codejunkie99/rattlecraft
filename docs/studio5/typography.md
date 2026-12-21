@@ -15,6 +15,7 @@ change of style, a warp or a transform. The code is in `rust-engine/src/studio5/
 | `otl.rs`, `shape.rs` | OpenType layout (`GSUB`, `GPOS`, `GDEF`, `kern`) and shaping |
 | `model.rs` | The content of a type layer: text, style ranges, paragraph styles, box, transform, warp |
 | `layout.rs` | Lines, justification, positions of glyphs, caret, selection |
+| `color.rs` | Color glyphs: `COLR` versions 0 and 1 with `CPAL`, pictures from `sbix` and `CBDT` |
 | `render.rs` | Outlines, warp, text on a path, anti-aliasing |
 | `mod.rs` | Commands and session state |
 
@@ -25,7 +26,7 @@ Positions in the text (`start`, `end`, `index`) count Unicode characters from 0.
 
 | Id | Parameters (range, default) | Result |
 | --- | --- | --- |
-| `type.new` | `text` ("RattleCraft"), `x`, `y` (-30000 to 30000, 1/6 of the width and 1/3 of the height: top left of the text), `size` (0.1 to 5000, 42), `width`, `height` (1 to 100000, none: point text), `antiAlias`, all style keys | Layer data |
+| `type.new` | `text` ("RattleCraft"), `x`, `y` (-30000 to 30000, 1/6 of the width and 1/3 of the height: top left of the text), `vertical` (false), `size` (0.1 to 5000, 42), `width`, `height` (1 to 100000, none: point text), `antiAlias`, all style keys | Layer data |
 | `type.edit` | `text`, `start`, `end` (default: all text; with `start` only: an insertion), `width`, `height` (`null` removes the box), `x`, `y` (position of the text origin), `continueEdit` (false) | Layer data |
 | `type.setStyle` | `start`, `end` (default: all text), `antiAlias` (`none`, `sharp`, `crisp`, `strong`, `smooth`), all style keys, `continueEdit` (false) | Layer data |
 | `type.findReplace` | `find` (mandatory), `replace` (""), `caseSensitive` (true), `wholeWord` (false), `allLayers` (true) | `replaced`, `layers` |
@@ -33,6 +34,7 @@ Positions in the text (`start`, `end`, `index`) count Unicode characters from 0.
 | `type.warp` | `kind` or `style` (15 styles or `none`; `arc`), `bend` (-100 to 100, 45), `horizontal`, `vertical` (-100 to 100, 0), `verticalAxis` (false) | Layer data, `kind`, `editable` |
 | `type.onPath` | `text` ("RATTLE CRAFT"), `size` (28), `start` (0 to 100 % of the path, 0), `flip` (false), style keys. The active path is mandatory | Layer data |
 | `type.transform` | `moveX`, `moveY` (-30000 to 30000, 0), `scaleX`, `scaleY` (-10000 to 10000 %, 100, not 0), `rotate` (-360 to 360, 0), `skew` (-89 to 89, 0) | Layer data |
+| `type.orientation.horizontal`, `type.orientation.vertical` | none | Layer data |
 | `type.rasterize` | none | `layer_id`, `width`, `height` |
 | `type.convertToShape` | none | `layer_id`, `paths`, `colors` |
 | `type.createWorkPath` | none | `paths`, `firstPath` |
@@ -52,7 +54,9 @@ Character style keys: `family`, `style`, `size`, `leading` (`null` or `"auto"` i
 `tracking`, `manualKerning` (1/1000 em), `kerning` (`metric`, `none`), `scaleX`, `scaleY` (percent),
 `baselineShift`, `color`, `fauxBold`, `fauxItalic`, `caps` (`normal`, `all`, `small`), `position`
 (`normal`, `superscript`, `subscript`), `underline`, `strikethrough`, `language`, `features` (for
-example `{"liga": 0, "ss01": 1}`), `axes` (for example `{"wght": 650}`). The older key `font`
+example `{"liga": 0, "ss01": 1}`), `axes` (for example `{"wght": 650}`), and for vertical
+text `upright` (false: letters are turned by 90 degrees) and `tateChuYoko` (false: a short group of
+digits in one place). The older key `font`
 (`medium`, `semibold`, `mono`) also works.
 
 Paragraph style keys: `align` (`left`, `center`, `right`, `justifyLeft`, `justifyCenter`,
@@ -77,9 +81,25 @@ without a model gets one from its copy, with kerning and contextual forms off, a
 renderer.
 
 Functions for the UI: `model_of(session, id)`, `layout_of(session, id)`, `redraw(session, id)`, `Layout::caret`,
-`Layout::hit`, `Layout::selection`, `Layout::line_of`, `Layout::bounds`, `to_document`, `to_text`,
+`Layout::caret_line` (for both
+orientations), `Layout::hit`, `Layout::selection`, `Layout::line_of`, `Layout::bounds`, `to_document`, `to_text`,
 `transform_model`, and in `unicode.rs` `next_grapheme`, `previous_grapheme`, `next_word`,
 `previous_word` and `word_at`.
+
+## Vertical text
+
+The lines are columns from right to left. Characters follow the property Vertical_Orientation (UAX 50):
+Japanese, Chinese and Korean characters are upright, and Latin letters are turned to the right. The
+fonts give other glyphs with `vert`, or `vrt2` when `vert` is missing, and distances with `vmtx` and
+`VORG`. The height of the text box is the length of a column. `left`, `right` and `baseline` in the
+result `lineList` are positions along and across the column.
+
+## Color glyphs
+
+A glyph with `COLR` data uses palette 0. The palette number 0xFFFF is the text color. A picture from
+`sbix` or `CBDT` uses the largest size of the font. PNG pictures and 32-bit pictures are supported.
+`type.convertToShape` and `type.createWorkPath` use the outline of a color glyph, and give an error for
+pictures.
 
 ## File formats
 
@@ -102,8 +122,9 @@ These checks ran:
   difference. Line breaks had 19 differences, and words had 2,179. Changes after this comparison
   add rules for Hebrew. The comparison did not run again after the changes.
 
-These checks did not run yet: the unit tests in `tests.rs` for fonts, layout, warp and commands, and
-a comparison of the shaping with HarfBuzz.
+This page has no result for the unit tests in `tests.rs` and `hyphen.rs`. The code for vertical text
+and color glyphs, with its tests, was not compiled when this page was written. There is no test for
+pictures from `sbix` and `CBDT`, and no comparison of the shaping with HarfBuzz.
 
 ## Performance
 
@@ -112,9 +133,10 @@ words in a release build: `cargo test --release ten_thousand_words -- --ignored 
 
 ## Limits
 
-- Not available: optical kerning, vertical text, text in a shape, limits for the space
-  between words and letters, tabs other than left tabs, a separate anti-aliasing for a range, color
-  glyphs such as emoji, web fonts.
+- Not available: optical kerning, text in a shape, limits for the space
+  between words and letters, tabs other than left tabs, a separate anti-aliasing for a range,
+  web fonts. Text on a path cannot be vertical.
+- With a warp, the colors of a gradient in a glyph follow the warp only approximately.
 - Hyphenation is for English only. The list of patterns is short, so it finds fewer break points than
   a dictionary and can give a wrong one.
 - Text on a path has a start position and a side. It has no end position and only one orientation.

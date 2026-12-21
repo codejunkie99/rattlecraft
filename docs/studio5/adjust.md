@@ -54,7 +54,7 @@ command gives `target` (`pixels` or `mask`) and `changedPixels`.
 
 | Command | Parameters | Result |
 | --- | --- | --- |
-| `layer.adjustment.edit` | `id`, `params` (object with the parameters of the type), `history` (true). Use `history: false` for the steps of one drag | The new values |
+| `layer.adjustment.edit` | `id`, `params` (object with the parameters of the type), `history` (true). Use `history: false` for all steps of one drag: together they are one undo step | The new values |
 | `layer.adjustment.get` | `id`, `table` (false) | The values, `model`, and `specs` with the parameter descriptions |
 | `layer.adjustment.reset` | `id` | The default values |
 | `layer.adjustment.auto` | `id`, `mode` (`brightnessContrast`), `clipShadows`, `clipHighlights`, `snapMidtones` | The calculated values |
@@ -126,18 +126,20 @@ The user interface can use these functions: `Curve::sample` (256 values), `Curve
 These tests ran in this area:
 
 - Curves, gradients, lookup tables and tone functions: 33 tests passed.
-- The same tests together with the tests of the models, the parameters and the prepared forms:
-  64 of 65 tests passed. The last test had a limit that was smaller than the exact result. The gamma of two Levels stages has a first step of 0.00081 in
-  double precision, and the test permitted 0.0004. The limit for Levels is now 0.00098. The
-  corrected test did not run again.
+- All tests of this area ran once in the complete engine. Four of them failed, and they did not
+  run again after the corrections:
+  - Auto Contrast changed the color of an image with one tone. This was an error in the code.
+  - Each step of a drag made its own undo step. Now the complete drag is one step.
+  - The limit for the first step of a gamma curve at the black point was smaller than the exact
+    result for Exposure (0.00057 in double precision). The limit for Levels and Exposure is now
+    0.00098.
+  - One test put high-precision pixels into the document without their 8-bit copy.
 
 The tests include known answers for all 16 types, neutral values that change nothing, equal
 results of the byte and floating point functions within 0.5/255 (1/255 with dither), monotonic
 curves, JSON round trips, and damaged lookup tables.
 
-The commands, the layer state, the presets and the adjustments for complete images have 23 more
-tests and one time measurement in `tests.rs`. These tests did not run before this page was
-written. No comparison with other programs ran.
+No comparison with other programs ran.
 
 ## Performance
 
@@ -149,8 +151,9 @@ There are no measured times yet. The test `performance_1920x1080` measures all a
 
 - The compositor shows the complete models only after it calls `adjustment_for_layer`. Before
   that, a layer shows its simplified values.
-- Undo of an edit restores the document, but the model state follows only if the history also
-  keeps `session.v5`.
+- All steps of a drag are one undo step until another command makes a step. The user interface
+  must call `session.end_merge()` at the end of a drag. If not, two drags of the same layer that
+  follow each other are one step.
 - The formulas come from public descriptions, and some of them are approximations. The results can be different from
   Photoshop by some levels. This applies mostly to Vibrance, Color Balance, Photo Filter,
   Selective Color, Black & White, Shadows/Highlights and HDR Toning.

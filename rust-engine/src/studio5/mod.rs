@@ -26,6 +26,7 @@ pub mod layout;
 pub mod memory_files;
 pub mod motion;
 pub mod neural;
+pub mod once;
 pub mod outline;
 pub mod params;
 pub mod photo;

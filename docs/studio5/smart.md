@@ -77,6 +77,22 @@ The first filter on an object takes the active selection as the filter mask.
 A blur from the registry gets a transparent border, so that it can go over the edge of the object. An
 edge on or outside the canvas gets no border.
 
+### Bit depth
+
+In a document with 8 bits per channel, all steps use 8 bits. In a document with 16 or 32 bits per channel, the
+engine uses float pixels from the content to the canvas:
+
+1. The content gives its flat float pixels (`SmartSource::float_pixels`). Content with 8 bits gives its 8-bit values.
+2. The transform uses the same weights as the 8-bit path (`resample/float.rs`). A move by whole pixels keeps each bit.
+3. Each smart filter with a float version uses it. A command runs in a temporary document with the same depth.
+   Each other filter works with an 8-bit copy, and only the values that it changed get 8 bits. `warnings` in the
+   result names these filters.
+4. The engine stores the result with `deep::store`, which also writes the 8-bit copy of the layer.
+
+The values have the transfer curve of the document: encoded for 16 bits, linear light for 32 bits. The engine frees
+the float pixels of the content and of the transform after each drawing. Thus a filter change in such a document
+decodes the content again.
+
 ### Filter commands on a smart object
 
 When the active layer is a smart object, these commands add a smart filter and do not change the source:
@@ -164,10 +180,9 @@ Not measured.
 
 ## Limits
 
-- The pixels of a smart object have 8 bits per channel, also in a document with 16 or 32 bits. These steps use
-  8 bits: the content image (`SourceImage`), the result of the transform (`Placed::draw`), the input and output
-  of each filter (`FilterStack::run`), and the pixels of the layer (`Plan::apply`, which removes the deep pixels).
-  The transform itself calculates in floating point. An embedded document keeps its own depth.
+- In a document with 16 or 32 bits, these parts still use 8 bits: a stack mode, Convert to Layers of an object
+  with a scale or a rotation, the second image of a filter, and the preview during a transform.
+- A change of the bit depth of the document does not draw the objects again. The next change of an object does.
 - Smart objects can contain other smart objects up to a depth of 10.
 - One object can have up to 100 filters.
 - Liquify cannot move color over the edge of the object. It cannot read the selection, the layer mask or the last

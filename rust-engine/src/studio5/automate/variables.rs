@@ -14,13 +14,13 @@ use super::csv;
 use super::expr::{Pattern, Val};
 use super::images::{POSITIONS, draw, load};
 use super::output::{Conflict, Folder, Named, Target, crop, encode, folder_param};
-use super::player::{transaction, without_change};
+use super::player::{keep_without_step, transaction, without_change};
 use super::resample::resize;
 use super::scope::{SessionScope, layer_bounds};
 use super::text_param;
 use crate::color_modes::DataSet;
 use crate::rt_core::color::Rgba8;
-use crate::rt_core::doc::LayerKind;
+use crate::rt_core::doc::{Layer, LayerKind};
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::studio5::params::Params;
@@ -121,7 +121,7 @@ pub struct Origin {
 #[derive(Clone, Debug)]
 pub struct Preview {
     pub index: usize,
-    layers: Vec<(u32, bool, Surface, i32, i32, Option<TypeLayerSpec>)>,
+    layers: Vec<(Layer, Option<TypeLayerSpec>)>,
 }
 
 enum Change {
@@ -163,7 +163,13 @@ pub fn dispatch(s: &mut StudioSession, id: &str, p: &Params) -> Option<Result<Va
         "image.variables.nextDataSet" => step(s, 1),
         "image.variables.previousDataSet" => step(s, -1),
         "image.variables.preview" => preview(s, p),
-        "image.variables.endPreview" => Ok(json!({"ok": true, "ended": end_preview(s)})),
+        "image.variables.endPreview" => {
+            let ended = end_preview(s);
+            if ended {
+                keep_without_step(s);
+            }
+            Ok(json!({"ok": true, "ended": ended}))
+        }
         "image.variables.importDataSets" => import(s, p),
         "image.variables.exportDataSets" => export_table(s, p),
         "image.variables.exportAll" => export_all(s, p),
@@ -475,7 +481,10 @@ fn commit(s: &mut StudioSession, changes: Vec<Change>) -> usize {
 }
 
 fn apply_index(s: &mut StudioSession, i: usize) -> Result<Value, String> {
-    end_preview(s);
+    if end_preview(s) {
+        // Undo returns to the document before the preview.
+        keep_without_step(s);
+    }
     let mut warnings = Vec::new();
     let changes = plan(s, i, &mut warnings)?;
     let name = s.v5.automate.data_sets[i].name.clone();
@@ -523,7 +532,7 @@ fn preview(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         .into_iter()
         .map(|i| {
             let l = &s.doc.layers[i];
-            (l.id, l.flags.visible, l.pixels.clone_surface(), l.offset_x, l.offset_y, s.type_specs.get(&l.id).cloned())
+            (l.clone(), s.type_specs.get(&l.id).cloned())
         })
         .collect();
     let (dirty, placed) = (s.dirty, s.v5.automate.placed.clone());
@@ -531,20 +540,24 @@ fn preview(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     s.dirty = dirty;
     s.v5.automate.placed = placed;
     s.v5.automate.preview = Some(Arc::new(Preview { index: i, layers }));
+    keep_without_step(s);
     Ok(json!({"ok": true, "index": i, "name": s.v5.automate.data_sets[i].name, "changed": changed, "warnings": warnings, "preview": true}))
 }
 
 /// Returns to the document before the preview. The result is false without a preview.
 pub fn end_preview(s: &mut StudioSession) -> bool {
     let Some(p) = s.v5.automate.preview.take() else { return false };
-    for (id, visible, px, x, y, spec) in &p.layers {
-        let Some(i) = s.doc.find_layer_index(*id) else { continue };
-        let l = &mut s.doc.layers[i];
-        l.flags.visible = *visible;
-        l.pixels = px.clone_surface();
-        (l.offset_x, l.offset_y) = (*x, *y);
+    for (layer, spec) in &p.layers {
+        if s.doc.find_layer_index(layer.id).is_none() {
+            continue;
+        }
         if let Some(spec) = spec {
-            s.type_specs.insert(*id, spec.clone());
+            // The type area also gets the old text back. The text is the name of a type layer.
+            s.type_specs.insert(layer.id, spec.clone());
+            s.rerasterize_type_layer(layer.id);
+        }
+        if let Some(i) = s.doc.find_layer_index(layer.id) {
+            s.doc.layers[i] = layer.clone();
         }
     }
     true
@@ -557,6 +570,13 @@ fn render(s: &mut StudioSession, set: usize, target: &Target, warnings: &mut Vec
         commit(s, changes);
         encode(s, target)
     })
+}
+
+/// The file name of a data set without a pattern: lower case, and `_` for each space and sign, as
+/// in older versions. Letters of other scripts stay. Older versions gave all such data sets the
+/// same name.
+fn default_name(name: &str) -> String {
+    name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect()
 }
 
 fn export_all(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -579,7 +599,7 @@ fn export_all(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         let result = render(s, i, &target, &mut warnings).and_then(|out| {
             let set = &s.v5.automate.data_sets[i];
             let stem = match &pattern {
-                None => super::expr::slug(&set.name),
+                None => default_name(&set.name),
                 Some(pattern) => {
                     let mut scope = SessionScope::new(s)
                         .with("set", Val::text(set.name.clone()))

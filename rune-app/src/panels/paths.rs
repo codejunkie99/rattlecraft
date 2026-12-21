@@ -4,10 +4,11 @@
 use rattlecraft_engine::pro_tools::{BezierNode, VectorPath};
 use rattlecraft_engine::session::StudioSession;
 use rune::time::Instant;
-use rune::{Color, El, Icon, LineCap, Shape, canvas, col, el, row, text};
+use rune::{Color, El, Icon, LineCap, Mods, Shape, Tx, canvas, col, el, row, text};
 use serde_json::json;
 
 use super::W;
+use super::layers::{command, way};
 use crate::app::AppState;
 use crate::commands;
 use crate::render;
@@ -34,8 +35,14 @@ fn select(st: &mut AppState, i: usize) {
     }
 }
 
-/// A press on a row. The second press in a short time opens the text field for the name.
-fn press_row(st: &mut AppState, i: usize) {
+/// A press on a row. With the command key, the path becomes a selection: Shift adds it, and Alt subtracts it. The second
+/// press in a short time opens the text field for the name.
+fn press_row(st: &mut AppState, i: usize, mods: Mods) {
+    if command(mods) {
+        select(st, i);
+        st.run("paths.makeSelection", json!({"operation": way(mods)}));
+        return;
+    }
     let now = Instant::now();
     let double = st.panels.paths.last_press.is_some_and(|(k, t)| k == i && now.duration_since(t).as_millis() < 400);
     st.panels.paths.last_press = (!double).then_some((i, now));
@@ -185,7 +192,7 @@ fn path_row(ui: &Ui, i: usize, p: &VectorPath, on: bool) -> El {
         .fill(if on { t.selection } else { Color::TRANSPARENT })
         .hover(if on { t.selection } else { t.hover })
         .hit()
-        .on_press(move |st: &mut AppState| press_row(st, i));
+        .on_press(move |st: &mut AppState, tx: &mut Tx| press_row(st, i, tx.mods()));
     let r = r.child(picture(ui, p));
     if ui.is_typing(&format!("path-name-{i}")) {
         let w = W - PICTURE[0] - 24.0;
@@ -281,11 +288,25 @@ mod tests {
     }
 
     #[test]
+    fn the_command_key_loads_a_path_as_a_selection() {
+        let mut st = AppState::new(true);
+        st.show_lower(crate::panels::Lower::Paths);
+        let mut rt = rune::Runtime::new(st, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let (x, y) = rt.find("path-row-0").expect("the row of the first path");
+        rt.set_mods(Mods { ctrl: true, ..Mods::default() });
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        assert!(rt.state.session().doc.has_selection);
+        assert!(rt.state.controls.typing.is_none());
+    }
+
+    #[test]
     fn two_fast_presses_open_the_name_field() {
         let mut st = AppState::new(true);
-        press_row(&mut st, 0);
+        press_row(&mut st, 0, Mods::default());
         assert!(st.controls.typing.is_none());
-        press_row(&mut st, 0);
+        press_row(&mut st, 0, Mods::default());
         assert!(st.controls.typing.is_some());
         rename(&mut st, 0, " Arc ");
         rename(&mut st, 0, "  ");

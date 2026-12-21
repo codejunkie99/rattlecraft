@@ -63,6 +63,18 @@ Prompts: `edit_image` (`request`, `path`, `output`) and `export_for_web` (`outpu
 | -32603 | The engine stopped unexpectedly. The document returns to the state before the call |
 | -32002 | Unknown resource |
 
+### An open window
+
+`rattlecraft-cli mcp --window <path of RattleCraft>` with both root options starts the window as a child
+process with `--control`, and sends the tool calls to it. A client then works in the open window. The
+seven tools with the names `window_…` in [cli.md](cli.md) are then also in the tool list.
+
+- The server waits 60 seconds for the answer to a call. `--window-timeout` changes this time.
+- A problem of the window is a tool error, for example "The window is closed".
+- The window ends with the server. If a document has changes, the server waits 3 seconds and then stops
+  the window. The automatic copy of the document stays, but save the document before that.
+- A cancelled call stops the wait of the server. The window completes the command.
+
 ### Decisions
 
 - The server checks the type and the range of the parameters of the base commands. The base

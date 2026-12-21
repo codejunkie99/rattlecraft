@@ -162,8 +162,10 @@ The program stops at the end of stdin.",
       --automation-read-root <dir>   The server reads files only in this folder
       --automation-write-root <dir>  The server writes files only in this folder
       --max-message-bytes <n>        Longest message (default 4194304)
+      --window <RattleCraft>         Start this program and use its open documents
+      --window-timeout <1-3600>      Longest time for one tool call in seconds (default 60)
 
-Both folders must exist and must be absolute paths. The short names --read-root and
+The window ends with the server. Both folders must exist and must be absolute paths. The short names --read-root and
 --write-root have the same effect. --headless has no effect. It is there for old scripts.",
         save: false,
         roots: false,

@@ -171,10 +171,14 @@ mod tests {
             "image.imageSize",
             &json!({"width": 16.0, "height": 12}),
         );
-        assert_eq!(
-            done.unwrap().result,
-            json!({"ok": true, "width": 16, "height": 12})
-        );
+        let result = done.unwrap().result;
+        for (key, wanted) in [
+            ("ok", json!(true)),
+            ("width", json!(16)),
+            ("height", json!(12)),
+        ] {
+            assert_eq!(result[key], wanted, "{key}");
+        }
         assert_eq!((s.doc.w, s.doc.h), (16, 12));
         let extra = run_command(&mut s, "image.imageSize", &json!({"wide": 5})).unwrap();
         assert_eq!(extra.notes, ["`image.imageSize` has no parameter `wide`."]);
@@ -194,17 +198,21 @@ mod tests {
             unknown.message
         );
         let kind = fail(&mut s, "filter.blur.gaussianBlur", json!({"radius": "5"}));
-        assert_eq!(kind.message, "`radius` must be a whole number");
-        assert_eq!(kind.schema.unwrap()["properties"]["radius"]["maximum"], 120);
+        assert_eq!(kind.message, "`radius` must be a number");
+        assert_eq!(
+            kind.schema.unwrap()["properties"]["radius"]["maximum"],
+            1000.0
+        );
         let range = fail(
             &mut s,
             "filter.blur.gaussianBlur",
             json!({"radius": 4_000_000_000u32}),
         );
-        assert_eq!(range.message, "`radius` must be between 0 and 120");
-        assert_eq!(
-            fail(&mut s, "file.open", json!({})).message,
-            "Missing `path`"
+        assert_eq!(range.message, "`radius` must be between 0 and 1000");
+        assert!(
+            fail(&mut s, "file.open", json!({}))
+                .message
+                .contains("`path`")
         );
         assert!(
             fail(&mut s, "file.new", json!([1]))

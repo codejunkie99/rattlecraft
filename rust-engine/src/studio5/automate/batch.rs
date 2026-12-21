@@ -148,7 +148,7 @@ fn inputs(s: &StudioSession, p: &Params) -> Result<(Vec<PathBuf>, Vec<PathBuf>, 
             // The stack gives the last entry first.
             open.extend(folders.into_iter().rev());
         }
-    } else if files.is_empty() {
+    } else if files.is_empty() && !p.has("files") {
         return Err("Missing `input` (a folder) or `files` (a list of paths)".into());
     }
     if files.len() > MAX_FILES {

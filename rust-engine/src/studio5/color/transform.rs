@@ -377,7 +377,7 @@ impl Transform {
     }
 
     fn fast(&self) -> &Fast {
-        self.fast.get_or_init(|| Fast::new(self))
+        crate::studio5::once::once(&self.fast, || Fast::new(self))
     }
 
     /// Converts straight-alpha RGBA pixels in place. The alpha channel stays. A gray space uses
@@ -390,14 +390,16 @@ impl Transform {
         let spread = |c: [u8; 4]| if gray_out { [c[0], c[0], c[0]] } else { [c[0], c[1], c[2]] };
         let direct = data.len() / 4 < SMALL_IMAGE;
         if dither {
+            // The table must exist before the parallel work, or each thread makes its own.
+            let fast = (!direct && !self.is_shaper()).then(|| self.fast());
             data.par_chunks_mut(4 * TASK).enumerate().for_each(|(task, part)| {
                 for (i, p) in part.chunks_exact_mut(4).enumerate() {
-                    let c = if direct || self.is_shaper() {
-                        self.rgb([p[0] as f64 / 255.0, p[1] as f64 / 255.0, p[2] as f64 / 255.0]).map(|v| v as f32)
-                    } else {
+                    let c = if let Some(fast) = fast {
                         let g = gray_u8(p, gray_in);
-                        let c = self.fast().eval(g);
+                        let c = fast.eval(g);
                         if gray_out { [c[0]; 3] } else { [c[0], c[1], c[2]] }
+                    } else {
+                        self.rgb([p[0] as f64 / 255.0, p[1] as f64 / 255.0, p[2] as f64 / 255.0]).map(|v| v as f32)
                     };
                     let index = (task * TASK + i) as u32;
                     for k in 0..3 {
@@ -430,11 +432,11 @@ impl Transform {
         self.check(&[Space::Rgb, Space::Gray], &[Space::Cmyk])?;
         let gray_in = self.from == Space::Gray;
         let mut out = vec![0u8; data.len() / 4 * 4];
-        let direct = data.len() / 4 < SMALL_IMAGE;
+        let fast = (data.len() / 4 >= SMALL_IMAGE).then(|| self.fast());
         out.par_chunks_mut(4 * TASK).zip(data.par_chunks(4 * TASK)).for_each(|(o, i)| {
             for (o, p) in o.chunks_exact_mut(4).zip(i.chunks_exact(4)) {
                 let c = gray_u8(p, gray_in);
-                let ink = if direct { self.eval8_direct(&c[..3]) } else { self.fast().eval8(c) };
+                let ink = fast.map_or_else(|| self.eval8_direct(&c[..3]), |f| f.eval8(c));
                 o.copy_from_slice(&ink);
             }
         });
@@ -445,11 +447,11 @@ impl Transform {
     pub fn cmyk8_to_rgba8(&self, data: &[u8]) -> Result<Vec<u8>, String> {
         self.check(&[Space::Cmyk], &[Space::Rgb, Space::Gray])?;
         let mut out = vec![255u8; data.len() / 4 * 4];
-        let direct = data.len() / 4 < SMALL_IMAGE;
+        let fast = (data.len() / 4 >= SMALL_IMAGE).then(|| self.fast());
         out.par_chunks_mut(4 * TASK).zip(data.par_chunks(4 * TASK)).for_each(|(o, i)| {
             for (o, p) in o.chunks_exact_mut(4).zip(i.chunks_exact(4)) {
                 let c = [p[0], p[1], p[2], p[3]];
-                let rgb = if direct { self.eval8_direct(&c) } else { self.fast().eval8(c) };
+                let rgb = fast.map_or_else(|| self.eval8_direct(&c), |f| f.eval8(c));
                 o[..3].copy_from_slice(&if self.to == Space::Gray { [rgb[0]; 3] } else { [rgb[0], rgb[1], rgb[2]] });
             }
         });

@@ -1,10 +1,10 @@
 //! The stage: the picture with the lines and handles above it, and the rulers.
 
-use rune::{Cursor, Drag, El, ImageFilter, LineCap, Pixels, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
+use rune::{Cursor, Drag, El, ElementShader, ImageFilter, LineCap, Pixels, PixelsWrap, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
 
 use super::{Areas, taskbar};
 use crate::app::AppState;
-use crate::geometry::ViewXform;
+use crate::geometry::{Rect, ViewXform};
 use crate::render::{GRID_CELL, Tiles, stage_filter};
 use crate::tools::{self, Tool, handles, paint};
 use crate::transfer;
@@ -13,36 +13,52 @@ use crate::ui::tokens::*;
 use crate::ui::{Ui, measure, motion};
 
 /// The visible part of a picture. The renderer moves, scales and turns the textures, so a new view needs no new pixels.
+/// The clip is on an inner element, so the caller can give the result a shadow.
 fn picture(tiles: &Tiles, grid: Option<&Pixels>, xf: &ViewXform, stage: [f32; 2]) -> Option<El> {
     let part = xf.visible(stage, tiles.size)?.map(|v| v as f32);
-    let (z, [x0, y0, x1, y1]) = (xf.zoom, part);
-    let at = xf.to_stage([x0, y0]);
-    let (w, h) = ((x1 - x0) * z, (y1 - y0) * z);
-    // The lines above the picture follow the view at once, so the picture must not glide to its new place.
-    let mut out = el().size(w, h).clip_rounded(0.0).inert().instant_changes();
-    out = if xf.straight {
-        out.absolute(at[0], at[1])
-    } else {
-        // The element has the size of the zoomed picture. The matrix has only the rotation and the mirror, so the
-        // renderer needs no layer that is much larger than the stage.
-        let m = xf.m.map(|v| v / z);
-        out.absolute(0.0, 0.0).origin(0.0, 0.0).transform_matrix([m[0], m[2], m[1], m[3], at[0], at[1]])
-    };
+    let z = xf.zoom;
+    // A turned picture is first drawn upright. The matrix has its place.
+    let zero = if xf.straight { xf.to_stage([0.0, 0.0]) } else { [0.0, 0.0] };
+    // Edges are on whole points, so two tiles that touch have the same edge. The textures keep their exact place.
+    let edge = |k: usize, v: f32| (zero[k] + v * z).round();
+    let (x0, y0) = (edge(0, part[0]), edge(1, part[1]));
+    let (w, h) = ((edge(0, part[2]) - x0).max(1.0), (edge(1, part[3]) - y0).max(1.0));
+    // The corner of the document in this element.
+    let corner = [zero[0] - x0, zero[1] - y0];
+
+    let mut inner = el().key("visible").absolute(0.0, 0.0).size(w, h).clip_rounded(0.0);
     if let Some(grid) = grid {
         // The squares start at the corner of the document, so that they move with it.
         let cell = 2.0 * GRID_CELL;
-        let (dx, dy) = ((x0 * z).rem_euclid(cell), (y0 * z).rem_euclid(cell));
-        let squares = el().key("grid").absolute(-dx, -dy).size(w + dx, h + dy).pixels_tile(grid, [cell, cell]);
-        out = out.child(motion::still(squares.image_filter(ImageFilter::Nearest)));
+        let first = [corner[0].rem_euclid(cell), corner[1].rem_euclid(cell), cell, cell];
+        let squares = el().key("grid").absolute(0.0, 0.0).size(w, h).pixels_wrap(grid, first, PixelsWrap::Repeat);
+        inner = inner.child(motion::still(squares.image_filter(ImageFilter::Nearest)));
     }
     for tile in &tiles.list {
         let [x, y, tw, th] = tile.at.map(|v| v as f32);
-        if x < x1 && y < y1 && x + tw > x0 && y + th > y0 {
-            let e = el().key(format!("tile-{x}-{y}")).absolute((x - x0) * z, (y - y0) * z).size(tw * z, th * z);
-            out = out.child(motion::still(e.pixels(&tile.px).image_filter(stage_filter(z))));
+        let (ax, ay) = (x.max(part[0]), y.max(part[1]));
+        let (bx, by) = ((x + tw).min(part[2]), (y + th).min(part[3]));
+        if ax >= bx || ay >= by {
+            continue;
         }
+        let (left, top) = (edge(0, ax) - x0, edge(1, ay) - y0);
+        // The texture goes over the edge of the element. Smooth sampling reads the neighbours there.
+        let [sx, sy, sw, sh] = tile.texture.map(|v| v as f32 * z);
+        let place = [corner[0] + sx - left, corner[1] + sy - top, sw, sh];
+        let e = el().key(format!("tile-{x}-{y}")).absolute(left, top).size(edge(0, bx) - x0 - left, edge(1, by) - y0 - top);
+        inner = inner.child(motion::still(e.pixels_wrap(&tile.px, place, PixelsWrap::Extend).image_filter(stage_filter(z))));
     }
-    Some(motion::still(out))
+
+    // The lines above the picture follow the view at once, so the picture must not glide to its new place.
+    let outer = el().size(w, h).inert().instant_changes().child(motion::still(inner));
+    Some(motion::still(if xf.straight {
+        outer.absolute(x0, y0)
+    } else {
+        // The element has the size of the zoomed picture. The matrix has only the rotation and the mirror, so the
+        // renderer needs no layer that is much larger than the stage.
+        let (m, at) = (xf.m.map(|v| v / z), xf.to_stage([x0 / z, y0 / z]));
+        outer.absolute(0.0, 0.0).origin(0.0, 0.0).transform_matrix([m[0], m[2], m[1], m[3], at[0], at[1]])
+    }))
 }
 
 pub fn view(ui: &Ui, a: &Areas) -> El {
@@ -87,6 +103,9 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         stage = stage.child(art.key("quick-mask"));
     }
 
+    if let Some(edge) = selection_edge(ui, &xf, size) {
+        stage = stage.child(edge);
+    }
     stage = stage.child(canvas(lines(ui, &xf, size)).key("stage-lines").absolute(0.0, 0.0).size(r.w, r.h).inert());
     if let Some(split) = s.view.compare {
         stage = stage.child(compare_handle(ui, r.w, r.h, split));
@@ -136,19 +155,44 @@ fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
         )
 }
 
-fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {
+fn on_wheel(st: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx) -> bool {
     if ev.dy == 0.0 {
         return false;
     }
-    // A touchpad sends many small steps, a wheel sends few large steps.
-    let f = if ev.dy.abs() < 4.0 { 1.04 } else { 1.1 };
-    let stage = st.stage_size();
-    let at = st.hover.unwrap_or([stage[0] * 0.5, stage[1] * 0.5]);
-    st.change_view(|v, stage, _| v.zoom_at(v.zoom * if ev.dy < 0.0 { f } else { 1.0 / f }, at, stage));
+    tools::navigate::wheel(st, ev.dy, tx.mods());
     true
 }
 
-/// Everything that is drawn with lines: grids, guides, the selection, and the handles of the tool or the dialog.
+/// Moves the dashes of the selection. Stripes across the window go over the line, one step of eight points each second.
+/// Where the GPU cannot run it, the still dashes below stay visible.
+const ANTS: &str = r#"
+@fragment
+fn fs_main(in: RuneShaderIn) -> @location(0) vec4<f32> {
+    let line = rune_sample(in.uv);
+    let p = in.pos.xy / u_rune.scale;
+    let light = step(0.5, fract((p.x + p.y) / 8.0 - u_rune.time));
+    return vec4<f32>(vec3<f32>(light * line.a), line.a);
+}
+"#;
+
+/// The edge of the selection. The element is as small as possible, because the GPU draws it again in each frame.
+fn selection_edge(ui: &Ui, xf: &ViewXform, stage: [f32; 2]) -> Option<El> {
+    let s = ui.s;
+    if !s.view.selection_edges || s.quick_mask {
+        return None;
+    }
+    let mut rings = s.selection_outline(xf, stage);
+    rings.iter_mut().flatten().for_each(|p| *p = xf.to_stage(*p));
+    let all: Vec<[f32; 2]> = rings.iter().flatten().copied().collect();
+    let r = Rect::around(&all)?.inset(-2.0).intersect(&Rect::new(0.0, 0.0, stage[0], stage[1]))?;
+    let (x, y) = (r.x.floor(), r.y.floor());
+    rings.iter_mut().flatten().for_each(|p| *p = [p[0] - x, p[1] - y]);
+    let shape = rings.iter().fold(Shape::new(), |shape, ring| handles::dashes(shape, ring, true));
+    let edge = canvas(shape).key("selection-edge").absolute(x, y).size(r.right().ceil() - x, r.bottom().ceil() - y);
+    Some(motion::still(edge.inert().instant_changes().shader(ElementShader::new(ANTS).clock(ui.moves))))
+}
+
+/// Everything that is drawn with lines: grids, guides, and the handles of the tool or the dialog.
 fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
     let s = ui.s;
     let doc = s.doc_size();
@@ -169,12 +213,6 @@ fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
             let far = 1.0e4 / xf.zoom;
             let (a, b) = if g.horizontal { ([-far, p], [doc[0] as f32 + far, p]) } else { ([p, -far], [p, doc[1] as f32 + far]) };
             shape = handles::line(shape, xf.to_stage(a), xf.to_stage(b), handles::GUIDE);
-        }
-    }
-    if s.view.selection_edges && !s.quick_mask {
-        for ring in s.selection_outline(xf, size) {
-            let points: Vec<[f32; 2]> = ring.iter().map(|p| xf.to_stage(*p)).collect();
-            shape = handles::dashes(shape, &points, true);
         }
     }
     if let Some(d) = &s.dialog {

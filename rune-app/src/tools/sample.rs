@@ -65,25 +65,29 @@ impl AppState {
     }
 }
 
+/// Takes the color under the pointer during a drag. The painting tools use it with the Alt key.
+pub fn pick(st: &mut AppState, e: &StageInput, back: bool) {
+    if e.down() {
+        st.tools.sample.before = Some(if back { st.session().background } else { st.session().foreground });
+    }
+    let new = if e.cancelled { st.tools.sample.before } else { st.pick_color(e.pixel()) };
+    if let Some(c) = new {
+        let s = st.session_mut();
+        *(if back { &mut s.background } else { &mut s.foreground }) = c;
+    }
+    if e.up() {
+        st.tools.sample.before = None;
+    }
+}
+
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     match tool {
-        Tool::Eyedropper => {
-            let back = st.tools.sample.to_background;
-            if e.down() {
-                st.tools.sample.before = Some(if back { st.session().background } else { st.session().foreground });
-            }
-            let new = if e.cancelled { st.tools.sample.before } else { st.pick_color(e.pixel()) };
-            if let Some(c) = new {
-                let s = st.session_mut();
-                *(if back { &mut s.background } else { &mut s.foreground }) = c;
-            }
-            if e.up() {
-                st.tools.sample.before = None;
-            }
-        }
+        // Alt sets the other one of the two colors.
+        Tool::Eyedropper => pick(st, e, st.tools.sample.to_background != st.tools.keys.press.alt),
         Tool::Ruler => {
             if e.moved {
-                st.tools.sample.line = Some([e.start, e.doc]);
+                let to = if st.tools.keys.now.shift { handles::snap_angle(e.start, e.doc, 45.0) } else { e.doc };
+                st.tools.sample.line = Some([e.start, to]);
             } else if e.up() {
                 st.tools.sample.line = None;
             }

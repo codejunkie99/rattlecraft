@@ -2,15 +2,19 @@
 
 use std::io::{IsTerminal, Read};
 use std::path::Path;
+use std::time::Duration;
 
+use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::mcp::preview::{self, Background, Region};
 use rattlecraft_engine::mcp::{self, ServerOptions, catalog, document, formats};
+use rattlecraft_engine::rt_core::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
 use serde_json::{Value, json};
 
 use super::args::{
     Args, CliResult, FAILED, INPUT, Known, OUTPUT, ROOTS, SERVER, error, print, usage,
 };
+use super::window::Window;
 use super::{batch, chain, control, help};
 
 const SAVE: Known = &[("out", true), ("quality", true), ("scale", true)];
@@ -82,7 +86,18 @@ pub fn run(arguments: &[String]) -> CliResult {
         ),
         "demo" => (&[SAVE, ROOTS], demo),
         "control" => (&[SERVER, ROOTS], control::run),
-        "mcp" => (&[SERVER, &[("headless", false)], ROOTS], server),
+        "mcp" => (
+            &[
+                SERVER,
+                &[
+                    ("headless", false),
+                    ("window", true),
+                    ("window-timeout", true),
+                ],
+                ROOTS,
+            ],
+            server,
+        ),
         other => return Err(unknown(other)),
     };
     let args = Args::parse(rest, known).map_err(|e| {
@@ -402,7 +417,25 @@ fn server(args: &Args) -> CliResult {
     if let Some(n) = args.number("max-message-bytes", 1024, 1 << 30)? {
         options.max_message_bytes = n as usize;
     }
-    mcp::run_mcp_stdio_with(read, write, options).map_err(|e| error(FAILED, e))
+    let seconds = args.number("window-timeout", 1, 3600)?;
+    let Some(program) = args.one("window")? else {
+        if seconds.is_some() {
+            return Err(usage("--window-timeout needs --window"));
+        }
+        return mcp::run_mcp_stdio_with(read, write, options).map_err(|e| error(FAILED, e));
+    };
+    let mut session = StudioSession::new_blank("Window", 1, 1, Rgba8::transparent());
+    session.io = IoPolicy::confined(&read, &write).map_err(usage)?;
+    let limit = Duration::from_secs(seconds.unwrap_or(60));
+    let mut window = Window::start(program, &read, &write, limit).map_err(|e| error(FAILED, e))?;
+    mcp::serve_window(
+        &mut session,
+        &mut window,
+        std::io::stdin(),
+        std::io::stdout(),
+        options,
+    )
+    .map_err(|e| error(FAILED, e))
 }
 
 #[cfg(test)]

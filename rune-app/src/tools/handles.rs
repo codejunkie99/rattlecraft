@@ -119,6 +119,25 @@ pub fn caught(handles: &[[f32; 2]], at: [f32; 2]) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// The two corners of a frame that a drag makes. `square` gives equal sides, and `centered` puts the start in the center.
+pub fn corners(start: [f32; 2], mut to: [f32; 2], square: bool, centered: bool) -> ([f32; 2], [f32; 2]) {
+    if square {
+        let side = (to[0] - start[0]).abs().max((to[1] - start[1]).abs());
+        to = [start[0] + side.copysign(to[0] - start[0]), start[1] + side.copysign(to[1] - start[1])];
+    }
+    let from = if centered { [2.0 * start[0] - to[0], 2.0 * start[1] - to[1]] } else { start };
+    (from, to)
+}
+
+/// The position on the nearest line from `start` whose angle is a multiple of `step` degrees.
+pub fn snap_angle(start: [f32; 2], to: [f32; 2], step: f32) -> [f32; 2] {
+    let d = [to[0] - start[0], to[1] - start[1]];
+    let step = step.to_radians();
+    let (sin, cos) = ((d[1].atan2(d[0]) / step).round() * step).sin_cos();
+    let len = d[0] * cos + d[1] * sin;
+    [start[0] + len * cos, start[1] + len * sin]
+}
+
 /// Moves one of the eight handles of a rectangle to a position. `ratio` keeps the proportions w / h.
 pub fn drag_rect(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> Rect {
     let [x0, y0, x1, y1] = drag_sides(r, handle, to, ratio);
@@ -167,6 +186,13 @@ pub fn drag_sides(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> [
         }
     }
     [x0, y0, x1, y1]
+}
+
+/// Moves a handle and the opposite side by the same distance, so that the center stays in place.
+pub fn drag_centered(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> Rect {
+    let n = drag_rect(r, handle, to, ratio);
+    let (w, h, c) = ((2.0 * n.w - r.w).max(1.0), (2.0 * n.h - r.h).max(1.0), r.center());
+    Rect::new(c[0] - w * 0.5, c[1] - h * 0.5, w, h)
 }
 
 #[cfg(test)]

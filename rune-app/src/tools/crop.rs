@@ -87,15 +87,25 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         return;
     }
     if e.moved {
+        // Shift keeps the proportions of the frame, and Alt keeps its center.
+        let k = st.tools.keys.now;
         let ratio = st.tools.crop.ratio(st.doc_size());
         let p = e.doc.map(f32::round);
         let r = match grab {
-            Grab::Handle(i) => handles::drag_rect(from, i, p, ratio),
+            Grab::Handle(i) => {
+                let ratio = ratio.or(k.shift.then(|| from.w / from.h.max(1.0)));
+                if k.alt { handles::drag_centered(from, i, p, ratio) } else { handles::drag_rect(from, i, p, ratio) }
+            }
             Grab::Inside => {
                 let d = e.delta();
                 Rect::new((from.x + d[0]).round(), (from.y + d[1]).round(), from.w, from.h)
             }
-            Grab::New => handles::drag_rect(Rect::new(e.start[0].round(), e.start[1].round(), 0.01, 0.01), 4, p, ratio),
+            Grab::New => {
+                let s = e.start.map(f32::round);
+                let ratio = ratio.or(k.shift.then_some(1.0));
+                let r = handles::drag_rect(Rect::new(s[0], s[1], 0.01, 0.01), 4, p, ratio);
+                if k.alt { Rect::new(s[0] - r.w, s[1] - r.h, r.w * 2.0, r.h * 2.0) } else { r }
+            }
         };
         let r = Rect::new(r.x.round(), r.y.round(), r.w.round().max(1.0), r.h.round().max(1.0));
         st.tools.crop.rect = Some(r);

@@ -441,12 +441,12 @@ fn unknown_steps_and_windows_do_not_stop_an_action() {
     let mut off = bad();
     off["enabled"] = json!(false);
     let event = cmd("actions.step.event", json!({"event": "Set Something", "code": "xyz", "descriptor": ""}));
-    new_action(&mut s, "Skips", vec![cmd("filter.of.the.future", json!({})), off, event, cmd("filter.liquify", json!({})), cmd("actions.new", json!({"name": "X"})), cmd("image.trim", json!({}))]);
+    new_action(&mut s, "Skips", vec![cmd("filter.of.the.future", json!({})), off, event, cmd("help.shortcuts", json!({})), cmd("actions.new", json!({"name": "X"})), cmd("image.trim", json!({}))]);
     let count = s.action_sets.len();
     let out = run(&mut s, "actions.play", json!({}));
     assert_eq!((out["ok"].clone(), out["stepsRan"].clone()), (json!(true), json!(1)));
     let ids: Vec<&str> = out["skipped"].as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["filter.of.the.future", "actions.step.event", "filter.liquify", "actions.new"]);
+    assert_eq!(ids, ["filter.of.the.future", "actions.step.event", "help.shortcuts", "actions.new"]);
     assert_eq!(s.action_sets.len(), count);
     new_action(&mut s, "No", vec![cmd("actions.play", json!({"name": "Missing"}))]);
     assert!(fail(&mut s, "actions.play", json!({})).contains("\"Missing\" does not exist"));
@@ -455,7 +455,8 @@ fn unknown_steps_and_windows_do_not_stop_an_action() {
 #[test]
 fn one_undo_step_or_one_for_each_command() {
     let mut s = sample(16, 16, 8);
-    for i in 0..40 {
+    // More commands than the history keeps, so it is full before the action starts.
+    for i in 0..60 {
         run(&mut s, "image.adjustments.posterize", json!({"levels": 2 + i, "direct": true}));
     }
     let limit = s.past.len();
@@ -475,7 +476,7 @@ fn one_undo_step_or_one_for_each_command() {
     s.undo();
     assert_eq!(print(&s).layers, before.layers);
     // An action that changes nothing adds no undo step and keeps the redo step.
-    new_action(&mut s, "Nothing", vec![cmd("actions.step.if", json!({"condition": "false", "then": [bad()]})), cmd("filter.liquify", json!({}))]);
+    new_action(&mut s, "Nothing", vec![cmd("actions.step.if", json!({"condition": "false", "then": [bad()]})), cmd("help.shortcuts", json!({}))]);
     let before = print(&s);
     run(&mut s, "actions.play", json!({}));
     assert_eq!(print(&s), before);

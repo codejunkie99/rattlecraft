@@ -52,11 +52,25 @@ impl<S: 'static> App<S> {
         self
     }
 
+    /// The handle for another thread. The harness has no loop for events, so its handle does nothing.
+    pub fn handle(&self) -> AppHandle<S> {
+        AppHandle { state: std::marker::PhantomData }
+    }
+
     /// Reads the command line and runs one command of the harness.
     pub fn run(self) {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         std::process::exit(crate::cli::main(&self, &arguments));
     }
+}
+
+/// Runs work on the thread of the window and wakes the window.
+pub struct AppHandle<S: 'static> {
+    state: std::marker::PhantomData<fn(S)>,
+}
+
+impl<S: 'static> AppHandle<S> {
+    pub fn update(&self, _work: impl FnOnce(&mut S, &mut crate::event::Tx) + Send + 'static) {}
 }
 
 /// True if the application runs without a window. This is always the case in the harness.

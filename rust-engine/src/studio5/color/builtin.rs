@@ -99,7 +99,7 @@ pub fn build(index: usize, version: Version) -> Option<Vec<u8>> {
 pub fn get(index: usize) -> &'static Loaded {
     static CACHE: LazyLock<Vec<OnceLock<Loaded>>> = LazyLock::new(|| NAMES.iter().map(|_| OnceLock::new()).collect());
     let index = index.min(NAMES.len() - 1);
-    CACHE[index].get_or_init(|| {
+    crate::studio5::once::once(&CACHE[index], || {
         // The tests build each profile, so the data is always valid.
         build(index, Version::V4).and_then(|b| Loaded::new(b).ok()).unwrap_or_else(|| unreachable!("built-in profile {index}"))
     })

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::studio5::once::once;
 use super::brdf::hammersley;
 use super::math::{Vec2, Vec3, smoothstep, vec2, vec3};
 use super::texture::{HdrImage, MapSource, floor};
@@ -354,7 +355,7 @@ impl EnvMap {
     }
 
     pub fn sampler(&self) -> &EnvSampler {
-        self.sampler.get_or_init(|| EnvSampler::new(&self.levels[0]))
+        once(&self.sampler, || EnvSampler::new(&self.levels[0]))
     }
 }
 

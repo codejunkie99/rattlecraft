@@ -123,6 +123,8 @@ pub struct Ui<'a> {
     pub t: &'static Theme,
     pub kit: &'a Kit,
     pub win: [f32; 2],
+    /// Pictures can move without an end. False with the setting "Reduce motion" and while a different window has the focus.
+    pub moves: bool,
     overlays: RefCell<Vec<El>>,
 }
 
@@ -136,7 +138,7 @@ pub fn scroll() -> ScrollSpec {
 
 impl<'a> Ui<'a> {
     pub fn new(s: &'a AppState, kit: &'a Kit, win: [f32; 2]) -> Self {
-        Self { s, t: s.palette.theme(), kit, win, overlays: RefCell::default() }
+        Self { s, t: s.palette.theme(), kit, win, moves: false, overlays: RefCell::default() }
     }
 
     /// Adds an element above everything else. Popovers use it, because a panel cuts off what is outside its box.

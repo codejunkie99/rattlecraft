@@ -20,6 +20,7 @@ use super::model::{
 };
 use super::path::{PathData, split_name};
 use super::pattern::{self, Patterns};
+use super::{placed, shape, type_layer};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
@@ -29,6 +30,9 @@ use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
+use crate::studio5::formats::metadata::{Metadata, write_iptc};
+use crate::studio5::typography::{self, model::CharStyle};
+use crate::studio5::vector::geom::Matrix;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -96,6 +100,11 @@ struct Changes {
     style: bool,
     fill: bool,
     adjustment: bool,
+    /// Characters, styles or the transform of a type layer.
+    typed: bool,
+    /// Place, warp or content of a smart object.
+    placed: bool,
+    artboard: bool,
     options: bool,
     mask_options: bool,
     comps: bool,
@@ -136,6 +145,9 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
             && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
         adjustment: new.kind == LayerKind::Adjustment
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
+        typed: new.kind == LayerKind::Text && base.types.get(id) != typography::model_of(s, *id).ok().as_ref(),
+        placed: new.kind == LayerKind::SmartObject && placed::changed(&base.smart, &s.v5.smart, *id),
+        artboard: new.kind == LayerKind::Group && placed::board(&base.artboards, old) != placed::board(&s.v5.layout.content.artboards, new),
         options: json(&base.options.get(id)) != json(&s.v5.compositor.options.get(id)),
         mask_options: base.masks.get(id) != s.v5.compositor.masks.get(id),
         comps: comp_settings(&base.comps, old) != comp_settings(&s.v5.automate.comps, new),
@@ -432,9 +444,20 @@ impl Writer<'_> {
             }
             _ => {
                 let vector = l.kind == LayerKind::Shape;
-                if ch.pixels || ch.kind || self.force || (vector && ch != Changes::default()) {
+                let typed = (l.kind == LayerKind::Text && (ch.typed || ch.kind)).then(|| typography::model_of(self.s, l.id).ok()).flatten();
+                let smart = &self.s.v5.smart;
+                let object = smart.objects.get(&l.id).filter(|_| l.kind == LayerKind::SmartObject && (ch.placed || ch.kind));
+                let object = object.and_then(|o| Some((o, smart.sources.get(&o.source)?)));
+                if ch.pixels || ch.kind || typed.is_some() || object.is_some() || self.force || (vector && ch != Changes::default()) {
                     let live = LIVE.iter().any(|k| rec.blocks.block(k).is_some());
-                    if live && ch.pixels {
+                    if let Some(m) = &typed {
+                        let old = rec.blocks.block(b"TySh").map(|d| d.to_vec());
+                        rec.blocks.set_block(b"TySh", type_layer::write(old.as_deref(), m, |s| self.font_name(s))?, wide);
+                    } else if let Some((o, source)) = object {
+                        placed::write_layer(&mut rec, o, source, wide);
+                    } else if self.write_shape(&mut rec, l)? {
+                        // The blocks of the shape are new.
+                    } else if live && ch.pixels {
                         rec.blocks.retain(|b| !LIVE.contains(&&b.key));
                         warning = Some(format!("The layer \"{name}\" has new pixels, so the file has it as a pixel layer."));
                     } else if matches!(l.kind, LayerKind::Text | LayerKind::Shape | LayerKind::SmartObject) && (is_new || ch.kind) {
@@ -472,6 +495,9 @@ impl Writer<'_> {
         }
         if ch.mask_options || ch.vector || is_new {
             self.write_mask_options(&mut rec, l.id);
+        }
+        if ch.artboard || (is_new && l.kind == LayerKind::Group) {
+            placed::write_board(&mut rec, placed::board(&self.s.v5.layout.content.artboards, l).as_ref(), wide);
         }
         if ch.options || is_new {
             self.write_options(&mut rec, l.id);
@@ -574,6 +600,28 @@ impl Writer<'_> {
             rec.blocks.set_block(key, data, self.wide);
         }
         Ok(())
+    }
+
+    /// Writes the data of a shape layer that is new or different. `false`: there is no such data.
+    fn write_shape(&self, rec: &mut LayerRecord, l: &Layer) -> Result<bool, String> {
+        let Some(new) = self.s.v5.vector.shapes.get(&l.id) else { return Ok(false) };
+        let mut new = (**new).clone();
+        let d = (l.offset_x.saturating_sub(new.offset.0), l.offset_y.saturating_sub(new.offset.1));
+        if d != (0, 0) {
+            new.transform(Matrix::translate(d.0 as f64, d.1 as f64))?;
+            new.offset = (l.offset_x, l.offset_y);
+        }
+        // The same data with other pixels: the user painted on the layer.
+        if self.base.and_then(|b| b.shapes.get(&l.id)).is_some_and(|b| **b == new) {
+            return Ok(false);
+        }
+        shape::write(rec, &new, (self.s.doc.w, self.s.doc.h), self.wide)
+    }
+
+    /// The PostScript name of a font. The name of a missing font comes from the file.
+    fn font_name(&self, s: &CharStyle) -> String {
+        let r = typography::library(self.s).resolve(&s.family, &s.style, &s.axis_values());
+        if r.family_found { r.instance.font.info.postscript.clone() } else { s.family.clone() }
     }
 
     fn write_options(&self, rec: &mut LayerRecord, id: u32) {
@@ -912,6 +960,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         && same_size
         && same_kind
         && parts == Some([true; 7])
+        && base.is_some_and(|b| b.metadata == s.v5.formats.metadata)
         && changes.iter().all(|c| *c == Changes::default())
         && opt.version.is_none_or(|v| v == f.file.header.version)
     {
@@ -1032,6 +1081,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             }
         }
         add_patterns(&mut file, &patterns, wide);
+        placed::write_files(s, base.map(|b| &b.smart), &mut file, wide)?;
         let structure = !same_order || was_flat || records.len() != original.map_or(0, |f| f.records().len());
         if structure {
             let r = &mut file.resources;
@@ -1058,6 +1108,9 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     }
 
     write_resources(s, &mut file, parts);
+    if base.is_none_or(|b| b.metadata != s.v5.formats.metadata) {
+        write_metadata(&s.v5.formats.metadata, &mut file);
+    }
     // The merged image is new when a visible part of the document is different.
     let visible = force
         || parts.is_none_or(|p| !p[5])
@@ -1159,6 +1212,19 @@ fn add_patterns(file: &mut File, patterns: &Patterns, wide: bool) {
         data.extend(new);
         file.layers.blocks.set_block(b"Patt", data, wide);
     }
+}
+
+/// Writes the parts that the session has. A part that it does not have stays in the file.
+fn write_metadata(m: &Metadata, file: &mut File) {
+    let exif = (!m.exif.is_empty()).then(|| m.exif.to_bytes());
+    let iptc = (!m.iptc.is_empty()).then(|| write_iptc(&m.iptc));
+    for (id, data) in [(1060, m.xmp_bytes()), (1058, exif), (1028, iptc)] {
+        if let Some(d) = data {
+            file.resources.set(id, d);
+        }
+    }
+    // This digest belongs to the old IPTC data.
+    file.resources.remove(1061);
 }
 
 fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 7]>) {

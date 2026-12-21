@@ -1,6 +1,6 @@
 //! Pen data of a drag, and names of keys.
 
-use rune::{Drag, Key};
+use rune::{Drag, Key, Mods};
 
 /// The state of the pen at one event. `None` means that the device gives no value.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -15,16 +15,20 @@ pub struct Pen {
     pub wheel: Option<f32>,
     /// The person uses the eraser end of the pen.
     pub eraser: bool,
+    /// The modifier keys that were down at the start of the drag. A mouse has them too.
+    pub mods: Mods,
 }
 
-/// The pen data of an event. A mouse has none.
+/// The pen data of an event. A mouse has only the modifier keys.
 pub fn pen_of(d: &Drag) -> Pen {
-    d.metrics().map_or(Pen::default(), |m| Pen {
+    let mods = d.press_mods();
+    d.metrics().map_or(Pen { mods, ..Pen::default() }, |m| Pen {
         pressure: m.pressure,
         tilt: Some([m.tilt_x, m.tilt_y]),
         twist: Some(m.twist),
         wheel: m.tangential_pressure,
         eraser: m.eraser,
+        mods,
     })
 }
 

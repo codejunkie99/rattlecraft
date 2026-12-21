@@ -17,15 +17,15 @@ A script counted the entries in the source code.
 
 | Item | Number | Source |
 |---|---|---|
-| Commands | 983 (240 base commands and 743 commands of the areas) | `studio5::project::catalog::command_catalog` |
+| Commands | 1003 (240 base commands and 763 commands of the areas) | `studio5::project::catalog::command_catalog` |
 | Areas | 25 | `rust-engine/src/studio5/` |
 | Filters | 135 (69 core filters and 66 filters of the gallery) | `studio5/filters/core/`, `studio5/filters/gallery/` |
 | Types of adjustment layers | 16 | `studio5/adjust/model.rs` |
 | Kinds of layer effects | 10 | `studio5/compositor/style.rs` |
 | Tools of the window | 54 in 21 groups | `rune-app/src/tools/catalog.rs` |
 | Panels of the window | 17 | `rune-app/src/panels/mod.rs` |
-| Tools of the MCP server | 15 | `rust-engine/src/mcp/tools.rs` |
-| Theorems | 236 | `tools/check_proofs.py` |
+| Tools of the MCP server | 15, and 7 more for an open window | `rust-engine/src/mcp/tools.rs`, `rust-engine/src/mcp/window.rs` |
+| Theorems | 244 | `tools/check_proofs.py` |
 
 The 10 kinds of layer effects are drop shadow, inner shadow, outer glow, inner glow, bevel and
 emboss, satin, color overlay, gradient overlay, pattern overlay and stroke.
@@ -41,7 +41,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 |---|---|---|---|
 | Bit depth | [8, 16 and 32 bits](https://getartcraft.com/apps/photocraft) | `image.mode.*`, `image.deep.*`, [deep.md](studio5/deep.md) | partial: selections, smart objects, plug-ins and neural models use 8 bits for each channel |
 | Color modes | [RGB, CMYK, Lab and Grayscale](https://getartcraft.com/apps/photocraft) | `image.mode.*`, also duotone, indexed color, bitmap and multichannel, [deep.md](studio5/deep.md) | complete |
-| ICC color management | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, [color.md](studio5/color.md) | partial: the display is always sRGB, and the program does not read the profile of the monitor |
+| ICC color management | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, `rune-app/src/display.rs`, [color.md](studio5/color.md) | partial: the stage uses the monitor profile (automatic on Linux and macOS, or an ICC file), but Windows needs the file, and a second monitor uses the same profile |
 | Soft proofing | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, with gamut warning, [color.md](studio5/color.md) | complete |
 
 ### Layers, masks and adjustments
@@ -51,8 +51,8 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Layers and masks | [Yes](https://getartcraft.com/apps/photocraft) | `layer.*`, `layer.layerMask.*`, [compositor.md](studio5/compositor.md) | complete |
 | Adjustment layers | [16](https://getartcraft.com/apps/photocraft) | 16 types, `layer.adjustment.*`, [adjust.md](studio5/adjust.md) | complete |
 | Layer styles | [Full set](https://getartcraft.com/apps/photocraft) | 10 kinds of effects, `layer.layerStyle.*`, [compositor.md](studio5/compositor.md) | partial: no command makes layers from a style |
-| Smart objects | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartObjects.*`, [smart.md](studio5/smart.md) | partial: the pixels of a smart object have 8 bits for each channel |
-| Smart filters | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartFilters.*`, [smart.md](studio5/smart.md) | partial: a filter that needs a second layer gives an error |
+| Smart objects | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartObjects.*`, [smart.md](studio5/smart.md) | partial: 16-bit and 32-bit documents keep their depth, but stack modes and Convert to Layers with a scale use 8 bits |
+| Smart filters | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartFilters.*`, [smart.md](studio5/smart.md) | partial: some filters work with 8 bits in 16-bit and 32-bit documents (`warnings` names them). The Blur Gallery and Liquify windows refuse a smart object |
 
 ### Filters
 
@@ -65,7 +65,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
-| Type layers | [Yes](https://getartcraft.com/apps/photocraft) | `type.*`, [typography.md](studio5/typography.md) | partial: no vertical text in the text engine, no color glyphs, and no correct shaping for Indic scripts, Khmer, Myanmar and Tibetan |
+| Type layers | [Yes](https://getartcraft.com/apps/photocraft) | `type.*`, [typography.md](studio5/typography.md) | partial: no correct shaping for Indic scripts, Khmer, Myanmar and Tibetan, and no vertical text on a path |
 | Brushes | [Yes](https://getartcraft.com/apps/photocraft) | `brush.*`, `paint.*`, 56 brushes, ABR files, [stylus.md](studio5/stylus.md) | partial: the window uses the pressure and the tilt of a pen only if the events of Rune contain them. Nobody checked this with a pen |
 | Vectors | [Yes](https://getartcraft.com/apps/photocraft) | `paths.*`, `layer.shape.*`, `layer.vectorMask.*`, SVG files, [vector.md](studio5/vector.md) | complete |
 
@@ -88,20 +88,20 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
-| GPU canvas | [Yes](https://getartcraft.com/apps/photocraft) | The renderer of Rune draws the window. `studio5/compositor/` calculates the image on the CPU | partial: the compositor and the filters do not use the GPU |
+| GPU canvas | [Yes](https://getartcraft.com/apps/photocraft) | The GPU moves, scales and turns the picture as tiles, `rune-app/src/render.rs` | complete. Note: the compositor and the filters calculate the picture on the CPU |
 | macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: nobody built or started the program on macOS |
 | Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: nobody built or started the program on Windows. Direct printing does not work there |
 | Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: built only on x86-64, and there is no release package for this version |
 | FreeBSD | [Yes](https://getartcraft.com/apps/photocraft) | None | missing |
-| Web | [Yes](https://getartcraft.com/apps/photocraft) | The code is in preparation | partial: the code was not compiled for the web |
+| Web | [Yes](https://getartcraft.com/apps/photocraft) | `tools/build-web.sh`, [web.md](studio5/web.md) | partial: the code is written, but nobody compiled it for the web or opened it in a browser |
 
 ### Automation
 
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
 | Program without a window | [Yes](https://getartcraft.com/apps/photocraft) | `rattlecraft-cli`, 12 subcommands, [cli.md](studio5/cli.md) | complete |
-| JSON control channel | [Yes](https://getartcraft.com/apps/photocraft) | `rattlecraft-cli control`, [cli.md](studio5/cli.md) | partial: it controls its own document, not an open window |
-| MCP server | [Yes](https://getartcraft.com/apps/photocraft) | `rattlecraft-cli mcp`, 15 tools, [mcp.md](studio5/mcp.md) | complete |
+| JSON control channel | [Yes](https://getartcraft.com/apps/photocraft) | `rattlecraft-cli control` for a document without a window, `RattleCraft --control` for an open window, [cli.md](studio5/cli.md) | complete |
+| MCP server | [Yes](https://getartcraft.com/apps/photocraft) | `rattlecraft-cli mcp`, 15 tools. With `--window`, the tools work in an open window, [mcp.md](studio5/mcp.md) | complete |
 
 ## Functions without a public statement for PhotoCraft
 
@@ -110,9 +110,9 @@ not have them.
 
 | Function | RattleCraft | Known gaps |
 |---|---|---|
-| 3D layers | 28 commands, a renderer with materials, light and shadows, GLB and OBJ files, `studio5/scene3d/`, [scene3d.md](studio5/scene3d.md) | No path tracer, no depth of field, no texture painting, no handles for the pointer |
+| 3D layers | 34 commands, a renderer with materials, light, shadows and depth of field, texture painting, UV unwrap, saved cameras, GLB and OBJ files, `studio5/scene3d/`, [scene3d.md](studio5/scene3d.md) | No path tracer, no handles for the pointer |
 | Timeline | 50 commands, frame animation, video layers, keyframes, sound, GIF, APNG, WebP and AVI files, `studio5/motion/`, [motion.md](studio5/motion.md) | MP4, WebM and ProRes need the program ffmpeg |
 | Printing | 9 commands, page setup, tiles, picture package, separations, PDF files, IPP printers, `studio5/print/`, [print.md](studio5/print.md) | No direct printing on Windows. Text and shapes are pixels in the PDF file |
-| Plug-ins | `plugin.*`, packages for shaders, panels and other programs, `studio5/shader/plugins.rs`, [shader.md](studio5/shader.md) | An installed plug-in stays only until the program stops. A plug-in that starts a program has no sandbox. No Photoshop plug-ins |
+| Plug-ins | `plugin.*`, packages for shaders, panels and other programs, `studio5/shader/plugins.rs`, [shader.md](studio5/shader.md) | The window saves installed plug-ins and shader presets, but `rattlecraft-cli` does not. A plug-in that starts a program has no sandbox. No Photoshop plug-ins |
 | Shader virtual machine | A language for filters that runs on the CPU, 26 examples in `examples/plugins/`, `studio5/shader/`, [shader.md](studio5/shader.md) | It uses the 8-bit pixels of a layer |
-| Proofs | 236 theorems in `verification/`, [VERIFICATION.md](../verification/VERIFICATION.md) | The program `antt` checked no theorem for this version |
+| Proofs | 244 theorems in 3 suites in `verification/`. `antt` accepts all of them, without axioms, [verification.md](studio5/verification.md) | The theorems are about formulas. They do not prove the complete Rust code |

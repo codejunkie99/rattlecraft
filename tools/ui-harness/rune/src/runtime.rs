@@ -33,6 +33,16 @@ impl<S> Cx<S> {
 
     /// Replaces the setting of the system for this frame. No effect here.
     pub fn reduced_motion(&mut self, _on: bool) {}
+
+    /// The harness has no setting of the system.
+    pub fn is_reduced_motion(&self) -> bool {
+        false
+    }
+
+    /// The window of a test always has the focus.
+    pub fn window_focused(&self) -> bool {
+        true
+    }
 }
 
 type ViewFn<S> = Box<dyn Fn(&S, &mut Cx<S>) -> El>;

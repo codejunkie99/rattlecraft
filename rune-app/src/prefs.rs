@@ -32,6 +32,7 @@ fn to_json(st: &AppState) -> Value {
         "taskBar": st.view.task_bar,
         "pixelGrid": st.view.pixel_grid,
         "settings": st.settings.to_json(),
+        "styles": st.panels.styles.to_json(),
         // Actions and data of the automation. They belong to the person, not to a document.
         "automate": st.session().v5.automate.save_application(),
         "tools": {
@@ -52,6 +53,7 @@ fn from_json(st: &mut AppState, v: &Value) {
         st.palette = p;
     }
     st.settings.read(&v["settings"]);
+    st.panels.styles.load(&v["styles"]);
     if let Some(list) = v["recent"].as_array() {
         st.recent = list.iter().filter_map(Value::as_str).map(PathBuf::from).take(12).collect();
     }

@@ -17,7 +17,7 @@ use crate::rt_core::color::{BitDepth, Rgba8, lerp_u8};
 use crate::rt_core::doc::Document;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::edit::edit_active;
 use crate::studio5::params::{ParamKind, ParamSpec, Params, Unit};
 
@@ -63,21 +63,23 @@ impl PixelAdjustment for Equalize {
 
 // --- Edits of the active layer --------------------------------------------------------------
 
-/// The high-precision pixels of the active layer, if they agree with the layer.
+/// The high-precision pixels of the active layer in a document with more than 8 bits.
 struct Deep {
     index: usize,
     id: u32,
     buffer: DeepBuffer,
-    /// Documents with 32 bits per channel store linear light.
+    /// Documents with floating point channels store linear light.
     linear: bool,
 }
 
 fn deep_pixels(session: &StudioSession) -> Option<Deep> {
     let index = session.active_layer_idx();
     let l = session.doc.layers.get(index)?;
-    let buffer = session.v5.deep.layer(l.id)?.clone();
+    // An earlier command of the same action can change only the 8-bit pixels. `resolve` brings
+    // this change into the high-precision pixels.
+    let buffer = deep::resolve(session, l.id)?;
     let fits = buffer.w == l.pixels.w && buffer.h == l.pixels.h && buffer.rgba.len() == l.pixels.data.len();
-    fits.then(|| Deep { index, id: l.id, buffer, linear: session.bit_depth == BitDepth::F32 })
+    fits.then(|| Deep { index, id: l.id, buffer, linear: matches!(session.bit_depth, BitDepth::F16 | BitDepth::F32) })
 }
 
 impl Deep {
@@ -93,8 +95,9 @@ impl Deep {
         s
     }
 
-    /// Stores new pixels. A selection mixes them with the old pixels in full precision.
-    fn store(self, session: &mut StudioSession, mut new: Vec<f32>, selection: bool) {
+    /// Stores new pixels and their 8-bit copy. A selection mixes them with the old pixels in full
+    /// precision.
+    fn store(self, session: &mut StudioSession, mut new: Vec<f32>, selection: bool) -> Result<(), String> {
         let doc = &session.doc;
         if selection && doc.has_selection && let Some(l) = doc.layers.get(self.index) {
             let (ox, oy) = (l.offset_x, l.offset_y);
@@ -107,8 +110,9 @@ impl Deep {
                 }
             });
         }
-        let buffer = DeepBuffer { rgba: Arc::new(new), ..self.buffer };
-        session.v5.deep.layers.insert(self.id, buffer);
+        // The 8-bit copy must agree with the new values. If not, the deep area takes the
+        // difference as a later change of the 8-bit pixels.
+        deep::store(session, self.id, DeepBuffer { rgba: Arc::new(new), ..self.buffer })
     }
 }
 
@@ -162,7 +166,7 @@ fn adjust_pixels(session: &mut StudioSession, label: &str, a: &dyn PixelAdjustme
         }
         Ok(out)
     })?;
-    finish(session, deep, result, complete, selection);
+    finish(session, deep, result, complete, selection)?;
     Ok(changed_pixels(session, &old))
 }
 
@@ -190,18 +194,19 @@ fn adjust_image(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut Fl
         }
         Ok(out)
     })?;
-    finish(session, deep, result, None, true);
+    finish(session, deep, result, None, true)?;
     Ok(changed_pixels(session, &old))
 }
 
-fn finish(session: &mut StudioSession, deep: Option<Deep>, result: Option<Vec<f32>>, complete: Option<Surface>, selection: bool) {
+fn finish(session: &mut StudioSession, deep: Option<Deep>, result: Option<Vec<f32>>, complete: Option<Surface>, selection: bool) -> Result<(), String> {
     if let (Some(d), Some(rgba)) = (deep, result) {
-        d.store(session, rgba, selection);
+        return d.store(session, rgba, selection);
     }
     let index = session.active_layer_idx();
     if let (Some(s), Some(l)) = (complete, session.doc.layers.get_mut(index)) {
         l.pixels = s;
     }
+    Ok(())
 }
 
 /// Calls `f` with the position and the values of each run of visible pixels in a row.

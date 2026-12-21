@@ -493,3 +493,76 @@ fn commands_without_an_input_picture_work() {
     let list = json_of(&ok(cli(&["commands", "--json"])));
     assert!(list.to_string().contains("\"inputSchema\""));
 }
+
+/// A shell script takes the place of the window. It answers some requests, and it ends at `undo`.
+#[cfg(unix)]
+#[test]
+fn the_server_sends_the_tool_calls_to_a_window() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let base = Folder::new("window");
+    let program = base.at("window.sh");
+    let script = r#"#!/bin/sh
+[ "$1 $2 $4" = "--control --read-root --write-root" ] || exit 9
+echo 'A text that is not JSON'
+echo '{"event":"ready","document":{}}'
+while read -r line; do
+  id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *window_list_tabs*) echo "{\"event\":\"changed\",\"id\":$id}"
+      echo "{\"id\":$id,\"ok\":true,\"result\":{\"tabs\":[\"open\"]}}" ;;
+    *get_preview*) sleep 1.4 ;;
+    *undo*) exit 3 ;;
+    *) echo "{\"id\":$id,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"The window says no\"}}" ;;
+  esac
+done
+"#;
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = base.path().display().to_string();
+    let call = |id: i32, name: &str| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name}})
+            .to_string()
+    };
+    let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}});
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let requests = [
+        hello.to_string(),
+        list.to_string(),
+        call(2, "window_list_tabs"),
+        call(3, "get_layer_tree"),
+        call(4, "get_preview"),
+        call(5, "undo"),
+        call(6, "get_layer_tree"),
+    ];
+    let words = |program: &str| {
+        let words = [
+            "mcp",
+            "--read-root",
+            &root,
+            "--write-root",
+            &root,
+            "--window-timeout",
+            "1",
+            "--window",
+            program,
+        ];
+        cli_with_input(&words, &requests.join("\n"))
+    };
+    let text = ok(words(&program));
+    let answers: Vec<Value> = text.lines().map(json_of).collect();
+    assert_eq!(answers.len(), 7, "{text}");
+    assert!(answers[1].to_string().contains("window_select_tool"));
+    let result = |i: usize| &answers[i]["result"];
+    assert_eq!(result(2)["structuredContent"]["tabs"], json!(["open"]));
+    for (i, message) in [
+        (3, "The window says no"),
+        (4, "no answer in 1 seconds"),
+        (5, "The window is closed"),
+        (6, "The window is closed"),
+    ] {
+        assert_eq!(result(i)["isError"], true, "{text}");
+        assert!(result(i).to_string().contains(message), "{text}");
+    }
+    fails(words(&base.at("missing")), 1);
+}

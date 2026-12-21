@@ -167,7 +167,7 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
             saved_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()).saturating_sub(age),
             own: false,
         };
-        let files = vec![line("Harbor at dawn", Some("/home/user/Pictures/Harbor at dawn.psd"), 340), line("Untitled 2", None, 7300)];
+        let files = vec![line("Harbor at dawn", Some("/home/person/Pictures/Harbor at dawn.psd"), 340), line("Untitled 2", None, 7300)];
         st.open_dialog(Recovery { files, asked: None });
     })]
 }

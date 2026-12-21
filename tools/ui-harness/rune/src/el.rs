@@ -10,9 +10,9 @@ use std::rc::Rc;
 
 use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
-use crate::motion::{Anim, Transition};
+use crate::motion::{Anim, ElementShader, Transition};
 use crate::shape::{Icon, Pixels, Shape};
-use crate::style::{Cursor, ImageFilter, ImagePlace, ScrollSpec, SurfaceFit, TextStyle};
+use crate::style::{Cursor, ImageFilter, ImagePlace, PixelsWrap, ScrollSpec, SurfaceFit, TextStyle};
 
 /// An element of the user interface.
 #[must_use = "an element has an effect only as a child of another element or as the result of a view"]
@@ -458,6 +458,12 @@ impl El {
         self
     }
 
+    /// Draws an image at `rect` (x, y, width and height in points from the top left corner). The element cuts it.
+    pub fn pixels_wrap(mut self, pixels: &Pixels, rect: [f32; 4], wrap: PixelsWrap) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Wrap(rect, wrap)));
+        self
+    }
+
     /// Draws the element and its subtree through a matrix in the order of `matrix()` in CSS. The harness draws
     /// this only for an element that is opaque and that the pointer ignores.
     pub fn transform_matrix(mut self, matrix: [f32; 6]) -> Self {
@@ -468,6 +474,11 @@ impl El {
     /// The point of the element that a transform keeps in place. (0, 0) is the top left corner, (1, 1) the bottom right.
     pub fn origin(mut self, x: f32, y: f32) -> Self {
         self.0.style.origin = [x, y];
+        self
+    }
+
+    /// Changes the pixels of the subtree on the GPU. No effect here.
+    pub fn shader(self, _shader: ElementShader) -> Self {
         self
     }
 

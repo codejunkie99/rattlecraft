@@ -68,6 +68,9 @@ pub struct CharStyle {
     pub language: String,
     /// OpenType features that differ from the default, for example `{"liga": 0, "ss01": 1}`.
     pub features: BTreeMap<String, u16>,
+    /// In vertical text: do not turn the letters, and put a short group of digits in one place.
+    pub upright: bool,
+    pub tate_chu_yoko: bool,
     /// Axis values of a variable font, for example `{"wght": 650}`.
     pub axes: BTreeMap<String, f32>,
 }
@@ -94,6 +97,8 @@ impl Default for CharStyle {
             strikethrough: false,
             language: "en".into(),
             features: BTreeMap::new(),
+            upright: false,
+            tate_chu_yoko: false,
             axes: BTreeMap::new(),
         }
     }
@@ -288,6 +293,9 @@ pub struct TextModel {
     pub width: Option<f32>,
     /// Height of the text box. Lines below it are not visible.
     pub height: Option<f32>,
+    /// Columns from right to left.
+    #[serde(default)]
+    pub vertical: bool,
     /// Maps the text to the document: x' = a x + c y + e, y' = b x + d y + f.
     pub transform: [f32; 6],
     pub anti_alias: AntiAlias,
@@ -321,6 +329,7 @@ impl TextModel {
             text,
             width: None,
             height: None,
+            vertical: false,
             transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
             anti_alias: AntiAlias::Smooth,
             warp: None,
