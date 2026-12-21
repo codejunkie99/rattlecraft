@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::deep::DeepBuffer;
 use super::{Area, AreaState};
@@ -104,7 +104,7 @@ impl Area for Module {
         static NEW: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
             let new = all().filter(|f| !in_base_catalog(f.id));
             let new = new.map(|f| CommandSpec { id: f.id, label: f.label, menu: "Filter", shortcut: None, description: f.description });
-            std::iter::once(LAST).chain(new).collect()
+            [LAST, gallery::stack::COMMAND].into_iter().chain(new).collect()
         });
         &NEW
     }
@@ -123,6 +123,11 @@ impl Area for Module {
             let last = session.v5.filters.last.clone().ok_or("No filter was used yet")?;
             let spec = find(last.id).ok_or("No filter was used yet")?;
             return run(session, spec, &last.params);
+        }
+        if id == gallery::stack::COMMAND.id {
+            // Without a list of filters, the command opens the window.
+            let list = params.get("entries").is_some_and(|v| !v.is_null());
+            return if list { gallery::stack::run_command(session, params) } else { Ok(json!({"ui_action": "filterGallery"})) };
         }
         match find(id) {
             Some(spec) => run(session, spec, params),

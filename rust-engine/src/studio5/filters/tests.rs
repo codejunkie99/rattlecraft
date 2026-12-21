@@ -421,6 +421,62 @@ fn deep_layers_keep_values_that_eight_bits_cannot_hold() {
 }
 
 #[test]
+fn a_fade_keeps_sixteen_bits() {
+    let mut s = session(64, 40, 64, 40, 0, 0);
+    s.bit_depth = BitDepth::U16;
+    let deep: Vec<f32> = (0..64 * 40).flat_map(|i| [(i % 64) as f32 / 1020.0, 0.5, 0.5, 1.0]).collect();
+    let i = s.doc.active_layer;
+    s.doc.layers[i].pixels.data = deep.iter().map(|v| (v * 255.0 + 0.5) as u8).collect();
+    s.v5.deep.layers.insert(77, DeepBuffer { w: 64, h: 40, rgba: Arc::new(deep) });
+    s.dispatch(GAUSS, &json!({"radius": 2})).unwrap();
+    fade(&mut s, 50.0, BlendMode::Normal).unwrap();
+    let d = s.v5.deep.layer(77).unwrap();
+    for x in 12..52 {
+        let v = d.rgba[(20 * 64 + x) * 4];
+        assert!((v - x as f32 / 1020.0).abs() < 2e-5, "a mix of two equal ramps is the same ramp: {x} {v}");
+    }
+}
+
+#[test]
+fn the_gallery_command_opens_the_window_or_applies_a_list() {
+    let mut s = session(48, 36, 48, 36, 0, 0);
+    let (before, steps) = (top(&s).pixels.data.clone(), s.past.len());
+    let out = s.dispatch("filter.filterGallery", &json!({})).unwrap();
+    assert_eq!(out["ui_action"], "filterGallery");
+    assert!(s.past.len() == steps && top(&s).pixels.data == before, "the window changes nothing");
+    let out = s.dispatch("filter.filterGallery", &json!({"entries": [{"id": "filter.sketch.stamp"}]})).unwrap();
+    assert_eq!(out["applied"], json!(["filter.sketch.stamp"]));
+    assert!(s.past.len() == steps + 1 && top(&s).pixels.data != before);
+}
+
+#[test]
+fn a_loaded_texture_comes_from_a_layer() {
+    let mut s = session(48, 48, 48, 48, 0, 0);
+    let i = s.doc.active_layer;
+    s.doc.layers[i].pixels = Surface::new(48, 48, Rgba8::new(128, 128, 128, 255));
+    let mut l = crate::rt_core::doc::Layer::new_raster(78, b"Stripes", 48, 48, Rgba8::white());
+    for y in 0..48 {
+        for x in (0..48u32).filter(|x| x / 6 % 2 == 0) {
+            l.pixels.set_pixel(x, y, Rgba8::black());
+        }
+    }
+    s.doc.layers.insert(0, l);
+    s.doc.active_layer += 1;
+    let run = |s: &mut StudioSession, params: &Value| {
+        let out = s.dispatch("filter.texture.texturizer", params).unwrap();
+        assert!(out.get("ignored").is_none(), "{out}");
+        let data = top(s).pixels.data.clone();
+        s.undo();
+        data
+    };
+    let flat = |px: &[u8]| px.chunks(4).all(|p| p == &px[..4]);
+    // Without an id, the texture is the white background, which has no structure.
+    assert!(flat(&run(&mut s, &json!({"texture": "Loaded", "relief": 20}))));
+    assert!(!flat(&run(&mut s, &json!({"texture": "Loaded", "relief": 20, "textureLayer": 78}))));
+    assert!(s.dispatch("filter.texture.texturizer", &json!({"texture": "Loaded", "textureLayer": 999})).is_err());
+}
+
+#[test]
 fn hdr_values_above_one_survive_in_32_bit_documents() {
     let mut s = session(40, 40, 40, 40, 0, 0);
     s.bit_depth = BitDepth::F32;
@@ -430,6 +486,8 @@ fn hdr_values_above_one_survive_in_32_bit_documents() {
         p.copy_from_slice(&[if n == 20 * 40 + 20 { 100.0 } else { 0.0 }, 0.2, 0.2, 1.0]);
     }
     s.doc.layers[i].pixels = Surface::new(40, 40, Rgba8::new(0, 124, 124, 255));
+    // The 8-bit copy must agree with the float pixels, or its values are a newer change.
+    s.doc.layers[i].pixels.set_pixel(20, 20, Rgba8::new(255, 124, 124, 255));
     s.v5.deep.layers.insert(77, DeepBuffer { w: 40, h: 40, rgba: Arc::new(px) });
     s.dispatch(GAUSS, &json!({"radius": 1})).unwrap();
     let d = s.v5.deep.layer(77).unwrap();
