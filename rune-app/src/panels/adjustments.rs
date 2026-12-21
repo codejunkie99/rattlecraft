@@ -4,14 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use rattlecraft_engine::studio5::adjust::presets;
-use rune::{El, Pixels, SurfaceFit, col, el, row};
+use rune::{El, Icon, Pixels, SurfaceFit, col, el, row};
 use serde_json::json;
 
 use super::{Panel, W};
 use crate::app::AppState;
 use crate::render::{thumbnail, to_pixels};
 use crate::scenes::Scene;
-use crate::ui::icons::{self, Icon};
+use crate::ui::icons;
 use crate::ui::tokens::*;
 use crate::ui::{Ui, measure};
 use crate::widgets::adjust::{self, Model};

@@ -120,7 +120,7 @@ fn numbers(counts: &[u64]) -> Numbers {
     let n = total.max(1) as f64;
     let mean = counts.iter().enumerate().map(|(i, c)| i as f64 * *c as f64).sum::<f64>() / n;
     let var = counts.iter().enumerate().map(|(i, c)| (i as f64 - mean).powi(2) * *c as f64).sum::<f64>() / n;
-    let mut seen = 0;
+    let mut seen = 0u64;
     let median = counts
         .iter()
         .position(|c| {

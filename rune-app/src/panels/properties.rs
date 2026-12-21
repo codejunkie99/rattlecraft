@@ -12,7 +12,7 @@ use rattlecraft_engine::studio5::blend::{self, BLEND_MODES};
 use rattlecraft_engine::studio5::compositor::style::{EffectFill, GradientStyle};
 use rattlecraft_engine::studio5::smart;
 use rattlecraft_engine::text_engine::TypeFont;
-use rune::{El, col, el, row};
+use rune::{El, Icon, col, el, row};
 use serde_json::{Value, json};
 
 use super::{Panel, W};
@@ -422,7 +422,7 @@ fn shape(ui: &Ui, l: &Layer) -> El {
     let field = |key: &'static str, name: &str, v: f32, min: f32, set: fn(&mut ShapeStyle, f32)| {
         ui.num_field(key, name, Num::new(v, min, FAR, "px"), HALF, move |st: &mut AppState, v, phase| edit_shape(st, phase, |s| set(s, v)))
     };
-    let kinds: Vec<(&'static icons::Icon, &str)> = SHAPES.iter().map(|(k, name)| (layers::shape_icon(*k), *name)).collect();
+    let kinds: Vec<(&'static Icon, &str)> = SHAPES.iter().map(|(k, name)| (layers::shape_icon(*k), *name)).collect();
     let now = SHAPES.iter().position(|(k, _)| *k == s.kind).unwrap_or(0);
     let mut out = col()
         .w(W)
