@@ -4,7 +4,7 @@
 
 This area opens and saves Adobe Photoshop files (PSD and PSB). The writer keeps the bytes of each part that the user did not change.
 
-**Status:** The code before the last change compiles with no errors. The last change (blending options, mask options, global light, layer comps, comparison after the work of all areas, and the test `psd::corpus`) is not compiled and not tested.
+**Status:** The code before the last change compiles with no errors. The last change (blending options, mask options, global light, layer comps, type layers, smart objects, artboards, metadata, comparison after the work of all areas, and the test `psd::corpus`) is not compiled and not tested.
 
 ## Commands
 
@@ -34,6 +34,10 @@ A file also sets these fields of other areas, and the export writes them back wh
 | `session.v5.compositor.options` | Layer blocks `knko`, `clbl`, `infx`, `tsly`, `lmgm`, `vmgm`, `brst` |
 | `session.v5.compositor.masks` | Mask parameters of the layer, and the flags in `vmsk` or `vsms` |
 | `session.v5.compositor.global_light` | Resources 1037 and 1049 |
+| Text model of `studio5/typography` | Block `TySh`: text, runs, paragraphs, text box, transform, warp, anti-aliasing |
+| `session.v5.smart` | Blocks `SoLd`, `SoLE`, `PlLd`, and the files in `lnk2`, `lnkD`, `lnk3`, `lnkE` |
+| `session.v5.layout.content.artboards` | Blocks `artb`, `artd`, `abdd` |
+| `session.v5.formats.metadata` (only to the file) | Resources 1060 (XMP), 1058 (EXIF), 1028 (IPTC) |
 | `session.v5.automate.comps` | Resource 1065, and the entry `cmls` in the layer block `shmd` |
 
 The project file has the original file in the chunk `source.psd`.
@@ -49,8 +53,10 @@ Decisions:
 - The second import also runs the code that other areas run after a file opens.
 - If the color settings convert the colors when a file opens, a changed document gets no parts of the original file.
 - If the document did not change, the writer gives the original bytes. Then the options have no effect.
-- If the user paints on a type layer, a smart object or a shape, the file has a pixel layer.
-- A new type layer, shape or smart object goes into the file as a pixel layer.
+- If the user paints on a type layer or a shape, the file has a pixel layer. This is also true for a smart object with new smart filters.
+- A new type layer or smart object goes into the file as an editable layer. A new shape goes into the file as a pixel layer.
+- A type layer keeps the pixels of the file until its text changes. A font that is not installed keeps its PostScript name.
+- A smart object keeps the pixels of the file until its place or its content changes. New content goes into the block `lnk2`.
 - `auto` selects PSB if a side is larger than 30,000 pixels or if the file is larger than 2 GB.
 
 ## Checks
@@ -77,9 +83,12 @@ Not measured.
 
 ## Limits
 
-- Font, size, color and paragraphs of type layers are not read. The file keeps them.
-- Smart objects show their stored pixels. The embedded files, filters and transforms are only kept.
-- Artboards, slices, the grid, print data, XMP and EXIF are only kept.
+- Vertical text and text on a path are only kept. The tab stops, the language and the hyphenation limits of text are only kept.
+- The smart filters of a file are only kept. A warp with more than one patch, or with a named style, is only kept.
+- The content of a new smart object that is a RattleCraft document stays a RattleCraft document in the file. Other programs cannot open this content.
+- The guides of an artboard, slices, the grid, print data, the copyright flag and the URL are only kept.
+- XMP, EXIF and IPTC data go into the file when the user changes them. The session does not show the data of the opened file yet, because `Metadata::read` does not read PSD files. `psd::import::metadata_of` has the data.
+- The parameters of live shapes are only kept.
 - Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
 - The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.
 - The texture of a bevel is only kept.

@@ -33,6 +33,9 @@ use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{Descriptor, Item};
 use crate::studio5::typography::model::{Align, TextModel};
+use crate::studio5::formats::metadata::{Exif, Metadata, read_iptc};
+use crate::studio5::formats::xml;
+use crate::studio5::layout::artboards::Artboard;
 use crate::studio5::smart::interchange::{PlacedLayer, PlacedSource};
 use crate::studio5::{AreaState, Chunk, smart, typography};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
@@ -60,6 +63,8 @@ pub struct Import {
     pub placed: (Vec<PlacedSource>, Vec<PlacedLayer>),
     /// The smart objects after the file is open.
     pub smart: smart::State,
+    pub artboards: Vec<Artboard>,
+    pub metadata: Arc<Metadata>,
     pub alpha_channels: Vec<AlphaChannel>,
     pub paths: Vec<VectorPath>,
     pub profile: Option<Arc<Vec<u8>>>,
@@ -585,6 +590,8 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         types: HashMap::new(),
         placed: Default::default(),
         smart: Default::default(),
+        artboards: Vec::new(),
+        metadata: Arc::new(metadata_of(file)),
         alpha_channels: Vec::new(),
         paths: Vec::new(),
         profile: file.resources.get(1039).filter(|d| !d.is_empty()).map(|d| Arc::new(d.to_vec())),
@@ -660,6 +667,9 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         let id = p.layer.id;
         p.layer.parent_id = parents[i];
         out.records.insert(id, i);
+        if p.layer.kind == LayerKind::Group {
+            out.artboards.extend(placed::read_board(&records[i], &p.layer));
+        }
         out.styles.extend(p.style.map(|v| (id, v)));
         out.fills.extend(p.fill.map(|v| (id, v)));
         out.deep.extend(p.deep.map(|v| (id, v)));
@@ -786,6 +796,8 @@ impl Import {
         session.v5.psd.text = Arc::new(take(&mut self.text));
         session.v5.psd.warnings = take(&mut self.warnings);
         add_types(session, &take(&mut self.types));
+        session.v5.layout.content.artboards = take(&mut self.artboards);
+        session.v5.formats.metadata = self.metadata.clone();
         let (sources, layers) = take(&mut self.placed);
         if !layers.is_empty() {
             match smart::interchange::import(session, sources, layers) {
@@ -809,11 +821,23 @@ impl Import {
         self.global_light = v5.compositor.global_light;
         self.comps = v5.automate.comps;
         self.smart = v5.smart;
+        self.artboards = v5.layout.content.artboards;
+        self.metadata = v5.formats.metadata;
         self.deep = v5.deep.layers;
         self.profile = v5.color.document_profile;
         self.adjustments = (*v5.psd.adjustments).clone();
         self.text = (*v5.psd.text).clone();
         self.warnings = v5.psd.warnings;
+    }
+}
+
+/// XMP, EXIF and IPTC data of a file. Damaged parts are left out.
+pub fn metadata_of(file: &File) -> Metadata {
+    let get = |id: u16| file.resources.get(id);
+    Metadata {
+        exif: get(1058).and_then(|d| Exif::parse(d)).unwrap_or_default(),
+        xmp: get(1060).and_then(|d| xml::parse(d).ok()),
+        iptc: get(1028).map(|d| read_iptc(d)).unwrap_or_default(),
     }
 }
 

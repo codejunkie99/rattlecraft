@@ -1,13 +1,16 @@
 //! Smart objects: the blocks `SoLd`, `SoLE` and `PlLd` of a layer, and the files in the blocks
-//! `lnk2`, `lnkD`, `lnk3` and `lnkE` of the document.
+//! `lnk2`, `lnkD`, `lnk3` and `lnkE` of the document. Also the artboard blocks of a group.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use super::bytes::{Put, Reader};
 use super::model::{Blocks, File, LayerRecord};
+use crate::rt_core::doc::Layer;
 use crate::session::StudioSession;
 use crate::studio5::descriptor::{Descriptor, Item};
+use crate::studio5::layout::artboards::{Artboard, Background};
+use crate::studio5::layout::geom::IRect;
 use crate::studio5::smart::filters::FilterStack;
 use crate::studio5::smart::geom::{Quad, WarpMesh};
 use crate::studio5::smart::interchange::{PlacedData, PlacedLayer, PlacedSource};
@@ -142,6 +145,67 @@ pub fn read(file: &File, records: &HashMap<u32, usize>) -> (Vec<PlacedSource>, V
     }
     let layers = layers.into_iter().map(|l| l.0).filter(|l| sources.iter().any(|s| s.id == l.source)).collect();
     (sources, layers)
+}
+
+const BOARDS: [&[u8; 4]; 3] = [b"artb", b"artd", b"abdd"];
+
+/// The artboard data of a group.
+pub fn read_board(rec: &LayerRecord, l: &Layer) -> Option<Artboard> {
+    let (d, _) = Descriptor::parse_versioned(BOARDS.into_iter().find_map(|k| rec.blocks.block(k))?).ok()?;
+    let r = d.descriptor("artboardRect")?;
+    let side = |k: &str| r.number(k).filter(|v| v.abs() < 1e6).map(|v| v.round() as i32);
+    let (x, y, right, bottom) = (side("Left")?, side("Top ")?, side("Rght")?, side("Btom")?);
+    if right <= x || bottom <= y {
+        return None;
+    }
+    let part = |k: &str| d.descriptor("Clr ").and_then(|c| c.number(k)).unwrap_or(255.0).clamp(0.0, 255.0).round() as u8;
+    let background = match d.number("artboardBackgroundType").unwrap_or(1.0) as i32 {
+        2 => Background::Black,
+        3 => Background::Transparent,
+        4 => Background::Custom([part("Rd  "), part("Grn "), part("Bl  "), 255]),
+        _ => Background::White,
+    };
+    let rect = IRect { x, y, w: right - x, h: bottom - y };
+    let preset = d.text("artboardPresetName").unwrap_or("").trim_end_matches('\0').to_string();
+    Some(Artboard { layer_id: l.id, rect, anchor: (l.offset_x, l.offset_y), background, preset })
+}
+
+/// The artboard of a layer with its present rectangle.
+pub fn board(list: &[Artboard], l: &Layer) -> Option<Artboard> {
+    let a = list.iter().find(|a| a.layer_id == l.id)?;
+    let rect = a.rect.translate(l.offset_x.saturating_sub(a.anchor.0), l.offset_y.saturating_sub(a.anchor.1));
+    Some(Artboard { rect, anchor: (l.offset_x, l.offset_y), ..a.clone() })
+}
+
+pub fn write_board(rec: &mut LayerRecord, a: Option<&Artboard>, wide: bool) {
+    let Some(a) = a else {
+        BOARDS.into_iter().for_each(|k| rec.blocks.remove_block(k));
+        return;
+    };
+    let old = BOARDS.into_iter().find_map(|k| Some((k, Descriptor::parse_versioned(rec.blocks.block(k)?).ok()?.0)));
+    let (key, mut d) = old.unwrap_or_else(|| (b"artb", Descriptor::new("artboard").with("guideIndeces", Item::List(Vec::new()))));
+    let side = |v: i32| Item::Double(v as f64);
+    let r = Descriptor::new("classFloatRect")
+        .with("Top ", side(a.rect.y))
+        .with("Left", side(a.rect.x))
+        .with("Btom", side(a.rect.y.saturating_add(a.rect.h)))
+        .with("Rght", side(a.rect.x.saturating_add(a.rect.w)));
+    let c = a.background.color();
+    let color = Descriptor::new("RGBC").with("Rd  ", side(c.r as i32)).with("Grn ", side(c.g as i32)).with("Bl  ", side(c.b as i32));
+    let kind = match a.background {
+        Background::White => 1,
+        Background::Black => 2,
+        Background::Transparent => 3,
+        Background::Custom(_) => 4,
+    };
+    d.set("artboardRect", Item::Descriptor(r));
+    d.set("artboardPresetName", Item::Text(format!("{}\0", a.preset)));
+    d.set("Clr ", Item::Descriptor(color));
+    d.set("artboardBackgroundType", Item::Int(kind));
+    let mut out = Vec::new();
+    d.write_versioned(&mut out);
+    out.pad(0, 4);
+    rec.blocks.set_block(key, out, wide);
 }
 
 fn same_data(a: Option<&SmartSource>, b: Option<&SmartSource>) -> bool {
@@ -289,5 +353,19 @@ mod tests {
         write_layer(&mut rec, &o, &source, false);
         let (back, size) = read_layer(&rec, 7).unwrap();
         assert_eq!((&back.source, back.quad, back.mesh, size), (&o.source, o.quad, o.mesh, (30.0, 24.0)));
+    }
+
+    #[test]
+    fn an_artboard_survives_write_and_read() {
+        let file = File::parse(&super::super::bytes::Blob::from(super::super::tests::file("layers.psd"))).unwrap();
+        let mut rec = file.records()[0].clone();
+        let l = Layer::new_raster(5, b"Board", 1, 1, crate::rt_core::color::Rgba8::transparent());
+        let rect = IRect { x: -10, y: 20, w: 300, h: 200 };
+        let background = Background::Custom([10, 20, 30, 255]);
+        let a = Artboard { layer_id: 5, rect, anchor: (l.offset_x, l.offset_y), background, preset: "iPhone".into() };
+        write_board(&mut rec, Some(&a), false);
+        assert_eq!(read_board(&rec, &l), Some(a));
+        write_board(&mut rec, None, false);
+        assert_eq!(read_board(&rec, &l), None);
     }
 }

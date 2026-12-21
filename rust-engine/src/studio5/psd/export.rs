@@ -30,6 +30,7 @@ use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
+use crate::studio5::formats::metadata::{Metadata, write_iptc};
 use crate::studio5::typography::{self, model::CharStyle};
 
 #[derive(Clone, Debug)]
@@ -102,6 +103,7 @@ struct Changes {
     typed: bool,
     /// Place, warp or content of a smart object.
     placed: bool,
+    artboard: bool,
     options: bool,
     mask_options: bool,
     comps: bool,
@@ -144,6 +146,7 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
         typed: new.kind == LayerKind::Text && base.types.get(id) != typography::model_of(s, *id).ok().as_ref(),
         placed: new.kind == LayerKind::SmartObject && placed::changed(&base.smart, &s.v5.smart, *id),
+        artboard: new.kind == LayerKind::Group && placed::board(&base.artboards, old) != placed::board(&s.v5.layout.content.artboards, new),
         options: json(&base.options.get(id)) != json(&s.v5.compositor.options.get(id)),
         mask_options: base.masks.get(id) != s.v5.compositor.masks.get(id),
         comps: comp_settings(&base.comps, old) != comp_settings(&s.v5.automate.comps, new),
@@ -489,6 +492,9 @@ impl Writer<'_> {
         }
         if ch.mask_options || ch.vector || is_new {
             self.write_mask_options(&mut rec, l.id);
+        }
+        if ch.artboard || (is_new && l.kind == LayerKind::Group) {
+            placed::write_board(&mut rec, placed::board(&self.s.v5.layout.content.artboards, l).as_ref(), wide);
         }
         if ch.options || is_new {
             self.write_options(&mut rec, l.id);
@@ -935,6 +941,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         && same_size
         && same_kind
         && parts == Some([true; 7])
+        && base.is_some_and(|b| b.metadata == s.v5.formats.metadata)
         && changes.iter().all(|c| *c == Changes::default())
         && opt.version.is_none_or(|v| v == f.file.header.version)
     {
@@ -1084,6 +1091,9 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     }
 
     write_resources(s, &mut file, parts);
+    if base.is_none_or(|b| b.metadata != s.v5.formats.metadata) {
+        write_metadata(&s.v5.formats.metadata, &mut file);
+    }
     // The merged image is new when a visible part of the document is different.
     let visible = force
         || parts.is_none_or(|p| !p[5])
@@ -1185,6 +1195,19 @@ fn add_patterns(file: &mut File, patterns: &Patterns, wide: bool) {
         data.extend(new);
         file.layers.blocks.set_block(b"Patt", data, wide);
     }
+}
+
+/// Writes the parts that the session has. A part that it does not have stays in the file.
+fn write_metadata(m: &Metadata, file: &mut File) {
+    let exif = (!m.exif.is_empty()).then(|| m.exif.to_bytes());
+    let iptc = (!m.iptc.is_empty()).then(|| write_iptc(&m.iptc));
+    for (id, data) in [(1060, m.xmp_bytes()), (1058, exif), (1028, iptc)] {
+        if let Some(d) = data {
+            file.resources.set(id, d);
+        }
+    }
+    // This digest belongs to the old IPTC data.
+    file.resources.remove(1061);
 }
 
 fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 7]>) {
