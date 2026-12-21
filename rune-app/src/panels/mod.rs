@@ -80,6 +80,7 @@ panels! {
     upper {
         Properties properties "Properties" PROPERTIES false,
         Adjustments adjustments "Adjustments" ADJUSTMENTS false,
+        Styles styles "Styles" STYLES false,
         Color color "Color" COLOR false,
         Library library "Libraries" SWATCHES false,
         Brushes brushes "Brushes" BRUSHES false,
@@ -105,6 +106,7 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
     vec![
         properties::scenes(),
         adjustments::scenes(),
+        styles::scenes(),
         info::scenes(),
         layers::scenes(),
         channels::scenes(),
