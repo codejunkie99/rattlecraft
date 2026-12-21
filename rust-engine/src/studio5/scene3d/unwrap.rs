@@ -22,6 +22,38 @@ pub fn unwrap(m: &Mesh, method: usize, margin: f32, angle: f32) -> Mesh {
     with_corner_uvs(m, &corners)
 }
 
+/// Two triangles use the same place in the image, or a triangle is outside the image.
+pub fn overlaps(m: &Mesh) -> bool {
+    const SIDE: usize = 256;
+    let mut used = vec![false; SIDE * SIDE];
+    let (mut all, mut twice) = (0usize, 0usize);
+    for t in &m.triangles {
+        let c = t.map(|i| m.uvs[i as usize]);
+        if c.iter().any(|p| !(p.x >= -1e-3 && p.y >= -1e-3 && p.x <= 1.001 && p.y <= 1.001)) {
+            return true;
+        }
+        let c = c.map(|p| p * SIDE as f32);
+        let area = (c[1] - c[0]).cross(c[2] - c[0]);
+        if area == 0.0 {
+            continue;
+        }
+        let (lo, hi) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        for y in lo.y as usize..(hi.y as usize + 1).min(SIDE) {
+            for x in lo.x as usize..(hi.x as usize + 1).min(SIDE) {
+                let p = vec2(x as f32 + 0.5, y as f32 + 0.5);
+                // Only the inside counts, because neighbors share their edges.
+                if (0..3).all(|k| (c[(k + 1) % 3] - c[k]).cross(p - c[k]) / area > 1e-3) {
+                    let u = &mut used[y * SIDE + x];
+                    all += 1;
+                    twice += *u as usize;
+                    *u = true;
+                }
+            }
+        }
+    }
+    twice * 50 > all
+}
+
 /// A mesh with one UV position for each corner. Corners with an equal position share a vertex.
 fn with_corner_uvs(m: &Mesh, uvs: &[[Vec2; 3]]) -> Mesh {
     let mut out = Mesh::new(m.name.clone());

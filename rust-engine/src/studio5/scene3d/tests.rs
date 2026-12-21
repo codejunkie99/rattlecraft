@@ -10,7 +10,8 @@ use super::mesh::Mesh;
 use super::scene::{Light, NodeKind, Projection, Scene, ShadowMode, ToneMap, View, light_angles, light_rotation};
 use super::stage::LayerTextures;
 use super::texture::{MapRef, Texture, srgb_to_linear};
-use super::{COMMANDS, State, export, import, presets, primitives, raster};
+use super::paint::{self, Brush};
+use super::{COMMANDS, State, export, import, presets, primitives, raster, unwrap};
 use crate::rt_core::color::Rgba8;
 use crate::session::StudioSession;
 use crate::studio5::AreaState;
@@ -306,4 +307,114 @@ fn the_project_data_gives_the_same_picture() {
         assert!(back.load_chunks(&bad).is_err(), "{}", bad[k].name);
         assert!(back.scene(layer).is_some());
     }
+}
+
+/// A cube without light effects, seen from the front.
+fn cube() -> Scene {
+    let mut s = bare(primitives::make("box", &primitives::Shape::default()).unwrap(), Material { base_color: Vec3::ONE, unlit: true, ..Material::default() });
+    s.camera.yaw = 0.0;
+    s.camera.pitch = 0.0;
+    s.camera.distance = 5.0;
+    s
+}
+
+#[test]
+fn a_stroke_on_a_cube_changes_only_the_visible_face() {
+    let s = cube();
+    let brush = Brush { size: 30.0, hardness: 1.0, color: [255, 0, 0], texture_size: 256, ..Brush::default() };
+    let done = paint::stroke(&s, &LayerTextures::new(), 200, 200, None, &brush, &[[90.0, 100.0, 1.0], [110.0, 100.0, 1.0]]).unwrap();
+    assert!(done.texels > 100);
+    let red = |yaw: f32, pitch: f32| {
+        let mut t = done.scene.clone();
+        t.camera.yaw = yaw;
+        t.camera.pitch = pitch;
+        let p = raster::render(&t, &LayerTextures::new(), 200, 200);
+        p.data.chunks_exact(4).filter(|p| p[3] > 200 && p[1] < 100).count()
+    };
+    assert!(red(0.0, 0.0) > 800, "the front has paint");
+    for (yaw, pitch) in [(90.0, 0.0), (180.0, 0.0), (270.0, 0.0), (0.0, 89.0), (0.0, -89.0)] {
+        assert_eq!(red(yaw, pitch), 0, "yaw {yaw}, pitch {pitch}");
+    }
+}
+
+#[test]
+fn a_stroke_over_an_edge_has_no_gap() {
+    let mut s = cube();
+    s.camera.yaw = 45.0;
+    let brush = Brush { size: 24.0, hardness: 1.0, color: [255, 0, 0], texture_size: 512, ..Brush::default() };
+    let done = paint::stroke(&s, &LayerTextures::new(), 200, 200, None, &brush, &[[80.0, 100.0, 1.0], [120.0, 100.0, 1.0]]).unwrap();
+    let p = raster::render(&done.scene, &LayerTextures::new(), 200, 200);
+    for x in 80..120 {
+        let i = (100 * 200 + x) * 4;
+        assert!(p.data[i] > 250 && p.data[i + 1] < 5, "x {x}: {:?}", &p.data[i..i + 4]);
+    }
+}
+
+#[test]
+fn undo_removes_a_stroke_in_one_step() {
+    let mut s = session();
+    let r = dispatch(&mut s, "scene3d.addPrimitive", &json!({"shape": "box"})).unwrap();
+    let layer = r["layer"].as_u64().unwrap() as u32;
+    let i = s.doc.find_layer_index(layer).unwrap();
+    let before = (s.doc.layers[i].pixels.data.clone(), s.v5.scene3d.scene(layer).unwrap().textures.len());
+    let r = dispatch(&mut s, "scene3d.paint", &json!({"points": [[40, 32, 1], [56, 32]], "size": 12, "color": "#00ff00"})).unwrap();
+    assert!(r["texels"].as_u64().unwrap() > 0);
+    assert_ne!(before.0, s.doc.layers[i].pixels.data);
+    assert_eq!(s.v5.scene3d.scene(layer).unwrap().textures.len(), before.1 + 1);
+    assert!(s.undo());
+    let i = s.doc.find_layer_index(layer).unwrap();
+    assert_eq!(before.0, s.doc.layers[i].pixels.data);
+    assert_eq!(s.v5.scene3d.scene(layer).unwrap().textures.len(), before.1);
+
+    // A stroke beside the object changes nothing.
+    s.dirty = false;
+    let r = dispatch(&mut s, "scene3d.paint", &json!({"points": [[-500, -500]]})).unwrap();
+    assert_eq!(r["texels"], json!(0));
+    assert!(!s.dirty);
+}
+
+#[test]
+fn the_unwrap_gives_each_triangle_its_own_place() {
+    let shape = primitives::make("box", &primitives::Shape::default()).unwrap();
+    assert!(unwrap::overlaps(&shape), "the faces of a box share the image");
+    for shape in [shape, primitives::sphere(Vec3::ONE, 32)] {
+        for method in [0, 1] {
+            let m = unwrap::unwrap(&shape, method, 0.01, 50.0);
+            m.check().unwrap();
+            assert_eq!(m.triangles.len(), shape.triangles.len());
+            assert!(!unwrap::overlaps(&m), "{} with method {method}", shape.name);
+        }
+    }
+}
+
+#[test]
+fn the_sharp_plane_stays_in_its_place_for_each_point_of_the_lens() {
+    let s = cube();
+    let v = View::new(&s.camera, 200, 100, &s.bounds());
+    let p = s.camera.target + v.right * 0.4 + v.up * 0.3;
+    let other = v.through_lens(vec2(0.3, -0.2), s.camera.focus_distance(), vec2(0.0, 0.0));
+    let (a, b) = (v.project(p).unwrap().0, other.project(p).unwrap().0);
+    assert!((a - b).length() < 0.01, "{a:?} {b:?}");
+    let ray = other.ray(b.x, b.y);
+    assert!(close(ray.at(other.project(p).unwrap().1), p));
+    let far = p - v.back * 3.0;
+    assert!((v.project(far).unwrap().0 - other.project(far).unwrap().0).length() > 1.0);
+}
+
+#[test]
+fn saved_cameras_come_back_from_the_project() {
+    let mut s = session();
+    dispatch(&mut s, "scene3d.addPrimitive", &json!({})).unwrap();
+    dispatch(&mut s, "scene3d.setCamera", &json!({"yaw": 70})).unwrap();
+    let r = dispatch(&mut s, "scene3d.saveCamera", &json!({"name": "Side"})).unwrap();
+    let layer = r["layer"].as_u64().unwrap() as u32;
+    dispatch(&mut s, "scene3d.setCamera", &json!({"yaw": 10})).unwrap();
+    let mut back = State::default();
+    back.load_chunks(&s.v5.scene3d.save_chunks()).unwrap();
+    s.v5.scene3d = back;
+    dispatch(&mut s, "scene3d.useCamera", &json!({"camera": r["camera"]})).unwrap();
+    assert!((s.v5.scene3d.scene(layer).unwrap().camera.yaw - 70.0).abs() < 1e-3);
+    dispatch(&mut s, "scene3d.renameCamera", &json!({"name": "Left"})).unwrap();
+    dispatch(&mut s, "scene3d.deleteCamera", &json!({})).unwrap();
+    assert!(dispatch(&mut s, "scene3d.useCamera", &json!({})).is_err());
 }

@@ -15,7 +15,7 @@ use super::math::{Vec2, Vec3, smoothstep, vec2};
 use super::scene::{NodeKind, Scene, View};
 use super::stage::{LayerTextures, Resources, SceneHit, Stage};
 use super::texture::{Channel, MapRef, MapSource, Texture, Wrap, color_from_srgb8, color_to_srgb8};
-use super::unwrap::unwrap;
+use super::unwrap::{overlaps, unwrap};
 use crate::rt_core::raster::Surface;
 
 /// The largest number of points of one stroke.
@@ -245,8 +245,17 @@ fn prepare(scene: &mut Scene, node: u32, slot: usize, b: &Brush) -> Result<u32, 
         m.projection = Projection::Uv;
     }
     let shape = scene.meshes.get(&mesh).cloned().ok_or("The object has no mesh")?;
-    if !shape.has_uvs() {
-        scene.meshes.insert(mesh, Arc::new(unwrap(&shape, 0, 0.01, 50.0)));
+    let plain = materials.iter().all(|k| scene.materials.get(k).is_none_or(|m| m.maps.is_empty()));
+    // The faces of a box use the same place in an image. Paint needs a place for each face, but
+    // the images of a material must stay where they are.
+    if !shape.has_uvs() || (plain && overlaps(&shape)) {
+        let new = Arc::new(unwrap(&shape, 0, 0.01, 50.0));
+        let shared = scene.nodes.iter().any(|n| n.id != node && matches!(&n.kind, NodeKind::Mesh { mesh: k, .. } if *k == mesh));
+        let id = if shared { scene.new_id() } else { mesh };
+        scene.meshes.insert(id, new);
+        if let Some(NodeKind::Mesh { mesh, .. }) = scene.node_mut(node).map(|n| &mut n.kind) {
+            *mesh = id;
+        }
     }
     if m.maps.get(b.map).is_some() {
         scene.materials.insert(old, Arc::new(m));
