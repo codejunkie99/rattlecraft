@@ -1242,11 +1242,11 @@ pub(super) mod tests {
         assert_eq!(&out.bytes[30..38], b"mimetype");
         assert_eq!(&out.bytes[38..54], MIME.as_bytes(), "the type is stored at a fixed position");
         let a = zip::Archive::open(&out.bytes).unwrap();
-        let merged = png::decode(&a.get("mergedimage.png", 1 << 30).unwrap()).unwrap().surface;
+        let merged = png::decode(&a.read_limited("mergedimage.png", 1 << 30).unwrap()).unwrap().surface;
         assert_eq!(merged.data, s.composite_output().data);
-        let small = png::dimensions(&a.get("Thumbnails/thumbnail.png", 1 << 30).unwrap()).unwrap();
+        let small = png::dimensions(&a.read_limited("Thumbnails/thumbnail.png", 1 << 30).unwrap()).unwrap();
         assert_eq!(small, (256, 12));
-        let xml = xml::parse(&a.get("stack.xml", 1 << 30).unwrap()).unwrap();
+        let xml = xml::parse(&a.read_limited("stack.xml", 1 << 30).unwrap()).unwrap();
         assert_eq!((xml.attr("w"), xml.attr("h"), xml.attr("xres"), xml.attr("yres")), (Some("640"), Some("30"), Some("300"), Some("300")));
         let root = xml.child("stack").unwrap();
         let names: Vec<_> = root.elements().map(|e| e.attr("name").unwrap()).collect();

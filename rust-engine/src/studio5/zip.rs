@@ -292,9 +292,9 @@ mod tests {
         let a = Archive::open(&zip).unwrap();
         assert_eq!(a.names().collect::<Vec<_>>(), ["a.txt", "b.txt"]);
         assert_eq!((a.size("b.txt"), a.has("c")), (Some(5), false));
-        assert_eq!(a.get("a.txt", 23).unwrap(), b"hello hello hello hello");
-        assert!(a.get("a.txt", 22).is_err(), "the limit of the caller applies");
-        assert!(a.get("c", 100).is_err());
+        assert_eq!(a.read_limited("a.txt", 23).unwrap(), b"hello hello hello hello");
+        assert!(a.read_limited("a.txt", 22).is_err(), "the limit of the caller applies");
+        assert!(a.read_limited("c", 100).is_err());
         assert!(is_safe_name("a/..b/c..txt"));
     }
 }
