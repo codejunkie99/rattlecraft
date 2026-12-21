@@ -97,6 +97,9 @@ pub struct AppState {
     /// Window size at the last view. Handlers need it to calculate the position of the stage.
     pub win: Cell<[f32; 2]>,
 
+    /// Width of the workspace that replaces the dock. The view function sets it.
+    pub workspace: Cell<Option<f32>>,
+
     pub controls: ControlState,
     pub tools: ToolState,
     pub menu: MenuState,
@@ -139,6 +142,7 @@ impl AppState {
             palette: Palette::default(),
             view: ViewOptions::default(),
             win: Cell::new([1440.0, 900.0]),
+            workspace: Cell::new(None),
             controls: ControlState::default(),
             tools: ToolState::default(),
             menu: MenuState::default(),
