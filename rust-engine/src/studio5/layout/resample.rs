@@ -181,8 +181,14 @@ mod tests {
             }
         }
         let out = resize(&src, 16, 4);
-        for p in out.data.chunks_exact(4) {
-            assert!((p[0] as i32 - 128).abs() <= 2, "{p:?}");
+        for (i, p) in out.data.chunks_exact(4).enumerate() {
+            // The filter is 48 source pixels wide on each side. In the columns 3 to 12, it is
+            // completely inside the image, and the average is exact. Near the edges, it stops at
+            // the last column of the image. This column is white on the left and black on the
+            // right, so its larger weight changes the average by 2.6 at most.
+            let limit = if (3..=12).contains(&(i % 16)) { 0.5 } else { 2.75 };
+            assert!((p[0] as f64 - 127.5).abs() <= limit, "column {}: {p:?}", i % 16);
+            assert_eq!(p[3], 255);
         }
     }
 

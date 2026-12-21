@@ -385,7 +385,10 @@ mod tests {
         let g = plan(&s.doc, [IRect::new(50, 30, 100, 100)]).unwrap();
         assert_eq!(g, Growth { dx: 0, dy: 0, w: 150, h: 130 });
         assert!(plan(&s.doc, [IRect::new(5, 5, 5, 5)]).unwrap().is_none(&s.doc));
-        assert!(plan(&s.doc, [IRect::new(-10, 0, MAX_DIM, 1)]).unwrap_err().contains("largest canvas"));
+        // From -10 to MAX_DIM - 10, the canvas has exactly the largest size. This is permitted.
+        assert_eq!(plan(&s.doc, [IRect::new(-10, 0, MAX_DIM, 1)]).unwrap(), Growth { dx: 10, dy: 0, w: MAX_DIM, h: 37 });
+        assert!(plan(&s.doc, [IRect::new(1, 0, MAX_DIM, 1)]).unwrap_err().contains("largest canvas"));
+        assert!(plan(&s.doc, [IRect::new(-10, 0, MAX_DIM + 1, 1)]).unwrap_err().contains("largest canvas"));
         assert!(plan(&s.doc, [IRect::new(i32::MIN, i32::MIN, u32::MAX, u32::MAX)]).is_err());
     }
 

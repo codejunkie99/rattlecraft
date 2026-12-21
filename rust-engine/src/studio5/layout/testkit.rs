@@ -62,7 +62,8 @@ pub fn run_ok(s: &mut StudioSession, id: &str, params: Value) -> Value {
 pub fn run_err(s: &mut StudioSession, id: &str, params: Value) -> String {
     let state = |s: &StudioSession| {
         let layers: Vec<_> = s.doc.layers.iter().map(|l| (l.id, l.parent_id, l.offset_x, l.offset_y, l.name.clone())).collect();
-        let layout = s.v5.layout.save_chunks();
+        // The settings are not in the chunks, but a command that fails must not change them.
+        let layout = (s.v5.layout.save_chunks(), format!("{:?} {:?}", s.v5.layout.view, s.v5.layout.prefs));
         (layers, layout, s.past.len(), s.history_labels.len(), s.dirty, s.doc.w, s.doc.h, s.doc.active_layer, s.doc.guides.clone())
     };
     let before = state(s);
