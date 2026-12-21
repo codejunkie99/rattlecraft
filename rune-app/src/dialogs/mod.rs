@@ -39,6 +39,7 @@ pub mod sizes;
 pub mod transform;
 pub mod video;
 pub mod warp;
+pub mod workspace;
 
 /// Where the shell puts a dialog. The sizes are the sizes of the content.
 #[derive(Clone, Copy, Debug, PartialEq)]
