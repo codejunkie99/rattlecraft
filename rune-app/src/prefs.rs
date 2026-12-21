@@ -28,6 +28,7 @@ fn to_json(st: &AppState) -> Value {
         "snap": st.view.snap,
         "taskBar": st.view.task_bar,
         "pixelGrid": st.view.pixel_grid,
+        "settings": st.settings.to_json(),
     })
 }
 
@@ -35,6 +36,7 @@ fn from_json(st: &mut AppState, v: &Value) {
     if let Some(p) = v["palette"].as_str().and_then(|n| Palette::ALL.into_iter().find(|p| p.label() == n)) {
         st.palette = p;
     }
+    st.settings.read(&v["settings"]);
     if let Some(list) = v["recent"].as_array() {
         st.recent = list.iter().filter_map(Value::as_str).map(PathBuf::from).take(12).collect();
     }
