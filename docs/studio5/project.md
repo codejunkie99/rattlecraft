@@ -193,7 +193,8 @@ It measures 10 layers of 1920 x 1080 pixels: the time of `push_history`, undo, r
 - Undo does not change colors, view settings, playback and the clipboard.
 - `edit.fade` works only when the last step changed the pixels of the active layer.
 - `scale` works only with flat image formats.
-- An action skips steps that play actions. Other commands can run in each other to a depth of 16.
+- Actions can play other actions to a depth of 16. A deeper action stops with an error, and the
+  document does not change. Other commands can run in each other to the same depth.
 - If another area implements `Area::save` for a flat format, this area must use `export::flat_pixels` to support `scale`, `resampling` and `matte`.
 - `embedProfile` goes to `Area::after_encode` in `SaveRequest::params`. The color area reads it there.
 - The autosave function returns an error while a preview is open.
