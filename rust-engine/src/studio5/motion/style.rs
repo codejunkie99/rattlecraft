@@ -1,4 +1,5 @@
-//! The style state of one layer at one moment: all effects with all parameters.
+//! The style state of one layer at one moment: all effects with all parameters, the blend mode
+//! and the fill opacity.
 //!
 //! The document keeps effects in three places: the effects of the base format in the layer, the
 //! extended style in the session, and the complete layer style of the compositor. A
@@ -15,15 +16,18 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Number, Value, json};
 
-use crate::rt_core::color::Rgba8;
+use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::{Layer, LayerEffects};
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::studio_pro3::ExtendedLayerStyle;
+use crate::studio5::blend;
 use crate::studio5::compositor::style::{Bevel, EffectFill, Glow, LayerStyle, Overlay, Satin, Shadow, Stroke};
 
 #[derive(Clone)]
 pub struct StyleState {
+    pub blend: BlendMode,
+    pub fill_opacity: u8,
     pub effects: LayerEffects,
     pub extended: Option<ExtendedLayerStyle>,
     pub style: Option<LayerStyle>,
@@ -31,13 +35,13 @@ pub struct StyleState {
 
 impl Default for StyleState {
     fn default() -> Self {
-        Self { effects: LayerEffects::none(), extended: None, style: None }
+        Self { blend: BlendMode::Normal, fill_opacity: 255, effects: LayerEffects::none(), extended: None, style: None }
     }
 }
 
 impl PartialEq for StyleState {
     fn eq(&self, other: &Self) -> bool {
-        self.effects == other.effects
+        (self.blend, self.fill_opacity, self.effects) == (other.blend, other.fill_opacity, other.effects)
             && match (&self.extended, &other.extended) {
                 (None, None) => true,
                 (Some(a), Some(b)) => extended_to_json(a) == extended_to_json(b),
@@ -66,6 +70,8 @@ pub fn same_style(a: &LayerStyle, b: &LayerStyle) -> bool {
 impl StyleState {
     pub fn capture(session: &StudioSession, layer: &Layer) -> Self {
         Self {
+            blend: layer.blend,
+            fill_opacity: layer.fill_opacity,
             effects: layer.effects,
             extended: session.ext_styles.get(&layer.id).copied(),
             style: session.v5.compositor.styles.get(&layer.id).cloned(),
@@ -84,6 +90,8 @@ impl StyleState {
     /// Writes the state into the document and the session.
     pub fn apply(&self, session: &mut StudioSession, layer_index: usize) {
         let Some(layer) = session.doc.layers.get_mut(layer_index) else { return };
+        layer.blend = self.blend;
+        layer.fill_opacity = self.fill_opacity;
         layer.effects = self.effects;
         let id = layer.id;
         match self.extended {
@@ -106,6 +114,8 @@ impl StyleState {
             return b.clone();
         }
         StyleState {
+            blend: a.blend,
+            fill_opacity: Field::mix(a.fill_opacity, b.fill_opacity, t),
             effects: mix_effects(&a.effects, &b.effects, t),
             extended: match (&a.extended, &b.extended) {
                 (None, None) => None,
@@ -152,6 +162,12 @@ impl StyleState {
     /// The JSON form. The pixels of patterns go to `tiles`, because the JSON has only an index.
     pub fn to_json(&self, tiles: &mut TileTable) -> Value {
         let mut v = Map::new();
+        if self.blend != BlendMode::Normal {
+            v.insert("blend".into(), json!(blend::name(self.blend)));
+        }
+        if self.fill_opacity != 255 {
+            v.insert("fillOpacity".into(), json!(self.fill_opacity));
+        }
         if self.effects != LayerEffects::none() {
             v.insert("effects".into(), effects_to_json(&self.effects));
         }
@@ -171,6 +187,12 @@ impl StyleState {
     pub fn from_json(v: &Value, tiles: &[Arc<Surface>]) -> Result<StyleState, String> {
         let o = v.as_object().ok_or("A layer style is not an object")?;
         let mut out = StyleState::default();
+        if let Some(b) = o.get("blend") {
+            out.blend = b.as_str().and_then(blend::from_name).ok_or("A layer style has an unknown blend mode")?;
+        }
+        if let Some(f) = o.get("fillOpacity") {
+            out.fill_opacity = Field::get(f).ok_or("A layer style has a fill opacity that is not valid")?;
+        }
         if let Some(e) = o.get("effects") {
             out.effects = effects_from_json(e, LayerEffects::none());
         }
@@ -515,7 +537,6 @@ pub fn styled_layers(session: &StudioSession) -> HashSet<u32> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::rt_core::color::BlendMode;
     use crate::studio5::compositor::style::{BlendRange, Contour, GradientFill, GradientStop, GradientStyle, PatternFill, StrokePosition};
 
     pub fn shadow(size: f32, opacity: f32, angle: f32) -> Shadow {
@@ -600,6 +621,9 @@ pub(crate) mod tests {
             extended: Some(ExtendedLayerStyle { bevel_on: on, bevel_depth: 80, blend_if_this_lo: lo, ..Default::default() }),
             ..Default::default()
         };
+        let plain = |fill_opacity, blend| StyleState { fill_opacity, blend, ..Default::default() };
+        let m = StyleState::mix(&plain(0, BlendMode::Screen), &plain(100, BlendMode::Color), 0.5);
+        assert_eq!((m.fill_opacity, m.blend), (50, BlendMode::Screen));
         let m = StyleState::mix(&ext(false, 0), &ext(true, 100), 0.5).extended.unwrap();
         assert_eq!((m.bevel_on, m.bevel_depth, m.blend_if_this_lo), (true, 40, 50));
         assert!(StyleState::mix(&StyleState::default(), &ext(true, 0), 0.5).extended.is_some());
@@ -656,6 +680,8 @@ pub(crate) mod tests {
         s.blend_if[2] = BlendRange { this_layer: [1, 2, 3, 4], underlying: [5, 6, 7, 8] };
         style.extended = Some(ExtendedLayerStyle { satin_on: true, grad_start: Rgba8::new(9, 8, 7, 6), ..Default::default() });
         style.effects.drop_shadow_dx = -300;
+        style.blend = BlendMode::HardMix;
+        style.fill_opacity = 77;
         let mut tiles = TileTable::default();
         let json = style.to_json(&mut tiles);
         assert_eq!(tiles.tiles.len(), 1, "each pattern is stored one time");
@@ -666,7 +692,9 @@ pub(crate) mod tests {
         assert!(StyleState::from_json(&json!({}), &[]).unwrap() == StyleState::default());
         assert!(StyleState::from_json(&json, &[]).is_err(), "the pattern does not exist");
         assert!(StyleState::from_json(&json!([1]), &[]).is_err());
-        assert!(StyleState::from_json(&json!({"style": {"drop_shadows": 5}}), &[]).is_err());
+        for bad in [json!({"style": {"drop_shadows": 5}}), json!({"blend": "x"}), json!({"fillOpacity": 256})] {
+            assert!(StyleState::from_json(&bad, &[]).is_err(), "{bad}");
+        }
     }
 
     #[test]

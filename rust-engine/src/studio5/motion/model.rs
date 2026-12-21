@@ -65,8 +65,6 @@ pub struct LayerState {
     pub x: i32,
     pub y: i32,
     pub opacity: u8,
-    pub fill_opacity: u8,
-    pub blend: BlendMode,
     pub style: Arc<StyleState>,
 }
 
@@ -412,8 +410,9 @@ pub struct Clip {
     pub media: Option<u32>,
     /// The center for scale and rotation in layer pixels. `None` uses the center of the content.
     pub anchor: Option<[f64; 2]>,
-    /// The layer mask moves, turns and scales with the layer.
-    pub link_mask: bool,
+    /// The layer mask moves, turns and scales with the layer. The value is the layer offset that
+    /// belongs to the mask in the document.
+    pub link_mask: Option<[f64; 2]>,
     pub tracks: BTreeMap<Prop, Track>,
     pub intro: Option<Transition>,
     pub outro: Option<Transition>,
@@ -428,7 +427,7 @@ impl Clip {
             speed: NORMAL_SPEED,
             media: None,
             anchor: None,
-            link_mask: false,
+            link_mask: None,
             tracks: BTreeMap::new(),
             intro: None,
             outro: None,
