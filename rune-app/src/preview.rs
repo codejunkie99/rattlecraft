@@ -27,6 +27,11 @@ impl AppState {
         self.preview_base.is_some()
     }
 
+    /// The document without the preview.
+    pub fn preview_document(&self) -> Option<&Document> {
+        self.preview_base.as_ref().map(|b| &b.doc)
+    }
+
     /// Shows the result of a command on the canvas.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value, String> {
         self.preview_reset();
