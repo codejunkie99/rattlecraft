@@ -8,7 +8,9 @@ use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
 pub mod commands;
+pub mod cups;
 pub mod icc;
+pub mod ipp;
 pub mod jpeg;
 pub mod layout;
 pub mod marks;
@@ -16,7 +18,9 @@ pub mod output;
 pub mod paper;
 pub mod pdf;
 pub mod preview;
+pub mod queue;
 pub mod raster;
+pub mod separations;
 pub mod setup;
 pub mod shape;
 pub mod stream;
@@ -36,6 +40,8 @@ pub struct State {
     pub output: OutputOptions,
     /// The name of the printer that the user chose. `None` means the default of the system.
     pub printer: Option<String>,
+    /// The jobs that the disk had at the last command. [`commands::queue`] reads them again.
+    pub queue: queue::Queue,
 }
 
 impl AreaState for State {

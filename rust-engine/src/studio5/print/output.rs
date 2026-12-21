@@ -564,3 +564,38 @@ pub fn preview_images(session: &StudioSession, r: &Request) -> Result<Vec<Surfac
     }
     Ok(list.iter().map(|a| crop_surface(&flat, a.rect)).collect())
 }
+
+/// One page for each ink, with the marks and the label of the plate. `pixels` is the size of
+/// the plate images. `inch` is the size of these images on the paper in inches.
+pub fn plate_pages(
+    session: &StudioSession,
+    r: &Request,
+    inks: &[(usize, Ink, String)],
+    pixels: (u32, u32),
+    inch: (f64, f64),
+) -> Result<Vec<Page>, String> {
+    let area = areas(session, r)?.remove(0);
+    let art = Art::new(area.rect.w, area.rect.h, document_ppi(session));
+    let mut pages = Vec::with_capacity(inks.len());
+    for (n, (channel, ink, label)) in inks.iter().enumerate() {
+        let text = page_text(session, &r.setup, label);
+        let mut one = layout::single(&r.setup, &art, Info { text: &text, bars: Bars::Plate })?;
+        press_paints(session, &mut one.pages)?;
+        for mut p in one.pages {
+            p.repaint(|paint| match paint {
+                Paint::Process(v) => Paint::Registration(v.get(*channel).copied().unwrap_or(0.0)),
+                other => other,
+            });
+            for i in &mut p.images {
+                i.image = n;
+                i.full = pixels;
+                i.src = PxRect::new(0, 0, pixels.0, pixels.1);
+                (i.dst.w, i.dst.h) = (inch.0 * 72.0, inch.1 * 72.0);
+            }
+            p.label = ink.name.clone();
+            p.ink = Some(ink.clone());
+            pages.push(p);
+        }
+    }
+    Ok(pages)
+}
