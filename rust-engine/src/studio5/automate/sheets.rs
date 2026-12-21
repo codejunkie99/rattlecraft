@@ -11,7 +11,7 @@ use super::output::{Conflict, Folder, Named, Target, crop, encode, flat_document
 use super::player::transaction;
 use super::resample::resize;
 use super::scope::stem;
-use super::{output, text_param};
+use super::text_param;
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer};
 use crate::rt_core::raster::Surface;
@@ -121,8 +121,8 @@ fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let pages = files.len().div_ceil(each);
     let page = p.u32("page", 1, 1..=pages as u32)? as usize;
     let dir = text_param(p, "outputDir")?.map(PathBuf::from);
-    let mut warnings = Vec::new();
-    let mut draw_page = |s: &StudioSession, n: usize| {
+    let mut warnings: Vec<Value> = Vec::new();
+    let draw_page = |s: &StudioSession, n: usize, warnings: &mut Vec<Value>| {
         let mut sheet = Surface::new(w, h, paper_color);
         for (i, f) in files.iter().skip((n - 1) * each).take(each).enumerate() {
             let i = i as u32;
@@ -153,7 +153,7 @@ fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         let mut folder = Folder::new(&s.io, &dir, Conflict::read(p)?)?;
         let mut written = Vec::new();
         for n in 1..=pages {
-            let sheet = draw_page(s, n);
+            let sheet = draw_page(s, n, &mut warnings);
             let mut one = flat_session(s, sheet);
             one.doc.ppi = ppi;
             let out = encode(&mut one, &target)?;
@@ -164,7 +164,7 @@ fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         }
         return Ok(json!({"ok": true, "pages": pages, "files": written, "images": files.len(), "width": w, "height": h, "warnings": warnings}));
     }
-    let sheet = draw_page(s, page);
+    let sheet = draw_page(s, page, &mut warnings);
     s.replace_document(flat_document(sheet, ppi, "Contact Sheet"), format!("Contact Sheet {page:03}"), None);
     s.dirty = true;
     Ok(json!({"ok": true, "pages": pages, "page": page, "images": files.len(), "width": w, "height": h, "cellWidth": cw, "cellHeight": ch - title, "warnings": warnings}))
@@ -412,7 +412,6 @@ mod tests {
         assert_eq!(f("skewness"), 128.0, "a symmetric list");
         assert!((f("entropy") - 2.0 * 255.0 / 8.0).abs() < 1e-9, "four different values have two bits");
         assert_eq!(statistic(9, &mut [7, 7, 7]), 128.0);
-        assert_eq!(output::extension("png").unwrap(), "png");
     }
 
     #[test]

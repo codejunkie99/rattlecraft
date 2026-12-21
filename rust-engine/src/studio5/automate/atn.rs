@@ -236,7 +236,7 @@ const ONE_NUMBER: &[(&str, &str, &str, &str, &[u8; 4], &str)] = &[
     ("select.modify.expand", "radius", "Expn", "By  ", b"#Pxl", "Expand"),
     ("select.modify.contract", "radius", "Cntc", "By  ", b"#Pxl", "Contract"),
     ("select.modify.smooth", "radius", "Smth", "Rds ", b"#Pxl", "Smooth"),
-    ("select.modify.border", "radius", "Brdr", "Wdth", b"#Pxl", "Border"),
+    ("select.modify.border", "width", "Brdr", "Wdth", b"#Pxl", "Border"),
     ("filter.distort.twirl", "angle", "Twrl", "Angl", b"int ", "Twirl"),
     ("filter.distort.spherize", "amount", "Sphr", "Amnt", b"int ", "Spherize"),
     ("filter.distort.pinch", "amount", "Pnch", "Amnt", b"int ", "Pinch"),
@@ -280,7 +280,7 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
     let n = |key: &str| d.number(key).filter(|n| n.is_finite());
     if let Some(p) = ONE_NUMBER.iter().find(|p| p.2 == code) {
         let v = n(p.3)?;
-        let v = if p.1 == "radius" || p.1 == "cell" { v.max(1.0) } else { v };
+        let v = if matches!(p.1, "radius" | "cell" | "width") { v.max(1.0) } else { v };
         return cmd(p.0, json!({p.1: whole(v)}));
     }
     match code {
@@ -396,7 +396,7 @@ fn command_of(code: &str, d: Option<&Descriptor>) -> Option<Step> {
                 return None;
             }
             if let Some(o) = to.number("Opct") {
-                return cmd("layer.setOpacity", json!({"opacity": whole(o * 2.55)}));
+                return cmd("layer.setOpacity", json!({"opacity": whole(o * 255.0 / 100.0)}));
             }
             if let Some(name) = to.text("Nm  ") {
                 return cmd("file.scripts.renameLayers", json!({"scope": "active", "pattern": name.replace('{', "{{").replace('}', "}}")}));
@@ -547,7 +547,7 @@ fn event_of(s: &Step) -> Option<EventStep> {
             let r = Descriptor::new("Rctn").with("Top ", px(y)).with("Left", px(x)).with("Btom", px(y + n("h")?)).with("Rght", px(x + n("w")?));
             make("setd", "Set", Some(null().with("null", selection()).with("T   ", Item::Descriptor(r))))
         }
-        "layer.setOpacity" => make("setd", "Set", Some(null().with("null", layer()).with("T   ", Item::Descriptor(Descriptor::new("Lyr ").with("Opct", Item::Unit(*b"#Prc", (n("opacity")? / 2.55).round())))))),
+        "layer.setOpacity" => make("setd", "Set", Some(null().with("null", layer()).with("T   ", Item::Descriptor(Descriptor::new("Lyr ").with("Opct", Item::Unit(*b"#Prc", (n("opacity")? * 100.0 / 255.0).round())))))),
         "layer.setBlendMode" => {
             let mode = crate::rt_core::color::BlendMode::from_u8(n("mode")? as u8);
             let key = long_mode(blend::name(mode))?;

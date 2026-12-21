@@ -42,6 +42,14 @@ impl Progress {
         self.cancelled.store(true, Ordering::SeqCst);
     }
 
+    /// Makes the counters ready for a new batch.
+    pub fn reset(&self) {
+        self.total.store(0, Ordering::SeqCst);
+        self.done.store(0, Ordering::SeqCst);
+        self.failed.store(0, Ordering::SeqCst);
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
@@ -95,8 +103,9 @@ pub fn dispatch(s: &mut StudioSession, id: &str, p: &Params) -> Option<Result<Va
 }
 
 fn start(s: &mut StudioSession, job: Job) -> Result<Value, String> {
-    let progress = Arc::new(Progress::default());
-    s.v5.automate.progress = progress.clone();
+    // The UI can hold this `Arc` before the batch starts, so the counters start again in place.
+    let progress = s.v5.automate.progress.clone();
+    progress.reset();
     run(&job, &progress)
 }
 
@@ -165,14 +174,16 @@ fn work(s: &StudioSession, p: &Params) -> Result<(String, Option<Action>), Strin
     super::actions::action_to_play(s, p).map(|(set, a)| (set, Some(a)))
 }
 
-fn plan(s: &StudioSession, p: &Params) -> Result<Job, String> {
+/// Reads the parameters of `file.automate.batch`. A UI can give the result to [`run`] on its own thread.
+pub fn plan(s: &StudioSession, p: &Params) -> Result<Job, String> {
     let target = Target::read(p, "jpg")?;
     let pattern = Pattern::parse_name(text_param(p, "pattern")?.unwrap_or("{name}"))?;
     let dir = folder_param(s, p, "output", "batch")?;
     base(s, p, vec![Output { target, dir, pattern }])
 }
 
-fn plan_processor(s: &StudioSession, p: &Params) -> Result<Job, String> {
+/// Reads the parameters of `file.automate.imageProcessor`.
+pub fn plan_processor(s: &StudioSession, p: &Params) -> Result<Job, String> {
     let root = folder_param(s, p, "output", "image-processor")?;
     let pattern = Pattern::parse_name(text_param(p, "pattern")?.unwrap_or("{name}"))?;
     let mut outputs = Vec::new();

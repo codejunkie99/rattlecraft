@@ -35,6 +35,8 @@ pub mod sheets;
 mod specs;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_files;
 pub mod variables;
 mod watermark;
 
