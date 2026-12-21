@@ -163,7 +163,7 @@ impl Job {
                     let (dist, strength) = f.row(y);
                     for (i, v) in row.iter_mut().enumerate() {
                         let k = if *inside { 1.0 } else { u16_to_unit(strength[i]) };
-                        *v = unit_to_u16((size - dist[i]) / ramp) .min(unit_to_u16(k));
+                        *v = unit_to_u16((size - dist[i]) / ramp).min(unit_to_u16(k));
                     }
                 })
             }
@@ -797,7 +797,11 @@ mod tests {
         let p = run(Job::Precise { inside: true, full: 5.0, size: 10.0 }, OUT);
         assert_eq!(at(&p, 24, 30), 1.0);
         assert!((at(&p, 27, 30) - 0.6).abs() < 1e-4);
-        assert_eq!(at(&p, 30, 30), 0.0);
+        // The center is 10 pixels from both sides: the last step of the falloff.
+        assert!((at(&p, 29, 30) - 0.2).abs() < 1e-4 && (at(&p, 30, 30) - 0.2).abs() < 1e-4);
+        let p = run(Job::Precise { inside: true, full: 3.0, size: 6.0 }, OUT);
+        assert!((at(&p, 24, 30) - 2.0 / 3.0).abs() < 1e-4 && (at(&p, 25, 30) - 1.0 / 3.0).abs() < 1e-4);
+        assert_eq!(at(&p, 26, 30), 0.0);
     }
 
     #[test]
@@ -857,7 +861,13 @@ mod tests {
     fn the_smooth_bevels_are_symmetric_and_end_at_the_size() {
         for style in [BevelStyle::InnerBevel, BevelStyle::OuterBevel, BevelStyle::Emboss] {
             for technique in [BevelTechnique::Smooth, BevelTechnique::ChiselSoft] {
-                let p = run(bevel(style, technique, (0.0, 0.0)), OUT);
+                let mut job = bevel(style, technique, (0.0, 0.0));
+                if let (Job::Bevel(b), BevelTechnique::ChiselSoft) = (&mut job, technique) {
+                    // The smoothing reads 3 more pixels. With a size of 4, the center of the
+                    // square is outside its reach.
+                    (b.size, b.height) = (4.0, 4.0);
+                }
+                let p = run(job, OUT);
                 let inner = if style == BevelStyle::OuterBevel { 18 } else { 21 };
                 assert!(light(&p, inner, 30) > 0.1, "{style:?} {technique:?}");
                 assert!(light(&p, 59 - inner, 30) < -0.1, "{style:?} {technique:?}");
