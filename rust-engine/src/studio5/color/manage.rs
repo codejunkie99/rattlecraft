@@ -237,7 +237,8 @@ pub fn convert(session: &mut StudioSession, to: &Loaded, o: &Options) -> Result<
     }
     let indexed = matches!(session.color_mode, ColorMode::Indexed | ColorMode::Bitmap);
     let o = Options { dither: o.dither && !indexed, ..*o };
-    let map = ColorMap::new(&from.profile, target, &o, session.bit_depth == BitDepth::F32)?;
+    let linear = matches!(session.bit_depth, BitDepth::F16 | BitDepth::F32);
+    let map = ColorMap::new(&from.profile, target, &o, linear)?;
 
     if o.flatten && session.doc.layers.len() > 1 {
         // The flatten command makes the undo step.
