@@ -33,7 +33,7 @@ const EXTENSION: &str = "urn:rattlecraft:ora:1";
 /// The tree depth of the XML reader, with a margin for the nodes that the writer adds.
 const MAX_GROUP_DEPTH: usize = 90;
 /// The limit for the decoded pixels of all layers, and for all masks.
-const MAX_PIXEL_BYTES: u64 = 4 << 30;
+const MAX_PIXEL_BYTES: u64 = super::pictures::MAX_BYTES;
 pub(super) const MAX_LAYERS: usize = 20_000;
 
 /// OpenRaster and SVG operations. The first entry for a blend mode is the one to write.
@@ -1027,7 +1027,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             }
         }
         if total > MAX_PIXEL_BYTES {
-            return Err("The layers of the OpenRaster file are too large".into());
+            return Err(format!("The layers of the OpenRaster file need more than {} MB", MAX_PIXEL_BYTES >> 20));
         }
     }
     let pictures = files
@@ -1459,7 +1459,7 @@ pub(super) mod tests {
         let mut head = png::Image::new(16384, 1, png::Color::Gray, 1, &vec![0; 2048]).encode(Effort::Fast).unwrap();
         head[20..24].copy_from_slice(&16384u32.to_be_bytes());
         let xml = format!("<image w='5' h='5'><stack>{}</stack></image>", "<layer src='data/p.png'/>".repeat(8));
-        assert!(import(&archive(&xml, &[("data/p.png", head)])).is_err_and(|e| e.contains("too large")));
+        assert!(import(&archive(&xml, &[("data/p.png", head)])).is_err_and(|e| e.contains("need more than")));
         let p = png_of(&Surface::blank(1, 1));
         let many = "<layer src='data/p.png' composite-op='svg:dst-in'/>".repeat(40);
         let xml = format!("<image w='16384' h='16384'><stack>{many}</stack></image>");

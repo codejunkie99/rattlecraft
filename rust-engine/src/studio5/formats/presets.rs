@@ -10,7 +10,9 @@ use super::gradients::{self, Gradient, ToolColors, pixel};
 use super::library::{self, Library, Named, OWN_GROUP, Shelf};
 use super::patterns::{self, Pattern};
 use super::scale::{self, Kernel};
+use super::styles;
 use super::swatches::{self, Swatch};
+use super::tones;
 use super::colors::{SwatchColor, hex};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::raster::Surface;
@@ -29,7 +31,7 @@ macro_rules! command {
 
 pub const COMMANDS: &[CommandSpec] = &[
     command!("presets.list", "List Presets", "Window", "List the groups and the presets of the library"),
-    command!("presets.import", "Import Presets…", "Edit", "Import swatches (ACO, ACT, ASE, GPL, PAL), gradients (GRD, GGR) or patterns (PAT)"),
+    command!("presets.import", "Import Presets…", "Edit", "Import swatches, gradients, patterns, layer styles, shapes, curves, levels, hue, channel mixer and lookup tables"),
     command!("presets.export", "Export Presets…", "Edit", "Export swatches, gradients or patterns to a file of another editor"),
     command!("presets.rename", "Rename Preset…", "Edit", "Rename a preset or a preset group"),
     command!("presets.delete", "Delete Preset", "Edit", "Delete a preset or a preset group from the library"),
@@ -39,6 +41,9 @@ pub const COMMANDS: &[CommandSpec] = &[
 ];
 
 
+/// The file extensions of `presets.import`.
+const IMPORT: &[&str] =
+    &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "pat", "asl", "csh", "acv", "alv", "ahu", "cha", "cube", "3dl", "look"];
 const KIND: ParamSpec = ParamSpec::choice("kind", "Presets", KINDS, 0);
 const INDEX: ParamSpec = ParamSpec::int("index", "Index", Unit::None, -1, 20_000, -1);
 const GROUP: ParamSpec = ParamSpec::text("group", "Group", "");
@@ -47,7 +52,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
         "presets.list" => const { &[KIND, GROUP] },
         "presets.import" => const {
-            &[ParamSpec::file("path", "Preset file", &["aco", "act", "ase", "gpl", "pal", "grd", "ggr", "pat"], false), ParamSpec::text("group", "Group", "")]
+            &[ParamSpec::file("path", "Preset file", IMPORT, false), ParamSpec::text("group", "Group", "")]
         },
         "presets.export" => const {
             &[
@@ -333,8 +338,18 @@ fn import(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let bytes = session.io.read(path)?;
     let file = Path::new(path).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let stem = Path::new(path).file_stem().map_or_else(|| OWN_GROUP.to_string(), |n| n.to_string_lossy().into_owned());
-    let loaded = load(&file, &bytes)?;
     let group = text(p, "group")?.unwrap_or(&stem).to_string();
+    let ext = file.rsplit_once('.').map_or_else(String::new, |(_, e)| e.to_ascii_lowercase());
+    if ext == "shc" {
+        return Err("Contour files (SHC) have no public description. This program cannot read them.".into());
+    }
+    if let Some(result) = styles::import(session, &ext, &bytes, &group) {
+        return result;
+    }
+    if let Some(result) = tones::import(session, &ext, &stem, &bytes) {
+        return result;
+    }
+    let loaded = load(&file, &bytes)?;
     // Presets that have a group in the file keep it.
     fn add<T: Named>(shelf: &mut Shelf<T>, entries: Vec<(String, T)>, group: &str) -> Result<Vec<String>, String> {
         let mut names: Vec<String> = Vec::new();
