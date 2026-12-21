@@ -170,25 +170,25 @@ fn export_copy_changes_only_the_file() {
 #[test]
 fn a_copy_inside_an_action_keeps_the_steps_before_it() {
     let dir = TempDir::new("copy_in_action");
+    folder(&dir, "o");
     let mut s = sample(40, 20, 3);
     confined(&mut s, &dir);
     let old = s.composite_output();
     let steps = json!([
         {"id": "image.adjustments.invert", "params": {"direct": true}},
-        {"id": "file.automate.exportCopy", "params": {"width": 20, "format": "png"}},
-        {"id": "file.automate.exportCopy", "params": {"format": "png"}},
+        {"id": "file.automate.exportCopy", "params": {"dir": dir.path("o"), "pattern": "small", "width": 20, "format": "png"}},
+        {"id": "file.automate.exportCopy", "params": {"dir": dir.path("o"), "pattern": "large", "format": "png"}},
     ]);
     run(&mut s, "actions.new", json!({"name": "Invert and Export", "steps": steps}));
     let past = s.past.len();
     run(&mut s, "actions.play", json!({}));
-    let inverted: Vec<u8> = old.data.chunks_exact(4).flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], p[3]]).collect();
-    assert!(largest_difference(&s.composite_output(), &old) > 0, "the first step is still there");
-    let copy = open(&dir.path("sample_2.png")).composite_output();
-    assert_eq!(copy.data.len(), inverted.len());
-    assert!(copy.data == s.composite_output().data, "the copy has the result of the step before it");
+    let now = s.composite_output();
+    assert!(largest_difference(&now, &old) > 0, "the first step is still there");
+    assert_eq!(open(&dir.path("o/small.png")).doc.w, 20);
+    assert_eq!(largest_difference(&open(&dir.path("o/large.png")).composite_output(), &now), 0, "the copy has the result of the step before it");
     assert_eq!((s.past.len(), s.history_labels.last().map(String::as_str)), (past + 1, Some("Invert and Export")));
     s.undo();
-    assert!(s.composite_output().data == old.data);
+    assert_eq!(largest_difference(&s.composite_output(), &old), 0);
 }
 
 #[test]
