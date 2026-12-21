@@ -126,8 +126,8 @@ The user interface can use these functions: `Curve::sample` (256 values), `Curve
 These tests ran in this area:
 
 - Curves, gradients, lookup tables and tone functions: 33 tests passed.
-- Models, parameters and prepared forms: 64 of 65 tests passed. The last test had a limit that was
-  smaller than the exact result. The gamma of two Levels stages has a first step of 0.00081 in
+- The same tests together with the tests of the models, the parameters and the prepared forms:
+  64 of 65 tests passed. The last test had a limit that was smaller than the exact result. The gamma of two Levels stages has a first step of 0.00081 in
   double precision, and the test permitted 0.0004. The limit for Levels is now 0.00098. The
   corrected test did not run again.
 
@@ -135,9 +135,9 @@ The tests include known answers for all 16 types, neutral values that change not
 results of the byte and floating point functions within 0.5/255 (1/255 with dither), monotonic
 curves, JSON round trips, and damaged lookup tables.
 
-The commands, the layer state, the presets and the adjustments for complete images have 22 more
-tests in `tests.rs`. These files were not compiled, and these tests did not run, before this
-page was written. No comparison with other programs ran.
+The commands, the layer state, the presets and the adjustments for complete images have 23 more
+tests and one time measurement in `tests.rs`. These files were not compiled, and these tests did
+not run, before this page was written. No comparison with other programs ran.
 
 ## Performance
 
@@ -151,7 +151,7 @@ There are no measured times yet. The test `performance_1920x1080` measures all a
   that, a layer shows its simplified values.
 - Undo of an edit restores the document, but the model state follows only if the history also
   keeps `session.v5`.
-- The formulas come from public descriptions and measurements. The results can be different from
+- The formulas come from public descriptions, and some of them are approximations. The results can be different from
   Photoshop by some levels. This applies mostly to Vibrance, Color Balance, Photo Filter,
   Selective Color, Black & White, Shadows/Highlights and HDR Toning.
 - Shadows/Highlights, HDR Toning, Match Color, Replace Color, Color Grading, Dehaze, Clarity and
@@ -159,4 +159,5 @@ There are no measured times yet. The test `performance_1920x1080` measures all a
 - The 16 looks are formulas of this program. They are not the tables of Photoshop.
 - Match Color does not have the options to ignore the selection or to load and save statistics.
 - Replace Color has one color sample and no localized clusters.
-- `.look` files with formulas or encrypted data are not readable. ICC device links are not readable.
+- A `.look` file that has a mask or only grading steps gives an error. ICC device links are not
+  readable.

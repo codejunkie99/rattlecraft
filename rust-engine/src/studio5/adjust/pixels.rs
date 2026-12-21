@@ -487,6 +487,7 @@ fn match_color(session: &mut StudioSession, p: Params, n: Numbers) -> Result<Val
         Ok(())
     })?;
     v["neutralize"] = json!(neutralize);
+    v["target"] = json!("pixels");
     v["changedPixels"] = json!(changed);
     Ok(v)
 }
