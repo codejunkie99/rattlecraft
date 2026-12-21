@@ -564,4 +564,53 @@ mod tests {
         assert!((4500..=5500).contains(&selected(&s)), "{}", selected(&s));
         assert_eq!(s.tools.marquee.mode(), marquee::Combine::New);
     }
+
+    #[test]
+    fn shift_and_alt_change_the_form_of_a_shape() {
+        for (keys, want) in [(Mods::default(), (100, 100, 60, 30)), (SHIFT, (100, 100, 60, 60)), (ALT, (40, 70, 120, 60)), (BOTH, (40, 40, 120, 120))] {
+            let s = in_window(state(Tool::Rectangle), Mods::default(), keys, [100.0, 100.0], [160.0, 130.0]);
+            let l = s.active_layer().unwrap();
+            assert_eq!((l.shape.x, l.shape.y, l.shape.w, l.shape.h), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn shift_and_alt_change_the_crop_frame() {
+        for (keys, want) in [(Mods::default(), [160, 200]), (SHIFT, [200, 150]), (ALT, [40, 160])] {
+            let mut s = state(Tool::Crop);
+            // The handle at the lower right corner of the canvas. With Shift, the larger change of the two sides decides.
+            let to = if keys == SHIFT { [200.0, 100.0] } else { [160.0, 200.0] };
+            let to = if keys == ALT { [180.0, 200.0] } else { to };
+            with_keys(&mut s, keys, 1, &[[320.0, 240.0], to]);
+            assert!(confirm(&mut s));
+            assert_eq!(s.doc_size(), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn the_keys_of_the_pen() {
+        let mut s = state(Tool::Pen);
+        let paths = s.session().paths.len();
+        simulate(&mut s, &[[50.0, 50.0]]);
+        // Shift: the next point is on a horizontal line.
+        with_keys(&mut s, SHIFT, 1, &[[120.0, 58.0]]);
+        // Alt during the drag moves only one handle.
+        with_keys(&mut s, Mods::default(), 1, &[[120.0, 150.0], [150.0, 150.0]]);
+        let path = |s: &AppState| s.session().paths[paths].clone();
+        let n = path(&s).nodes;
+        assert_eq!((n.len(), n[1].y), (3, 50.0));
+        assert!(n[2].out_dx > 20.0 && n[2].in_dx < -20.0);
+        // Ctrl: direct selection of the first point, without a new point.
+        with_keys(&mut s, CTRL, 1, &[[50.0, 50.0], [60.0, 80.0]]);
+        let n = path(&s).nodes;
+        assert_eq!((n.len(), n[0].x, n[0].y), (3, 60.0, 80.0));
+        // Alt on a point removes its handles.
+        with_keys(&mut s, ALT, 1, &[[120.0, 150.0]]);
+        assert_eq!((path(&s).nodes[2].out_dx, path(&s).nodes[2].in_dx), (0.0, 0.0));
+        // A double press ends the path. The next press starts a new one.
+        with_keys(&mut s, Mods::default(), 2, &[[200.0, 200.0]]);
+        assert_eq!(path(&s).nodes.len(), 3);
+        simulate(&mut s, &[[250.0, 20.0]]);
+        assert_eq!(s.session().paths.len(), paths + 2);
+    }
 }

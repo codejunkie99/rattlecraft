@@ -83,7 +83,8 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         }
         Tool::Ruler => {
             if e.moved {
-                st.tools.sample.line = Some([e.start, e.doc]);
+                let to = if st.tools.keys.now.shift { handles::snap_angle(e.start, e.doc, 45.0) } else { e.doc };
+                st.tools.sample.line = Some([e.start, to]);
             } else if e.up() {
                 st.tools.sample.line = None;
             }

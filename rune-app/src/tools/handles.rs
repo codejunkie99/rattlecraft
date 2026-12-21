@@ -188,6 +188,13 @@ pub fn drag_sides(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> [
     [x0, y0, x1, y1]
 }
 
+/// Moves a handle and the opposite side by the same distance, so that the center stays in place.
+pub fn drag_centered(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> Rect {
+    let n = drag_rect(r, handle, to, ratio);
+    let (w, h, c) = ((2.0 * n.w - r.w).max(1.0), (2.0 * n.h - r.h).max(1.0), r.center());
+    Rect::new(c[0] - w * 0.5, c[1] - h * 0.5, w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
