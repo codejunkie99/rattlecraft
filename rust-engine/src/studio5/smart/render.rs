@@ -233,6 +233,7 @@ impl Plan {
             }
             warnings.extend(out.warnings);
             if let Some(l) = session.doc.layers.iter_mut().find(|l| l.id == id) {
+                (l.offset_x, l.offset_y) = (r.x, r.y);
                 l.pixels = r.pixels;
                 l.has_pixels = true;
             }
@@ -250,7 +251,7 @@ impl Plan {
     }
 }
 
-/// The object as it is without filters, for other areas that need its shape.
+/// Follows a layer that moved by whole pixels.
 pub fn moved(o: &mut SmartObject, dx: i32, dy: i32) {
     o.quad = translate_quad(&o.quad, dx as f64, dy as f64);
     if let Some(r) = &mut o.rendered {

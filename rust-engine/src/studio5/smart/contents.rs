@@ -13,7 +13,7 @@ use super::{EditLink, SmartObject, State, source, sync};
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::{Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
-use crate::rt_core::raster::Surface;
+use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 
 /// Makes a source from pixels: a document with one layer.
@@ -170,21 +170,24 @@ pub fn new_via_copy(session: &mut StudioSession, layer: u32) -> Result<u32, Stri
     let mut l = session.doc.layers[index].clone_layer(id);
     l.name = format!("{} copy", layer_name(&l)).into_bytes();
     insert_layer(session, l, index + 1);
-    for map in [&mut session.vector_masks] {
-        if let Some(m) = map.get(&layer).cloned() {
-            map.insert(id, m);
-        }
-    }
-    if let Some(s) = session.v5.compositor.styles.get(&layer).cloned() {
-        session.v5.compositor.styles.insert(id, s);
-    }
-    if let Some(s) = session.ext_styles.get(&layer).cloned() {
-        session.ext_styles.insert(id, s);
-    }
+    copy_style(session, layer, id);
     activate(session, id);
     session.v5.smart = state;
     session.dirty = true;
     Ok(id)
+}
+
+/// Gives a layer the vector mask and the layer styles of another layer.
+fn copy_style(session: &mut StudioSession, from: u32, to: u32) {
+    if let Some(m) = session.vector_masks.get(&from).cloned() {
+        session.vector_masks.insert(to, m);
+    }
+    if let Some(s) = session.v5.compositor.styles.get(&from).cloned() {
+        session.v5.compositor.styles.insert(to, s);
+    }
+    if let Some(s) = session.ext_styles.get(&from).cloned() {
+        session.ext_styles.insert(to, s);
+    }
 }
 
 /// The corner points for content with another size: the same center, scale, rotation and skew.
@@ -524,22 +527,7 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
         let mut turned = 0;
         for l in inner.doc.layers.iter_mut() {
             if l.has_mask {
-                let mut s = Surface::blank(l.mask.w, l.mask.h);
-                for (px, m) in s.data.chunks_exact_mut(4).zip(&l.mask.data) {
-                    px.copy_from_slice(&[*m, *m, *m, 255]);
-                }
-                let r = place_pixels(s, 0.0, 0.0, &map, &o, Some(PixelRect::new(0, 0, dw, dh)))?;
-                let mut mask = crate::rt_core::raster::Mask8::new(dw, dh, 0);
-                for y in 0..r.pixels.h.min(dh) {
-                    for x in 0..r.pixels.w.min(dw) {
-                        let p = r.pixels.get_pixel(x, y);
-                        let (mx, my) = (r.x + x as i32, r.y + y as i32);
-                        if mx >= 0 && my >= 0 && (mx as u32) < dw && (my as u32) < dh {
-                            mask.set(mx as u32, my as u32, (p.r as u32 * p.a as u32 / 255) as u8);
-                        }
-                    }
-                }
-                l.mask = mask;
+                l.mask = place_mask(&l.mask, &map, &o, dw, dh)?;
             }
             if draws_pixels(l) && l.kind != LayerKind::SmartObject {
                 let r = place_pixels(l.pixels.clone_surface(), l.offset_x as f64, l.offset_y as f64, &map, &o, None)?;
@@ -553,7 +541,9 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
         if turned > 0 {
             notes.push(format!("{turned} text or shape layers became pixel layers"));
         }
-        inner.vector_masks.clear();
+        for m in inner.vector_masks.values_mut() {
+            *m = place_mask(m, &map, &o, dw, dh)?;
+        }
         inner.type_specs.clear();
         (inner.doc.w, inner.doc.h) = (dw, dh);
         super::transform_document(&mut inner, &map)?;
@@ -566,8 +556,15 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
         next - 1
     };
     let ids: HashMap<u32, u32> = inner.doc.layers.iter().map(|l| (l.id, new_id())).collect();
-    let group = (inner.doc.layers.len() > 1).then(&mut new_id);
+    // The mask and the styles of the object need one layer that holds them.
     let index = session.doc.layers.iter().position(|l| l.id == layer).ok_or("The document has no such layer")?;
+    let held = &session.doc.layers[index];
+    let styled = held.has_mask
+        || held.effects.has_any()
+        || session.vector_masks.contains_key(&layer)
+        || session.ext_styles.contains_key(&layer)
+        || session.v5.compositor.styles.contains_key(&layer);
+    let group = (inner.doc.layers.len() > 1 || styled).then(&mut new_id);
     session.push_history("Convert to Layers");
     let old = session.doc.layers.remove(index);
     let mut new_layers = Vec::new();
@@ -583,6 +580,7 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
             g.has_pixels = false;
             g.parent_id = old.parent_id;
             (g.blend, g.opacity, g.flags) = (old.blend, old.opacity, old.flags);
+            (g.effects, g.fill_opacity) = (old.effects, old.fill_opacity);
             (g.has_mask, g.mask) = (old.has_mask, old.mask);
             // A group comes after its layers in the draw order.
             new_layers.push(g);
@@ -604,6 +602,9 @@ pub fn convert_to_layers(session: &mut StudioSession, layer: u32) -> Result<(Vec
         session.doc.layers.insert(index + i, l);
     }
     nested::adopt_layers(session, &inner, &ids);
+    if let Some(id) = group {
+        copy_style(session, layer, id);
+    }
     session.v5.smart.retain_layers(|id| id != layer);
     if let Some(id) = created.last() {
         activate(session, *id);
@@ -624,6 +625,26 @@ fn place_pixels(
     let (w, h) = (s.w, s.h);
     let quad = map.map_quad(&rect_quad(x, y, w as f64, h as f64)).ok_or("A layer is too far outside the perspective")?;
     Placed::new(w, h, &quad, None)?.draw(&SourceImage::new(s), o.sampling, clip, Detail::Final)
+}
+
+/// Moves a mask of the content document to its place in the outer document.
+fn place_mask(m: &Mask8, map: &Homography, o: &SmartObject, w: u32, h: u32) -> Result<Mask8, String> {
+    let mut s = Surface::blank(m.w, m.h);
+    for (px, v) in s.data.chunks_exact_mut(4).zip(&m.data) {
+        px.copy_from_slice(&[*v, *v, *v, 255]);
+    }
+    let r = place_pixels(s, 0.0, 0.0, map, o, Some(PixelRect::new(0, 0, w, h)))?;
+    let mut out = Mask8::new(w, h, 0);
+    for y in 0..r.pixels.h {
+        for x in 0..r.pixels.w {
+            let p = r.pixels.get_pixel(x, y);
+            let (mx, my) = (r.x + x as i32, r.y + y as i32);
+            if mx >= 0 && my >= 0 && (mx as u32) < w && (my as u32) < h {
+                out.set(mx as u32, my as u32, ((p.r as u32 * p.a as u32 + 127) / 255) as u8);
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The corner points for 100 %, without rotation, skew and perspective, at the same center.

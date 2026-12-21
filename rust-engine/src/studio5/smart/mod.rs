@@ -42,12 +42,12 @@ mod tests;
 pub use commands::COMMANDS;
 pub use contents::{commit_contents, open_contents};
 pub use filter_commands::{apply_as_smart_filter, bounds, filter_mask_in_document, filter_params, set_filter_mask};
-use filters::FilterStack;
+use filters::{FilterMask, FilterStack};
 use geom::{Quad, WarpMesh, check_quad, rect_quad};
 use nested::Context;
 use render::{BaseCache, Plan, Rendered};
 use resample::{Raster, Sampling, SourceImage};
-use source::{Content, LinkStatus, LiveDocument, SmartSource, SourceData};
+use source::{Content, SmartSource, SourceData};
 use stack::StackMode;
 
 /// One smart object layer.
@@ -272,9 +272,10 @@ pub fn sync(session: &mut StudioSession) {
         let key = hash::surface_key(&l.pixels);
         let original = state
             .objects
-            .values()
-            .find(|o| o.rendered.is_some_and(|r| r.pixels == key && (r.w, r.h) == (l.pixels.w, l.pixels.h)))
-            .cloned();
+            .iter()
+            .filter(|(_, o)| o.rendered.is_some_and(|r| r.pixels == key && (r.w, r.h) == (l.pixels.w, l.pixels.h)))
+            .min_by_key(|(id, _)| **id)
+            .map(|(_, o)| o.clone());
         if let Some(mut o) = original {
             if let Some(r) = o.rendered {
                 o.moved(l.offset_x.saturating_sub(r.x), l.offset_y.saturating_sub(r.y));
@@ -326,12 +327,16 @@ pub fn preview_transform(session: &StudioSession, layer: u32, quad: &Quad) -> Re
 /// draws the objects from their sources, so the image quality stays. It adds no undo step.
 pub fn transform_document(session: &mut StudioSession, map: &geom::Homography) -> Result<Vec<String>, String> {
     let mut state = session.v5.smart.clone();
+    let canvas = render::doc_rect(session);
     for o in state.objects.values_mut() {
         let bad = "The transform moves a smart object out of the valid range";
-        o.quad = map.map_quad(&o.quad).filter(|q| check_quad(q).is_ok()).ok_or(bad)?;
+        let old = o.quad;
+        o.quad = map.map_quad(&old).filter(|q| check_quad(q).is_ok()).ok_or(bad)?;
         if let Some(m) = o.filters.mask.as_mut().filter(|m| !m.linked) {
             // A mask that is not linked to the object still follows the document.
-            m.linked = true;
+            let follow = FilterMask { linked: true, quad: old, ..m.clone() };
+            let (outside, enabled) = (m.outside, m.enabled);
+            *m = FilterMask { linked: false, enabled, outside, ..FilterMask::new(follow.draw(canvas, &o.quad), 0, 0, o.quad) };
         }
     }
     let ids: Vec<u32> = session.doc.layers.iter().map(|l| l.id).filter(|id| state.objects.contains_key(id)).collect();

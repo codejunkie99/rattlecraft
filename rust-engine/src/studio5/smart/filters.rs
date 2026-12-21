@@ -175,12 +175,16 @@ enum Code {
     Command,
 }
 
+#[cfg(test)]
+use super::test_filters::find as test_filter;
+
+#[cfg(not(test))]
+fn test_filter(_id: &str) -> Option<&'static FilterSpec> {
+    None
+}
+
 fn code(id: &str) -> Option<Code> {
-    #[cfg(test)]
-    if let Some(spec) = super::test_filters::find(id) {
-        return Some(Code::Registry(spec));
-    }
-    if let Some(spec) = crate::studio5::filters::find(id) {
+    if let Some(spec) = test_filter(id).or_else(|| crate::studio5::filters::find(id)) {
         return Some(Code::Registry(spec));
     }
     if let Some(f) = legacy::find(id) {
@@ -228,12 +232,8 @@ pub fn available() -> &'static [Value] {
             .chain(old)
             .filter_map(|(id, category)| {
                 let f = SmartFilter::new(id, json!({}));
-                let mut v = json!({
-                    "id": id,
-                    "label": f.label,
-                    "category": category,
-                    "params": params_of(id).iter().map(|p| (p.key.to_string(), p.json_schema())).collect::<serde_json::Map<_, _>>(),
-                });
+                let params: Value = params_of(id).iter().map(|p| (p.key.to_string(), p.json_schema())).collect();
+                let mut v = json!({"id": id, "label": f.label, "category": category, "params": params});
                 match f.apply(&color_grid(), &io) {
                     Ok(_) => {}
                     Err(e) if e.contains("cannot be a smart filter") => return None,
@@ -277,7 +277,7 @@ pub fn adjust_pixels(a: &dyn PixelAdjustment, s: &Surface) -> Surface {
 
 /// The mask for all filters of a smart object. White shows the filters, and black shows the
 /// object without filters.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FilterMask {
     pub mask: Arc<Mask8>,
     /// Position of the mask in the document at the time of its creation.
@@ -374,7 +374,7 @@ fn bilinear(get: &impl Fn(i64, i64) -> u8, x: f64, y: f64) -> f64 {
 }
 
 /// The filters of one smart object. The first filter of the list runs first.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FilterStack {
     pub filters: Vec<SmartFilter>,
     /// False switches all filters off.
@@ -400,7 +400,8 @@ pub struct Stage<'a> {
 impl FilterStack {
     /// The filters that change the pixels, with their index.
     pub fn active(&self) -> impl Iterator<Item = (usize, &SmartFilter)> {
-        self.filters.iter().enumerate().filter(|(_, f)| self.enabled && f.enabled && f.opacity > 0.0)
+        let on = self.enabled;
+        self.filters.iter().enumerate().filter(move |(_, f)| on && f.enabled && f.opacity > 0.0)
     }
 
     pub fn has_active(&self) -> bool {
@@ -432,7 +433,8 @@ impl FilterStack {
             out.data.par_chunks_mut(row * 4).zip(base.data.par_chunks(row * 4)).zip(mask.data.par_chunks(row)).for_each(|((o, b), m)| {
                 for ((o, b), m) in o.chunks_exact_mut(4).zip(b.chunks_exact(4)).zip(m) {
                     if *m < 255 {
-                        write(o, mix(read(b), read(o), *m));
+                        let c = mix(read(b), read(o), *m);
+                        write(o, c);
                     }
                 }
             });
@@ -576,7 +578,7 @@ mod tests {
         let fail = SmartFilter::new("test.fail", json!({}));
         let other = SmartFilter::new("other.program", json!({"x": 1}));
         let resize = SmartFilter::new("test.resize", json!({}));
-        let dialog = SmartFilter::new("filter.liquify", json!({}));
+        let dialog = SmartFilter::new("filter.shaderPluginLab", json!({}));
         assert!(!other.is_known() && fail.is_known());
         let st = stack(vec![fail, other, resize, dialog, SmartFilter::new("test.add", json!({"amount": 1}))]);
         let quad = rect_quad(0.0, 0.0, 5.0, 4.0);
@@ -681,7 +683,7 @@ mod tests {
         }
         for id in ids {
             assert!(SmartFilter::new(id, json!({})).is_known());
-            assert!(!id.ends_with("Dialog"), "{id}");
+            assert_ne!(id, "filter.shaderPluginLab");
         }
     }
 }

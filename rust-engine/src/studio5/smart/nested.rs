@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::geom::{PixelRect, translate_quad};
+use super::geom::PixelRect;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer, LayerKind};
@@ -266,8 +266,12 @@ pub fn translate(n: &mut StudioSession, dx: i32, dy: i32, w: u32, h: u32) {
         t.y = t.y.saturating_add(dy);
     }
     for o in n.v5.smart.objects.values_mut() {
-        o.quad = translate_quad(&o.quad, dx as f64, dy as f64);
         o.moved(dx, dy);
+        if let Some(m) = o.filters.mask.as_mut().filter(|m| !m.linked) {
+            // This mask does not follow the object, but it follows the document.
+            m.x = m.x.saturating_add(dx);
+            m.y = m.y.saturating_add(dy);
+        }
     }
 }
 
@@ -340,6 +344,10 @@ pub fn swap_application_state(a: &mut StudioSession, b: &mut StudioSession) {
     a.v5.restore_from(&old_a);
     b.v5.clone_from(&old_a);
     b.v5.restore_from(&old_b);
+    // The smart object state has no settings. The link to the outer document stays with its
+    // own document.
+    a.v5.smart = old_a.smart;
+    b.v5.smart = old_b.smart;
 }
 
 /// All layers inside the given layers, with the layers themselves.
