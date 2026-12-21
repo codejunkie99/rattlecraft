@@ -20,7 +20,7 @@ one file or on a folder, and serves other programs.
 | `render <in> --out <file.png>` | `--max-size` (1 to 2048, 1024), `--region x,y,w,h`, `--background` (`transparent`, `checker`, `white`, `black`) | A small PNG picture |
 | `demo <out>...` | `--quality`, `--scale` | The showcase document |
 | `control [<in>]` | `--read-root` and `--write-root` (necessary), `--max-message-bytes` (4194304) | JSON requests and answers |
-| `mcp` | `--automation-read-root`, `--automation-write-root`, `--max-message-bytes`, `--headless` | The [MCP server](mcp.md) |
+| `mcp` | `--automation-read-root`, `--automation-write-root`, `--max-message-bytes`, `--window`, `--window-timeout`, `--headless` | The [MCP server](mcp.md) |
 
 `--quality` is 1 to 100 (default 92). `--scale` is 1 to 1600 percent (default 100).
 `rattlecraft-cli <subcommand> --help` shows the help text.
@@ -86,6 +86,30 @@ The error codes are `invalid_json`, `invalid_request`, `too_long`, `failed` and 
 answer of `get_preview` has the picture as Base64 text in `png`. Lines with the key `event` are
 not answers: `ready` comes one time at the start, `changed` comes before the answer of a request
 that changed the document, and `progress` comes from `run_commands`.
+
+### Control of an open window
+
+`RattleCraft --control --read-root <dir> --write-root <dir>` starts the window with the same channel on
+its standard input and output. There is no network port. The requests work on the document of the
+active tab, and a person can work in the window at the same time.
+
+- Both folders are necessary. They limit only the requests. The person can use all files.
+- `new_document` and `open_document` make a new tab.
+- A request that changes the document gives an error while a dialog is open or while the person draws.
+- At the end of the input the window closes. If a document has changes, the window stays open.
+- In a browser and without a window, `--control` has no effect.
+
+| Request | Parameters | Result |
+|---|---|---|
+| `window_state` | none | Tab, tool, panels, zoom, and if a dialog is open |
+| `window_list_tabs` | none | The open documents |
+| `window_select_tab` | `index` | The open documents |
+| `window_open_file` | `path` in the read root | The open documents, with the new tab |
+| `window_select_tool` | `tool`, for example `Brush` | The open documents and the tool |
+| `window_show_panel` | `panel`, for example `History` | The open documents and the tool |
+| `window_read_messages` | none | The messages that the window shows now |
+
+No request gives a picture of the window. `get_preview` gives a picture of the document.
 
 ### Exit codes
 
