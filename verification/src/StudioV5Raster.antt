@@ -1,0 +1,203 @@
+-- Studio v5, part 2: tiles, regions, selections and image sizes
+-- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- The tile size is a variable. So the statements hold for the document tiles (256 pixels), for
+-- the tiles of the undo history and for the tiles of a neural network.
+
+from Prim.Native.Nat use max, min, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, div-lt_iff_lt-mul, lt-div-mul-add, mul-le-mul, mul-le-mul_right, suc-mul
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from rattlecraft.Geom use clamp_n
+from rattlecraft.Raster use linear_index_lt, mask_index, rgba_index
+from rattlecraft.StudioV5Arith use
+    div_exact, div_lower, div_mono, div_mul_le, div_up, div_up_covers, div_upper
+
+-- Tile `t` of a side with `dim` pixels starts at `t * size`. It ends before `tile_end dim size t`.
+--@ def tile_end(dim, size, t) = min((t + 1) * size, dim)
+abbrev pub tile_end : ℕ → ℕ → ℕ → ℕ
+tile_end dim size t = min ((t + 1) * size) dim
+
+-- The length of the common part of the intervals from `a` with length `m` and from `b` with length `n`.
+--@ def meet_len(a, m, b, n) = monus(min(a + m, b + n), max(a, b))
+abbrev pub meet_len : ℕ → ℕ → ℕ → ℕ → ℕ
+meet_len a m b n = min (a + m) (b + n) - max a b
+
+-- The side of an exported image. `pct` is the scale in percent.
+--@ def export_size(w, pct) = max(1, min(w * pct / 100, 32768))
+abbrev pub export_size : ℕ → ℕ → ℕ
+export_size w pct = clamp_n (w * pct / 100) 1 32768
+
+-- 1. The engine formula for 256 pixels gives the same number of tiles as a division that rounds up.
+--@ forall dim: 0 < dim => (dim - 1) / 256 + 1 == (dim + 255) / 256
+--@ engine rt_core::geom::tiles_needed
+pub tile_count_256 : (dim : ℕ) → 0 < dim → (dim - 1) / 256 + 1 ≡ div_up dim 256
+tile_count_256 dim hd = omega hd
+
+-- 2. The tile of each pixel exists.
+--@ forall x dim size: 0 < size; x < dim => x / size < div_up(dim, size)
+--@ engine rt_core::geom::tile_of_pixel, rt_core::geom::tiles_needed
+pub tile_exists : (x dim size : ℕ) → 0 < size → x < dim → x / size < div_up dim size
+tile_exists x dim size hs hx =
+  let h1 : dim ≤ div_up dim size * size = div_up_covers dim size hs in
+  let h2 : x < div_up dim size * size = omega (hx, h1) in
+  (div-lt_iff_lt-mul hs).1 h2
+
+-- 3. The tile of a pixel contains the pixel.
+--@ forall x dim size: 0 < size; x < dim => x / size * size <= x < tile_end(dim, size, x / size)
+--@ engine rt_core::geom::tile_of_pixel
+pub tile_contains_pixel : (x dim size : ℕ) → 0 < size → x < dim →
+  (x / size * size ≤ x) × (x < tile_end dim size (x / size))
+tile_contains_pixel x dim size hs hx =
+  let h1 : x / size * size ≤ x = div_mul_le x size hs in
+  let h2 : x < x / size * size + size = lt-div-mul-add hs in
+  let h3 : (x / size + 1) * size ≡ x / size * size + 1 * size = add-mul (x / size) 1 size in
+  (h1, omega (hx, h2, h3))
+
+-- 4. No other tile contains the pixel. With 2 and 3: the tiles cover each pixel exactly one time.
+--@ forall x dim size t: t * size <= x; x < tile_end(dim, size, t) => t == x / size
+--@ engine rt_core::geom::tile_of_pixel
+pub tile_is_unique : (x dim size t : ℕ) → t * size ≤ x → x < tile_end dim size t → t ≡ x / size
+tile_is_unique x dim size t hl hr =
+  let h1 : (t + 1) * size ≡ t * size + 1 * size = add-mul t 1 size in
+  let h2 : x < (t + 1) * size = omega hr in
+  let h3 : 0 < size = omega (hl, h1, h2) in
+  let h4 : t ≤ x / size = div_lower x t size h3 hl in
+  let h5 : x / size ≤ t = div_upper x t size h3 h2 in
+  omega (h4, h5)
+
+-- 5. No tile is empty.
+--@ forall dim size t: 0 < size; t < div_up(dim, size) => t * size < tile_end(dim, size, t)
+--@ engine rt_core::geom::tiles_needed
+pub tile_not_empty : (dim size t : ℕ) → 0 < size → t < div_up dim size →
+  t * size < tile_end dim size t
+tile_not_empty dim size t hs ht =
+  let h1 : div_up dim size * size ≤ dim + (size - 1) = div_mul_le (dim + (size - 1)) size hs in
+  let h2 : suc t * size ≤ div_up dim size * size = mul-le-mul_right size ht in
+  let h3 : suc t * size ≡ t * size + size = suc-mul t size in
+  let h4 : (t + 1) * size ≡ t * size + 1 * size = add-mul t 1 size in
+  omega (hs, h1, h2, h3, h4)
+
+-- 6. No tile is larger than the tile size.
+--@ forall dim size t: monus(tile_end(dim, size, t), t * size) <= size
+pub tile_size_limit : (dim size t : ℕ) → tile_end dim size t - t * size ≤ size
+tile_size_limit dim size t =
+  let h1 : (t + 1) * size ≡ t * size + 1 * size = add-mul t 1 size in
+  omega h1
+
+-- 7. A tile ends where the next tile starts.
+--@ forall dim size t: 0 < size; t + 1 < div_up(dim, size) => tile_end(dim, size, t) == (t + 1) * size
+--@ engine rt_core::geom::tiles_needed
+pub tiles_touch : (dim size t : ℕ) → 0 < size → t + 1 < div_up dim size →
+  tile_end dim size t ≡ (t + 1) * size
+tiles_touch dim size t hs ht =
+  let h1 : (t + 1) * size < tile_end dim size (t + 1) = tile_not_empty dim size (t + 1) hs ht in
+  omega h1
+
+-- 8. The last tile ends at the edge of the image.
+--@ forall dim size: 0 < size; 0 < dim => tile_end(dim, size, div_up(dim, size) - 1) == dim
+--@ engine rt_core::geom::tiles_needed
+pub last_tile_ends_at_edge : (dim size : ℕ) → 0 < size → 0 < dim →
+  tile_end dim size (div_up dim size - 1) ≡ dim
+last_tile_ends_at_edge dim size hs hd =
+  let h1 : dim ≤ div_up dim size * size = div_up_covers dim size hs in
+  let h2 : 1 * size ≤ dim + (size - 1) = omega (hs, hd) in
+  let h3 : 1 ≤ div_up dim size = div_lower (dim + (size - 1)) 1 size hs h2 in
+  let h4 : (div_up dim size - 1) + 1 ≡ div_up dim size = omega h3 in
+  let h5 : ((div_up dim size - 1) + 1) * size ≡ div_up dim size * size = ap (λ n. n * size) h4 in
+  omega (h1, h5)
+
+-- 9. The tiles from the first to the last pixel of a region contain each pixel of the region.
+--@ forall x w p size: 0 < size; x <= p; p < x + w =>
+--@   x / size <= p / size and p / size <= (x + w - 1) / size
+--@ engine rt_core::geom::tile_of_pixel
+pub region_tiles_cover : (x w p size : ℕ) → 0 < size → x ≤ p → p < x + w →
+  (x / size ≤ p / size) × (p / size ≤ ((x + w) - 1) / size)
+region_tiles_cover x w p size hs hl hr =
+  let h1 : p ≤ (x + w) - 1 = omega hr in
+  (div_mono x p size hs hl, div_mono p ((x + w) - 1) size hs h1)
+
+-- 10. Two pixels never have the same place in the buffer.
+--@ forall w x1 y1 x2 y2: x1 < w; x2 < w; y1 * w + x1 == y2 * w + x2 => x1 == x2 and y1 == y2
+--@ engine rt_core::raster::rgba_index
+pub pixel_index_one_to_one : (w x1 y1 x2 y2 : ℕ) → x1 < w → x2 < w →
+  mask_index w x1 y1 ≡ mask_index w x2 y2 → (x1 ≡ x2) × (y1 ≡ y2)
+pixel_index_one_to_one w x1 y1 x2 y2 h1 h2 h =
+  let e1 : (y1 * w + x1) / w ≡ y1 = div_exact y1 w x1 h1 in
+  let e2 : (y2 * w + x2) / w ≡ y2 = div_exact y2 w x2 h2 in
+  let e3 : y1 ≡ (y2 * w + x2) / w = sym e1 ∙ ap (λ n. n / w) h in
+  let e4 : y1 ≡ y2 = e3 ∙ e2 in
+  let e5 : y1 * w ≡ y2 * w = ap (λ n. n * w) e4 in
+  (omega (h, e5), e4)
+
+-- 11. A region inside the image reads only pixels of the image.
+--@ forall w h x0 y0 rw rh i j: x0 + rw <= w; y0 + rh <= h; i < rw; j < rh =>
+--@   (y0 + j) * w + (x0 + i) < w * h
+--@ engine rt_core::raster::Surface::crop
+pub region_index_in_bounds : (w h x0 y0 rw rh i j : ℕ) →
+  x0 + rw ≤ w → y0 + rh ≤ h → i < rw → j < rh →
+  mask_index w (x0 + i) (y0 + j) < w * h
+region_index_in_bounds w h x0 y0 rw rh i j hw hh hi hj =
+  let h1 : x0 + i < w = omega (hw, hi) in
+  let h2 : y0 + j < h = omega (hh, hj) in
+  linear_index_lt w h (x0 + i) (y0 + j) h1 h2
+
+-- 12. Each value of a row is before the first value of a later row. So threads that write
+-- different rows never write the same byte.
+--@ forall w x y1 y2 c: x < w; c < 4; y1 < y2 => (y1 * w + x) * 4 + c < y2 * w * 4
+--@ engine rt_core::raster::rgba_index
+pub rows_are_separate : (w x y1 y2 c : ℕ) → x < w → c < 4 → y1 < y2 →
+  rgba_index w x y1 + c < rgba_index w 0 y2
+rows_are_separate w x y1 y2 c hx hc hy =
+  let h1 : suc y1 * w ≤ y2 * w = mul-le-mul_right w hy in
+  let h2 : suc y1 * w ≡ y1 * w + w = suc-mul y1 w in
+  omega (hx, hc, h1, h2)
+
+-- 13. The common part of two intervals is inside the first one.
+--@ forall a m b n: 0 < meet_len(a, m, b, n) => a <= max(a, b) and max(a, b) + meet_len(a, m, b, n) <= a + m
+--@ engine rt_core::geom::intersect_rect
+pub meet_is_inside : (a m b n : ℕ) → 0 < meet_len a m b n →
+  (a ≤ max a b) × (max a b + meet_len a m b n ≤ a + m)
+meet_is_inside a m b n h = (omega, omega h)
+
+-- 14. The common part does not depend on the order. With 13: it is inside both intervals.
+--@ forall a m b n: meet_len(a, m, b, n) == meet_len(b, n, a, m)
+--@ engine rt_core::geom::intersect_rect
+pub meet_is_symmetric : (a m b n : ℕ) → meet_len a m b n ≡ meet_len b n a m
+meet_is_symmetric a m b n = omega
+
+-- 15. The common part has each position that is in both intervals.
+--@ forall a m b n p: a <= p; p < a + m; b <= p; p < b + n => max(a, b) <= p < max(a, b) + meet_len(a, m, b, n)
+--@ engine rt_core::geom::intersect_rect
+pub meet_covers_common : (a m b n p : ℕ) → a ≤ p → p < a + m → b ≤ p → p < b + n →
+  (max a b ≤ p) × (p < max a b + meet_len a m b n)
+meet_covers_common a m b n p h1 h2 h3 h4 = (omega (h1, h3), omega (h1, h2, h3, h4))
+
+-- 16. The centre anchor of a canvas change keeps the smaller side inside the larger side.
+--@ forall small large: small <= large => (large - small) / 2 + small <= large
+--@ engine rt_core::geom::canvas_resize_offset
+pub center_anchor_inside : (small large : ℕ) → small ≤ large → (large - small) / 2 + small ≤ large
+center_anchor_inside small large h = omega h
+
+-- 17. The two margins of the centre anchor differ by one pixel at most.
+--@ forall small large: small <= large =>
+--@   (large - small) / 2 <= large - ((large - small) / 2 + small) <= (large - small) / 2 + 1
+--@ engine rt_core::geom::canvas_resize_offset
+pub center_anchor_margins : (small large : ℕ) → small ≤ large →
+  ((large - small) / 2 ≤ large - ((large - small) / 2 + small)) ×
+  (large - ((large - small) / 2 + small) ≤ (large - small) / 2 + 1)
+center_anchor_margins small large h = (omega h, omega h)
+
+-- 18. An export with 100 % keeps the size.
+--@ forall w: 0 < w; w <= 32768 => export_size(w, 100) == w
+--@ engine session::StudioSession::encode_document
+pub export_100_keeps_size : (w : ℕ) → 0 < w → w ≤ 32768 → export_size w 100 ≡ w
+export_100_keeps_size w h1 h2 = omega (h1, h2)
+
+-- 19. The limit of 32768 pixels has no effect up to 200 %. A larger scale can change the ratio
+-- of the sides, because the engine limits each side alone.
+--@ forall w pct: w <= 16384; pct <= 200 => export_size(w, pct) == max(1, w * pct / 100)
+--@ engine session::StudioSession::encode_document
+pub export_200_has_no_limit : (w pct : ℕ) → w ≤ 16384 → pct ≤ 200 →
+  export_size w pct ≡ max 1 (w * pct / 100)
+export_200_has_no_limit w pct hw hp =
+  let h1 : w * pct ≤ 16384 * 200 = mul-le-mul hw hp in
+  omega h1
