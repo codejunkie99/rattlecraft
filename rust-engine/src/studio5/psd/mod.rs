@@ -1,5 +1,12 @@
 //! Photoshop PSD and PSB files with groups, masks, effects and preserved unknown blocks.
 
+pub mod bytes;
+pub mod codec;
+pub mod mask;
+pub mod model;
+#[cfg(test)]
+mod tests;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
