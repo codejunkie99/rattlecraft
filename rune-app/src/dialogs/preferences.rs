@@ -284,7 +284,7 @@ impl Preferences {
             .child(switch("pref-pixelgrid", "Lines between pixels from 800 % on", v.pixel_grid, |st, on| st.view.pixel_grid = on))
             .child(ui.gap(12.0))
             .child(ui.section("Wheel"))
-            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| change(st, |s| s.wheel_moves = on)))
+            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| st.settings.wheel_moves = on))
     }
 
     fn files(&self, ui: &Ui) -> El {

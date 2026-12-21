@@ -88,8 +88,8 @@ impl Keys {
         *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl };
     }
 
-    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and an
-    /// other function later.
+    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and
+    /// another function later.
     pub fn later(&self) -> Mods {
         let (n, h) = (self.now, self.held);
         Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl }

@@ -202,7 +202,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         let mut p = from.clone();
         let mut k = st.tools.keys.now;
         if matches!(part, Part::NewHandles(_)) {
-            // Alt at the start had an other function: it made a corner from the point.
+            // Alt at the start had another function: it made a corner from the point.
             k.alt = st.tools.keys.later().alt;
         }
         change(&mut p, part, e, k);
