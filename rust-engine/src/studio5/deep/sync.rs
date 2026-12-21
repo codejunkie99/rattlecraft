@@ -1140,8 +1140,11 @@ mod tests {
                     assert!(painted || a == b, "{depth:?} channel {ch} at {x},{y}: {a} {b}");
                 }
             }
-            let k = now.plane_u8(3)[W as usize];
-            assert_eq!(k, 55, "the painted color has 1 - 200/255 black");
+            let one = super::super::pixels::surface(1, 1, vec![200, 100, 50, 255]);
+            let press = crate::studio5::color::to_press_cmyk(&s, &one).unwrap();
+            let painted: Vec<u8> = (0..4).map(|ch| now.plane_u8(ch)[W as usize]).collect();
+            let near = painted.iter().zip(&press).all(|(a, b)| a.abs_diff(*b) <= 1);
+            assert!(near, "{depth:?}: the painted color has {painted:?}, the press gives {press:?}");
         }
     }
 

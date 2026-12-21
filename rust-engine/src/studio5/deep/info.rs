@@ -4,7 +4,7 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 
 use super::flat::flatten;
-use super::native::{Space, gray_of, ink_from_rgb, lab_from_linear};
+use super::native::{Space, gray_of, ink_of, lab_from_linear};
 use super::pixels::{Planes, Transfer, decode, encode};
 use super::sync::{Version, current};
 use super::{depth_of, mode_of};
@@ -236,7 +236,7 @@ pub fn sample_color(session: &StudioSession, layer: Option<u32>, s: Sampler) -> 
     let shown = rgb.map(|v| v.clamp(0.0, 1.0));
     let space = v.native.as_ref().map(|n| n.space);
     let lab = if space == Some(Space::Lab) { [inks[0] * 100.0, inks[1] * 255.0 - 128.0, inks[2] * 255.0 - 128.0] } else { lab_from_linear(linear) };
-    let cmyk = if space == Some(Space::Cmyk) { inks } else { ink_from_rgb(shown) };
+    let cmyk = if space == Some(Space::Cmyk) { inks } else { ink_of(session, shown)? };
     Ok(Some(ColorValues { rgb, linear, alpha: (weight / count) as f32, hsb: hsb(shown), lab, cmyk: cmyk.map(|v| v * 100.0) }))
 }
 

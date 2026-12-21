@@ -135,6 +135,8 @@ pub struct State {
     /// The inks of a duotone document.
     inks: Vec<Ink>,
     links: HashMap<u32, sync::Version>,
+    /// The inks of the layers before the last conversion from CMYK to RGB or Lab.
+    former: HashMap<u32, mode::Former>,
     cache: sync::Cache,
     seen: Seen,
     /// The color samplers of the info panel. Read a color with [`info::sample_color`].
