@@ -76,7 +76,7 @@ and the same copy. When older code changes the copy, the changed values go into 
 without a model gets one from its copy, with kerning and contextual forms off, as in the old
 renderer.
 
-Functions for the UI: `model_of(session, id)`, `layout_of(session, id)`, `Layout::caret`,
+Functions for the UI: `model_of(session, id)`, `layout_of(session, id)`, `redraw(session, id)`, `Layout::caret`,
 `Layout::hit`, `Layout::selection`, `Layout::line_of`, `Layout::bounds`, `to_document`, `to_text`,
 `transform_model`, and in `unicode.rs` `next_grapheme`, `previous_grapheme`, `next_word`,
 `previous_word` and `word_at`.

@@ -488,6 +488,15 @@ fn store(session: &mut StudioSession, id: u32, model: TextModel, raster: render:
     Ok(())
 }
 
+/// Draws a type layer again after older code changed its entry in `type_specs`. The function adds
+/// no undo step.
+pub fn redraw(session: &mut StudioSession, id: u32) -> Result<(), String> {
+    let model = model_of(session, id)?;
+    model.check()?;
+    let (_, raster) = draw(session, &model);
+    store(session, id, model, raster)
+}
+
 fn layer_name(text: &str) -> String {
     let name: String = text.chars().map(|c| if c.is_control() || c == '\u{2028}' { ' ' } else { c }).take(24).collect();
     if name.trim().is_empty() { "Type".into() } else { name }
