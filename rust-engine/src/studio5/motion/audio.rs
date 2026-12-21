@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use super::time::{SECOND, Ticks, gcd, scale_round};
+use super::state::State;
+use super::time::{MAX_TIME, SECOND, Ticks, gcd, scale_round};
 
 /// Samples in memory: interleaved 32-bit floating point.
 pub struct Sound {
@@ -195,8 +196,21 @@ fn bessel(x: f64) -> f64 {
 /// Changes the sample rate with a windowed sinc filter. The positions are exact fractions, so a
 /// long sound does not drift.
 pub fn resample(input: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> {
+    let count = resampled_frames(input.len() / channels.max(1), from, to);
+    resample_part(input, channels, from, to, 0, count)
+}
+
+/// The number of frames after a change of the sample rate.
+fn resampled_frames(frames: usize, from: u32, to: u32) -> usize {
+    (frames as u64 * to as u64).div_ceil(from.max(1) as u64) as usize
+}
+
+/// The part of the result of [`resample`] that starts at the frame `first`. The samples are the
+/// same as in the complete result.
+fn resample_part(input: &[f32], channels: usize, from: u32, to: u32, first: usize, count: usize) -> Vec<f32> {
     if from == to || input.is_empty() || channels == 0 {
-        return input.to_vec();
+        let at = |i: usize| (i * channels).min(input.len());
+        return input[at(first)..at(first + count)].to_vec();
     }
     let g = gcd(from as u64, to as u64);
     let (step, phases) = (from as u64 / g, to as u64 / g);
@@ -224,11 +238,10 @@ pub fn resample(input: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> 
     };
     let table: Option<Vec<Vec<f32>>> = (phases <= 4096).then(|| (0..phases).into_par_iter().map(weights).collect());
     let frames = (input.len() / channels) as i64;
-    let count = (frames as u64 * phases).div_ceil(step) as usize;
     let mut out = vec![0.0f32; count * channels];
     out.par_chunks_mut(channels * 1024).enumerate().for_each(|(block, part)| {
         for (i, o) in part.chunks_exact_mut(channels).enumerate() {
-            let position = (block * 1024 + i) as u64 * step;
+            let position = (first + block * 1024 + i) as u64 * step;
             let (base, phase) = ((position / phases) as i64, position % phases);
             let own;
             let w: &[f32] = match &table {
@@ -250,25 +263,45 @@ pub fn resample(input: &[f32], channels: usize, from: u32, to: u32) -> Vec<f32> 
     out
 }
 
-/// Mixes all clips to stereo for the time from `from` to `to`.
-pub fn mix(clips: &[AudioClip], sound: impl Fn(u32) -> Option<Arc<Sound>>, from: Ticks, to: Ticks, rate: u32) -> Vec<f32> {
+/// The sound of the timeline from the time `from` to the time `to`: stereo samples, left and right
+/// in turn. The parts of a long sound fit together, so a preview can ask for one part after the
+/// other. The result has no limiter: see [`limit`].
+pub fn mix(state: &State, from: Ticks, to: Ticks, rate: u32) -> Result<Vec<f32>, String> {
+    if !(1_000..=384_000).contains(&rate) {
+        return Err("The sample rate must be between 1000 and 384000".into());
+    }
+    if from < 0 || to < from || to > MAX_TIME {
+        return Err("The times of the sound are not valid".into());
+    }
+    if scale_round(to, rate as i64, SECOND) - scale_round(from, rate as i64, SECOND) > MAX_SAMPLES as i64 / 2 {
+        return Err("The sound is too long".into());
+    }
+    Ok(mix_clips(&state.audio, |id| state.sounds.get(&id).cloned(), from, to, rate))
+}
+
+fn mix_clips(clips: &[AudioClip], sound: impl Fn(u32) -> Option<Arc<Sound>>, from: Ticks, to: Ticks, rate: u32) -> Vec<f32> {
     let index = |t: Ticks| scale_round(t, rate as i64, SECOND);
-    let count = index((to - from).max(0)) as usize;
+    // Both ends are positions on the timeline, so parts that follow each other have no gap.
+    let count = (index(to) - index(from)).max(0) as usize;
     let mut out = vec![0.0f32; count * 2];
     for c in clips.iter().filter(|c| !c.mute) {
         let Some(s) = sound(c.sound) else { continue };
         let ch = s.channels.max(1) as usize;
-        let data = resample(&s.samples, ch, s.rate, rate);
         let gain = 10f64.powf(c.gain_db / 20.0);
         // The balance: the center keeps both sides, and one side fades when the sound moves away.
         let (left, right) = (gain * (1.0 - c.pan.max(0.0)), gain * (1.0 + c.pan.min(0.0)));
         let (length, offset, start) = (index(c.duration), index(c.offset), index(c.start) - index(from));
         let (fade_in, fade_out) = (index(c.fade_in), index(c.fade_out));
-        for i in 0..length {
-            let (at, src) = (start + i, offset + i);
-            if at < 0 || at >= count as i64 || src < 0 || src as usize >= data.len() / ch {
-                continue;
-            }
+        // Only the samples that are inside the clip, the sound and the time range.
+        let total = resampled_frames(s.frames(), s.rate, rate) as i64;
+        let first = (-start).max(-offset).max(0);
+        let last = length.min(count as i64 - start).min(total - offset);
+        if first >= last {
+            continue;
+        }
+        let data = resample_part(&s.samples, ch, s.rate, rate, (offset + first) as usize, (last - first) as usize);
+        for (f, i) in data.chunks_exact(ch).zip(first..last) {
+            let at = start + i;
             let mut fade = 1.0;
             if i < fade_in {
                 fade *= i as f64 / fade_in as f64;
@@ -276,7 +309,6 @@ pub fn mix(clips: &[AudioClip], sound: impl Fn(u32) -> Option<Arc<Sound>>, from:
             if length - i <= fade_out {
                 fade *= (length - i) as f64 / (fade_out + 1) as f64;
             }
-            let f = &data[src as usize * ch..][..ch];
             let (l, r) = if ch == 1 { (f[0], f[0]) } else { down_mix(f) };
             out[at as usize * 2] += (l as f64 * left * fade) as f32;
             out[at as usize * 2 + 1] += (r as f64 * right * fade) as f32;

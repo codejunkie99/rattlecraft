@@ -71,7 +71,7 @@ fn shell(l: &Layer) -> Layer {
 }
 
 /// A session with only the data that the compositor reads.
-fn tables_of(s: &StudioSession) -> Box<StudioSession> {
+pub(super) fn tables_of(s: &StudioSession) -> Box<StudioSession> {
     let mut t = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
     (t.color_mode, t.bit_depth, t.hdr_ev_stops, t.hdr_aces) = (s.color_mode, s.bit_depth, s.hdr_ev_stops, s.hdr_aces);
     (t.channel_vis, t.solo_channel, t.foreground, t.background) = (s.channel_vis, s.solo_channel, s.foreground, s.background);
