@@ -8,7 +8,7 @@ use super::color::{SPACES, Transfer, mul3};
 use super::develop::Frame;
 use super::fastmath::smoothstep;
 use super::linalg::{Mat3, Normal, solve};
-use super::merge::{NewLayer, add_result, layer_pixels, linear_deep, new_document, round};
+use super::merge::{NewLayer, add_result, layer_pixels, new_document, round};
 use super::plane::{Plane, collapse, extreme, gaussian, gaussian_pyramid, guided_self, laplacian_pyramid, pyramid_levels};
 use super::source::{Input, encode_frame, inputs};
 use super::warp::{rows_of, warp_homography};
@@ -485,10 +485,16 @@ pub fn command(session: &mut StudioSession, params: &Value) -> Result<Value, Str
         frames = frames.iter().map(|f| apply_response(f, &g)).collect();
     }
     let merged = merge_radiance(&frames, &covers, &exposure, reference, ghost);
-    let pixels = encode_frame(&tone_map(&merged, tone)?).to_surface();
     let q = luminance(&merged).percentiles(&[0.001, 0.999, 1.0]);
-    let layer = NewLayer { name: "HDR Merged".into(), pixels, deep: Some(linear_deep(&merged)), mask: None, offset: (0, 0) };
-    new_document(session, "Merge to HDR", from_files, w as u32, h as u32, BitDepth::F32, vec![layer]);
+    let (pixels, deep) = layer_pixels(&merged, BitDepth::F32);
+    let radiance = NewLayer { name: "HDR Merged".into(), pixels, deep, mask: None, offset: (0, 0) };
+    // The 8-bit copy of a deep layer is always its plain conversion. Thus the tone-mapped image is
+    // a layer of its own above the radiance. The user can hide or delete it.
+    let pixels = encode_frame(&tone_map(&merged, tone)?).to_surface();
+    let copy = NewLayer { name: "Tone Mapped".into(), pixels, deep: None, mask: None, offset: (0, 0) };
+    new_document(session, "Merge to HDR", from_files, w as u32, h as u32, BitDepth::F32, vec![radiance, copy]);
+    answer["radianceLayer"] = json!(session.doc.layers[0].id);
+    answer["toneLayer"] = json!(session.doc.layers[1].id);
     answer["bitDepth"] = json!(32);
     answer["tone"] = json!(tone);
     answer["peak"] = json!(round(q[2] as f64));
