@@ -173,7 +173,7 @@ impl SmartFilter {
                 (found.map(|l| Cow::Borrowed(&l.pixels)), false)
             }
             Some(Wanted::LayerMask) => {
-                let mask = doc.layers.iter().find(|l| l.id == layer && l.has_mask).map(|l| gray(&l.mask));
+                let mask = doc.layers.iter().find(|l| l.id == layer && l.has_mask && (l.mask.w, l.mask.h) == (doc.w, doc.h)).map(|l| gray(&l.mask));
                 (Some(Cow::Owned(mask.unwrap_or_else(|| gray(&Mask8::new(doc.w, doc.h, 255))))), true)
             }
             Some(Wanted::Alpha(i)) => (session.alpha_channels.get(i as usize).map(|c| Cow::Owned(gray(&c.mask))), true),
