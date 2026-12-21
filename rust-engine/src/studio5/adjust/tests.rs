@@ -332,11 +332,19 @@ fn an_adjustment_layer_can_change_reset_and_show_its_last_state() {
     assert_eq!((v["params"]["gamma"].as_f64(), v["params"]["redInputBlack"].as_i64()), (Some(1.5), Some(20)), "{v}");
     assert_eq!((&v["ignored"], &v["clipped"], &v["name"]), (&json!(["unknown"]), &json!(true), &json!("My Levels")));
     assert_eq!(s.past.len(), n + 1);
-    // The steps of a drag make no history.
-    run(&mut s, "layer.adjustment.edit", json!({"id": id, "params": {"gamma": 3.0}, "history": false}));
-    assert_eq!(s.past.len(), n + 1);
     let look = |s: &StudioSession| s.v5.adjust.adjustment_for(layer(s)).unwrap().apply([0.4; 3]);
+    let before = look(&s);
+    // The session has an undo step for each change. A complete drag is one step.
+    for gamma in [2.0, 2.5, 3.0] {
+        run(&mut s, "layer.adjustment.edit", json!({"id": id, "params": {"gamma": gamma}, "history": false}));
+        assert_eq!(s.past.len(), n + 2, "gamma {gamma}");
+    }
     let now = look(&s);
+    assert_ne!(now, before);
+    s.undo();
+    assert_eq!((s.past.len(), look(&s)), (n + 1, before), "undo removes the complete drag");
+    s.redo();
+    assert_eq!((s.past.len(), look(&s)), (n + 2, now));
     assert_eq!(run(&mut s, "layer.adjustment.viewPrevious", json!({"id": id}))["showsPrevious"], true);
     assert_ne!(look(&s), now);
     run(&mut s, "layer.adjustment.viewPrevious", json!({"id": id}));
@@ -461,13 +469,17 @@ fn high_precision_pixels_keep_their_precision() {
         let id = s.doc.layers[0].id;
         let mut b = DeepBuffer::from_surface(&s.doc.layers[0].pixels);
         b.rgba = std::sync::Arc::new([tone, tone * 0.5, tone * 0.25, 1.0].repeat(64));
-        s.v5.deep.layers.insert(id, b);
+        // This function also writes the 8-bit copy. Without it, the pixels of the layer do not
+        // agree, and the deep area takes them as a later change.
+        crate::studio5::deep::store(&mut s, id, b).unwrap();
+        let before = s.v5.deep.layer(id).unwrap().rgba.clone();
+        assert!((before[0] - tone).abs() < 1e-5 && (before[2] - tone * 0.25).abs() < 1e-5, "{:?}", &before[..4]);
         s.doc.has_selection = true;
         s.doc.selection = Mask8::new(8, 8, 255);
         s.doc.selection.set(0, 0, 0);
         run(&mut s, "image.adjustments.exposure", json!({"exposure": 1}));
         let got = s.v5.deep.layer(id).unwrap().rgba.clone();
-        assert_eq!(got[..4], [tone, tone * 0.5, tone * 0.25, 1.0]);
+        assert_eq!(got[..4], before[..4]);
         let t = tone::transfer();
         for c in 0..3 {
             let v = [tone, tone * 0.5, tone * 0.25][c];
