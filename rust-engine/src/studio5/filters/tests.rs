@@ -715,6 +715,18 @@ fn neutral_values_do_not_change_a_pixel() {
 /// Filters that average or move pixels must not mix the hidden color of transparent pixels
 /// into visible ones.
 #[test]
+fn trace_contour_ignores_the_color_of_transparent_pixels() {
+    let f = all().find(|f| f.id == "filter.stylize.traceContour").unwrap();
+    let [dark, light] = [0, 255].map(|hidden| {
+        let mut s = Surface::new(16, 16, Rgba8::new(hidden, hidden, hidden, 0));
+        (4..12).for_each(|y| (4..12).for_each(|x| s.set_pixel(x, y, Rgba8::new(if x < 8 { 40 } else { 220 }, 90, 200, 255))));
+        let out = (f.run)(&s, &f.values(&json!({})).unwrap(), &FilterContext::default()).unwrap();
+        out.data.chunks(4).filter(|p| p[3] > 0).flatten().copied().collect::<Vec<u8>>()
+    });
+    assert!(dark == light && dark.contains(&0), "the contour in the square stays");
+}
+
+#[test]
 fn hidden_colors_do_not_become_visible() {
     let mut s = Surface::new(48, 48, Rgba8::new(0, 255, 0, 0));
     for y in 12..36 {

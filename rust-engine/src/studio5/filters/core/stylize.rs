@@ -415,7 +415,8 @@ fn trace_contour(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface
                 let own = high(x, y);
                 let crosses = [(x.saturating_sub(1), y), ((x + 1).min(w - 1), y), (x, y.saturating_sub(1)), (x, (y + 1).min(h - 1))]
                     .iter()
-                    .any(|&(i, j)| high(i, j) != own);
+                    // A transparent pixel has a color that nobody sees, so it makes no contour.
+                    .any(|&(i, j)| at(i, j, 3) > 0 && high(i, j) != own);
                 o[c] = if crosses && own == upper { 0 } else { 255 };
             }
             o[3] = at(x, y, 3);
