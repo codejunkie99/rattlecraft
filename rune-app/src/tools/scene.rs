@@ -653,6 +653,28 @@ mod tests {
     }
 
     #[test]
+    fn alt_and_a_drag_in_the_window_turn_the_view() {
+        if !scene::available() {
+            return;
+        }
+        let mut s = AppState::new(true);
+        scene::example(&mut s);
+        s.tools.scene.mode = Mode::Paint;
+        let (steps, before) = (s.session().past.len(), camera(&s));
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let r = crate::shell::stage_rect(&rt.state);
+        rt.set_mods(Mods { alt: true, ..Default::default() });
+        rt.pointer_move(r.x + 300.0, r.y + 300.0);
+        rt.pointer_down(r.x + 300.0, r.y + 300.0);
+        rt.pointer_move(r.x + 340.0, r.y + 330.0);
+        rt.pointer_up(r.x + 340.0, r.y + 330.0);
+        rt.frame(1.0 / 60.0);
+        assert!((camera(&rt.state)[0] - before[0]).abs() > 1.0);
+        assert_eq!(rt.state.session().past.len(), steps + 1);
+    }
+
+    #[test]
     fn a_drag_along_a_line_changes_only_its_axis() {
         if !scene::available() {
             return;
