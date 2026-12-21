@@ -109,10 +109,10 @@ The built-in library has 56 brushes and 10 patterns. Formulas draw all of them.
 
 ## Checks
 
-- 51 tests passed on 2026-12-21 for the pen data, the pressure curve, the symmetry, the brush settings, the tips and the dabs.
-- No test ran on the painter, the mixer and the last change of the stroke (the mask of a new selection).
-- The high-precision paint and its three tests in `tests.rs` were not compiled and did not run when this page was written.
-- The tests of these parts did not run when this page was written: the library, the previews, the commands, the ABR and GIMP files, the state, and the other tests in `tests.rs`.
+- The first complete test run (2026-12-21) had 4 failures in this area. The corrections are: the pattern Wood repeats without a seam, a flat bristle tip keeps a small width, the changed rectangle of a stroke does not contain the live preview, and one test uses the correct end of the soft edge.
+- After the corrections, a small separate program ran the 53 tests of the parts that do not need a session: pen data, pressure curve, symmetry, brush settings, tips, dabs and library. All passed.
+- The same program painted one stroke with each of the 56 brushes. The pixels and the changed rectangle did not depend on the split into calls or on the live preview. In 16-bit and 32-bit layers, the pixels outside the paint kept their exact values.
+- The tests in `tests.rs` need the complete engine. They did not run again after the corrections when this page was written.
 - No file from a different program was read. The ABR layout comes from the public description of the format.
 
 Two tests do not run by default. `contact_sheet` writes a picture of all brushes to the file in `STYLUS_SHEET`. `stroke_speed` measures the time for each input batch.
