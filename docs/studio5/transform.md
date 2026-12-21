@@ -30,6 +30,16 @@ in pixels. A positive angle turns clockwise. The y axis points down.
 | `edit.transform.rotate180`, `.rotate90CW`, `.rotate90CCW`, `.flipHorizontal`, `.flipVertical` | `reference`; `target`; `copy` | The new box |
 | `edit.transform.again`, `edit.transform.againCopy` | none | The new box |
 | `edit.transform.toggleMaskLink` | none | `layer`, `linked` |
+| `edit.contentAwareScale` | `widthPct` (1 to 400, 80); `heightPct` (1 to 400, 100); `amount` (0 to 100 percent, 100); `protectChannel` (name or number of an alpha channel); `protectSkin` (false); `protectSelection` (true) | `width`, `height`, `x`, `y`, `protected` |
+
+All commands of this table that have `target` also read `layerIds`, a list of layer ids. `layers` is
+a second name. Without a list, a command uses the selected layers, or else the active layer. The
+command adds all layers that are linked with these layers. All layers have one common box, and the
+command makes one undo step.
+
+The align commands (`layer.align`, `layer.distribute` and the other commands of the layout area) also
+read `layerIds`. There, one layer alone stands for all layers that are linked with it. A list with
+more layers changes only the layers of the list.
 
 `edit.freeTransform` also accepts these values, which are not in the parameter list:
 
@@ -91,7 +101,7 @@ The state is in `session.v5.transform`.
 | `State::last` | The last transform |
 | `State::settings` | The crop shield, the crop lines and the method for the mouse |
 | `free::target_bounds` | The box of the current target |
-| `free::preview` | A fast preview with a limit for its longest side |
+| `free::preview` | A fast preview with a limit for its longest side. A smart object comes from its source, as in the result |
 | `free::apply` | The final transform |
 | `handles::TransformBox` | `handles`, `hit` and `drag` for the mouse |
 | `handles::matrix` | The matrix from the first box to the current box |
@@ -132,14 +142,19 @@ These checks ran:
 - The library (`matrix`, `resample`, `upscale`, `warp`): 33 tests passed and 1 test failed. The
   test that failed is `soft_textures_do_not_lose_quality`: Preserve Details was 0.79 dB below
   bicubic at 3 times the size, and the limit of the test is 0.5 dB. The algorithm changed after
-  this run. The test did not run again.
+  this run: now the local contrast decides between the edge-directed and the bicubic result. The
+  Rust test did not run again.
+- A NumPy model of the new algorithm: on the soft texture, Preserve Details is 0.05 dB, 0.09 dB and
+  0.08 dB better than bicubic at 2, 3 and 4 times the size. On the image with sharp edges it has
+  36.43 dB, 35.45 dB and 34.11 dB.
 
 These checks did not run:
 
-- The compile and the tests of `geometry`, `free`, `handles`, `crop`, `scan` and the commands.
+- The compile and the tests of `geometry`, `free`, `handles`, `crop`, `scan` and the commands, also
+  the tests of the linked layers, of the smart object preview and of the protected channel.
 - The comparison with Pillow.
 
-PSNR of the run above, for an image with sharp edges that was made larger:
+PSNR of the Rust run above, for an image with sharp edges that was made larger:
 
 | Method | 2 times | 3 times | 4 times |
 | --- | --- | --- | --- |
