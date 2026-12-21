@@ -20,6 +20,7 @@ pub mod import;
 pub mod material;
 pub mod math;
 pub mod mesh;
+pub mod paint;
 pub mod presets;
 pub mod primitives;
 pub mod project;
@@ -30,6 +31,7 @@ pub mod stage;
 mod tests;
 pub mod texture;
 pub mod triangulate;
+pub mod unwrap;
 
 pub use commands::COMMANDS;
 use scene::Scene;
