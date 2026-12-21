@@ -14,8 +14,8 @@ tooling = ["rune/tooling"]
 
 [dependencies]
 rattlecraft-engine = { path = "../rust-engine" }
-rune = { path = "/home/antigravity/rune-upstream/crates/rune" }
-rune-kit = { path = "/home/antigravity/rune-upstream/crates/rune-kit", default-features = false, features = ["menu"] }
+rune = { path = "../../rune-upstream/crates/rune" }
+rune-kit = { path = "../../rune-upstream/crates/rune-kit", default-features = false, features = ["menu"] }
 serde_json = "1"
 
 [profile.release]

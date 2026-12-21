@@ -5,6 +5,15 @@
 #
 # Usage:
 #   ./tools/rattle-stage0-build.sh <crates.txt> <output-elf>
+#
+# Variables:
+#   RATTLE_UPSTREAM      checkout of Rattle (default: rattle-upstream next to this repository)
+#   RATTLE_STAGE0_CACHE  cache folder (default: rattle-stage0-cache next to this repository)
+#   ANTT                 the antt program (default: the release build in RATTLE_UPSTREAM)
+#   WORK, ANTT_CACHE_DIR, JOBS, JOB_MEMORY, BASE_END_ID
+#
+# A relative path in <crates.txt> starts at the folder of that file. The prefix
+# ../rattle-upstream/ always means RATTLE_UPSTREAM.
 
 set -euo pipefail
 
@@ -13,17 +22,47 @@ if [ $# -lt 2 ]; then
   exit 2
 fi
 
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+[ -f "$1" ] || fail "$1 does not exist"
 CRATES=$(realpath "$1")
 OUTPUT=$(realpath -m "$2")
 
-export PATH="/home/antigravity/rattle-upstream/antt/target/release:$PATH"
-export ANTT="/home/antigravity/rattle-upstream/antt/target/release/antt"
-export ANTT_CACHE_DIR="${ANTT_CACHE_DIR:-/home/antigravity/rattle-stage0-cache/antt-cache}"
-export WORK="${WORK:-/home/antigravity/rattle-stage0-cache/work}"
+REPOSITORY=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+RATTLE_UPSTREAM=$(realpath -m "${RATTLE_UPSTREAM:-$REPOSITORY/../rattle-upstream}")
+CACHE=$(realpath -m "${RATTLE_STAGE0_CACHE:-$REPOSITORY/../rattle-stage0-cache}")
+STAGE0="$RATTLE_UPSTREAM/rattle/reference/stage0/stage0.sh"
+
+[ -d "$RATTLE_UPSTREAM" ] || fail "no Rattle checkout in $RATTLE_UPSTREAM. Set RATTLE_UPSTREAM"
+[ -f "$STAGE0" ] || fail "$STAGE0 does not exist. Set RATTLE_UPSTREAM to a complete checkout"
+export ANTT="${ANTT:-$RATTLE_UPSTREAM/antt/target/release/antt}"
+[ -x "$ANTT" ] || fail "no antt program in $ANTT. Build it in $RATTLE_UPSTREAM/antt, or set ANTT"
+export PATH="$(dirname "$ANTT"):$PATH"
+export ANTT_CACHE_DIR="${ANTT_CACHE_DIR:-$CACHE/antt-cache}"
+export WORK="${WORK:-$CACHE/work}"
 export JOBS="${JOBS:-4}"
 export JOB_MEMORY="${JOB_MEMORY:-3}"
 
 mkdir -p "$WORK" "$ANTT_CACHE_DIR" "$(dirname "$OUTPUT")"
+
+# The compiler changes its working folder, so it needs absolute paths.
+RESOLVED="$(cd "$WORK/.." && pwd)/crates.resolved.txt"
+CRATES_DIR=$(dirname "$CRATES")
+: > "$RESOLVED"
+while read -r cname path deps || [ -n "${cname:-}" ]; do
+  [ -z "$cname" ] && continue
+  case "$path" in
+    /*) ;;
+    ../rattle-upstream/*) path="$RATTLE_UPSTREAM/${path#../rattle-upstream/}" ;;
+    *) path="$CRATES_DIR/$path" ;;
+  esac
+  [ -f "$path" ] || fail "the source of the crate $cname does not exist: $path"
+  echo "$cname $path${deps:+ $deps}" >> "$RESOLVED"
+done < "$CRATES"
+CRATES="$RESOLVED"
 
 # Detect start item ID of the first non-base crate dynamically if cached.
 BASE_END_ID="${BASE_END_ID:-}"
@@ -96,4 +135,4 @@ if [ -d "$WORK/src" ]; then
   sed -i -E '/^pub mod (Every|StepEnds|BuiltIn|StepBuiltIn|Definers|StepDefiners|StepMain|Whole|Layout|Statics|Target|Compiled|StepCount|StepUncompiled|StepPiece|StepSurvey|Entries)/d' src/Lib.antt
 fi
 
-exec /home/antigravity/rattle-upstream/rattle/reference/stage0/stage0.sh --unproved "$CRATES" "$OUTPUT"
+exec "$STAGE0" --unproved "$CRATES" "$OUTPUT"
