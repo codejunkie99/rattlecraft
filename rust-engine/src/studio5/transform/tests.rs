@@ -13,7 +13,8 @@ use crate::rt_core::doc::{FillSpec, Guide, ShapeKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio_pro3::{AlphaChannel, WebSlice};
 use crate::studio5::Studio5State;
-use crate::studio5::compositor::style::{LayerStyle, Stroke};
+use crate::rt_core::color::BlendMode;
+use crate::studio5::compositor::style::{EffectFill, LayerStyle, Stroke, StrokePosition};
 use crate::studio5::deep::DeepBuffer;
 use crate::text_engine::TypeLayerSpec;
 
@@ -45,7 +46,14 @@ fn full() -> StudioSession {
     s.hdr_buffers.insert(id, vec![0.5; 20 * 10 * 4]);
     s.vector_masks.insert(id, block(100, 60, (20, 10, 40, 20), 255));
     let mut style = LayerStyle::default();
-    style.strokes.push(Stroke { size: 5.0, ..Stroke::default() });
+    style.strokes.push(Stroke {
+        enabled: true,
+        size: 5.0,
+        position: StrokePosition::default(),
+        blend: BlendMode::Normal,
+        opacity: 1.0,
+        fill: EffectFill::Color([RED.r, RED.g, RED.b]),
+    });
     s.v5.compositor.styles.insert(id, style);
     s.doc.has_selection = true;
     s.doc.selection = block(100, 60, (20, 10, 40, 20), 255);
