@@ -142,6 +142,27 @@ pub fn find(name: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.name == name)
 }
 
+/// Checks one step of a chain without a session. A step is a command id or a tool name.
+pub fn check_step(name: &str, params: &Value) -> Result<(), Failure> {
+    match find(name) {
+        Some(tool) if params.is_null() => tool.check(&json!({})).map_err(Failure::new),
+        Some(tool) => tool.check(params).map_err(Failure::new),
+        None => run::check(name, params).map(|_| ()),
+    }
+}
+
+/// Runs a command id or a tool name. The command-line program uses this function, so a chain
+/// of commands can also select a layer, set the colors or paint a stroke.
+pub fn execute(context: &mut Context, name: &str, params: &Value) -> Result<Output, Failure> {
+    check_step(name, params)?;
+    let empty = json!({});
+    let params = if params.is_null() { &empty } else { params };
+    match find(name) {
+        Some(tool) => tool.call(context, params),
+        None => dispatch_command(context, &json!({"id": name, "params": params})),
+    }
+}
+
 /// The result of `tools/call`.
 pub fn result_json(result: &Result<Output, Failure>, version: Version) -> Value {
     match result {
