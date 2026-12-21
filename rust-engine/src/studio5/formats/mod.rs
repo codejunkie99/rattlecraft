@@ -8,12 +8,15 @@ use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
 pub mod bytes;
+pub mod colors;
+pub mod groups;
 pub mod kra;
 pub mod ora;
 pub mod png;
 #[cfg(test)]
 mod samples;
 pub mod scale;
+pub mod swatches;
 pub mod xml;
 
 pub const COMMANDS: &[CommandSpec] = &[];
