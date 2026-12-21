@@ -44,7 +44,7 @@ impl Tiles {
         for y in (0..s.h).step_by(TILE as usize) {
             for x in (0..s.w).step_by(TILE as usize) {
                 let at = [x, y, TILE.min(s.w - x), TILE.min(s.h - y)];
-                list.push(Tile { px: Pixels::from_rgba(at[2], at[3], crop(s, at).into_owned()), at });
+                list.push(Tile { px: Pixels::from_rgba(at[2], at[3], crate::display::tile(crop(s, at)).into_owned()), at });
             }
         }
         Self { size: [s.w, s.h], list }
@@ -58,7 +58,7 @@ impl Tiles {
         }
         for t in &self.list {
             if let Some(part) = changed(old, new, t.at) {
-                t.px.update_rects(t.at[2], t.at[3], &crop(new, t.at), &[part]);
+                t.px.update_rects(t.at[2], t.at[3], &crate::display::tile(crop(new, t.at)), &[part]);
             }
         }
     }

@@ -13,6 +13,7 @@ use super::path::{FOOT, HEAD, folder_field, folder_of, select_list, window};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
+use crate::display;
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Look, Num, Ui, icons, measure};
@@ -100,6 +101,8 @@ pub struct Settings {
     pub undo_memory: u32,
     /// The unit in the windows for a new document and for printing.
     pub unit: Unit,
+    /// The profile of the monitor for the colors of the stage.
+    pub monitor: display::Choice,
     /// The last commands from the command search, the newest first.
     pub commands: Vec<String>,
     pub sizes: Vec<UsedSize>,
@@ -107,7 +110,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { folder: None, autosave: 1, undo_steps: 50, undo_memory: 1024, unit: Unit::Px, commands: Vec::new(), sizes: Vec::new() }
+        Self { folder: None, autosave: 1, undo_steps: 50, undo_memory: 1024, unit: Unit::Px, monitor: display::Choice::Automatic, commands: Vec::new(), sizes: Vec::new() }
     }
 }
 
@@ -122,6 +125,7 @@ impl Settings {
             "undoSteps": self.undo_steps,
             "undoMemory": self.undo_memory,
             "unit": self.unit.short(),
+            "monitor": self.monitor.text(),
             "commands": self.commands,
             "sizes": self.sizes.iter().map(|s| json!([s.w, s.h, s.unit.short(), s.ppi])).collect::<Vec<_>>(),
         })
@@ -135,6 +139,9 @@ impl Settings {
         self.undo_steps = number("undoSteps", 1000).filter(|n| *n > 0).unwrap_or(self.undo_steps);
         self.undo_memory = number("undoMemory", 65536).filter(|n| *n >= 64).unwrap_or(self.undo_memory);
         self.unit = v["unit"].as_str().and_then(Unit::from_short).unwrap_or(self.unit);
+        if let Some(m) = v["monitor"].as_str().and_then(display::Choice::from_text) {
+            self.monitor = m;
+        }
         if let Some(list) = v["commands"].as_array() {
             self.commands = list.iter().filter_map(Value::as_str).filter(|id| commands::exists(id)).map(str::to_string).take(12).collect();
         }
@@ -278,6 +285,10 @@ impl Preferences {
             .child(switch("pref-taskbar", "Task bar with the next useful actions", v.task_bar, |st, on| st.view.task_bar = on))
             .child(switch("pref-rulers", "Rulers", v.rulers, |st, on| st.view.rulers = on))
             .child(switch("pref-pixelgrid", "Lines between pixels from 800 % on", v.pixel_grid, |st, on| st.view.pixel_grid = on))
+            .child(ui.gap(12.0))
+            .child(ui.section("Monitor profile"))
+            .child(ui.select_inline("pref-monitor", &display::Choice::NAMES.map(String::from), Some(ui.s.settings.monitor.index()), 240.0, display::choose))
+            .child(ui.hint(display::in_use(&ui.s.settings.monitor)))
     }
 
     fn files(&self, ui: &Ui) -> El {
@@ -477,14 +488,15 @@ mod tests {
 
     #[test]
     fn settings_survive_a_round_trip_and_wrong_values_are_ignored() {
-        let mut a = Settings { folder: Some("/tmp".into()), autosave: 5, undo_steps: 90, undo_memory: 256, unit: Unit::Mm, ..Settings::default() };
+        let mut a = Settings { folder: Some("/tmp".into()), autosave: 5, undo_steps: 90, undo_memory: 256, unit: Unit::Mm, monitor: display::Choice::File("/m.icc".into()), ..Settings::default() };
         a.note_command("edit.undo");
         a.note_size(UsedSize { w: 210.0, h: 297.0, unit: Unit::Mm, ppi: 300.0 });
         let mut b = Settings::default();
         b.read(&a.to_json());
         assert_eq!(a, b);
-        b.read(&json!({"autosave": -4, "undoSteps": 0, "undoMemory": 1, "unit": "mile", "sizes": [[0, 1, "px", 72], "x"], "commands": ["no.such", 4]}));
+        b.read(&json!({"autosave": -4, "undoSteps": 0, "undoMemory": 1, "unit": "mile", "monitor": 3, "sizes": [[0, 1, "px", 72], "x"], "commands": ["no.such", 4]}));
         assert_eq!((b.autosave, b.undo_steps, b.undo_memory, b.unit), (5, 90, 256, Unit::Mm));
+        assert_eq!(b.monitor, a.monitor);
         assert!(b.sizes.is_empty() && b.commands.is_empty());
         b.read(&Value::Null);
         assert_eq!(b.autosave, 5);

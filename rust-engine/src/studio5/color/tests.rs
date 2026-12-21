@@ -120,16 +120,19 @@ fn the_fast_path_for_8_bits_is_equal_to_the_direct_calculation() {
         let t = between(builtin_profile(a), builtin_profile(b), REL, true).unwrap();
         let mut fast = colors.clone();
         t.rgba8(&mut fast, false).unwrap();
-        let mut different = 0;
         for (f, c) in fast.chunks_exact(4).zip(colors.chunks_exact(4)) {
             let gray = builtin_profile(a).space == Space::Gray;
             let input = if gray { from_u8([super::transform::tests_gray(c); 3]) } else { from_u8([c[0], c[1], c[2]]) };
-            let want = to_u8(t.rgb(input));
+            let exact = t.rgb(input);
+            let want = to_u8(exact);
             assert!((0..3).all(|k| f[k].abs_diff(want[k]) <= 1) && f[3] == c[3], "{a} to {b}: {c:?} {f:?} {want:?}");
-            different += (f[..3] != want) as u32;
+            // Only a value at the limit between two codes can differ, because of 32-bit sums. For example, the
+            // linear code 129 is 188.49999985 in sRGB.
+            for k in (0..3).filter(|k| f[*k] != want[*k]) {
+                let part = (exact[k] * 255.0).rem_euclid(1.0);
+                assert!((part - 0.5).abs() < 0.005, "{a} to {b}: {c:?} {f:?} {exact:?}");
+            }
         }
-        // Only a value at the limit between two codes can differ, because of 32-bit sums.
-        assert!(different <= 6, "{a} to {b}: {different}");
     }
 }
 
