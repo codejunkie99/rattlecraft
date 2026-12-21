@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 mod autograd;
+mod degrade;
 mod rng;
+mod scene;
+mod train;
 
 use std::time::Instant;
 
@@ -33,9 +36,37 @@ fn bench() {
     }
 }
 
+/// Writes a sheet with training images, to look at them.
+fn samples(path: &str) {
+    let studio = scene::Studio::new();
+    let mut sheet = scene::Image::new(1280, 960, [0.0; 3]);
+    for i in 0..48 {
+        let img = studio.image(&mut rng::Rng::new(i as u64), 160);
+        for y in 0..160 {
+            let at = (i / 8 * 160 + y) * 1280 + i % 8 * 160;
+            sheet.px[at..at + 160].copy_from_slice(&img.px[y * 160..][..160]);
+        }
+    }
+    sheet.save(path.as_ref());
+}
+
 fn main() {
-    match std::env::args().nth(1).as_deref() {
-        Some("bench") => bench(),
-        _ => eprintln!("usage: train-models bench"),
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let task = |name: &str| match name {
+        "superres" => train::Task::SuperResolution,
+        "denoise" => train::Task::Denoise,
+        _ => panic!("the task is superres or denoise"),
+    };
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["bench"] => bench(),
+        ["samples", path] => samples(path),
+        ["train", name, minutes, threads, dir] => {
+            train::train(task(name), minutes.parse().expect("minutes"), threads.parse().expect("threads"), dir.as_ref());
+        }
+        ["evaluate", name, dir] => {
+            let tests = train::tests(&scene::Studio::new());
+            train::evaluate(task(name), &train::load(task(name), dir.as_ref()), &tests, true);
+        }
+        _ => eprintln!("usage: train-models bench | samples <png> | train <superres|denoise> <minutes> <threads> <folder> | evaluate <superres|denoise> <folder>"),
     }
 }

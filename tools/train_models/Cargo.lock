@@ -446,6 +446,8 @@ dependencies = [
 name = "train-models"
 version = "0.1.0"
 dependencies = [
+ "fontdue",
+ "image",
  "rattlecraft-engine",
  "rayon",
  "serde_json",
