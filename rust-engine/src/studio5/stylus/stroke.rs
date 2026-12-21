@@ -107,8 +107,8 @@ enum Place {
 /// The original state of a target that changed its size or its meaning at the start.
 enum Original {
     Layer { pixels: Surface, x: i32, y: i32 },
-    /// The document had no selection.
-    NoSelection(Vec<u8>),
+    /// The document had no selection. Its old mask can have a different size.
+    NoSelection(Mask8),
 }
 
 /// What a finished stroke did.
@@ -268,8 +268,8 @@ impl Stroke {
             }
             PaintTarget::Selection => {
                 if !session.doc.has_selection {
-                    original = Some(Original::NoSelection(session.doc.selection.data.clone()));
-                    session.doc.selection.data.fill(0);
+                    let empty = Mask8::new(dw, dh, 0);
+                    original = Some(Original::NoSelection(std::mem::replace(&mut session.doc.selection, empty)));
                     session.doc.has_selection = true;
                 }
                 Place::Selection
@@ -437,10 +437,10 @@ impl Stroke {
                 self.painter.swap(&mut tiles, data);
             }
             Some(Original::NoSelection(old)) => {
-                let empty = std::mem::replace(&mut session.doc.selection.data, old);
+                let empty = std::mem::replace(&mut session.doc.selection, old);
                 session.doc.has_selection = false;
                 session.push_history(label);
-                session.doc.selection.data = empty;
+                session.doc.selection = empty;
                 session.doc.has_selection = true;
                 self.painter.swap(&mut tiles, &mut session.doc.selection.data);
             }
@@ -552,7 +552,7 @@ fn undo_begin(session: &mut StudioSession, place: Place, original: Option<Origin
             }
         }
         (Some(Original::NoSelection(old)), _) => {
-            session.doc.selection.data = old;
+            session.doc.selection = old;
             session.doc.has_selection = false;
         }
         _ => {}
