@@ -85,7 +85,7 @@ pub struct Curve {
     pub map: Vec<u8>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Curves {
     pub curves: Vec<Curve>,
 }
