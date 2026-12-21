@@ -698,4 +698,20 @@ mod tests {
         let r = crate::layers::bounds(doc, doc.layers[0].id).unwrap();
         assert!((r.center()[0] - 160.0).abs() <= 1.0 && (r.center()[1] - 120.0).abs() <= 1.0 && (r.w - 280.0).abs() <= 2.0, "{r:?}");
     }
+
+    #[test]
+    fn alt_zooms_out_and_a_double_press_of_the_hand_fits_the_picture() {
+        let zoom = |keys| {
+            let s = state(Tool::Zoom);
+            let before = s.doc_view().zoom;
+            let s = in_window(s, keys, keys, [150.0, 120.0], [150.0, 120.0]);
+            (before, s.doc_view().zoom)
+        };
+        let ((a, larger), (b, smaller)) = (zoom(Mods::default()), zoom(ALT));
+        assert!(larger > a && smaller < b, "{larger} {smaller}");
+        let mut s = state(Tool::Hand);
+        s.change_view(|v, stage, _| v.zoom_at(9.0, [10.0, 10.0], stage));
+        with_keys(&mut s, Mods::default(), 2, &[[20.0, 20.0]]);
+        assert!(s.doc_view().fit == crate::geometry::Fit::Screen);
+    }
 }

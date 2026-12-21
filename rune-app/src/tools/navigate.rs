@@ -1,9 +1,9 @@
 //! Moves and zooms the view. These tools never change the document, so they also work while a dialog is open.
 
 use rattlecraft_engine::doc::Guide;
-use rune::{Drag, El, Phase, Shape};
+use rune::{Drag, El, Mods, Phase, Shape};
 
-use super::{StageInput, Tool, handles};
+use super::{StageInput, Tool, command, handles};
 use crate::app::AppState;
 use crate::geometry::{DocView, Fit, ViewXform};
 use crate::ui::tokens::size;
@@ -49,12 +49,30 @@ pub fn guide_overlay(ui: &Ui, xf: &ViewXform, shape: Shape) -> Shape {
     handles::line(shape, xf.to_stage(a), xf.to_stage(b), handles::GUIDE)
 }
 
+/// The wheel zooms at the pointer. If the settings say so, it moves the view up and down, with Shift to the left and to
+/// the right, and it zooms only with Cmd, Ctrl or Alt.
+pub fn wheel(st: &mut AppState, dy: f32, m: Mods) {
+    if st.settings.wheel_moves && !command(m) && !m.alt {
+        let d = if m.shift { [-dy, 0.0] } else { [0.0, -dy] };
+        return st.change_view(|v, stage, doc| v.pan_by(d, stage, doc));
+    }
+    // A touchpad sends many small steps, a wheel sends few large steps.
+    let f = if dy.abs() < 4.0 { 1.04 } else { 1.1 };
+    let stage = st.stage_size();
+    let at = st.hover.unwrap_or([stage[0] * 0.5, stage[1] * 0.5]);
+    st.change_view(|v, stage, _| v.zoom_at(v.zoom * if dy < 0.0 { f } else { 1.0 / f }, at, stage));
+}
+
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     let last = st.tools.navigate.last.replace(e.at).filter(|_| !e.down()).unwrap_or(e.at);
     if e.up() {
         st.tools.navigate.last = None;
     }
     if tool == Tool::Hand {
+        if e.down() && st.tools.keys.double() {
+            st.cmd("view.fitOnScreen");
+            return;
+        }
         let d = [e.at[0] - last[0], e.at[1] - last[1]];
         if d != [0.0, 0.0] {
             st.change_view(|v, stage, doc| v.pan_by(d, stage, doc));
@@ -66,7 +84,8 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         let k = ((e.at[0] - last[0]) * 0.01).exp();
         st.change_view(|v, stage, _| v.zoom_at(v.zoom * k, e.start_at, stage));
     } else if e.up() && !e.cancelled {
-        let larger = !st.tools.navigate.zoom_out;
+        // Alt changes the direction.
+        let larger = st.tools.navigate.zoom_out == st.tools.keys.now.alt;
         st.change_view(|v, stage, _| v.zoom_at(DocView::next_step(v.zoom, larger), e.at, stage));
     }
 }
@@ -122,6 +141,29 @@ mod tests {
             assert_eq!(s.session().past.len(), steps + 1);
             s.cmd("edit.undo");
             assert_eq!(s.session().doc.guides.len(), guides);
+        }
+    }
+
+    #[test]
+    fn the_wheel_zooms_or_moves_the_view() {
+        let (none, shift) = (Mods::default(), Mods { shift: true, ..Default::default() });
+        let mut s = AppState::new(true);
+        let view = |s: &AppState| (s.doc_view().zoom, s.doc_view().center);
+        let (zoom, _) = view(&s);
+        wheel(&mut s, -20.0, none);
+        assert!(view(&s).0 > zoom, "the usual setting zooms");
+        s.settings.wheel_moves = true;
+        let (zoom, center) = view(&s);
+        wheel(&mut s, 30.0, none);
+        let (z, down) = view(&s);
+        assert!(z == zoom && down[1] > center[1] && down[0] == center[0]);
+        wheel(&mut s, 30.0, shift);
+        let (z, right) = view(&s);
+        assert!(z == zoom && right[0] > down[0] && right[1] == down[1]);
+        for m in [Mods { ctrl: true, ..none }, Mods { alt: true, ..none }, Mods { cmd: true, ..none }] {
+            let before = view(&s).0;
+            wheel(&mut s, -20.0, m);
+            assert!(view(&s).0 > before, "{m:?}");
         }
     }
 
