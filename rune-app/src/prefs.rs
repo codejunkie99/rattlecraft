@@ -1,11 +1,13 @@
 //! Settings that stay when the application closes: a small JSON file in the configuration folder of the user.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use rune::time::Instant;
 use serde_json::{Value, json};
 
 use crate::app::AppState;
+use crate::platform;
 use crate::ui::tokens::Palette;
 
 /// The configuration folder of the operating system. None if the system does not name one.
@@ -104,15 +106,10 @@ pub fn save(st: &mut AppState) {
     if st.headless {
         return;
     }
-    let Some(dir) = folder() else { return };
     let text = serde_json::to_string_pretty(&to_json(st)).unwrap_or_default();
     // The text is kept after an error too, so the message comes only one time.
     st.saved_settings.1 = text.clone();
-    // A new file and a rename: a stop in the middle leaves the old settings.
-    let result = std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(dir.join("settings.json.new"), text))
-        .and_then(|_| std::fs::rename(dir.join("settings.json.new"), dir.join("settings.json")));
-    if let Err(e) = result {
+    if let Err(e) = platform::write_settings(&text) {
         st.error(format!("The settings cannot be saved. {e}"));
     }
 }
@@ -121,9 +118,12 @@ pub fn load(st: &mut AppState) {
     if st.headless {
         return;
     }
-    let text = folder().and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok());
-    if let Some(v) = text.and_then(|t| serde_json::from_str(&t).ok()) {
+    if let Some(v) = platform::read_settings().and_then(|t| serde_json::from_str(&t).ok()) {
         from_json(st, &v);
+    }
+    if platform::IN_BROWSER {
+        // The files of the last visit are not in the memory any more.
+        st.recent.clear();
     }
 }
 

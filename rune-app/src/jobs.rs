@@ -89,7 +89,7 @@ pub fn start_with<T: Send + 'static>(
 ) {
     let shared = Arc::new(Shared::default());
     let progress = Progress(shared.clone());
-    if st.headless {
+    if st.headless || crate::platform::IN_BROWSER {
         let result = work(&progress);
         end(st, result);
         return;

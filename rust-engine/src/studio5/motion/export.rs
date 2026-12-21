@@ -416,7 +416,7 @@ pub fn wav(session: &mut StudioSession, state: &State, p: Params) -> Result<Valu
 static TEMP: AtomicU64 = AtomicU64::new(0);
 
 fn temp(session: &StudioSession, ext: &str) -> PathBuf {
-    let name = format!("rattlecraft_{}_{}.{ext}", std::process::id(), TEMP.fetch_add(1, Ordering::Relaxed));
+    let name = format!("rattlecraft_{}_{}.{ext}", crate::studio5::clock::process_id(), TEMP.fetch_add(1, Ordering::Relaxed));
     session.io.default_output(&name)
 }
 
@@ -472,7 +472,7 @@ fn run(program: &str, args: &[String], limit: Duration, feed: impl FnOnce(&mut d
 }
 
 fn external(session: &StudioSession) -> Result<(), String> {
-    if session.io.allows_external_process() { Ok(()) } else { Err("This session does not start other programs. Export AVI, MOV or Y4M.".into()) }
+    if session.io.allows_external_process() { Ok(()) } else { Err(format!("{}. Export AVI, MOV or Y4M.", session.io.external_process_error())) }
 }
 
 /// The path as an argument. The prefix prevents that a name is read as an option or a protocol.

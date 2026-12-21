@@ -165,7 +165,7 @@ impl StudioSession {
             proof_profile: crate::studio_pro3::ColorProfile::Srgb,
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: std::env::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
+            autosave_path: crate::studio5::clock::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
             timeline,
             scene_3d: crate::studio_pro4::Scene3DState::default(),
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),

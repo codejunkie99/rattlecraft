@@ -578,7 +578,7 @@ mod tests {
     fn drag(st: &mut AppState, from: [f32; 2], to: [f32; 2]) {
         let xf = st.xform();
         for (doc, phase, moved) in [(from, Phase::Down, false), (to, Phase::Move, from != to), (to, Phase::Up, from != to)] {
-            let e = StageInput { doc, at: xf.to_stage(doc), last: from, start: from, start_at: xf.to_stage(from), phase, moved, cancelled: false, pen: Default::default(), time: std::time::Instant::now(), xf };
+            let e = StageInput { doc, at: xf.to_stage(doc), last: from, start: from, start_at: xf.to_stage(from), phase, moved, cancelled: false, pen: Default::default(), time: rune::time::Instant::now(), xf };
             with(st, |d, st| assert!(d.stage_input(st, &e)));
         }
     }

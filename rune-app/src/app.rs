@@ -6,7 +6,9 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::Layer;
@@ -19,6 +21,7 @@ use crate::commands;
 use crate::dialogs::Dialog;
 use crate::geometry::{DocView, Fit, ViewXform};
 use crate::panels::{Lower, Panel, PanelStates};
+use crate::platform;
 use crate::render::Render;
 use crate::shell::{self, MenuState};
 use crate::tools::ToolState;
@@ -148,6 +151,8 @@ pub struct AppState {
     open_edit: Option<OpenEdit>,
 
     pending_file: Option<FileRequest>,
+    /// Waits for the file window of the browser.
+    waits_for_file: Option<Box<dyn FnOnce(&mut AppState, Picked)>>,
     /// What the window must do with the clipboard of the system after the current handler.
     pub clipboard_request: Option<crate::transfer::Request>,
     /// Copy and Paste also use the clipboard of the system. Tests set it when they need it.
@@ -198,6 +203,7 @@ impl AppState {
             clipboard_request: None,
             system_clipboard: !headless,
             drop_over: false,
+            waits_for_file: None,
             last_autosave: Instant::now(),
             looked_for_copies: false,
             saved_settings: (Instant::now(), String::new()),
@@ -385,6 +391,17 @@ impl AppState {
     pub fn flush(&mut self, tx: &mut Tx) {
         crate::transfer::flush(self, tx);
         let Some(FileRequest { kind, options, answer }) = self.pending_file.take() else { return };
+        if platform::IN_BROWSER {
+            // The browser has a window to open files only. A new file goes to the person as a download.
+            if !matches!(kind, FileKind::Open) {
+                return answer(self, Picked::NoDialog);
+            }
+            match platform::show_file_window() {
+                Ok(()) => self.waits_for_file = Some(answer),
+                Err(e) => self.error(e),
+            }
+            return;
+        }
         let done = move |st: &mut AppState, result: Option<Option<PathBuf>>| {
             answer(st, result.map_or(Picked::NoDialog, |p| p.map_or(Picked::Cancelled, Picked::Path)));
         };
@@ -393,6 +410,27 @@ impl AppState {
             FileKind::Save => tx.save_file(options, move |st: &mut AppState, r, _| done(st, r.ok())),
             FileKind::Folder => tx.open_folder(options, move |st: &mut AppState, r, _| done(st, r.ok())),
         }
+    }
+
+    /// Only in the browser: gives a picked file to the function that asked for it, and gives new files to the person as
+    /// downloads. The result is true if the window must be drawn again.
+    fn exchange_files(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(answer) = platform::picked_file() {
+            changed = true;
+            match (answer, self.waits_for_file.take()) {
+                (Ok(path), Some(answer)) => answer(self, Picked::Path(path)),
+                (Err(e), _) => self.error(e),
+                (Ok(_), None) => {}
+            }
+        }
+        for (path, bytes) in rattlecraft_engine::studio5::memory_files::take_written() {
+            if let Err(e) = platform::download(&path, &bytes) {
+                changed = true;
+                self.error(e);
+            }
+        }
+        changed
     }
 
     // ---- Commands ----
@@ -538,6 +576,9 @@ impl AppState {
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = crate::jobs::poll(self, tx);
+        if platform::IN_BROWSER {
+            changed |= self.exchange_files();
+        }
         if crate::panels::timeline::is_playing(self) {
             changed = true;
             if let Some(next) = crate::panels::timeline::tick(self, now) {
@@ -646,7 +687,8 @@ impl AppState {
     /// next look, or None if no document has changes.
     pub fn autosave_if_due(&mut self) -> Option<Duration> {
         let minutes = self.settings.autosave as u64;
-        if self.headless || self.home || minutes == 0 || !self.docs.iter().any(|d| d.session.dirty) {
+        // Files in the memory of a web page go away with the page, so a recovery copy has no use there.
+        if platform::IN_BROWSER || self.headless || self.home || minutes == 0 || !self.docs.iter().any(|d| d.session.dirty) {
             return None;
         }
         let interval = Duration::from_secs(minutes * 60);

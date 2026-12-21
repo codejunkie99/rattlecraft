@@ -4,12 +4,13 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 
 use super::ipp::{self, Attribute, Endpoint, Group, Message, Value};
 use crate::io_policy::IoPolicy;
+use crate::studio5::clock::{IN_BROWSER, Instant};
 
 const PROGRAM_TIMEOUT: Duration = Duration::from_secs(10);
 /// The attributes that the printer list needs.
@@ -121,6 +122,9 @@ pub trait Backend {
 
 /// Finds the print system. `server` replaces the server of the system, for example in tests.
 pub fn connect(io: &IoPolicy, server: Option<&Endpoint>) -> Result<Box<dyn Backend>, String> {
+    if IN_BROWSER {
+        return Err("Printers are not available in the browser. Save a PDF file and print this file".into());
+    }
     if !io.allows_external_process() {
         return Err("This session is confined to its folders. It cannot use a printer".into());
     }

@@ -713,7 +713,7 @@ mod tests {
             moved,
             cancelled: false,
             pen: Default::default(),
-            time: std::time::Instant::now(),
+            time: rune::time::Instant::now(),
             xf,
         };
         let mid = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];

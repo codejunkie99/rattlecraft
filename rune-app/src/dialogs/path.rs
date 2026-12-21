@@ -125,7 +125,7 @@ fn format_of_path(p: &Path) -> Option<Format> {
 
 pub(super) fn home() -> Option<PathBuf> {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
-    var("HOME").or_else(|| var("USERPROFILE")).filter(|p| p.is_dir())
+    var("HOME").or_else(|| var("USERPROFILE")).filter(|p| crate::platform::is_dir(p))
 }
 
 /// A folder of the user, for example the pictures folder. Linux systems keep the names in a small text file.
@@ -138,22 +138,25 @@ fn user_folder(kind: &str, usual: &str) -> Option<PathBuf> {
             let v = t.lines().find_map(|l| l.trim().strip_prefix(key.as_str()).map(|v| v.trim().trim_matches('"').to_string()))?;
             Some(v.strip_prefix("$HOME/").map_or_else(|| PathBuf::from(&v), |rest| home.join(rest)))
         });
-        if let Some(p) = named.filter(|p| p.is_dir()) {
+        if let Some(p) = named.filter(|p| crate::platform::is_dir(p)) {
             return Some(p);
         }
     }
-    Some(home.join(usual)).filter(|p| p.is_dir())
+    Some(home.join(usual)).filter(|p| crate::platform::is_dir(p))
 }
 
 /// The folder for a new file: the folder of the document, the folder from the settings, the pictures folder, or the home
 /// folder.
 pub fn default_folder(st: &AppState) -> PathBuf {
+    if crate::platform::IN_BROWSER {
+        return PathBuf::from(rattlecraft_engine::studio5::memory_files::DOWNLOADS);
+    }
     let of_document = st.session().path.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf);
     let of_settings = st.settings.folder.as_ref().map(PathBuf::from);
     [of_document, of_settings, user_folder("PICTURES", "Pictures"), home()]
         .into_iter()
         .flatten()
-        .find(|p| p.is_dir())
+        .find(|p| crate::platform::is_dir(p))
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -367,7 +370,7 @@ impl Files {
     fn new(st: &AppState, name: String, purpose: Purpose) -> Self {
         let mut spots: Vec<Spot> = Vec::new();
         let mut add = |name: &str, icon: &'static Icon, p: Option<PathBuf>| {
-            if let Some(path) = p.filter(|p| p.is_dir() && !spots.iter().any(|s| s.path == *p)) {
+            if let Some(path) = p.filter(|p| crate::platform::is_dir(p) && !spots.iter().any(|s| s.path == *p)) {
                 spots.push(Spot { name: name.into(), path, icon });
             }
         };
@@ -413,7 +416,7 @@ impl Files {
             typed
         } else {
             let folder = folder_of(&self.folder.text);
-            if !folder.is_dir() {
+            if !crate::platform::is_dir(&folder) {
                 return Err("This folder does not exist. Choose another folder.".into());
             }
             folder.join(check_name(&self.name.text)?)
@@ -453,7 +456,7 @@ impl Files {
             Ok(paths) => {
                 let mut all: Vec<Entry> = paths
                     .into_iter()
-                    .map(|p| Entry { name: file_name(&p), folder: p.is_dir(), path: p })
+                    .map(|p| Entry { name: file_name(&p), folder: crate::platform::is_dir(&p), path: p })
                     .filter(|e| !e.name.starts_with('.'))
                     .collect();
                 all.sort_by_cached_key(|e| (!e.folder, e.name.to_lowercase()));
@@ -648,12 +651,12 @@ impl Dialog for Files {
         match &mut self.purpose {
             Purpose::Open { done } => {
                 // Enter on a folder opens the folder.
-                if target.is_dir() {
+                if crate::platform::is_dir(&target) {
                     self.go(&target);
                     self.name.text.clear();
                     return false;
                 }
-                if !target.is_file() {
+                if !crate::platform::is_file(&target) {
                     st.error(format!("{} does not exist.", file_name(&target)));
                     return false;
                 }
@@ -663,11 +666,11 @@ impl Dialog for Files {
                 true
             }
             Purpose::Save { then, .. } => {
-                if target.is_dir() {
+                if crate::platform::is_dir(&target) {
                     st.error("A folder has this name. Type another name.");
                     return false;
                 }
-                if target.exists() && self.asked.as_ref() != Some(&target) {
+                if crate::platform::exists(&target) && self.asked.as_ref() != Some(&target) {
                     self.asked = Some(target);
                     return false;
                 }

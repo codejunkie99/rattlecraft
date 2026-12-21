@@ -215,7 +215,7 @@ impl Video {
     /// The files that the export replaces: the first one is enough to ask the person.
     fn existing(&self, path: &Path) -> Option<PathBuf> {
         let first = if self.format == Format::Sequence { path.with_file_name(path.file_name()?.to_string_lossy().replace("####", "0001")) } else { path.to_path_buf() };
-        first.exists().then_some(first)
+        crate::platform::exists(&first).then_some(first)
     }
 }
 
@@ -393,7 +393,7 @@ fn browsed(st: &mut AppState, picked: PathBuf) {
     let path = if same_type && format != Format::Sequence {
         picked
     } else {
-        let folder = if picked.is_dir() { picked } else { picked.parent().map(Path::to_path_buf).unwrap_or_default() };
+        let folder = if crate::platform::is_dir(&picked) { picked } else { picked.parent().map(Path::to_path_buf).unwrap_or_default() };
         folder.join(old.file_name().unwrap_or("Animation".as_ref()))
     };
     st.panels.timeline.file_name = TextEdit::new(path.display().to_string());

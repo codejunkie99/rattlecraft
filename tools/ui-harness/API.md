@@ -21,6 +21,7 @@ matches of a text search, so it is approximate for short names.
 | `icon(icon: &'static Icon, size: f32) -> El` | `overlays.rs:643` | 19 |
 | `canvas(shape: Shape) -> El` | `view.rs:1460` | 4 |
 | `is_headless() -> bool` | `main.rs:286` | 1 |
+| `time::Instant`, on the desktop the type of the standard library | `app.rs:11` | 1 |
 | `set_app_id(id: &str)` | `main.rs:290` | 1 |
 
 ## `El`: identity and accessibility

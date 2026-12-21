@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rune::{Color, Cursor, Drag, El, Icon, Phase, Pixels, ScrollSpec, SurfaceFit, TextEdit, TextStyle, WheelEvent, col, el, icon, row, text};
 use rune_kit::{Kit, TextInput};

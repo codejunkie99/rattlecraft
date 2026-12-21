@@ -2,7 +2,9 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::studio5::adjust::auto::Histogram;
 use rattlecraft_engine::studio5::params::{ParamKind, ParamSpec};

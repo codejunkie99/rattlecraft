@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{Document, FillSpec, Layer, LayerKind};

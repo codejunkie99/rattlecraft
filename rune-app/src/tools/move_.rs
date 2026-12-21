@@ -1,6 +1,8 @@
 //! Moves layers. The edges and the center of the layer stick to guides, to the canvas and to other layers.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::doc::Layer;
 use rune::{El, Shape};

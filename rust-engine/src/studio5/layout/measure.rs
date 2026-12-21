@@ -1,7 +1,6 @@
 //! The count tool, the ruler tool, and the measurement log.
 
 use std::f64::consts::PI;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -732,7 +731,7 @@ fn record(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let mut r = measure(session, p)?;
     let log = &mut session.v5.layout.log;
     r.id = log.iter().map(|r| r.id).max().unwrap_or(0).saturating_add(1);
-    r.time = utc(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+    r.time = utc(crate::studio5::clock::unix_seconds());
     if r.label.is_empty() {
         r.label = format!("Measurement {}", r.id);
     }

@@ -89,6 +89,10 @@ pub fn compile(source: &str) -> Compiled {
         }
         legacy::Kind::Wrong(diagnostics) => Compiled { diagnostics, legacy: true, ..Compiled::default() },
     };
+    if crate::studio5::clock::IN_BROWSER {
+        // A web page has one thread for the engine.
+        return work();
+    }
     let result = std::thread::scope(|s| {
         let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, work);
         thread.ok().and_then(|t| t.join().ok())

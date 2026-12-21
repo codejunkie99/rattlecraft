@@ -6,8 +6,6 @@
 //! - Local Print Queue / IPP-Ready PDF Spooler (job tracking, copies, status, spool-to-disk, optional safe `lp` submission)
 //! - Stylus Pressure / Tilt Simulation Curve (velocity-sensitive dynamic brush radius & opacity)
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 
@@ -100,7 +98,7 @@ impl TimelineState {
             active_frame: 0,
             playing: false,
             loop_forever: true,
-            out_path: std::env::temp_dir().join("rattlecraft_anim.gif").display().to_string(),
+            out_path: crate::studio5::clock::output_dir().join("rattlecraft_anim.gif").display().to_string(),
         }
     }
 
@@ -786,11 +784,11 @@ pub struct PrintQueueState {
 
 impl PrintQueueState {
     pub fn new() -> Self {
-        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: std::env::temp_dir().join("rattlecraft_spool").display().to_string() }
+        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: crate::studio5::clock::temp_dir().join("rattlecraft_spool").display().to_string() }
     }
 
     pub fn submit_pdf_job(&mut self, flat: &Surface, doc_title: &str, cfg: &PrintSettings, io: &crate::io_policy::IoPolicy) -> Result<PrintJob, String> {
-        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let ts = crate::studio5::clock::unix_seconds();
         let pdf = export_print_pdf(flat, cfg)?;
         let dir = if io.is_confined() { io.default_output("spool") } else { std::path::PathBuf::from(&self.spool_dir) };
         let id = self.next_id;

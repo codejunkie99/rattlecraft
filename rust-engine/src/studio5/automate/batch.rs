@@ -211,6 +211,8 @@ fn base(s: &StudioSession, p: &Params, outputs: Vec<Output>) -> Result<Job, Stri
     let keep = p.bool("keepFolders", false)?;
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     let workers = match p.u32("parallel", 0, 0..=64)? {
+        // A web page has one thread for the engine.
+        _ if crate::studio5::clock::IN_BROWSER => 1,
         0 => cores.min(8),
         n => n as usize,
     };

@@ -4,7 +4,9 @@
 //! groups and gives all of them to the engine, so the preview and the result use the same values.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Surface;
@@ -279,7 +281,7 @@ impl Print {
             return Err("This version of the engine has no picture of the page.".into());
         }
         // The engine writes the picture into a file.
-        let file = std::env::temp_dir().join(format!("rattlecraft-print-{}-{:?}.png", std::process::id(), std::thread::current().id()));
+        let file = rattlecraft_engine::studio5::clock::temp_dir().join(format!("rattlecraft-print-{}-{:?}.png", rattlecraft_engine::studio5::clock::process_id(), std::thread::current().id()));
         let mut p = self.params();
         // The engine draws no separate plates here. The page has the same layout.
         let command = if self.kind == 2 { KINDS[0].1 } else { self.id() };
@@ -304,8 +306,8 @@ impl Print {
         let n = out["pages"].as_u64().or_else(|| out["pages"].as_array().map(|a| a.len() as u64)).unwrap_or(1);
         self.pages = n.max(1) as usize;
         self.notes = out["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(String::from)).collect();
-        let data = std::fs::read(&file).map_err(|e| format!("The picture of the page cannot be read. {e}"));
-        let _ = std::fs::remove_file(&file);
+        let data = crate::platform::read(&file).map_err(|e| format!("The picture of the page cannot be read. {e}"));
+        let _ = crate::platform::remove(&file);
         let mut page = StudioSession::new_blank("", 1, 1, Rgba8::white());
         page.open_bytes("page.png", &data?, None)?;
         Ok(page.composite_output())
@@ -313,7 +315,7 @@ impl Print {
 
     fn file(&self) -> Result<PathBuf, String> {
         let folder = folder_of(&self.folder.text);
-        if !folder.is_dir() {
+        if !crate::platform::is_dir(&folder) {
             return Err("This folder does not exist. Choose another folder.".into());
         }
         let name = check_name(&self.name.text)?;
@@ -571,7 +573,7 @@ impl Dialog for Print {
                         return false;
                     }
                 };
-                if file.exists() && self.asked.as_ref() != Some(&file) {
+                if crate::platform::exists(&file) && self.asked.as_ref() != Some(&file) {
                     self.asked = Some(file);
                     return false;
                 }

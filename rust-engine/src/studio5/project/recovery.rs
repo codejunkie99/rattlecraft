@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -67,7 +66,7 @@ impl StudioSession {
         let used = self.io.read_dir(&dir).unwrap_or_default();
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = dir.join(format!("{PREFIX}{}-{n}.rcraft", std::process::id()));
+            let path = dir.join(format!("{PREFIX}{}-{n}.rcraft", crate::studio5::clock::process_id()));
             // A process id can come back after a restart of the computer.
             if !used.iter().any(|u| u.file_name() == path.file_name()) {
                 return path;
@@ -79,7 +78,7 @@ impl StudioSession {
         let info = Info {
             title: self.title.clone(),
             path: self.path.as_ref().map(|p| p.display().to_string()),
-            saved_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            saved_at: crate::studio5::clock::unix_seconds(),
         };
         let block = serde_json::to_vec(&info).map_err(|e| format!("Cannot write the recovery data: {e}"))?;
         let bytes = project_file::encode(self, vec![Chunk::new(RECOVERY, block)])?;

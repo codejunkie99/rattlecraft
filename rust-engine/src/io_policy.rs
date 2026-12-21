@@ -9,11 +9,17 @@
 //! Writes are atomic: the policy writes a temporary file in the target directory
 //! and then renames it. A crash does not leave a partial file, and a symbolic link
 //! at the target path is replaced instead of followed.
+//!
+//! A web page has no file system. There the policy keeps the files in the memory, see
+//! [`crate::studio5::memory_files`].
 
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::studio5::clock::{self, IN_BROWSER};
+use crate::studio5::memory_files;
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -54,7 +60,12 @@ impl IoPolicy {
     /// Returns true when a command may start another program, for example `lp`.
     /// A confined session never starts another program.
     pub fn allows_external_process(&self) -> bool {
-        !self.is_confined()
+        !IN_BROWSER && !self.is_confined()
+    }
+
+    /// The error text for a command that needs another program and cannot start it.
+    pub fn external_process_error(&self) -> &'static str {
+        if IN_BROWSER { "Other programs are not available in the browser" } else { "This session cannot start other programs" }
     }
 
     /// Checks a path that the caller wants to read, and returns the path to use.
@@ -75,17 +86,26 @@ impl IoPolicy {
 
     pub fn read(&self, path: impl AsRef<Path>) -> Result<Vec<u8>, String> {
         let p = self.resolve_read(path)?;
+        if IN_BROWSER {
+            return memory_files::read(&p);
+        }
         fs::read(&p).map_err(|e| format!("Cannot read {}: {e}", p.display()))
     }
 
     pub fn read_to_string(&self, path: impl AsRef<Path>) -> Result<String, String> {
         let p = self.resolve_read(path)?;
+        if IN_BROWSER {
+            return String::from_utf8(memory_files::read(&p)?).map_err(|e| format!("Cannot read {}: {e}", p.display()));
+        }
         fs::read_to_string(&p).map_err(|e| format!("Cannot read {}: {e}", p.display()))
     }
 
     /// Lists the files and directories in `path`, sorted by name.
     pub fn read_dir(&self, path: impl AsRef<Path>) -> Result<Vec<PathBuf>, String> {
         let p = self.resolve_read(path)?;
+        if IN_BROWSER {
+            return memory_files::read_dir(&p);
+        }
         let entries = fs::read_dir(&p).map_err(|e| format!("Cannot list {}: {e}", p.display()))?;
         let mut out = Vec::new();
         for entry in entries {
@@ -99,6 +119,9 @@ impl IoPolicy {
     /// Returns the path that the policy wrote.
     pub fn write(&self, path: impl AsRef<Path>, bytes: &[u8]) -> Result<PathBuf, String> {
         let target = self.resolve_write(path)?;
+        if IN_BROWSER {
+            return memory_files::write(&target, bytes);
+        }
         let name = target
             .file_name()
             .ok_or_else(|| format!("Cannot write {}: the path has no file name", target.display()))?
@@ -122,7 +145,7 @@ impl IoPolicy {
         temp_name.push(&name);
         temp_name.push(format!(
             ".{}-{}.tmp",
-            std::process::id(),
+            clock::process_id(),
             TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
         let temp = parent.join(temp_name);
@@ -141,12 +164,19 @@ impl IoPolicy {
 
     pub fn create_dir_all(&self, path: impl AsRef<Path>) -> Result<PathBuf, String> {
         let p = self.resolve_write(path)?;
+        if IN_BROWSER {
+            // A folder in the memory exists when it has a file.
+            return Ok(p);
+        }
         fs::create_dir_all(&p).map_err(|e| format!("Cannot create {}: {e}", p.display()))?;
         Ok(p)
     }
 
     pub fn remove_file(&self, path: impl AsRef<Path>) -> Result<(), String> {
         let p = self.resolve_write(path)?;
+        if IN_BROWSER {
+            return memory_files::remove(&p);
+        }
         fs::remove_file(&p).map_err(|e| format!("Cannot remove {}: {e}", p.display()))
     }
 
@@ -155,7 +185,7 @@ impl IoPolicy {
     pub fn default_output(&self, file_name: &str) -> PathBuf {
         match &self.write_root {
             Some(root) => root.join(file_name),
-            None => std::env::temp_dir().join(file_name),
+            None => clock::output_dir().join(file_name),
         }
     }
 }
