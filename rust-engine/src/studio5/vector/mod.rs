@@ -5,6 +5,8 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod boolean;
+mod contact;
 pub mod fit;
 pub mod geom;
 pub mod path;
