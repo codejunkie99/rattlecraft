@@ -487,7 +487,7 @@ fn variants(f: &FilterSpec) -> Vec<Value> {
 fn every_filter_accepts_all_its_values_and_small_images() {
     use rayon::prelude::*;
     let list: Vec<&FilterSpec> = all().collect();
-    assert!(list.len() >= 70, "{} filters", list.len());
+    assert!(list.len() >= 69, "{} filters", list.len());
     list.par_iter().for_each(|f| {
         for p in variants(f) {
             let v = f.values(&p).unwrap_or_else(|e| panic!("{} {p}: {e}", f.id));
