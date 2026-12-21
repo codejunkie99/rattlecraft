@@ -332,8 +332,7 @@ impl AppState {
         }
         // The person decided about the changes, so the start must not offer the automatic copy.
         if !self.headless
-            && let Some(copy) = closed.recovery_files().into_iter().find(|f| f.own)
-            && let Err(e) = closed.discard_recovery(&copy.file)
+            && let Err(e) = closed.discard_own_recovery()
         {
             self.error(format!("The automatic copy cannot be deleted. {e}"));
         }
@@ -474,6 +473,16 @@ impl AppState {
 
     /// Sends a command to the engine. An error is shown to the person.
     pub fn apply(&mut self, id: &str, params: &Value) -> Option<Value> {
+        // While the contents of a smart object are open, the autosave cannot read the outer document.
+        if id == "layer.smartObjects.editContents"
+            && !self.headless
+            && self.settings.autosave > 0
+            && self.session().dirty
+            && !self.preview_active()
+            && let Err(e) = self.session_mut().autosave()
+        {
+            self.error(format!("Autosave failed. {e}"));
+        }
         let result = self.session_mut().dispatch(id, params);
         self.touch();
         match result {

@@ -51,13 +51,30 @@ impl StudioSession {
         if self.history.is_previewing() {
             return Err("A preview is open. The document is saved after the preview ends.".into());
         }
-        let path = match &self.v5.project.recovery_file {
-            Some(p) => p.clone(),
-            None => self.new_recovery_path(),
-        };
+        let path = self.own_recovery_path();
         let (path, _) = self.autosave_to(&path)?;
         self.v5.project.recovery_file = Some(path.clone());
         Ok(path)
+    }
+
+    /// The file for the next automatic copy. The open contents of a smart object get their own
+    /// file, because the file of the outer document is the only copy of that document.
+    fn own_recovery_path(&mut self) -> PathBuf {
+        leave_contents(self);
+        let contents = self.v5.smart.edit.is_some();
+        let p = &mut self.v5.project;
+        if contents && p.outer_recovery_file.is_none() {
+            p.outer_recovery_file = Some(p.recovery_file.take());
+        }
+        p.recovery_file.clone().unwrap_or_else(|| self.new_recovery_path())
+    }
+
+    /// Deletes all automatic copies of this document, for example when the user closes it.
+    pub fn discard_own_recovery(&mut self) -> Result<(), String> {
+        leave_contents(self);
+        let p = &mut self.v5.project;
+        let files = [p.recovery_file.take(), p.outer_recovery_file.take().flatten()];
+        files.into_iter().flatten().try_for_each(|f| self.io.remove_file(f))
     }
 
     fn new_recovery_path(&self) -> PathBuf {
@@ -114,11 +131,24 @@ impl StudioSession {
             project_file::open(s, &info.title, &bytes)?;
             s.path = info.path.as_ref().map(PathBuf::from);
             s.history_labels = vec![format!("Recover {}", info.title)];
-            // The next save deletes only a file with the name of an automatic copy.
-            s.v5.project.recovery_file = is_recovery_name(file).then(|| file.to_path_buf());
             s.dirty = true;
             Ok(())
-        })
+        })?;
+        // The next save deletes only a file with the name of an automatic copy.
+        self.v5.project.recovery_file = is_recovery_name(file).then(|| self.take_over(file, &bytes));
+        Ok(())
+    }
+
+    /// Gives an automatic copy a name with the number of this process. The number of the old
+    /// process says that nobody uses the copy, so another window would offer it and delete it.
+    fn take_over(&self, file: &Path, bytes: &[u8]) -> PathBuf {
+        match self.io.write(self.new_recovery_path(), bytes) {
+            Ok(path) => {
+                let _ = self.io.remove_file(file);
+                path
+            }
+            Err(_) => file.to_path_buf(),
+        }
     }
 
     /// Deletes a recovery file. Other files give an error.
@@ -143,8 +173,26 @@ fn read_info(bytes: &[u8]) -> Option<Info> {
     serde_json::from_slice(&project_file::read_block(bytes, RECOVERY).ok()??).ok()
 }
 
+/// After the contents of a smart object are closed, the copy of the outer document is the copy of
+/// this session again. The copy of the contents has no use then.
+fn leave_contents(s: &mut StudioSession) {
+    if s.v5.smart.edit.is_some() {
+        return;
+    }
+    if let Some(outer) = s.v5.project.outer_recovery_file.take()
+        && let Some(contents) = std::mem::replace(&mut s.v5.project.recovery_file, outer)
+    {
+        let _ = s.io.remove_file(contents);
+    }
+}
+
 /// Deletes the recovery file of the document after a normal save.
 pub(super) fn delete_own(s: &mut StudioSession) {
+    leave_contents(s);
+    if s.v5.smart.edit.is_some() && s.v5.project.outer_recovery_file.is_none() {
+        // The saved document is the contents of a smart object. The copy belongs to the outer document.
+        return;
+    }
     if let Some(file) = s.v5.project.recovery_file.take() {
         // The save itself is complete. A file that stays is only offered again later.
         let _ = s.io.remove_file(file);
@@ -156,10 +204,7 @@ pub fn autosave(s: &mut StudioSession, params: &Value) -> Result<Value, String> 
     let (path, bytes) = match given {
         Some(p) => s.autosave_to(&p)?,
         None => {
-            let p = match &s.v5.project.recovery_file {
-                Some(p) => p.clone(),
-                None => s.new_recovery_path(),
-            };
+            let p = s.own_recovery_path();
             let written = s.autosave_to(&p)?;
             s.v5.project.recovery_file = Some(written.0.clone());
             written

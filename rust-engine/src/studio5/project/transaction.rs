@@ -349,7 +349,10 @@ impl StudioSession {
         self.transaction(label, |s| {
             let start = Rollback::capture(s);
             let base = s.history.pending.as_ref().and_then(|p| p.base.clone());
+            // The open contents of a smart object have the only link to the outer document.
+            let edit = s.v5.smart.edit.clone();
             f(s)?;
+            s.v5.smart.edit = edit;
             start.restore_history(s);
             s.history.set_head(start.state.clone());
             s.rebase_pending(base.or(Some(start.state)));
@@ -364,6 +367,12 @@ impl StudioSession {
         if let Some(p) = &mut self.history.pending {
             p.clean = true;
         }
+    }
+
+    /// True when the last command inside the running command saved the complete document. A flat
+    /// copy of a document with layers does not count.
+    pub(in crate::studio5) fn saved_by_command(&self) -> bool {
+        self.history.pending.as_ref().is_some_and(|p| p.clean)
     }
 
     fn execute(&mut self, id: &str, params: &Value) -> Result<Value, String> {

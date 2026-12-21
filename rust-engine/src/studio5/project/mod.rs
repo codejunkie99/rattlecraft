@@ -114,6 +114,9 @@ pub struct State {
     pub(super) unknown: Arc<Vec<Chunk>>,
     /// The automatic copy of the open document.
     pub(super) recovery_file: Option<PathBuf>,
+    /// While `recovery_file` has the contents of a smart object: the copy of the outer document,
+    /// if there is one.
+    pub(super) outer_recovery_file: Option<Option<PathBuf>>,
 }
 
 impl AreaState for State {

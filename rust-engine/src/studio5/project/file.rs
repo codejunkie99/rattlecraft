@@ -275,7 +275,11 @@ pub fn save(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
 /// Loads the file of the document again. This is a normal undo step.
 pub fn revert(s: &mut StudioSession) -> Result<Value, String> {
     let path = s.path.clone().ok_or("The document has no file, so there is no saved state")?;
+    let project = s.v5.project.clone();
     s.replace_as_step("Revert", |s| s.open_path(&path))?;
+    // The automatic copy still belongs to this document. The next save or autosave needs its name.
+    s.v5.project.recovery_file = project.recovery_file;
+    s.v5.project.outer_recovery_file = project.outer_recovery_file;
     s.mark_clean();
     Ok(describe(s))
 }

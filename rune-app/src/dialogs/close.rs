@@ -18,12 +18,23 @@ pub fn ask(st: &mut AppState) {
     if st.session().dirty {
         st.open_dialog(Close);
     } else {
-        st.close_doc(st.active);
+        close_without_saving(st);
     }
 }
 
+/// The tab shows the contents of a smart object. The outer document is behind them and can have changes that are not saved.
+fn shows_contents(st: &AppState) -> bool {
+    st.session().v5.smart.edit.is_some()
+}
+
 fn close_without_saving(st: &mut AppState) {
-    st.close_doc(st.active);
+    if shows_contents(st) {
+        // Only the contents close. The tab shows the outer document again.
+        while st.cancel_dialog() {}
+        st.cmd("layer.smartObjects.cancelContents");
+    } else {
+        st.close_doc(st.active);
+    }
 }
 
 const W: f32 = 420.0;
@@ -64,6 +75,10 @@ impl Dialog for Close {
     }
 
     fn confirm(&mut self, st: &mut AppState) -> bool {
+        if shows_contents(st) {
+            // After an error the contents and the question stay open.
+            return st.cmd("layer.smartObjects.commitContents");
+        }
         // A document without a file opens the window for a name. The document closes when the file is written.
         // The dialog of the system answers later. The question is still open then.
         save_then(
@@ -123,6 +138,24 @@ mod tests {
         ask(&mut st);
         close_without_saving(&mut st);
         assert_eq!((st.docs.len(), st.dialog.is_some()), (1, false));
+    }
+
+    #[test]
+    fn the_contents_of_a_smart_object_close_before_their_document() {
+        let mut st = two_documents(true);
+        st.cmd("layer.smartObjects.convertToSmartObject");
+        assert!(st.apply("layer.smartObjects.editContents", &serde_json::json!({})).is_some());
+        assert!(shows_contents(&st));
+        ask(&mut st);
+        assert_eq!((st.docs.len(), shows_contents(&st), st.session().dirty), (2, false, true));
+        // Save writes the contents into the outer document.
+        assert!(st.apply("layer.smartObjects.editContents", &serde_json::json!({})).is_some());
+        st.edit_once("Opacity", |s| s.doc.layers[0].opacity = 90);
+        ask(&mut st);
+        st.confirm_dialog();
+        assert_eq!((st.docs.len(), shows_contents(&st), st.dialog.is_some()), (2, false, false));
+        ask(&mut st);
+        assert!(st.dialog.is_some(), "the outer document asks");
     }
 
     #[test]

@@ -549,6 +549,11 @@ fn one_undo_step_or_one_for_each_command() {
     );
     run(&mut s, "actions.play", json!({}));
     assert!(!s.dirty);
+    // A flat copy does not have the layers, so the changes stay unsaved.
+    run(&mut s, "image.adjustments.invert", json!({"direct": true}));
+    new_action(&mut s, "Flat Copy", vec![cmd("file.save", json!({"path": dir.path("a.png")}))]);
+    run(&mut s, "actions.play", json!({}));
+    assert!(s.dirty && dir.files().contains(&"a.png".to_string()));
 }
 
 #[test]

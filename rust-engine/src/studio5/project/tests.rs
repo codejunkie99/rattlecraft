@@ -640,9 +640,12 @@ fn recovery_files_can_be_listed_restored_and_deleted() {
     t.restore_recovery(&first).unwrap();
     assert_state(&t, &before, "recovery");
     assert_eq!((t.title.as_str(), t.dirty, &t.path), ("Sierra Dusk.rcraft", true, &s.path));
+    // The copy has the number of this process now, so another window does not offer it.
+    let own = t.recovery_files().into_iter().find(|f| f.own).unwrap().file;
+    assert!(own != first && !first.exists());
     // A normal save deletes the recovery file.
     run(&mut t, "file.save", json!({}));
-    assert!(!first.exists() && other.exists());
+    assert!(!own.exists() && other.exists());
     assert!(t.discard_recovery(&dir.0.join("original.rcraft")).is_err(), "not a recovery file");
     run(&mut t, "file.recovery.discard", json!({"path": other.display().to_string()}));
     assert!(!other.exists());
@@ -664,4 +667,39 @@ fn restore_autosave_is_an_undo_step() {
     assert!(s.dirty && s.past.len() == 2);
     assert!(s.undo());
     assert_state(&s, &changed, "undo of the restore");
+}
+
+#[test]
+fn revert_keeps_the_recovery_file_of_the_document() {
+    let dir = TempDir::new("revert-copy");
+    let mut s = blank(6, 6);
+    dir.confine(&mut s);
+    run(&mut s, "file.save", json!({"path": dir.0.join("a.rcraft").display().to_string()}));
+    run(&mut s, "image.adjustments.invert", json!({"direct": true}));
+    let copy = s.autosave().unwrap();
+    run(&mut s, "file.revert", json!({}));
+    assert!(copy.exists());
+    run(&mut s, "file.save", json!({}));
+    assert!(!copy.exists(), "the next start must not offer this copy");
+}
+
+#[test]
+fn open_contents_do_not_replace_the_copy_of_the_outer_document() {
+    let dir = TempDir::new("contents-copy");
+    let mut s = blank(20, 10);
+    dir.confine(&mut s);
+    run(&mut s, "layer.smartObjects.convertToSmartObject", json!({}));
+    let outer = s.autosave().unwrap();
+    let bytes = std::fs::read(&outer).unwrap();
+    run(&mut s, "layer.smartObjects.editContents", json!({}));
+    run(&mut s, "image.adjustments.invert", json!({"direct": true}));
+    let contents = s.autosave().unwrap();
+    assert_ne!(contents, outer);
+    assert_eq!(s.autosave().unwrap(), contents);
+    assert_eq!(std::fs::read(&outer).unwrap(), bytes);
+    run(&mut s, "layer.smartObjects.commitContents", json!({}));
+    assert_eq!(s.autosave().unwrap(), outer);
+    assert!(!contents.exists());
+    s.discard_own_recovery().unwrap();
+    assert!(s.recovery_files().is_empty());
 }
