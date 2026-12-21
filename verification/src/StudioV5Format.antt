@@ -1,0 +1,234 @@
+-- Studio v5, part 6: sizes, offsets and padding in file formats
+-- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- The formulas come from the published formats: PNG, BMP, TIFF, PSD and PSB, PackBits, WAV, ZIP
+-- and IPP. The largest 32-bit number is 4294967295.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use mul-div_cancel_left, mul-le-mul
+from std.Path use ◌≡◌
+from rattlecraft.Format use bmp_row_stride
+from rattlecraft.StudioV5Arith use div_lower, div_up
+
+-- The bytes of a row in a BMP file. A row has a multiple of 4 bytes.
+--@ def dib_stride(bits) = (bits + 31) / 32 * 4
+abbrev pub dib_stride : ℕ → ℕ
+dib_stride bits = (bits + 31) / 32 * 4
+
+-- The bytes of a row in a TIFF or PSD file.
+--@ def packed_row(bits) = (bits + 7) / 8
+abbrev pub packed_row : ℕ → ℕ
+packed_row bits = (bits + 7) / 8
+
+-- The length after padding to a multiple of 4.
+--@ def pad4(n) = (n + 3) / 4 * 4
+abbrev pub pad4 : ℕ → ℕ
+pad4 n = (n + 3) / 4 * 4
+
+-- The largest PackBits size of a row with `n` bytes.
+--@ def packbits_max(n) = n + (n + 127) / 128
+abbrev pub packbits_max : ℕ → ℕ
+packbits_max n = n + (n + 127) / 128
+
+-- The length of a zlib stream with stored blocks: header, blocks with 5 more bytes, and checksum.
+--@ def stored_zlib(raw) = 2 + raw + 5 * ((raw + 65534) / 65535) + 4
+abbrev pub stored_zlib : ℕ → ℕ
+stored_zlib raw = 2 + raw + 5 * div_up raw 65535 + 4
+
+-- The size of a ZIP archive with `n` files, `names` bytes of names and `bodies` bytes of data.
+--@ def zip_size(n, names, bodies) = 76 * n + 2 * names + bodies + 22
+abbrev pub zip_size : ℕ → ℕ → ℕ → ℕ
+zip_size n names bodies = 76 * n + 2 * names + bodies + 22
+
+-- The length field of a WAV file with `size` bytes of samples. An odd length gets one more byte.
+--@ def riff_size(size) = 36 + size + size % 2
+abbrev pub riff_size : ℕ → ℕ
+riff_size size = 36 + (size + (size % 2))
+
+-- 1. A chunk has `k` bytes of header and checksum, and `n` bytes of data. If this check is true, the
+-- chunk ends inside the file. The check cannot overflow, because it only subtracts.
+--@ forall len pos n k: pos <= len; k <= len - pos; n <= monus(monus(len, pos), k) => pos + (k + n) <= len
+--@ engine ?studio5::project
+pub chunk_ends_inside : (len pos n k : ℕ) → pos ≤ len → k ≤ len - pos → n ≤ (len - pos) - k →
+  pos + (k + n) ≤ len
+chunk_ends_inside len pos n k h1 h2 h3 = omega (h1, h2, h3)
+
+-- 2. The check accepts each chunk that ends inside the file.
+--@ forall len pos n k: pos + (k + n) <= len => k <= len - pos and n <= len - pos - k
+--@ engine ?studio5::project
+pub chunk_check_is_exact : (len pos n k : ℕ) → pos + (k + n) ≤ len →
+  (k ≤ len - pos) × (n ≤ (len - pos) - k)
+chunk_check_is_exact len pos n k h = (omega h, omega h)
+
+-- 3. The next chunk starts after this chunk, so the loop ends.
+--@ forall pos n k: 0 < k => pos < pos + (k + n)
+--@ engine ?studio5::project
+pub chunk_walk_advances : (pos n k : ℕ) → 0 < k → pos < pos + (k + n)
+chunk_walk_advances pos n k h = omega h
+
+-- 4. A file with `len` bytes has at most `len / k` chunks.
+--@ forall len k count: 0 < k; count * k <= len => count <= len / k
+--@ engine ?studio5::project
+pub chunk_count_limit : (len k count : ℕ) → 0 < k → count * k ≤ len → count ≤ len / k
+chunk_count_limit len k count hk h = div_lower len count k hk h
+
+-- 5. The image data chunk of the largest document fits in the PNG limit of 2147483647 bytes.
+--@ forall w h: w <= 16384; h <= 16384 => stored_zlib(h * (1 + 4 * w)) <= 2147483647
+--@ engine rt_core::format::encode_png_rgba
+pub png_data_fits : (w h : ℕ) → w ≤ 16384 → h ≤ 16384 → stored_zlib (h * (1 + 4 * w)) ≤ 2147483647
+png_data_fits w h hw hh =
+  let h1 : 1 + 4 * w ≤ 65537 = omega hw in
+  let h2 : h * (1 + 4 * w) ≤ 16384 * 65537 = mul-le-mul hh h1 in
+  omega h2
+
+-- 6. A BMP row holds all pixels, and its size is a multiple of 4.
+--@ forall bits: bits <= dib_stride(bits) * 8 and dib_stride(bits) % 4 == 0
+--@ engine rt_core::format::bmp_row_stride
+pub dib_stride_fits : (bits : ℕ) → (bits ≤ dib_stride bits * 8) × (dib_stride bits % 4 ≡ 0)
+dib_stride_fits bits = (omega, omega)
+
+-- 7. A BMP row has less than 32 bits of padding.
+--@ forall bits: dib_stride(bits) * 8 < bits + 32
+--@ engine rt_core::format::bmp_row_stride
+pub dib_stride_is_least : (bits : ℕ) → dib_stride bits * 8 < bits + 32
+dib_stride_is_least bits = omega
+
+-- 8. For 24 bits, the general formula and the engine formula are equal.
+--@ forall w: dib_stride(w * 24) == w * 3 + (4 - w * 3 % 4) % 4
+--@ engine rt_core::format::bmp_row_stride
+pub dib_stride_24 : (w : ℕ) → dib_stride (w * 24) ≡ bmp_row_stride w
+dib_stride_24 w = omega
+
+-- 9. The largest BMP file fits in the 32-bit size field.
+--@ forall w h: w <= 16384; h <= 16384 => 54 + dib_stride(w * 24) * h <= 4294967295
+--@ engine rt_core::format::encode_bmp24
+pub bmp_size_fits_u32 : (w h : ℕ) → w ≤ 16384 → h ≤ 16384 → 54 + dib_stride (w * 24) * h ≤ 4294967295
+bmp_size_fits_u32 w h hw hh =
+  let h1 : dib_stride (w * 24) ≤ 49152 = omega hw in
+  let h2 : dib_stride (w * 24) * h ≤ 49152 * 16384 = mul-le-mul h1 hh in
+  omega h2
+
+-- 10. A TIFF or PSD row holds all bits and has less than 8 bits of padding.
+--@ forall bits: bits <= packed_row(bits) * 8 < bits + 8
+--@ engine ?studio5::psd::codec::row_bytes
+pub packed_row_fits : (bits : ℕ) → (bits ≤ packed_row bits * 8) × (packed_row bits * 8 < bits + 8)
+packed_row_fits bits = (omega, omega)
+
+-- 11. The padding to 4 bytes adds 0 to 3 bytes and gives a multiple of 4.
+--@ forall n: n <= pad4(n) < n + 4 and pad4(n) % 4 == 0
+--@ engine rt_core::psd::encode_psd
+pub pad4_range : (n : ℕ) → (n ≤ pad4 n) × (pad4 n < n + 4)
+pad4_range n = (omega, omega)
+
+-- 12. A complete literal packet has 129 bytes for 128 bytes of the row.
+--@ forall m: 129 + packbits_max(m) <= packbits_max(128 + m)
+--@ engine rt_core::psd::packbits_encode_row
+pub packbits_full_packet : (m : ℕ) → 129 + packbits_max m ≤ packbits_max (128 + m)
+packbits_full_packet m = omega
+
+-- 13. A shorter literal packet stands before a run or at the end of the row. With a run, the two
+-- packets need no more bytes than the limit gives.
+--@ forall l r m: l <= 128; 3 <= r => 1 + l + (2 + packbits_max(m)) <= packbits_max(l + (r + m))
+--@ engine rt_core::psd::packbits_encode_row
+pub packbits_packet_and_run : (l r m : ℕ) → l ≤ 128 → 3 ≤ r →
+  (1 + l) + (2 + packbits_max m) ≤ packbits_max (l + (r + m))
+packbits_packet_and_run l r m h1 h2 = omega h2
+
+-- 14. The last literal packet of a row is inside the limit. With 12, 13 and 15: each row is.
+--@ forall l: 1 <= l => 1 + l <= packbits_max(l)
+--@ engine rt_core::psd::packbits_encode_row
+pub packbits_last_packet : (l : ℕ) → 1 ≤ l → 1 + l ≤ packbits_max l
+packbits_last_packet l h = omega h
+
+-- 15. A run after a run is inside the limit.
+--@ forall r m: 3 <= r => 2 + packbits_max(m) <= packbits_max(r + m)
+--@ engine rt_core::psd::packbits_encode_row
+pub packbits_run : (r m : ℕ) → 3 ≤ r → 2 + packbits_max m ≤ packbits_max (r + m)
+packbits_run r m h = omega h
+
+-- 16. The size of a packed row fits in the 16-bit field of a PSD file for rows up to 65026 bytes.
+--@ forall n: n <= 65026 => packbits_max(n) <= 65535
+--@ engine rt_core::psd::packbits_encode_row
+pub packbits_fits_u16 : (n : ℕ) → n ≤ 65026 → packbits_max n ≤ 65535
+packbits_fits_u16 n h = omega h
+
+-- 17. The limit of 16 is exact. A row of 30000 pixels with 32 bits needs the 32-bit field of a PSB file.
+--@ forall : 65535 < packbits_max(65027) and 65535 < packbits_max(30000 * 4)
+--@ engine ?studio5::psd::codec::encode_with_code
+pub packbits_u16_limit_is_exact : (65535 < packbits_max 65027) × (65535 < packbits_max (30000 * 4))
+packbits_u16_limit_is_exact = (omega, omega)
+
+-- 18. A packed channel of a PSD file (method, sizes of the rows, rows) fits in the 32-bit length.
+--@ forall h c: h <= 30000; c <= 65535 => 2 + (h * 2 + h * c) <= 4294967295
+--@ engine rt_core::psd::encode_psd
+pub psd_channel_fits_u32 : (h c : ℕ) → h ≤ 30000 → c ≤ 65535 → 2 + (h * 2 + h * c) ≤ 4294967295
+psd_channel_fits_u32 h c hh hc =
+  let h1 : h * c ≤ 30000 * 65535 = mul-le-mul hh hc in
+  omega (hh, h1)
+
+-- 19. A channel of the largest PSB file does not fit in 32 bits. So the format has 64-bit lengths.
+--@ forall : 4294967295 < 300000 * 300000
+--@ engine ?studio5::psd::bytes
+pub psb_needs_u64 : 4294967295 < 300000 * 300000
+psb_needs_u64 = omega
+
+-- 20. WAV samples: the number of frames times the block size gives the number of frames again.
+--@ forall frames block: 0 < block => block * frames / block == frames
+--@ engine ?studio5::motion
+pub wav_frames_round_trip : (frames block : ℕ) → 0 < block → (block * frames) / block ≡ frames
+wav_frames_round_trip frames block h = mul-div_cancel_left frames h
+
+-- 21. The data of a WAV file with an added byte has an even length.
+--@ forall size: (size + size % 2) % 2 == 0
+--@ engine ?studio5::motion
+pub wav_padding_is_even : (size : ℕ) → (size + (size % 2)) % 2 ≡ 0
+wav_padding_is_even size = omega
+
+-- 22. The size field of a WAV file is large enough for 4294967258 bytes of samples.
+--@ forall size: size <= 4294967258 => riff_size(size) <= 4294967295
+--@ engine ?studio5::motion
+pub wav_size_fits_u32 : (size : ℕ) → size ≤ 4294967258 → riff_size size ≤ 4294967295
+wav_size_fits_u32 size h = omega h
+
+-- 23. One more byte does not fit.
+--@ forall : 4294967295 < riff_size(4294967259)
+--@ engine ?studio5::motion
+pub wav_limit_is_exact : 4294967295 < riff_size 4294967259
+wav_limit_is_exact = omega
+
+-- 24. One more file with a name of `l` bytes and `b` bytes of data adds a local record and a
+-- directory record to a ZIP archive.
+--@ forall n names bodies l b:
+--@   zip_size(n + 1, names + l, bodies + b) == zip_size(n, names, bodies) + (30 + l + b) + (46 + l)
+--@ engine studio5::zip::write
+pub zip_file_adds : (n names bodies l b : ℕ) →
+  zip_size (n + 1) (names + l) (bodies + b) ≡ zip_size n names bodies + (30 + l + b) + (46 + l)
+zip_file_adds n names bodies l b = omega
+
+-- 25. The reader finds the end record of a ZIP archive with a comment of `c` bytes.
+--@ forall len c: c <= 65535; 22 + c <= len =>
+--@   monus(len, 22 + 65535) <= len - (22 + c) and len - (22 + c) < len - 21
+--@ engine studio5::zip::read
+pub zip_end_is_found : (len c : ℕ) → c ≤ 65535 → 22 + c ≤ len →
+  (len - (22 + 65535) ≤ len - (22 + c)) × (len - (22 + c) < len - 21)
+zip_end_is_found len c h1 h2 = (omega (h1, h2), omega h2)
+
+-- 26. At each position of this search, the 22 bytes of the end record are inside the file.
+--@ forall len pos: pos < monus(len, 21) => pos + 22 <= len
+--@ engine studio5::zip::read
+pub zip_end_is_inside : (len pos : ℕ) → pos < len - 21 → pos + 22 ≤ len
+zip_end_is_inside len pos h = omega h
+
+-- 27. An IPP attribute has a tag, two 16-bit lengths, a name of `n` bytes and a value of `v` bytes. If
+-- the reader checks the name and then the value, the attribute ends inside the message.
+--@ forall len pos n v: pos <= len; 3 + n <= len - pos; 2 + v <= monus(monus(len, pos), 3 + n) =>
+--@   pos + (5 + n + v) <= len
+--@ engine ?studio5::print
+pub ipp_attribute_ends_inside : (len pos n v : ℕ) →
+  pos ≤ len → 3 + n ≤ len - pos → 2 + v ≤ (len - pos) - (3 + n) → pos + (5 + n + v) ≤ len
+ipp_attribute_ends_inside len pos n v h1 h2 h3 = omega (h1, h2, h3)
+
+-- 28. The next attribute starts after this one, so the loop ends.
+--@ forall pos n v: pos < pos + (5 + n + v)
+--@ engine ?studio5::print
+pub ipp_walk_advances : (pos n v : ℕ) → pos < pos + (5 + n + v)
+ipp_walk_advances pos n v = omega

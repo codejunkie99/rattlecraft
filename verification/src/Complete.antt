@@ -1,0 +1,188 @@
+-- The theorems of the first nine files that `rattlecraft_verified_suite` does not use
+-- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- The value in `All.antt` names 38 of the 100 theorems. `rattlecraft_remaining_suite` names the
+-- other 62. So a check of the two values with `antt-core` covers all 100 theorems.
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from rattlecraft.Geom use
+    abs_diff_bounded, clamp_n, clamp_rect_y_contained, max_comm_nat, min_comm_nat, min_le_max,
+    zoom_fit_clamped
+from rattlecraft.Color use
+    blend_diff, blend_linear_burn, blend_linear_dodge, blend_multiply, blend_negation,
+    blend_screen, darken_comm, diff_comm, diff_fits_u8, lerp_u8, lerp_u8_alpha_full,
+    lerp_u8_alpha_zero, lighten_comm, linear_burn_fits_u8, linear_dodge_fits_u8, luma_black,
+    luma_u8, luma_white, multiply_absorb_black, multiply_identity_white, negation_fits_u8,
+    screen_absorb_white, screen_fits_u8, screen_identity_black
+from rattlecraft.Raster use
+    flip_h_involution, flip_v_involution, linear_index_lt, mask_index, mask_index_in_bounds,
+    rotate_90_cw_in_bounds
+from rattlecraft.Algo use
+    box_blur_diameter_pos, clamp_u8, clamp_u8_idempotent, invert_fits_u8, invert_u8,
+    mask_invert_involution, vignette_scale_bounded
+from rattlecraft.Compose use
+    eff_opacity, full_opacity_identity, masked_opacity_fits_u8, redo_conserves_history,
+    zero_opacity_neutral
+from rattlecraft.Format use
+    RCRF_HEADER_LEN, bmp_row_stride, bmp_stride_ge_rgb, png_scanline_covers_rgba,
+    rcraft_header_accepts_payload
+from rattlecraft.ProParity use
+    bayer_avg2_fits_bp, cmyk_black_key_full, curves_lut_fits_u8, packbits_lit_header_range,
+    packbits_run_header_range, pdf_avail_min_32pt, solarize_above_involution, stretch_fits_u8,
+    transform_scale_pos
+from rattlecraft.StudioV2 use
+    blend_if_full_range_gate, bool_intersect_fits_u8, bool_unite_fits_u8, dual_sym_area_pos,
+    selection_border_fits_u8, symmetry_reflect_in_bounds, vector_mask_mul_fits_u8
+from rattlecraft.StudioV3 use
+    expand_grows_width, gif_opacity_fits_u8, phong_shade_bounded, pressure_factor_bounded,
+    print_copies_bounded, shader_vm_rgb_fits_u8, timeline_delete_nonempty
+
+pub record RemainingProofSuite : Type 0 where
+  pub c_clamp_rect_y_contained : (doc_h ry rh : ℕ) →
+    let y = min ry doc_h in
+    let h = min rh (doc_h - y) in
+    y + h ≤ doc_h
+  pub c_abs_diff_bounded : (a b : ℕ) →
+    let d = (a - b) + (b - a) in
+    (d ≤ a) ⊎ (d ≤ b)
+  pub c_min_comm_nat : (a b : ℕ) → min a b ≡ min b a
+  pub c_max_comm_nat : (a b : ℕ) → max a b ≡ max b a
+  pub c_min_le_max : (a b : ℕ) → min a b ≤ max a b
+  pub c_zoom_fit_clamped : (z : ℕ) →
+    (100 ≤ clamp_n z 100 640000) × (clamp_n z 100 640000 ≤ 640000)
+  pub c_lerp_u8_alpha_zero : (d s : ℕ) → d ≤ 255 → lerp_u8 d s 0 ≡ d
+  pub c_lerp_u8_alpha_full : (d s : ℕ) → s ≤ 255 → lerp_u8 d s 255 ≡ s
+  pub c_luma_black : luma_u8 0 0 0 ≡ 0
+  pub c_luma_white : luma_u8 255 255 255 ≡ 255
+  pub c_multiply_identity_white : (d : ℕ) → d ≤ 255 → blend_multiply d 255 ≡ d
+  pub c_multiply_absorb_black : (d : ℕ) → blend_multiply d 0 ≡ 0
+  pub c_screen_fits_u8 : (d s : ℕ) → blend_screen d s ≤ 255
+  pub c_screen_identity_black : (d : ℕ) → d ≤ 255 → blend_screen d 0 ≡ d
+  pub c_screen_absorb_white : (d : ℕ) → blend_screen d 255 ≡ 255
+  pub c_diff_comm : (d s : ℕ) → blend_diff d s ≡ blend_diff s d
+  pub c_diff_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_diff d s ≤ 255
+  pub c_darken_comm : (d s : ℕ) → min d s ≡ min s d
+  pub c_lighten_comm : (d s : ℕ) → max d s ≡ max s d
+  pub c_linear_dodge_fits_u8 : (d s : ℕ) → blend_linear_dodge d s ≤ 255
+  pub c_linear_burn_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_linear_burn d s ≤ 255
+  pub c_negation_fits_u8 : (d s : ℕ) → blend_negation d s ≤ 255
+  pub c_linear_index_lt : (W H x y : ℕ) → x < W → y < H → y * W + x < W * H
+  pub c_mask_index_in_bounds : (W H x y : ℕ) → x < W → y < H → mask_index W x y < W * H
+  pub c_flip_h_involution : (W x : ℕ) → x < W → (W - 1) - ((W - 1) - x) ≡ x
+  pub c_flip_v_involution : (H y : ℕ) → y < H → (H - 1) - ((H - 1) - y) ≡ y
+  pub c_rotate_90_cw_in_bounds : (W H x y : ℕ) → x < W → y < H →
+    (H - 1 - y < H) × (x < W)
+  pub c_invert_fits_u8 : (v : ℕ) → invert_u8 v ≤ 255
+  pub c_mask_invert_involution : (m : ℕ) → m ≤ 255 → (255 - (255 - m)) ≡ m
+  pub c_clamp_u8_idempotent : (v : ℕ) → clamp_u8 (clamp_u8 v) ≡ clamp_u8 v
+  pub c_box_blur_diameter_pos : (r : ℕ) → 0 < 2 * r + 1
+  pub c_vignette_scale_bounded : (falloff : ℕ) →
+    100 - min falloff 100 ≤ 100
+  pub c_zero_opacity_neutral : (fill_op : ℕ) → eff_opacity 0 fill_op ≡ 0
+  pub c_full_opacity_identity : (op : ℕ) → op ≤ 255 → eff_opacity op 255 ≡ op
+  pub c_masked_opacity_fits_u8 : (eff_op m : ℕ) → eff_op ≤ 255 → m ≤ 255 →
+    (eff_op * m + 127) / 255 ≤ 255
+  pub c_redo_conserves_history : (past future : ℕ) → 0 < future →
+    (past + 1) + (future - 1) ≡ past + future
+  pub c_bmp_stride_ge_rgb : (w : ℕ) → w * 3 ≤ bmp_row_stride w
+  pub c_png_scanline_covers_rgba : (W H : ℕ) → H * (W * 4) ≤ H * (1 + W * 4)
+  pub c_rcraft_header_accepts_payload : (payload : ℕ) → RCRF_HEADER_LEN ≤ RCRF_HEADER_LEN + payload
+  pub c_solarize_above_involution : (v : ℕ) → v ≤ 255 → 255 - (255 - v) ≡ v
+  pub c_stretch_fits_u8 : (v lo hi : ℕ) →
+    clamp_u8 (((v - lo) * 255) / (max (hi - lo) 1)) ≤ 255
+  pub c_packbits_run_header_range : (r : ℕ) →
+    3 ≤ r → r ≤ 128 → (129 ≤ 257 - r) × (257 - r ≤ 254)
+  pub c_packbits_lit_header_range : (l : ℕ) →
+    1 ≤ l → l ≤ 128 → l - 1 ≤ 127
+  pub c_bayer_avg2_fits_bp : (a b : ℕ) →
+    a ≤ 10000 → b ≤ 10000 → (a + b) / 2 ≤ 10000
+  pub c_cmyk_black_key_full : 10000 - 0 ≡ 10000
+  pub c_pdf_avail_min_32pt : (pw : ℕ) → 3200 ≤ max (pw - 7200) 3200
+  pub c_curves_lut_fits_u8 : (y : ℕ) → clamp_u8 y ≤ 255
+  pub c_transform_scale_pos : 0 < 10000
+  pub c_symmetry_reflect_in_bounds : (w x : ℕ) → x < w →
+    (w - 1) - x < w
+  pub c_dual_sym_area_pos : (w h : ℕ) → 0 < w → 0 < h → 0 < w * h
+  pub c_blend_if_full_range_gate : (l : ℕ) → l ≤ 255 → (255 * l) / 255 ≡ l
+  pub c_vector_mask_mul_fits_u8 : (m vm : ℕ) →
+    m ≤ 255 → vm ≤ 255 → (m * vm) / 255 ≤ 255
+  pub c_selection_border_fits_u8 : (outer inner : ℕ) →
+    outer ≤ 255 → outer - inner ≤ 255
+  pub c_bool_unite_fits_u8 : (a b : ℕ) →
+    a ≤ 255 → b ≤ 255 → max a b ≤ 255
+  pub c_bool_intersect_fits_u8 : (a b : ℕ) →
+    a ≤ 255 → min a b ≤ 255
+  pub c_timeline_delete_nonempty : (n : ℕ) → 2 ≤ n → 1 ≤ n - 1
+  pub c_gif_opacity_fits_u8 : (a op : ℕ) → a ≤ 255 → op ≤ 100 → (a * op) / 100 ≤ 255
+  pub c_phong_shade_bounded : (diff : ℕ) → diff ≤ 1000 → 240 + (780 * diff) / 1000 ≤ 1020
+  pub c_expand_grows_width : (w pad : ℕ) → 1 ≤ pad → w < w + 2 * pad
+  pub c_shader_vm_rgb_fits_u8 : (v : ℕ) → min v 255 ≤ 255
+  pub c_print_copies_bounded : (c : ℕ) → 1 ≤ c → min c 99 ≤ 99
+  pub c_pressure_factor_bounded : (m : ℕ) → m ≤ 1000 → 280 + (720 * m) / 1000 ≤ 1000
+
+pub rattlecraft_remaining_suite : RemainingProofSuite
+rattlecraft_remaining_suite = record {
+  c_clamp_rect_y_contained = clamp_rect_y_contained;
+  c_abs_diff_bounded = abs_diff_bounded;
+  c_min_comm_nat = min_comm_nat;
+  c_max_comm_nat = max_comm_nat;
+  c_min_le_max = min_le_max;
+  c_zoom_fit_clamped = zoom_fit_clamped;
+  c_lerp_u8_alpha_zero = lerp_u8_alpha_zero;
+  c_lerp_u8_alpha_full = lerp_u8_alpha_full;
+  c_luma_black = luma_black;
+  c_luma_white = luma_white;
+  c_multiply_identity_white = multiply_identity_white;
+  c_multiply_absorb_black = multiply_absorb_black;
+  c_screen_fits_u8 = screen_fits_u8;
+  c_screen_identity_black = screen_identity_black;
+  c_screen_absorb_white = screen_absorb_white;
+  c_diff_comm = diff_comm;
+  c_diff_fits_u8 = diff_fits_u8;
+  c_darken_comm = darken_comm;
+  c_lighten_comm = lighten_comm;
+  c_linear_dodge_fits_u8 = linear_dodge_fits_u8;
+  c_linear_burn_fits_u8 = linear_burn_fits_u8;
+  c_negation_fits_u8 = negation_fits_u8;
+  c_linear_index_lt = linear_index_lt;
+  c_mask_index_in_bounds = mask_index_in_bounds;
+  c_flip_h_involution = flip_h_involution;
+  c_flip_v_involution = flip_v_involution;
+  c_rotate_90_cw_in_bounds = rotate_90_cw_in_bounds;
+  c_invert_fits_u8 = invert_fits_u8;
+  c_mask_invert_involution = mask_invert_involution;
+  c_clamp_u8_idempotent = clamp_u8_idempotent;
+  c_box_blur_diameter_pos = box_blur_diameter_pos;
+  c_vignette_scale_bounded = vignette_scale_bounded;
+  c_zero_opacity_neutral = zero_opacity_neutral;
+  c_full_opacity_identity = full_opacity_identity;
+  c_masked_opacity_fits_u8 = masked_opacity_fits_u8;
+  c_redo_conserves_history = redo_conserves_history;
+  c_bmp_stride_ge_rgb = bmp_stride_ge_rgb;
+  c_png_scanline_covers_rgba = png_scanline_covers_rgba;
+  c_rcraft_header_accepts_payload = rcraft_header_accepts_payload;
+  c_solarize_above_involution = solarize_above_involution;
+  c_stretch_fits_u8 = stretch_fits_u8;
+  c_packbits_run_header_range = packbits_run_header_range;
+  c_packbits_lit_header_range = packbits_lit_header_range;
+  c_bayer_avg2_fits_bp = bayer_avg2_fits_bp;
+  c_cmyk_black_key_full = cmyk_black_key_full;
+  c_pdf_avail_min_32pt = pdf_avail_min_32pt;
+  c_curves_lut_fits_u8 = curves_lut_fits_u8;
+  c_transform_scale_pos = transform_scale_pos;
+  c_symmetry_reflect_in_bounds = symmetry_reflect_in_bounds;
+  c_dual_sym_area_pos = dual_sym_area_pos;
+  c_blend_if_full_range_gate = blend_if_full_range_gate;
+  c_vector_mask_mul_fits_u8 = vector_mask_mul_fits_u8;
+  c_selection_border_fits_u8 = selection_border_fits_u8;
+  c_bool_unite_fits_u8 = bool_unite_fits_u8;
+  c_bool_intersect_fits_u8 = bool_intersect_fits_u8;
+  c_timeline_delete_nonempty = timeline_delete_nonempty;
+  c_gif_opacity_fits_u8 = gif_opacity_fits_u8;
+  c_phong_shade_bounded = phong_shade_bounded;
+  c_expand_grows_width = expand_grows_width;
+  c_shader_vm_rgb_fits_u8 = shader_vm_rgb_fits_u8;
+  c_print_copies_bounded = print_copies_bounded;
+  c_pressure_factor_bounded = pressure_factor_bounded;
+}

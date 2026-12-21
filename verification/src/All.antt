@@ -1,6 +1,6 @@
--- Master Verification Suite Entry Point for RattleCraft
--- Re-exports all 63 machine-checked theorems across 6 pillars and stores proof witnesses
--- in `rattlecraft_verified_suite` so `antt-core --kernel both` verifies the full cone.
+-- Entry point for the first nine proof files
+-- Exports their names again and stores 38 of the 100 theorems in `rattlecraft_verified_suite`.
+-- `antt-core` checks only the theorems that a value uses. `Complete.antt` has a value for the other 62.
 
 from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from std.Logic use ◌⊎◌

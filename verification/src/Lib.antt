@@ -1,5 +1,5 @@
--- RattleCraft Formal Verification Suite — Root Module
--- Machine-checked proofs covering Geom, Color, Raster, Algo, Compose, and Format.
+-- Root module of the RattleCraft proof files
+-- The files StudioV5*, StudioV5 and Complete are new. They are not checked by antt in this environment.
 
 pub mod Geom
 pub mod Color
@@ -15,4 +15,8 @@ pub mod StudioV5Raster
 pub mod StudioV5Color
 pub mod StudioV5History
 pub mod StudioV5Time
+pub mod StudioV5Format
+pub mod StudioV5Print
 pub mod All
+pub mod StudioV5
+pub mod Complete

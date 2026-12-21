@@ -1,0 +1,33 @@
+# The AnTT definitions that have a public engine function with the same formula.
+# Module.name  engine::function  then, for each argument: limit, or limit/step
+# `limit` gives samples only. `limit/step` for all arguments also gives a hash of the complete table.
+# A `?` before the function means: the function is in another branch. Connect it after the merge.
+# Run `python3 -I tools/check_proofs.py --write-vectors` after a change.
+
+Geom.TILE_SIZE rt_core::geom::TILE_SIZE
+Geom.min_n rt_core::geom::min_u32 4294967295 4294967295
+Geom.max_n rt_core::geom::max_u32 4294967295 4294967295
+Geom.clamp_n rt_core::geom::clamp_u32 4294967295 4294967295 4294967295
+Color.lerp_u8 rt_core::color::lerp_u8 255/1 255/5 255/5
+Color.luma_u8 rt_core::color::luma_u8 255/5 255/5 255/5
+Color.blend_multiply rt_core::color::blend_channel 255/1 255/1
+Color.blend_screen rt_core::color::blend_channel 255/1 255/1
+Color.blend_diff rt_core::color::blend_channel 255/1 255/1
+Color.blend_linear_dodge rt_core::color::blend_channel 255/1 255/1
+Color.blend_linear_burn rt_core::color::blend_channel 255/1 255/1
+Color.blend_negation rt_core::color::blend_channel 255/1 255/1
+Raster.MAX_DIM rt_core::geom::MAX_DIM
+Raster.rgba_index rt_core::raster::rgba_index 16384 16383 16383
+Algo.clamp_u8 rt_core::color::clamp_u8_u32 4294967295
+Algo.invert_u8 rt_core::algo::apply_invert_pixel 255/1
+Algo.threshold_u8 rt_core::algo::apply_threshold_pixel 255/1 255/1
+Algo.posterize_u8 rt_core::algo::apply_posterize_ch 255/1 255/1
+Format.bmp_row_stride rt_core::format::bmp_row_stride 1000000
+ProParity.solarize_u8 rt_core::retouch::solarize_channel 255/1 255/1
+StudioV5Raster.meet_len rt_core::geom::intersect_rect 2147483647 2147483647 2147483647 2147483647
+StudioV5Color.mix_color studio5::edit::mix 255/51 255/51 255/51 255/51 255/15
+StudioV5Color.blend_exclusion rt_core::color::blend_channel 255/1 255/1
+StudioV5Time.df_label ?studio5::motion::time::FrameRate::timecode 5178816
+StudioV5Time.df_frame ?studio5::motion::time::FrameRate::parse_timecode 2591999
+StudioV5Time.df60_label ?studio5::motion::time::FrameRate::timecode 5178816
+StudioV5Time.df60_frame ?studio5::motion::time::FrameRate::parse_timecode 5183999

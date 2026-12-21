@@ -25,7 +25,8 @@ The checks
    evaluates both forms and compares them for each sample.
 5. Vectors. `verification/vectors.tsv` has values of the AnTT definitions. The Rust test
    `rust-engine/tests/verification_formulas.rs` compares them with the engine functions. The
-   program fails if the file does not agree with the definitions.
+   program fails if the file does not agree with the definitions. `verification/links.txt` names
+   the definitions, the engine functions and the ranges of the arguments.
 
 The copy of a statement
 -----------------------
@@ -39,7 +40,7 @@ use the syntax of Python expressions with whole numbers. `/` rounds down. In a c
 an error when `b` is larger than `a`. AnTT gives 0 in this case, and Rust stops or wraps. So a
 copy must write `monus(a, b)` where the statement needs the result 0. `engine` names the public
 Rust functions that must agree. Each of these functions must exist, and the Rust test must name
-the theorem.
+the theorem. A `?` before a function name means that the function is not in this source yet.
 """
 
 from __future__ import annotations
@@ -2027,6 +2028,8 @@ VECTORS = ROOT / "verification" / "vectors.tsv"
 ENGINE = ROOT / "rust-engine" / "src"
 RUST_TEST = ROOT / "rust-engine" / "tests" / "verification_formulas.rs"
 SAMPLES_PER_LINK = 24
+# The number in the hash of a table for arguments where the definition divides by zero.
+UNDEFINED = 0xFFFFFFFFFFFFFFFF
 
 
 @dataclass
@@ -2091,7 +2094,8 @@ def make_vectors(project: Project, links: list[Link]) -> str:
         if link.axes and all(step for _, step in link.axes):
             count, h = 0, 0xCBF29CE484222325
             for point in itertools.product(*(range(0, limit + 1, step) for limit, step in link.axes)):
-                h = ((h ^ f(*point)) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+                value = value_or_none(f, point)
+                h = ((h ^ (UNDEFINED if value is None else value)) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
                 count += 1
             out.append(f"{name}\ttable {' '.join(f'{a}/{b}' for a, b in link.axes)}\t{count}\t{h}")
     return "\n".join(out) + "\n"
