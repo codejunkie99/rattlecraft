@@ -68,7 +68,7 @@ The result has `changed`, `target`, `layers`, `exact`, `x`, `y`, `width`, `heigh
 | `image.perspectiveCrop` | `corners` (required); `width`, `height` (0 to 16384, 0 = automatic); `method` | The new size |
 | `image.straighten` | `x1`, `y1`, `x2`, `y2` (required); `crop` (true); `method` | The new size, `angle` |
 | `image.revealAll` | none | The new size |
-| `image.autoCropStraighten` | `output` (`layers`, `files`); `tolerance` (1 to 200, 24); `minSize` (0.1 to 90 percent, 2); `inset` (0 to 100, 1); `method` | The photos that the command found |
+| `image.autoCropStraighten` | `output` (`layers`, `files`); `tolerance` (1 to 200, 24); `minSize` (0.1 to 90 percent, 2); `inset` (0 to 100, 1); `method` | `count`, and `photos` with `x`, `y`, `width`, `height`, `angle` and `layer` or `path` |
 
 If `image.crop` gets no box, it uses the bounds of the selection. If there is no selection, it uses
 the canvas. The presets are `none`, `original`, `1:1`, `4:5`, `5:7`, `2:3`, `3:2`, `4:3`, `16:9`,
@@ -100,10 +100,11 @@ The state is in `session.v5.transform`.
 
 The keys of a drag are:
 
-- Shift: a corner changes the proportions, a turn uses steps of 15 degrees, and a move stays on one
-  axis.
-- Alt: the drag is symmetric around the reference point.
-- Control: a corner moves alone.
+- Shift: a corner or a side keeps the proportions, a turn uses steps of 15 degrees, and a move stays
+  on one axis.
+- Alt: the reference point stays, not the opposite side.
+- Control: a corner moves alone, and a side skews the box.
+- Control, Alt and Shift: a corner makes a perspective.
 
 The library is in `transform::resample` (`resize_surface`, `resize_deep`, `resize_mask`),
 `transform::warp` (`transform_surface`, `transform_deep`, `transform_mask`) and `transform::matrix`
@@ -123,7 +124,7 @@ damaged, the area gives an error and does not change its state.
 - A smart object always starts from its original pixels.
 - A type layer that only changes its size is drawn again. Other transforms of type resample the
   pixels, and `layer_matrix` gives the matrix.
-- The undo history of the session does not contain masks of vector type, paths, channels and smart
+- The undo history of the session does not contain vector masks, paths, channels and smart
   objects. Thus undo of a document command is not complete until `session.rs` stores them.
 
 ## Checks
