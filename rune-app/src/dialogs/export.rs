@@ -23,7 +23,7 @@ use crate::commands;
 use crate::render;
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
-use crate::ui::{Button, Edit, Look, Num, Ui, icons, measure};
+use crate::ui::{Edit, Look, Num, Ui, icons, measure};
 
 const ID: &str = "file.export.exportAs";
 /// Parameters that have their own control here, or that the window sets itself.

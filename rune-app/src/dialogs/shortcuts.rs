@@ -1,7 +1,185 @@
-//! The list of all keys.
+//! The list of all keys: commands in the order of the menus, tools, and keys for work on the picture.
 
+use rune::{El, Key, KeyEvent, TextEdit, col, el, row, text};
+
+use super::path::{FOOT, HEAD, edit_of, key_name, text_field, window};
+use super::{Dialog, Place};
 use crate::app::AppState;
+use crate::tools::Tool;
+use crate::ui::kit::scroll;
+use crate::ui::tokens::*;
+use crate::ui::{Ui, measure};
+use crate::{commands, keymap};
+
+/// Keys that belong to no command. `keymap.rs` has the code for them.
+const FIXED: [(&str, &str); 12] = [
+    ("Smaller or larger tip", "[  ]"),
+    ("Softer or harder tip", "{  }"),
+    ("Exchange the foreground and background colors", "X"),
+    ("Black and white as colors", "D"),
+    ("Quick mask", "Q"),
+    ("Compare with the state before", "\\"),
+    ("Opacity of the tool or layer, 10 % to 100 %", "1 to 0"),
+    ("Move the layer by 1 px", "Arrow keys"),
+    ("Move the layer by 10 px", "Shift + arrow keys"),
+    ("Next tool of the group", "Shift + tool key"),
+    ("Confirm", "Enter"),
+    ("Cancel or close", "Esc"),
+];
+
+struct Group {
+    name: String,
+    keys: Vec<(String, String)>,
+}
+
+fn groups() -> Vec<Group> {
+    let mut out: Vec<Group> = Vec::new();
+    for c in commands::all() {
+        let Some(keys) = keymap::shortcut(c.id) else { continue };
+        let menu = c.menu.split('/').next().unwrap_or(c.menu);
+        let line = (c.label.trim_end_matches('…').to_string(), keys);
+        match out.iter_mut().find(|g| g.name == menu) {
+            Some(g) => g.keys.push(line),
+            None => out.push(Group { name: menu.to_string(), keys: vec![line] }),
+        }
+    }
+    let tools = Tool::all().filter(|t| !t.key().is_empty()).map(|t| (t.name().to_string(), t.key().to_string())).collect();
+    out.push(Group { name: "Tools".into(), keys: tools });
+    out.push(Group { name: "Work on the picture".into(), keys: FIXED.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() });
+    out
+}
+
+/// The lines that have all words of the query in the name, the keys or the name of the group.
+fn filter<'a>(groups: &'a [Group], query: &str) -> Vec<(&'a str, Vec<&'a (String, String)>)> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    groups
+        .iter()
+        .filter_map(|g| {
+            let keys: Vec<_> = g
+                .keys
+                .iter()
+                .filter(|(name, keys)| {
+                    let all = format!("{} {} {}", name, keys, g.name).to_lowercase();
+                    words.iter().all(|w| all.contains(w))
+                })
+                .collect();
+            (!keys.is_empty()).then_some((g.name.as_str(), keys))
+        })
+        .collect()
+}
+
+const W: f32 = 600.0;
+const H: f32 = 480.0;
+
+pub struct Shortcuts {
+    query: TextEdit,
+    groups: Vec<Group>,
+}
 
 pub fn open(st: &mut AppState) {
-    st.info("This window is not finished.");
+    st.open_dialog(Shortcuts { query: TextEdit::new(""), groups: groups() });
+}
+
+impl Dialog for Shortcuts {
+    fn title(&self, _st: &AppState) -> String {
+        "Keyboard shortcuts".into()
+    }
+
+    fn place(&self, _st: &AppState) -> Place {
+        Place::Plain { w: W, h: H + HEAD + FOOT }
+    }
+
+    fn view(&self, ui: &Ui) -> El {
+        let t = ui.t;
+        let inner = W - 32.0;
+        let found = filter(&self.groups, &self.query.text);
+        let mut list = col().w(inner - 12.0);
+        for (name, keys) in &found {
+            list = list.child(ui.section(name));
+            for (label, key) in keys {
+                let key_w = measure::small(key) + 14.0;
+                list = list.child(
+                    row()
+                        .w(inner - 12.0)
+                        .h(28.0)
+                        .items_center()
+                        .justify_between()
+                        .child(text(measure::fit(label, inner - 40.0 - key_w, 12.0, 450.0)).font(TY).color(t.text2))
+                        .child(row().h(20.0).w(key_w.ceil()).radius(4.0).center().fill(t.control).child(text(key.clone()).font(TY_SMALL_MED).color(t.text))),
+                );
+            }
+            list = list.child(ui.gap(12.0));
+        }
+        if found.is_empty() {
+            list = list.child(ui.empty("No shortcut found", "Try an other word, a menu name or a key.", None));
+        }
+        let count: usize = found.iter().map(|(_, k)| k.len()).sum();
+        let body = el()
+            .size(W, H)
+            .child(row().absolute(16.0, 0.0).child(text_field(ui, "shortcuts-query", &self.query, "Search shortcuts", inner, |st| edit_of(st, |d: &mut Shortcuts| &mut d.query))))
+            .child(el().key("shortcuts-list").absolute(16.0, 40.0).size(inner, H - 48.0).scroll(scroll()).child(list));
+        window(ui, "Keyboard shortcuts", [W, H], body, ui.hint(format!("{count} shortcuts")))
+    }
+
+    fn confirm(&mut self, _st: &mut AppState) -> bool {
+        true
+    }
+
+    fn key(&mut self, _st: &mut AppState, ev: &KeyEvent) -> bool {
+        match &ev.key {
+            Key::Text(t) if !ev.mods.cmd && !ev.mods.ctrl => self.query.text.push_str(t),
+            _ if key_name(ev) == "backspace" => {
+                self.query.text.pop();
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    vec![
+        ("shortcuts", open),
+        ("shortcuts-search", |st| {
+            open(st);
+            st.with_dialog::<Shortcuts>(|d, _| d.query.text = "layer".into());
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_list_has_commands_tools_and_fixed_keys() {
+        let g = groups();
+        for name in ["File", "Edit", "Layer", "Tools", "Work on the picture"] {
+            assert!(g.iter().any(|g| g.name == name && !g.keys.is_empty()), "{name}");
+        }
+        assert!(g.iter().flat_map(|g| &g.keys).all(|(a, b)| !a.is_empty() && !b.is_empty()));
+    }
+
+    #[test]
+    fn the_search_uses_names_keys_and_groups() {
+        let g = groups();
+        assert_eq!(filter(&g, "quick mask")[0].1[0].1, "Q");
+        assert!(filter(&g, "tools brush").iter().all(|(name, _)| *name == "Tools"));
+        assert!(filter(&g, "zzzz").is_empty());
+    }
+
+    #[test]
+    fn letters_go_into_the_search() {
+        let mut st = AppState::new(true);
+        open(&mut st);
+        for c in ["u", "n"] {
+            st.with_dialog::<Shortcuts>(|d, st| {
+                d.key(st, &KeyEvent { key: Key::Text(c.into()), mods: Default::default() });
+            });
+        }
+        assert_eq!(st.dialog_ref::<Shortcuts>().unwrap().query.text, "un");
+        st.cancel_dialog();
+        assert!(st.dialog.is_none());
+    }
 }
