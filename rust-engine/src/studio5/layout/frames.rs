@@ -496,7 +496,7 @@ mod tests {
         huge[..8].copy_from_slice(&[255; 8]);
         let mut wrong = data.clone();
         wrong[0] = 8;
-        for bad in [&[][..], &data[..5], &data[..12], &huge, &wrong] {
+        for bad in [&data[..0], &data[..5], &data[..12], &huge[..], &wrong[..]] {
             assert!(load_image(bad).is_err());
         }
     }

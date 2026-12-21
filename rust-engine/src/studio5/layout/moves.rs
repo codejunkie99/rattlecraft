@@ -126,8 +126,9 @@ pub fn run_shifts(session: &mut StudioSession, label: &str, shifts: &[Shift], ne
         return Ok(Moved { count, growth, nested: 0 });
     }
     session.push_history(label);
-    apply(session, shifts);
+    // The canvas grows first, because a mask has only the size of the canvas.
     canvas::grow(session, growth);
+    apply(session, shifts);
     let nested = if nest && !boards.is_empty() {
         let ids: Vec<u32> = shifts.iter().filter(|s| (s.dx, s.dy) != (0, 0)).map(|s| s.id).collect();
         artboards::nest_by_position(session, &ids)

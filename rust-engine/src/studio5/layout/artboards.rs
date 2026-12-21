@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::align::{CellAlign, Item, grid_shifts};
-use super::args::{choice, layer_ids, opt_id};
+use super::args::{choice, layer_ids, opt_id, opt_ids, opt_number};
 use super::canvas::{self, CanvasMap, copy_into};
 use super::geom::{BoundsMode, IRect, Tree, layer_bounds, layer_name};
 use super::moves::{Shift, run_shifts, union_bounds};
@@ -229,43 +229,46 @@ fn move_block(doc: &mut Document, id: u32, parent: u32, before: Option<u32>) {
 /// layers out of an artboard that they do not touch. Only layers at the root or directly in
 /// an artboard change their place. Returns the number of layers that changed.
 pub fn nest_by_position(session: &mut StudioSession, ids: &[u32]) -> usize {
-    let boards = live(session, &session.doc);
-    let plan: Vec<(u32, u32, Option<u32>)> = {
-        let tree = Tree::new(&session.doc);
-        let is_board = |id: u32| boards.iter().any(|b| b.layer_id == id);
-        ids.iter()
-            .filter(|&&id| !is_board(id))
-            .filter_map(|&id| {
-                let parent = tree.parent(id).unwrap_or(0);
-                if parent != 0 && !is_board(parent) {
-                    return None;
-                }
-                let b = layer_bounds(session, &tree, id, BoundsMode::Pixels)?;
-                let shared = |a: &Artboard| a.rect.intersect(b).map_or(0, IRect::area);
-                let best = boards.iter().max_by_key(|a| (shared(a), a.layer_id == parent)).filter(|a| shared(a) > 0);
-                let target = match best {
-                    Some(a) if shared(a) * 2 >= b.area() => a.layer_id,
-                    Some(_) if boards.iter().any(|a| a.layer_id == parent && shared(a) > 0) => parent,
-                    _ => 0,
-                };
-                // A layer that leaves an artboard goes directly above it.
-                let before = if target != 0 {
-                    Some(target)
-                } else {
-                    tree.index(parent).and_then(|i| tree.doc.layers.get(i + 1)).map(|l| l.id)
-                };
-                (target != parent).then_some((id, target, before))
-            })
-            .collect()
-    };
+    let plan = nest_plan(session, ids);
     for &(id, target, before) in &plan {
         move_block(&mut session.doc, id, target, before);
     }
     plan.len()
 }
 
+/// The layers that change their artboard: the layer, the new parent, and the layer above.
+fn nest_plan(session: &StudioSession, ids: &[u32]) -> Vec<(u32, u32, Option<u32>)> {
+    let boards = live(session, &session.doc);
+    let tree = Tree::new(&session.doc);
+    let is_board = |id: u32| boards.iter().any(|b| b.layer_id == id);
+    ids.iter()
+        .filter(|&&id| !is_board(id))
+        .filter_map(|&id| {
+            let parent = tree.parent(id).unwrap_or(0);
+            if parent != 0 && !is_board(parent) {
+                return None;
+            }
+            let b = layer_bounds(session, &tree, id, BoundsMode::Pixels)?;
+            let shared = |a: &Artboard| a.rect.intersect(b).map_or(0, IRect::area);
+            let best = boards.iter().max_by_key(|a| (shared(a), a.layer_id == parent)).filter(|a| shared(a) > 0);
+            let target = match best {
+                Some(a) if shared(a) * 2 >= b.area() => a.layer_id,
+                Some(_) if boards.iter().any(|a| a.layer_id == parent && shared(a) > 0) => parent,
+                _ => 0,
+            };
+            // A layer that leaves an artboard goes directly above it.
+            let before = if target != 0 {
+                Some(target)
+            } else {
+                tree.index(parent).and_then(|i| session.doc.layers.get(i + 1)).map(|l| l.id)
+            };
+            (target != parent).then_some((id, target, before))
+        })
+        .collect()
+}
+
 /// The place for a new artboard: at the origin of an empty document, or next to the content.
-fn free_place(session: &StudioSession, w: u32, h: u32) -> (i32, i32) {
+fn free_place(session: &StudioSession, w: u32) -> (i32, i32) {
     let boards = live(session, &session.doc);
     let Some(all) = boards.iter().map(|a| a.rect).reduce(IRect::union) else {
         let tree = Tree::new(&session.doc);
@@ -278,7 +281,6 @@ fn free_place(session: &StudioSession, w: u32, h: u32) -> (i32, i32) {
     if right + w as i64 <= MAX_DIM as i64 {
         (right as i32, last.y)
     } else {
-        let _ = h;
         (all.x, (all.bottom() + GAP as i64).min(i32::MAX as i64) as i32)
     }
 }
@@ -402,7 +404,7 @@ fn new_artboard(session: &mut StudioSession, p: Params) -> Result<Value, String>
     check_count(session)?;
     let (w, h, preset) = read_size(session, p, None)?;
     let background = read_background(p, Background::White)?;
-    let place = free_place(session, w, h);
+    let place = free_place(session, w);
     let scale = |v: u32| Scale::new(session.doc.ppi, v as f64);
     let x = opt_length(p, "x", LengthUnit::Px, scale(session.doc.w))?.map_or(place.0, |v| v.round() as i32);
     let y = opt_length(p, "y", LengthUnit::Px, scale(session.doc.h))?.map_or(place.1, |v| v.round() as i32);
@@ -551,7 +553,7 @@ fn copy_layer_data(session: &mut StudioSession, from: u32, to: u32) {
 fn duplicate(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     check_count(session)?;
     let a = board_param(session, p)?;
-    let place = free_place(session, a.rect.w, a.rect.h);
+    let place = free_place(session, a.rect.w);
     let scale = |v: u32| Scale::new(session.doc.ppi, v as f64);
     let x = opt_length(p, "x", LengthUnit::Px, scale(session.doc.w))?.map_or(place.0, |v| v.round() as i32);
     let y = opt_length(p, "y", LengthUnit::Px, scale(session.doc.h))?.map_or(place.1, |v| v.round() as i32);
@@ -597,8 +599,9 @@ fn duplicate(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let content = &mut session.v5.layout.content;
     guides::add(content, copied.into_iter().map(|g| guides::Guide { artboard: id, ..g }));
     content.artboards.push(Artboard { layer_id: id, ..a });
-    super::moves::apply(session, &[Shift { id, dx, dy }]);
+    // The canvas grows first, because a mask has only the size of the canvas.
     canvas::grow(session, growth);
+    super::moves::apply(session, &[Shift { id, dx, dy }]);
     Ok(result(session, id, growth))
 }
 
@@ -694,27 +697,18 @@ fn nest_layers(session: &mut StudioSession, p: Params) -> Result<Value, String> 
     if live(session, &session.doc).is_empty() {
         return Err("The document has no artboard".into());
     }
-    let ids = if p.has("ids") || p.has("id") {
+    let ids = if opt_ids(p, "ids")?.is_some() || opt_id(p, "id")?.is_some() {
         layer_ids(session, p)?
     } else {
         session.doc.layers.iter().map(|l| l.id).collect()
     };
-    // Try the change on a copy of the layer relations, so that no change adds no undo step.
-    let before: Vec<(u32, u32)> = session.doc.layers.iter().map(|l| (l.id, l.parent_id)).collect();
-    session.push_history("Nest Layers");
-    let nested = nest_by_position(session, &ids);
-    if nested == 0 {
-        session.past.pop();
-        session.history_labels.pop();
+    let plan = nest_plan(session, &ids);
+    if !plan.is_empty() {
+        session.push_history("Nest Layers");
+        nest_by_position(session, &ids);
     }
-    let changed: Vec<Value> = session
-        .doc
-        .layers
-        .iter()
-        .filter(|l| !before.contains(&(l.id, l.parent_id)))
-        .map(|l| json!({"id": l.id, "artboard": l.parent_id}))
-        .collect();
-    Ok(json!({"ok": true, "nested": nested, "layers": changed}))
+    let changed: Vec<Value> = plan.iter().map(|&(id, target, _)| json!({"id": id, "artboard": target})).collect();
+    Ok(json!({"ok": true, "nested": plan.len(), "layers": changed}))
 }
 
 fn arrange(session: &mut StudioSession, p: Params) -> Result<Value, String> {
@@ -740,7 +734,7 @@ fn list_json(session: &StudioSession) -> Vec<Value> {
 }
 
 fn find(session: &StudioSession, p: Params) -> Result<Value, String> {
-    let point = match (super::args::opt_number(p, "x", -1e6..=1e6)?, super::args::opt_number(p, "y", -1e6..=1e6)?) {
+    let point = match (opt_number(p, "x", -1e6..=1e6)?, opt_number(p, "y", -1e6..=1e6)?) {
         (Some(x), Some(y)) => Some((x, y)),
         (None, None) => None,
         _ => return Err("Use `x` and `y` together".into()),
@@ -755,7 +749,7 @@ fn find(session: &StudioSession, p: Params) -> Result<Value, String> {
 
 /// Draws the content of one artboard without its background on the complete canvas, or with
 /// the background below the content.
-fn render_canvas(session: &StudioSession, doc: &Document, a: &Artboard, background: bool, draw: &dyn Fn(&Document) -> Surface) -> Surface {
+fn render_canvas(doc: &Document, a: &Artboard, background: bool, draw: &dyn Fn(&Document) -> Surface) -> Surface {
     let tree = Tree::new(doc);
     let mut layers = Vec::new();
     let c = a.background.color();
@@ -780,7 +774,6 @@ fn render_canvas(session: &StudioSession, doc: &Document, a: &Artboard, backgrou
         }
         layers.push(l);
     }
-    let _ = session;
     if layers.is_empty() {
         return Surface::blank(doc.w, doc.h);
     }
@@ -826,7 +819,7 @@ pub fn render_with(session: &StudioSession, id: u32, scale: f64, background: boo
         return Err(format!("The image would be {w} x {h} pixels. The largest image is {MAX_DIM} x {MAX_DIM} pixels."));
     }
     let draw = |d: &Document| crate::studio5::compositor::composite_doc(session, d);
-    let canvas = render_canvas(session, &session.doc, &a, background, &draw);
+    let canvas = render_canvas(&session.doc, &a, background, &draw);
     let outside = if background { a.background.color() } else { Rgba8::transparent() };
     Ok(resample::resize(&cut(&canvas, a.rect, outside), w as u32, h as u32))
 }
@@ -868,7 +861,7 @@ pub fn composite(session: &StudioSession, doc: &Document, base: impl Fn(&Documen
             continue;
         }
         flush(&mut out, &mut waiting, empty);
-        let image = cut(&render_canvas(session, doc, a, true, &base), a.rect, a.background.color());
+        let image = cut(&render_canvas(doc, a, true, &base), a.rect, a.background.color());
         draw_over(&mut out, &image, a.rect);
         empty = false;
     }
@@ -890,6 +883,13 @@ fn draw_over(out: &mut Surface, image: &Surface, place: IRect) {
             }
             let c = image.get_pixel(sx as u32, sy as u32);
             let below = Rgba8::new(px[0], px[1], px[2], px[3]);
+            if below.a == 0 || c.a == 255 {
+                // Nothing is below, or nothing of it is visible. The color stays exact.
+                if c.a > 0 {
+                    px.copy_from_slice(&[c.r, c.g, c.b, c.a]);
+                }
+                continue;
+            }
             let r = blend_rgba8(BlendMode::Normal, below, c, 255, x as u32, y as u32);
             px.copy_from_slice(&[r.r, r.g, r.b, r.a]);
         }
@@ -946,6 +946,22 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
                 ParamSpec::choice("background", "Background", BACKGROUNDS, 2),
                 COLOR,
             ];
+            &P
+        }
+        "layer.artboard.fromGroup" => {
+            static P: [ParamSpec; 3] = [
+                ParamSpec::int("id", "Group id (0 = active layer)", Unit::None, 0, i32::MAX, 0),
+                ParamSpec::choice("background", "Background", BACKGROUNDS, 2),
+                COLOR,
+            ];
+            &P
+        }
+        "layer.artboard.nestLayers" => {
+            static P: [ParamSpec; 1] = [ParamSpec::text("ids", "Layer ids (empty = all layers)", "")];
+            &P
+        }
+        "layer.artboard.find" => {
+            static P: [ParamSpec; 1] = [ParamSpec::int("id", "Layer id (0 = active layer)", Unit::None, 0, i32::MAX, 0)];
             &P
         }
         "layer.artboard.move" => {

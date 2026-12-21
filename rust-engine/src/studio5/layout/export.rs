@@ -172,7 +172,7 @@ fn export(session: &mut StudioSession, p: Params) -> Result<Value, String> {
                 0 => e,
                 n => format!("{e} ({n} files are complete)"),
             })?;
-            let size = |v: u32| (v as f64 * scale).round().max(1.0);
+            let size = |v: u32| (v as f64 * scale).round().max(1.0) as u32;
             files.push(json!({
                 "path": written.display().to_string(), "artboard": a.layer_id, "scale": scale, "width": size(a.rect.w),
                 "height": size(a.rect.h), "bytes": bytes.len(),

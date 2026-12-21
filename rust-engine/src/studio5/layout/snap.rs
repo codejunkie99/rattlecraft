@@ -203,7 +203,8 @@ impl Scene {
             let full = |horizontal: bool| (0.0, if horizontal { doc.w } else { doc.h } as f64);
             for g in list.iter().filter(|g| !g.hidden && (g.artboard == 0 || !moves(g.artboard))) {
                 let t = Target { pos: g.pos, kind: Kind::Guide, center: false, span: full(g.horizontal), object: false };
-                if g.horizontal { &mut s.y } else { &mut s.x }.push(t);
+                let axis = if g.horizontal { &mut s.y } else { &mut s.x };
+                axis.push(t);
             }
         }
         if let Some(b) = selection_bounds(doc).filter(|_| prefs.selection) {
