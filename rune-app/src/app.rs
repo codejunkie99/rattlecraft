@@ -6,7 +6,9 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::Layer;
@@ -19,6 +21,7 @@ use crate::commands;
 use crate::dialogs::Dialog;
 use crate::geometry::{DocView, Fit, ViewXform};
 use crate::panels::{Lower, Panel, PanelStates};
+use crate::platform;
 use crate::render::Render;
 use crate::shell::{self, MenuState};
 use crate::tools::ToolState;
@@ -125,6 +128,8 @@ pub struct AppState {
     open_edit: Option<OpenEdit>,
 
     pending_file: Option<PathFn>,
+    /// Waits for the file window of the browser.
+    waits_for_file: Option<PathFn>,
     last_autosave: Instant,
     pub headless: bool,
 }
@@ -161,6 +166,7 @@ impl AppState {
             override_view: None,
             open_edit: None,
             pending_file: None,
+            waits_for_file: None,
             last_autosave: Instant::now(),
             headless,
         };
@@ -306,6 +312,13 @@ impl AppState {
     /// Handlers that have a [`Tx`] call this after a command.
     pub fn flush(&mut self, tx: &mut Tx) {
         if let Some(done) = self.pending_file.take() {
+            if platform::IN_BROWSER {
+                match platform::show_file_window() {
+                    Ok(()) => self.waits_for_file = Some(done),
+                    Err(e) => self.error(e),
+                }
+                return;
+            }
             tx.open_file(rune::FileDialogOptions::default(), move |st: &mut AppState, res, _| match res {
                 Ok(Some(p)) => done(st, PathBuf::from(p.display().to_string())),
                 Ok(None) => {}
@@ -313,6 +326,27 @@ impl AppState {
                 Err(_) => crate::dialogs::path::ask(st, done),
             });
         }
+    }
+
+    /// Only in the browser: gives a picked file to the function that asked for it, and gives new files to the person as
+    /// downloads. The result is true if the window must be drawn again.
+    fn exchange_files(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(answer) = platform::picked_file() {
+            changed = true;
+            match (answer, self.waits_for_file.take()) {
+                (Ok(path), Some(done)) => done(self, path),
+                (Err(e), _) => self.error(e),
+                (Ok(_), None) => {}
+            }
+        }
+        for (path, bytes) in rattlecraft_engine::studio5::memory_files::take_written() {
+            if let Err(e) = platform::download(&path, &bytes) {
+                changed = true;
+                self.error(e);
+            }
+        }
+        changed
     }
 
     pub fn has_pending_file(&self) -> bool {
@@ -461,7 +495,7 @@ impl AppState {
     /// Runs at the start of a frame. `now` is the clock of the framework in seconds. The result is true if the window must be
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = platform::IN_BROWSER && self.exchange_files();
         if crate::panels::timeline::is_playing(self) {
             changed = true;
             if let Some(next) = crate::panels::timeline::tick(self, now) {
@@ -541,7 +575,8 @@ impl AppState {
     /// Writes recovery files at the end of a gesture or a command. The interval is a setting, zero means never.
     pub fn autosave_if_due(&mut self) {
         let minutes = self.settings.autosave as u64;
-        if self.headless || self.home || minutes == 0 || self.last_autosave.elapsed() < Duration::from_secs(minutes * 60) {
+        // Files in the memory of a web page go away with the page, so a recovery copy has no use there.
+        if platform::IN_BROWSER || self.headless || self.home || minutes == 0 || self.last_autosave.elapsed() < Duration::from_secs(minutes * 60) {
             return;
         }
         self.last_autosave = Instant::now();

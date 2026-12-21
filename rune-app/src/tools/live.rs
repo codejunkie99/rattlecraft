@@ -4,7 +4,7 @@
 //! A complete stroke is one undo step. A stroke that the system stops leaves the document without a change.
 
 use std::sync::Arc;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Mask8;

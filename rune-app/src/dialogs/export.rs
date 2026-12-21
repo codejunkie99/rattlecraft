@@ -5,7 +5,9 @@
 
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Surface;
@@ -243,7 +245,7 @@ impl Export {
     /// The files that the window writes: path and size in percent.
     fn files(&self) -> Result<Vec<(PathBuf, u32)>, String> {
         let folder = folder_of(&self.folder.text);
-        if !folder.is_dir() {
+        if !crate::platform::is_dir(&folder) {
             return Err("This folder does not exist. Choose another folder.".into());
         }
         let name = check_name(&self.name.text)?;
@@ -636,7 +638,7 @@ impl Dialog for Export {
             st.error("This is the file of the document. Choose another name, so that the layers are not lost.");
             return false;
         }
-        let exist: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).filter(|p| p.exists()).collect();
+        let exist: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).filter(|p| crate::platform::exists(p)).collect();
         if exist.iter().any(|p| !self.asked.contains(p)) {
             self.asked = exist;
             return false;

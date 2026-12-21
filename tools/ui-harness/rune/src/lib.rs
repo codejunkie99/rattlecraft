@@ -36,5 +36,10 @@ pub use runtime::{Cx, Env, Runtime};
 pub use shape::{Icon, Pixels, Shape};
 pub use style::{ColorScheme, Cursor, ImageFilter, LineCap, ScrollSpec, SurfaceFit, TextStyle};
 
+/// The clock of the framework. On the desktop it is the clock of the standard library.
+pub mod time {
+    pub use std::time::Instant;
+}
+
 #[doc(hidden)]
 pub use el::kit_seam;

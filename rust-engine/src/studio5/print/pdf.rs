@@ -57,8 +57,7 @@ impl DateTime {
     }
 
     pub fn now() -> Self {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        Self::from_unix(t.map_or(0, |d| d.as_secs()))
+        Self::from_unix(crate::studio5::clock::unix_seconds())
     }
 
     fn pdf(&self) -> String {

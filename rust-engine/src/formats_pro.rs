@@ -258,7 +258,7 @@ impl Default for PrintSettings {
             scale_pct: 100,
             dpi: 300,
             crop_marks: true,
-            out_path: std::env::temp_dir().join("rattlecraft_print.pdf").display().to_string(),
+            out_path: crate::studio5::clock::output_dir().join("rattlecraft_print.pdf").display().to_string(),
         }
     }
 }

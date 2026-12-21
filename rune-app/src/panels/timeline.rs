@@ -10,7 +10,9 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::Surface;

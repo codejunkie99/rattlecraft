@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::Instant;
+use rune::time::Instant;
 
 use rattlecraft_engine::session::{StudioSession, command_catalog};
 use rattlecraft_engine::studio5;

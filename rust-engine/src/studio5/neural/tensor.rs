@@ -10,7 +10,7 @@ use std::fmt;
 
 /// The largest number of values in one tensor (16 GiB of memory). The memory budget of a run
 /// is normally much smaller. This limit only keeps the size arithmetic safe.
-pub const MAX_VALUES: usize = 1 << 32;
+pub const MAX_VALUES: usize = if usize::BITS > 32 { (1u64 << 32) as usize } else { 1 << 28 };
 
 /// Batch, channels, height and width.
 #[derive(Clone, Copy, PartialEq, Eq)]

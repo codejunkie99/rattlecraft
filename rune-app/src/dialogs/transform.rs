@@ -6,7 +6,9 @@
 //! The place of the content is a quad (scale, rotate, skew, distort, perspective) and, for a warp, a Bezier patch with
 //! 4 x 4 points inside this quad.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color_modes::SmartObjectData;
 use rattlecraft_engine::doc::{Layer, LayerKind};

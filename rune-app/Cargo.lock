@@ -388,11 +388,14 @@ dependencies = [
 name = "rattlecraft-app"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "rattlecraft-engine",
  "rayon",
  "rune",
  "rune-kit",
  "serde_json",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

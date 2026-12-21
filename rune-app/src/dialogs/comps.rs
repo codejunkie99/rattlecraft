@@ -3,7 +3,7 @@
 //! The engine has the comps (`layer.comps.*`). The window keeps a copy of the list and reads it again after each command,
 //! because no other part of the program can change the list while the window is open.
 
-use std::time::Instant;
+use rune::time::Instant;
 
 use rune::{Color, El, col, el, row};
 use serde_json::{Value, json};

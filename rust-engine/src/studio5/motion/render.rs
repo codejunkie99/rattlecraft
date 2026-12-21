@@ -365,6 +365,21 @@ pub fn render_frames(
     size: Option<(u32, u32)>,
     mut sink: impl FnMut(usize, Surface) -> Result<(), String>,
 ) -> Result<(), String> {
+    if crate::studio5::clock::IN_BROWSER {
+        // A web page has one thread for the engine.
+        let mut r = Renderer::new(session);
+        for (i, at) in frames.iter().enumerate() {
+            let s = r.frame(session, *at)?;
+            sink(
+                i,
+                match size {
+                    Some((w, h)) => resize(&s, w, h),
+                    None => s,
+                },
+            )?;
+        }
+        return Ok(());
+    }
     let n = workers(session, frames.len());
     std::thread::scope(|scope| {
         let mut inputs = Vec::with_capacity(n);

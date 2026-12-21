@@ -3,7 +3,9 @@
 //! The framework has only text fields with one line. So the editor is a list of lines, and the active line is a field:
 //! Enter goes to a new line, a press on another line edits that line.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rune::{El, KeyEvent, LineCap, Shape, Tx, col, el, row, text};
 use serde_json::{Value, json};

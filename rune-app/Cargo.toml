@@ -5,6 +5,11 @@ edition = "2024"
 description = "RattleCraft: the desktop window of the image editor, built with the Rune framework"
 license = "Apache-2.0"
 
+# The web page needs a `cdylib`. The program for the desktop uses the `rlib`.
+[lib]
+name = "rattlecraft_app"
+crate-type = ["cdylib", "rlib"]
+
 [[bin]]
 name = "RattleCraft"
 path = "src/main.rs"
@@ -14,10 +19,48 @@ tooling = ["rune/tooling"]
 
 [dependencies]
 rattlecraft-engine = { path = "../rust-engine" }
-rune = { path = "../../rune-upstream/crates/rune" }
+# Only the features that work in all browsers. The feature `jspi` needs a new Chromium, and it is in the default features.
+rune = { path = "../../rune-upstream/crates/rune", default-features = false, features = [
+    "a11y-tree",
+    "cpu-boot",
+    "css-grid",
+    "embedded-fonts",
+    "layer-effects",
+    "partial-damage",
+    "png",
+    "retained-paint",
+    "svg",
+    "text-edit",
+    "virtual-list",
+    "web-browser",
+] }
 rune-kit = { path = "../../rune-upstream/crates/rune-kit", default-features = false, features = ["menu"] }
 serde_json = "1"
 rayon = "1"
+
+# The desktop has all default features.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rune = { path = "../../rune-upstream/crates/rune" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "Document",
+    "Element",
+    "Event",
+    "EventTarget",
+    "File",
+    "FileList",
+    "HtmlAnchorElement",
+    "HtmlElement",
+    "HtmlInputElement",
+    "Node",
+    "Storage",
+    "Url",
+    "Window",
+] }
 
 [profile.release]
 opt-level = 3

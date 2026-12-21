@@ -198,7 +198,7 @@ impl Preferences {
     fn use_folder(&self, st: &mut AppState) -> bool {
         let typed = self.folder.text.trim();
         let folder = (!typed.is_empty()).then(|| folder_of(typed));
-        if folder.as_ref().is_some_and(|f| !f.is_dir()) {
+        if folder.as_ref().is_some_and(|f| !crate::platform::is_dir(f)) {
             st.error("This folder does not exist. The folder for new files stays the same.");
             return false;
         }

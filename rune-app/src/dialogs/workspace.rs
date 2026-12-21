@@ -1,7 +1,9 @@
 //! Parts that the workspaces share: the pixels of the active layer, the speed of the live preview, and a few controls.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::{Mask8, Surface};

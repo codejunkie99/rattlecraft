@@ -42,7 +42,7 @@ fn keep(path: &Path, s: Small) {
 }
 
 fn read_picture(path: &Path) -> Small {
-    let small_enough = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= LARGEST_FILE);
+    let small_enough = crate::platform::size(path).is_some_and(|n| n <= LARGEST_FILE);
     let mut s = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
     if !small_enough || s.open_path(path).is_err() {
         return Small::None;
@@ -66,7 +66,7 @@ fn picture(ui: &Ui, path: &Path) -> Small {
     }
     keep(path, Small::Reads);
     let path = path.to_path_buf();
-    std::thread::spawn(move || {
+    crate::platform::spawn(move || {
         // A damaged file must not leave the row in the state "reads".
         let s = std::panic::catch_unwind(|| read_picture(&path)).unwrap_or(Small::None);
         keep(&path, s);
@@ -75,7 +75,7 @@ fn picture(ui: &Ui, path: &Path) -> Small {
 }
 
 fn open_recent(st: &mut AppState, path: &Path) {
-    if path.exists() {
+    if crate::platform::exists(path) {
         // The picture can be different after the person works on the file.
         if let Ok(mut all) = PICTURES.lock() {
             all.remove(path);
@@ -92,7 +92,7 @@ fn file_row(ui: &Ui, i: usize, path: &Path) -> El {
     let t = ui.t;
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let folder = path.parent().map(short_folder).unwrap_or_default();
-    let exists = path.exists();
+    let exists = crate::platform::exists(path);
     let frame = row().size(PICTURE[0], PICTURE[1]).center();
     let image = match picture(ui, path) {
         Small::Ready(size, data) => {

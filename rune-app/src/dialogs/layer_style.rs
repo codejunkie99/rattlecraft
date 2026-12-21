@@ -8,7 +8,9 @@
 //! writes both, so that each version of the compositor shows the same effects.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{Layer, LayerEffects, LayerKind};

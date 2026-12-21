@@ -1,6 +1,8 @@
 //! The Color Range window: it selects all pixels with a similar color.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use rune::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Mask8;

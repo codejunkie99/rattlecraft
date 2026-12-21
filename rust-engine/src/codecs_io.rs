@@ -124,7 +124,7 @@ pub fn open_document_bytes(bytes: &[u8], hint_name: &str) -> Result<Document, St
 }
 
 pub fn open_document_file(path: &Path) -> Result<Document, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let bytes = if crate::studio5::clock::IN_BROWSER { crate::studio5::memory_files::read(path) } else { fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display())) }?;
     let hint = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
     open_document_bytes(&bytes, hint)
 }
@@ -211,6 +211,10 @@ pub fn save_document_bytes(doc: &Document, fmt: ExportFormat, quality: u8, scale
 pub fn save_document_file(doc: &Document, path: &Path, quality: u8) -> Result<usize, String> {
     let fmt = ExportFormat::from_path(path);
     let bytes = save_document_bytes(doc, fmt, quality, 100)?;
+    if crate::studio5::clock::IN_BROWSER {
+        crate::studio5::memory_files::write(path, &bytes)?;
+        return Ok(bytes.len());
+    }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| format!("Cannot create dir {}: {e}", parent.display()))?;
