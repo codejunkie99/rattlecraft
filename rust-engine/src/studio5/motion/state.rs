@@ -168,11 +168,11 @@ fn sync_frames(a: &mut FrameAnimation, session: &StudioSession, moved: Option<[f
             let Some(old) = before.layers.get(id) else { continue };
             if let Some([sx, sy]) = moved {
                 // The canvas changed. The distances to the active frame stay the same.
-                own.x = new.x + ((own.x - old.x) as f64 * sx).round() as i32;
-                own.y = new.y + ((own.y - old.y) as f64 * sy).round() as i32;
+                own.x = (new.x as f64 + (own.x as f64 - old.x as f64) * sx).round() as i32;
+                own.y = (new.y as f64 + (own.y as f64 - old.y as f64) * sy).round() as i32;
             } else if propagate {
-                own.x += new.x - old.x;
-                own.y += new.y - old.y;
+                own.x = own.x.saturating_add(new.x.saturating_sub(old.x));
+                own.y = own.y.saturating_add(new.y.saturating_sub(old.y));
             }
             if propagate {
                 own.opacity = (own.opacity as i32 + new.opacity as i32 - old.opacity as i32).clamp(0, 255) as u8;

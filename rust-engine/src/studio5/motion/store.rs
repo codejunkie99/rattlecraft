@@ -156,7 +156,7 @@ impl Styles {
                     PropValue::Style(s) => StoredValue::Style(self.index_of(s)),
                     PropValue::Warp(w) => StoredValue::Warp(w.kind, [w.bend, w.horizontal, w.vertical].map(Num)),
                 };
-                let amounts = match k.interp {
+                let amounts: Vec<Num> = match k.interp {
                     Interp::Bezier(h) => h.map(Num).into(),
                     Interp::Spring { stiffness, damping, mass } => [stiffness, damping, mass].map(Num).into(),
                     _ => Vec::new(),
@@ -207,7 +207,7 @@ pub fn save(state: &State) -> Vec<Chunk> {
                 intro: c.intro,
                 outro: c.outro,
             });
-            let clips = clips.collect();
+            let clips: Vec<StoredClip> = clips.collect();
             stored.video = Some(StoredVideo {
                 rate: v.rate,
                 drop_frame: v.drop_frame,
@@ -287,7 +287,7 @@ fn media_to_bytes(m: &Media) -> Vec<u8> {
         out.extend(n.to_le_bytes());
     }
     for i in 0..m.len() {
-        let file = m.file(i).map_or(&[][..], |f| f);
+        let file = m.file(i).map_or(&[] as &[u8], |f| f.as_slice());
         out.extend(m.delay(i).to_le_bytes());
         out.extend((file.len() as u32).to_le_bytes());
         out.extend(file);
@@ -381,7 +381,7 @@ fn track(prop: Prop, keys: Vec<StoredKey>, styles: &[Arc<StyleState>]) -> Result
             StoredValue::Style(i) => PropValue::Style(styles.get(i).ok_or("A keyframe uses a style that does not exist")?.clone()),
             StoredValue::Warp(kind, [a, b, c]) => PropValue::Warp(Warp { kind, bend: a.0, horizontal: b.0, vertical: c.0 }),
         };
-        if !prop.accepts(&value) || time.abs() > MAX_TIME {
+        if !prop.accepts(&value) || time.unsigned_abs() > MAX_TIME as u64 {
             return Err("A keyframe in the project is not valid".into());
         }
         out.push(Key { time, value, interp: interp(&name, &amounts).ok_or("A keyframe in the project has an unknown movement")? });
@@ -430,7 +430,7 @@ pub fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         next.timeline = Timeline::Frames(FrameAnimation { frames, active, plays: f.plays, new_layers_in_all_frames, propagate_first });
     } else if let Some(s) = stored.video {
         let mut v = VideoTimeline::new(s.rate, time(s.duration)?.max(1));
-        if s.start_frame.abs() > 1 << 40 || s.markers.len() > MAX_MARKERS || !(1..=1000).contains(&s.onion.step) || s.onion.before.max(s.onion.after) > 8 {
+        if s.start_frame.unsigned_abs() > 1u64 << 40 || s.markers.len() > MAX_MARKERS || !(1..=1000).contains(&s.onion.step) || s.onion.before.max(s.onion.after) > 8 {
             return Err("The timeline data has a value that is not valid".into());
         }
         (v.drop_frame, v.start_frame, v.plays, v.onion, v.subpixel) = (s.drop_frame && s.rate.supports_drop_frame(), s.start_frame, s.plays, s.onion, s.subpixel);
@@ -441,12 +441,13 @@ pub fn load(state: &mut State, chunks: &[Chunk]) -> Result<(), String> {
         v.current = time(s.current)?.min(v.duration);
         v.light = track(Prop::GlobalLight, s.light, &styles)?;
         for m in &s.markers {
-            (time(m.time)?, time(m.duration)?);
+            time(m.time)?;
+            time(m.duration)?;
         }
         (v.markers, v.groups) = (s.markers, s.groups);
         for c in s.clips {
             let mut clip = Clip::new(time(c.start)?, time(c.duration)?);
-            if c.offset.abs() > MAX_TIME || time(clip.end()).is_err() || !(1..=1_000_000).contains(&c.speed) {
+            if c.offset.unsigned_abs() > MAX_TIME as u64 || time(clip.end()).is_err() || !(1..=1_000_000).contains(&c.speed) {
                 return Err("A clip in the project is not valid".into());
             }
             if c.media.is_some_and(|m| !next.media.contains_key(&m)) {

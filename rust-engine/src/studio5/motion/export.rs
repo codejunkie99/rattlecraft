@@ -48,7 +48,7 @@ const MAX_EXPORT: i64 = 200_000;
 pub fn plan(session: &StudioSession, state: &State, p: Params, constant: bool) -> Result<Plan, String> {
     let fps = p.get("fps").map(FrameRate::from_json).transpose()?;
     let whole = p.bool("allFrames", false)?;
-    let (mut frames, mut from, mut rate, mut plays) = (Vec::new(), 0, None, 0);
+    let (mut frames, mut from, mut rate, mut plays): (Vec<(At, Ticks)>, Ticks, Option<FrameRate>, u32) = (Vec::new(), 0, None, 0);
     let mut steps = |rate: FrameRate, from: Ticks, to: Ticks| -> Result<(), String> {
         let n = rate.frame_count(to - from).max(1);
         if n > MAX_EXPORT {
@@ -100,7 +100,7 @@ fn draw(session: &StudioSession, plan: &Plan, sink: impl FnMut(usize, Surface) -
 fn draw_encoded(session: &StudioSession, plan: &Plan, encode: impl Fn(Surface) -> Result<Vec<u8>, String> + Sync) -> Result<Vec<Vec<u8>>, String> {
     let mut out = Vec::with_capacity(plan.frames.len());
     let mut group: Vec<Surface> = Vec::new();
-    let last = plan.frames.len() - 1;
+    let last = plan.frames.len().saturating_sub(1);
     draw(session, plan, |i, s| {
         group.push(s);
         if group.len() == 8 || i == last {
@@ -140,7 +140,7 @@ pub fn gif_bytes(session: &StudioSession, state: &State, p: Params) -> Result<(V
     // plays delays below 2/100 s too slowly, so the frames in between are left out.
     let shortest = p.u32("minDelay", 2, 1..=100)? as i64;
     let at = |t: Ticks| scale_round(t, 100, SECOND);
-    let (mut kept, mut starts, mut t) = (Vec::new(), Vec::new(), 0);
+    let (mut kept, mut starts, mut t): (Vec<(At, Ticks)>, Vec<i64>, Ticks) = (Vec::new(), Vec::new(), 0);
     for f in &plan.frames {
         if starts.last().is_none_or(|s| at(t) - s >= shortest) {
             kept.push(*f);
@@ -409,7 +409,11 @@ pub fn ffmpeg_export(session: &mut StudioSession, state: &State, p: Params) -> R
     let rate = plan.rate.unwrap_or_default();
     let listed = String::from_utf8_lossy(&run("ffmpeg", &["-hide_banner".into(), "-encoders".into()], Duration::from_secs(20), |_| Ok(()))?).into_owned();
     let has = |n: &str| listed.lines().any(|l| l.split_whitespace().nth(1) == Some(n));
-    let wanted: &[&str] = [&["libx264", "libopenh264", "mpeg4"][..], &["libvpx-vp9", "libvpx"], &["prores_ks", "prores"]][format];
+    let wanted: &[&str] = match format {
+        0 => &["libx264", "libopenh264", "mpeg4"],
+        1 => &["libvpx-vp9", "libvpx"],
+        _ => &["prores_ks", "prores"],
+    };
     let encoder = *wanted.iter().find(|n| has(n)).ok_or_else(|| format!("This ffmpeg has none of these encoders: {}", wanted.join(", ")))?;
     let text = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let mut args = text(&["-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s"]);

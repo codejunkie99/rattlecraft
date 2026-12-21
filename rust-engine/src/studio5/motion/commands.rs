@@ -589,7 +589,7 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
                     v.duration = video::snap(v.rate, d).max(v.rate.frame_start(1));
                     v.work = if whole { (0, v.duration) } else { (v.work.0.min(v.duration - 1), v.work.1.min(v.duration)) };
                 }
-                v.current = video::snap(v.rate, v.current).min(v.rate.frame_start(v.frame_count() - 1));
+                v.current = video::snap(v.rate, v.current).min(v.rate.frame_start((v.frame_count() - 1).max(0)));
                 Ok(())
             })?;
             let mut out = frames_reply(session);

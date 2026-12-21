@@ -201,7 +201,7 @@ fn changed(old: &[u8], new: &[u8], tolerance: u8) -> bool {
 }
 
 fn table_bits(colors: usize) -> u8 {
-    (1..8).find(|b| colors <= 1 << b).unwrap_or(8)
+    (1u8..8).find(|b| colors <= 1usize << *b).unwrap_or(8)
 }
 
 fn table(out: &mut Vec<u8>, p: &[[u8; 3]], bits: u8) {
@@ -211,7 +211,7 @@ fn table(out: &mut Vec<u8>, p: &[[u8; 3]], bits: u8) {
 
 fn block(b: &Block, global: Option<&[[u8; 3]]>, o: &Options) -> Vec<u8> {
     let local;
-    let colors = match global {
+    let colors: &[[u8; 3]] = match global {
         Some(p) => p,
         None => {
             local = reduce(&[&b.picture], o.colors - 1);

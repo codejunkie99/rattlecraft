@@ -102,6 +102,14 @@ const QUALITY: ParamSpec = ParamSpec::int("quality", "Quality", Unit::Percent, 1
 const MATTE: ParamSpec = ParamSpec::color("matte", "Matte", [255, 255, 255]);
 const SOUND: ParamSpec = ParamSpec::bool("sound", "Sound", true);
 
+/// The parameter lists are constants, so that they live as long as the program.
+macro_rules! specs {
+    ($($spec:expr),+ $(,)?) => {{
+        const LIST: &[ParamSpec] = &[$($spec),+];
+        LIST
+    }};
+}
+
 const fn save(ext: &'static [&'static str]) -> ParamSpec {
     ParamSpec::file("path", "File", ext, true)
 }
@@ -123,15 +131,15 @@ impl Area for Module {
 
     fn params(&self, id: &str) -> &'static [ParamSpec] {
         match id {
-            "timeline.createFrames" | "timeline.addFrame" => &[DELAY],
-            "timeline.createVideo" => &[FPS, ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.01, 360_000.0, 5.0)],
-            "timeline.convert" => &[FPS],
-            "timeline.dupFrame" | "timeline.deleteFrame" => &[INDEX],
-            "timeline.selectFrame" => &[INDEX, ParamSpec::choice("which", "Frame", commands::WHICH, 0)],
+            "timeline.createFrames" | "timeline.addFrame" => specs![DELAY],
+            "timeline.createVideo" => specs![FPS, ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.01, 360_000.0, 5.0)],
+            "timeline.convert" => specs![FPS],
+            "timeline.dupFrame" | "timeline.deleteFrame" => specs![INDEX],
+            "timeline.selectFrame" => specs![INDEX, ParamSpec::choice("which", "Frame", commands::WHICH, 0)],
             "timeline.moveFrame" => {
-                &[ParamSpec::int("from", "From", Unit::None, 0, 19_999, 0), ParamSpec::int("to", "To", Unit::None, 0, 19_999, 0)]
+                specs![ParamSpec::int("from", "From", Unit::None, 0, 19_999, 0), ParamSpec::int("to", "To", Unit::None, 0, 19_999, 0)]
             }
-            "timeline.setFrame" => &[
+            "timeline.setFrame" => specs![
                 INDEX,
                 ParamSpec::bool("all", "All frames", false),
                 DELAY,
@@ -139,8 +147,8 @@ impl Area for Module {
                 ParamSpec::float("opacity", "Opacity", Unit::Percent, 0.0, 100.0, 100.0),
                 ParamSpec::text("name", "Name", ""),
             ],
-            "timeline.setLoop" => &[ParamSpec::int("plays", "Number of plays, 0 for forever", Unit::None, 0, 65_535, 0)],
-            "timeline.tween" => &[
+            "timeline.setLoop" => specs![ParamSpec::int("plays", "Number of plays, 0 for forever", Unit::None, 0, 65_535, 0)],
+            "timeline.tween" => specs![
                 INDEX,
                 ParamSpec::int("count", "Frames to add", Unit::None, 1, 999, 5),
                 ParamSpec::bool("position", "Position", true),
@@ -149,7 +157,7 @@ impl Area for Module {
                 ParamSpec::bool("allLayers", "All layers", true),
                 ParamSpec::choice("interp", "Movement", interp::INTERP_NAMES, 1),
             ],
-            "timeline.unify" => &[
+            "timeline.unify" => specs![
                 LAYER,
                 ParamSpec::bool("allLayers", "All layers", false),
                 ParamSpec::bool("position", "Position", true),
@@ -157,19 +165,19 @@ impl Area for Module {
                 ParamSpec::bool("visibility", "Visibility", true),
                 ParamSpec::bool("style", "Style", true),
             ],
-            "timeline.framesFromLayers" => &[DELAY, ParamSpec::bool("keepBackground", "Show the lowest layer in all frames", false)],
-            "timeline.settings" => &[
+            "timeline.framesFromLayers" => specs![DELAY, ParamSpec::bool("keepBackground", "Show the lowest layer in all frames", false)],
+            "timeline.settings" => specs![
                 FPS,
                 ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.01, 360_000.0, 5.0),
                 ParamSpec::bool("dropFrame", "Drop-frame timecode", false),
                 ParamSpec::bool("subpixel", "Move layers in fractions of a pixel", false),
             ],
-            "timeline.setWorkArea" => &[
+            "timeline.setWorkArea" => specs![
                 ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0),
                 ParamSpec::float("end", "End in seconds", Unit::None, 0.0, 360_000.0, 5.0),
             ],
-            "timeline.seek" => &[TIME],
-            "timeline.setClip" => &[
+            "timeline.seek" => specs![TIME],
+            "timeline.setClip" => specs![
                 LAYER,
                 ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0),
                 ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.01, 360_000.0, 5.0),
@@ -177,28 +185,28 @@ impl Area for Module {
                 ParamSpec::float("speed", "Speed", Unit::Percent, 1.0, 10_000.0, 100.0),
                 ParamSpec::bool("linkMask", "Mask moves with the layer", false),
             ],
-            "timeline.trimClip" => &[LAYER, ParamSpec::choice("edge", "Edge", commands::EDGES, 1), TIME],
-            "timeline.splitClip" => &[LAYER, TIME],
-            "timeline.addKeyframe" => &[
+            "timeline.trimClip" => specs![LAYER, ParamSpec::choice("edge", "Edge", commands::EDGES, 1), TIME],
+            "timeline.splitClip" => specs![LAYER, TIME],
+            "timeline.addKeyframe" => specs![
                 LAYER,
                 ParamSpec::choice("property", "Property", model::PROP_NAMES, 0),
                 TIME,
                 ParamSpec::choice("interp", "Movement", interp::INTERP_NAMES, 1),
             ],
-            "timeline.deleteKeyframe" => &[
+            "timeline.deleteKeyframe" => specs![
                 LAYER,
                 ParamSpec::choice("property", "Property", model::PROP_NAMES, 0),
                 TIME,
                 ParamSpec::bool("all", "All keyframes of the property", false),
             ],
-            "timeline.addMarker" => &[
+            "timeline.addMarker" => specs![
                 TIME,
                 ParamSpec::text("name", "Name", "Marker"),
                 ParamSpec::text("comment", "Comment", ""),
                 ParamSpec::color("color", "Color", [255, 160, 0]),
             ],
-            "timeline.deleteMarker" | "timeline.deleteGroup" | "timeline.deleteAudioClip" => &[ID],
-            "timeline.onionSkin" => &[
+            "timeline.deleteMarker" | "timeline.deleteGroup" | "timeline.deleteAudioClip" => specs![ID],
+            "timeline.onionSkin" => specs![
                 ParamSpec::bool("enabled", "Show", true),
                 ParamSpec::int("before", "Frames before", Unit::None, 0, 8, 1),
                 ParamSpec::int("after", "Frames after", Unit::None, 0, 8, 1),
@@ -206,16 +214,16 @@ impl Area for Module {
                 ParamSpec::int("maxOpacity", "Largest opacity", Unit::Percent, 1, 100, 50),
                 ParamSpec::int("minOpacity", "Smallest opacity", Unit::Percent, 1, 100, 25),
             ],
-            "timeline.createGroup" => &[ParamSpec::text("name", "Name", "Video Group")],
-            "timeline.setTransition" => &[
+            "timeline.createGroup" => specs![ParamSpec::text("name", "Name", "Video Group")],
+            "timeline.setTransition" => specs![
                 LAYER,
                 ParamSpec::choice("edge", "Edge", commands::EDGES, 0),
                 ParamSpec::choice("kind", "Kind", commands::TRANSITIONS, 0),
                 ParamSpec::float("duration", "Duration in seconds", Unit::None, 0.0, 3600.0, 1.0),
                 ParamSpec::color("color", "Color", [0, 0, 0]),
             ],
-            "timeline.importAudio" => &[ParamSpec::file("path", "Sound", &["wav"], false), ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0)],
-            "timeline.setAudioClip" => &[
+            "timeline.importAudio" => specs![ParamSpec::file("path", "Sound", &["wav"], false), ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0)],
+            "timeline.setAudioClip" => specs![
                 ID,
                 ParamSpec::float("start", "Start in seconds", Unit::None, 0.0, 360_000.0, 0.0),
                 ParamSpec::float("offset", "Source offset in seconds", Unit::None, 0.0, 360_000.0, 0.0),
@@ -226,10 +234,10 @@ impl Area for Module {
                 ParamSpec::float("fadeOut", "Fade out in seconds", Unit::None, 0.0, 3600.0, 0.0),
                 ParamSpec::bool("mute", "Mute", false),
             ],
-            "timeline.waveform" => &[ID, ParamSpec::int("columns", "Columns", Unit::None, 1, 16_384, 1000)],
-            "timeline.renderFrame" => &[save(&["png"]), INDEX, TIME, SCALE],
-            "timeline.play" | "timeline.tick" => &[ParamSpec::float("clock", "Clock in seconds", Unit::None, 0.0, 1.0e9, 0.0)],
-            "file.export.exportGif" => &[
+            "timeline.waveform" => specs![ID, ParamSpec::int("columns", "Columns", Unit::None, 1, 16_384, 1000)],
+            "timeline.renderFrame" => specs![save(&["png"]), INDEX, TIME, SCALE],
+            "timeline.play" | "timeline.tick" => specs![ParamSpec::float("clock", "Clock in seconds", Unit::None, 0.0, 1.0e9, 0.0)],
+            "file.export.exportGif" => specs![
                 save(&["gif"]),
                 MAX_WIDTH,
                 SCALE,
@@ -240,24 +248,24 @@ impl Area for Module {
                 ParamSpec::bool("transparency", "Transparency", true),
                 ParamSpec::int("lossy", "Lossy", Unit::None, 0, 100, 0),
             ],
-            "file.export.exportApng" => &[save(&["png", "apng"]), MAX_WIDTH, SCALE],
-            "file.export.exportWebpAnimation" => &[save(&["webp"]), MAX_WIDTH, SCALE],
-            "file.export.exportAvi" => &[save(&["avi"]), MAX_WIDTH, SCALE, QUALITY, MATTE, SOUND],
+            "file.export.exportApng" => specs![save(&["png", "apng"]), MAX_WIDTH, SCALE],
+            "file.export.exportWebpAnimation" => specs![save(&["webp"]), MAX_WIDTH, SCALE],
+            "file.export.exportAvi" => specs![save(&["avi"]), MAX_WIDTH, SCALE, QUALITY, MATTE, SOUND],
             "file.export.exportMov" => {
-                &[save(&["mov"]), MAX_WIDTH, SCALE, ParamSpec::choice("codec", "Codec", &["jpeg", "png"], 0), QUALITY, MATTE, SOUND]
+                specs![save(&["mov"]), MAX_WIDTH, SCALE, ParamSpec::choice("codec", "Codec", &["jpeg", "png"], 0), QUALITY, MATTE, SOUND]
             }
-            "file.export.exportY4m" => &[save(&["y4m"]), MAX_WIDTH, SCALE, ParamSpec::choice("chroma", "Chroma", &["420", "444"], 0), MATTE],
+            "file.export.exportY4m" => specs![save(&["y4m"]), MAX_WIDTH, SCALE, ParamSpec::choice("chroma", "Chroma", &["420", "444"], 0), MATTE],
             "file.export.exportImageSequence" => {
-                &[save(&["png", "jpg"]), MAX_WIDTH, SCALE, ParamSpec::int("start", "First number", Unit::None, 0, 1_000_000, 1), QUALITY, MATTE]
+                specs![save(&["png", "jpg"]), MAX_WIDTH, SCALE, ParamSpec::int("start", "First number", Unit::None, 0, 1_000_000, 1), QUALITY, MATTE]
             }
-            "file.export.exportSpriteSheet" => &[
+            "file.export.exportSpriteSheet" => specs![
                 save(&["png"]),
                 MAX_WIDTH,
                 SCALE,
                 ParamSpec::int("columns", "Columns, 0 for automatic", Unit::None, 0, 1000, 0),
                 ParamSpec::int("padding", "Padding", Unit::Pixels, 0, 256, 0),
             ],
-            "file.export.exportVideo" => &[
+            "file.export.exportVideo" => specs![
                 save(&["mp4", "webm", "mov"]),
                 ParamSpec::choice("format", "Format", export::VIDEO_FORMATS, 0),
                 MAX_WIDTH,
@@ -267,18 +275,18 @@ impl Area for Module {
                 SOUND,
                 ParamSpec::int("timeLimit", "Time limit in seconds", Unit::None, 1, 86_400, 1800),
             ],
-            "file.export.exportAudio" => &[
+            "file.export.exportAudio" => specs![
                 save(&["wav"]),
                 ParamSpec::int("sampleRate", "Sample rate", Unit::None, 8_000, 192_000, 48_000),
                 ParamSpec::choice("format", "Bits", &["16", "24", "float"], 0),
                 ParamSpec::bool("dither", "Dither", true),
                 ParamSpec::bool("limiter", "Limiter", true),
             ],
-            "file.import.animation" => &[ParamSpec::file("path", "Animation", &["gif", "png", "apng", "webp"], false)],
+            "file.import.animation" => specs![ParamSpec::file("path", "Animation", &["gif", "png", "apng", "webp"], false)],
             "file.import.imageSequence" => {
-                &[ParamSpec::file("path", "First picture or pattern", &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "tga"], false), DELAY]
+                specs![ParamSpec::file("path", "First picture or pattern", &["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "tga"], false), DELAY]
             }
-            "file.import.video" => &[
+            "file.import.video" => specs![
                 ParamSpec::file("path", "Video", &["mp4", "mov", "webm", "mkv", "avi", "m4v"], false),
                 ParamSpec::int("maxFrames", "Largest number of frames", Unit::None, 1, 20_000, 600),
             ],
