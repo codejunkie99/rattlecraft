@@ -946,6 +946,11 @@ impl Output {
         let idx = session.active_layer_idx();
         let layer = session.doc.layers.get(idx).filter(|l| l.id == self.layer).ok_or("The active layer changed while the filter ran")?;
         check_locks(layer, self.target)?;
+        if self.target == Target::Layer
+            && let Some(result) = on_smart_object(session, self.spec, params)
+        {
+            return result;
+        }
         let before = read_target(session, self.target)?;
         if self.fingerprint.is_some_and(|f| f != before.fingerprint()) {
             return Err("The layer changed while the filter ran. Run the filter again.".into());
@@ -1157,8 +1162,23 @@ pub fn run(session: &mut StudioSession, spec: &'static FilterSpec, params: &Valu
     run_with(session, spec, params, &Control::default())
 }
 
+/// Adds the filter to a smart object, so that the source pixels stay. `None` means that the
+/// active layer is not a smart object, or that the target is not the image of the layer.
+fn on_smart_object(session: &mut StudioSession, spec: &'static FilterSpec, params: &Value) -> Option<Result<Value, String>> {
+    let result = crate::studio5::smart::apply_as_smart_filter(session, spec.id, params)?;
+    if result.is_ok() {
+        let state = &mut session.v5.filters;
+        state.last = Some(LastFilter { id: spec.id, params: params.clone() });
+        state.fade = None;
+    }
+    Some(result)
+}
+
 /// Like [`run`]. Another thread can cancel the filter and read its progress.
 pub fn run_with(session: &mut StudioSession, spec: &'static FilterSpec, params: &Value, control: &Control) -> Result<Value, String> {
+    if let Some(result) = on_smart_object(session, spec, params) {
+        return result;
+    }
     let output = Job::prepare(session, spec, params)?.compute(control)?;
     output.commit(session, params)
 }

@@ -402,8 +402,25 @@ pub fn apply_as_smart_filter(session: &mut StudioSession, id: &str, params: &Val
     if l.kind != LayerKind::SmartObject || !SmartFilter::new(id, json!({})).is_known() {
         return None;
     }
-    let p = json!({"filter": id, "values": if params.is_object() { params.clone() } else { json!({}) }});
-    Some(add(session, &Params(&p)))
+    // A filter can have its own parameter with the name of an option of the filter runner.
+    let option = |key: &str| params.get(key).filter(|v| !v.is_null() && !params_of(id).iter().any(|p| p.key == key));
+    // The mask, the selection and the channels are not the image of the smart object.
+    if option("target").is_some_and(|t| t != "auto" && t != "layer") {
+        return None;
+    }
+    let ignored: Vec<&str> = ["edgeMode", "extendBounds", "filterMask", "filterMaskInvert"].into_iter().filter(|k| option(k).is_some()).collect();
+    let mut p = json!({"filter": id, "values": if params.is_object() { params.clone() } else { json!({}) }});
+    if let Some(seed) = option("seed") {
+        p["seed"] = seed.clone();
+    }
+    let mut result = add(session, &Params(&p));
+    if let Ok(v) = &mut result {
+        v["smartFilter"] = json!(id);
+        if !ignored.is_empty() {
+            v["ignored"] = json!(ignored);
+        }
+    }
+    Some(result)
 }
 
 /// The parameter descriptions for the dialog of a smart filter.

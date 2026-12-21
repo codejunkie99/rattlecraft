@@ -237,6 +237,8 @@ impl Area for Module {
             layers::create(session, kind, params)
         } else if id.starts_with("layer.adjustment.") {
             layers::dispatch(session, id, params)
+        } else if let Some(result) = super::smart::apply_as_smart_filter(session, id, params) {
+            result
         } else {
             pixels::dispatch(session, id, params)
         }

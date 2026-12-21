@@ -23,8 +23,9 @@ use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{StudioSession, command_catalog};
 use crate::studio5::adjust::PixelAdjustment;
 use crate::studio5::edit::mix;
-use crate::studio5::filters::registry::{FilterContext, FilterSpec, Values};
+use crate::studio5::filters::registry::{FilterContext, FilterSpec, MapRequest, Reach};
 use crate::studio5::params::{ParamKind, ParamSpec, Unit};
+use crate::studio5::photo::develop;
 
 /// Largest number of filters on one smart object.
 pub const MAX_FILTERS: usize = 100;
@@ -78,10 +79,16 @@ impl SmartFilter {
             None => return Err(format!("There is no smart filter with the id `{}`", self.id)),
             Some(Code::Registry(spec)) => {
                 let values = spec.values(&self.values)?;
-                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, ..Default::default() };
+                let map = match (spec.traits().map)(&values) {
+                    MapRequest::None => None,
+                    MapRequest::Transparency => Some(transparency(input)),
+                    _ => return Err(format!("{} needs a second image from the document. A smart filter does not have one.", self.label)),
+                };
+                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, map: map.as_ref(), ..Default::default() };
                 (spec.run)(input, &values, &ctx)?
             }
             Some(Code::Legacy(f)) => f.run(input, &self.values)?,
+            Some(Code::Command) if self.id == CAMERA_RAW => camera_raw(input, &self.values)?,
             Some(Code::Command) => match self.adjustment(io) {
                 Some(a) => adjust_pixels(&*a, input),
                 None => self.run_command(input, io)?,
@@ -142,6 +149,13 @@ impl SmartFilter {
     /// The distance that the filter moves color over the edge of the object, in pixels.
     fn spread(&self) -> u32 {
         let Some(Code::Registry(spec)) = code(&self.id) else { return 0 };
+        let traits = spec.traits();
+        if traits.spreads
+            && let Ok(values) = spec.values(&self.values)
+            && let Reach::Pixels(n) = (traits.reach)(&values)
+        {
+            return n.min(MAX_SPREAD);
+        }
         let factor = if spec.category.to_ascii_lowercase().contains("blur") {
             3.0
         } else if spec.id.ends_with(".maximum") {
@@ -193,8 +207,29 @@ fn code(id: &str) -> Option<Code> {
     (is_pixel_command(id) && command_catalog().iter().any(|c| c.id == id)).then_some(Code::Command)
 }
 
+/// The transparency as a gray image.
+fn transparency(s: &Surface) -> Surface {
+    let mut out = s.clone_surface();
+    for p in out.data.chunks_exact_mut(4) {
+        let a = p[3];
+        p.copy_from_slice(&[a, a, a, 255]);
+    }
+    out
+}
+
+const CAMERA_RAW: &str = "filter.cameraRaw";
+
+/// The lens profiles belong to the session, so a smart filter cannot find them.
+fn camera_raw(input: &Surface, settings: &Value) -> Result<Surface, String> {
+    if settings.get("lensProfile").and_then(Value::as_str).is_some_and(|name| !name.is_empty()) {
+        return Err("Camera Raw as a smart filter cannot use a lens profile".into());
+    }
+    develop::apply_json(input, settings)
+}
+
 fn is_pixel_command(id: &str) -> bool {
-    id.starts_with("filter.") || id.starts_with("image.adjustments.") || id == "image.autoTone"
+    // `filter.last` stands for another filter.
+    (id.starts_with("filter.") && id != "filter.last") || id.starts_with("image.adjustments.") || id == "image.autoTone"
 }
 
 pub fn label(id: &str) -> String {

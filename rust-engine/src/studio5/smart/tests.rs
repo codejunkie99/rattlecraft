@@ -547,3 +547,57 @@ fn filter_commands_become_smart_filters_only_on_smart_objects() {
     assert!(apply_as_smart_filter(&mut s, "file.save", &json!({})).is_none());
     assert!(apply_as_smart_filter(&mut document(), "test.add", &json!({})).is_none());
 }
+
+#[test]
+fn the_filter_and_adjustment_commands_add_smart_filters() {
+    let (mut s, id) = smart_document();
+    let source = s.v5.smart.objects[&id].source.clone();
+    let commands = [
+        ("filter.blur.gaussianBlur", json!({"radius": 2})),
+        ("filter.sketch.stamp", json!({})),
+        ("filter.filterGallery", json!({"entries": [{"id": "filter.artistic.cutout"}]})),
+        ("image.adjustments.invert", json!({})),
+        ("image.adjustments.dehaze", json!({"amount": 30})),
+        ("filter.cameraRaw", json!({"exposure": 1.0})),
+    ];
+    for (n, (command, p)) in commands.into_iter().enumerate() {
+        let past = s.past.len();
+        run(&mut s, command, p);
+        let o = &s.v5.smart.objects[&id];
+        assert_eq!((o.filters.filters.len(), o.filters.filters[n].id.as_str(), &o.source), (n + 1, command, &source));
+        assert_eq!((layer(&s, id).kind, s.past.len()), (LayerKind::SmartObject, past + 1), "{command}");
+        assert!(o.warnings.is_empty(), "{command}: {:?}", o.warnings);
+    }
+}
+
+#[test]
+fn a_filter_of_the_layer_mask_is_not_a_smart_filter() {
+    let (mut s, id) = smart_document();
+    run(&mut s, "filter.blur.gaussianBlur", json!({"radius": 2, "target": "mask"}));
+    assert!(s.v5.smart.objects[&id].filters.filters.is_empty());
+    // One channel would change the pixels.
+    let e = s.dispatch("filter.blur.gaussianBlur", &json!({"radius": 2, "target": "red"})).unwrap_err();
+    assert!(e.contains("Rasterize Layer"), "{e}");
+    run(&mut s, "filter.blur.gaussianBlur", json!({"radius": 3}));
+    run(&mut s, "filter.last", json!({}));
+    let list = &s.v5.smart.objects[&id].filters.filters;
+    assert_eq!((list.len(), &list[1].values["radius"]), (2, &json!(3)));
+}
+
+#[test]
+fn camera_raw_without_settings_only_opens_the_dialog() {
+    let (mut s, id) = smart_document();
+    let v = run(&mut s, "filter.cameraRaw", json!({}));
+    assert_eq!(v["ui_action"], json!("cameraRaw"));
+    assert!(s.v5.smart.objects[&id].filters.filters.is_empty());
+}
+
+#[test]
+fn the_list_of_filters_has_all_groups() {
+    let ids: Vec<&str> = filters::available().iter().filter_map(|v| v["id"].as_str()).collect();
+    for f in crate::studio5::filters::all() {
+        assert!(ids.contains(&f.id), "{}", f.id);
+    }
+    assert!(ids.contains(&"filter.cameraRaw") && ids.contains(&"filter.filterGallery"));
+    assert!(!ids.contains(&"filter.last"));
+}
