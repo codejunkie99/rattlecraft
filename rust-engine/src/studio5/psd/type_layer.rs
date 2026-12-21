@@ -381,7 +381,8 @@ fn normal<'a>(root: &'a Node, set: &str, index: &str, data: &str) -> Option<&'a 
 
 fn fonts(root: &Node) -> Vec<String> {
     let list = root.at(&["ResourceDict", "FontSet"]).map_or(&[][..], Node::list);
-    list.iter().map(|f| text_of(f.get("Name")).unwrap_or_default()).collect()
+    // Each style has a copy of its name, so a damaged name with many bytes needs too much memory.
+    list.iter().map(|f| text_of(f.get("Name")).filter(|n| n.len() <= 1024).unwrap_or_default()).collect()
 }
 
 /// The parts of the block: the text descriptor, the data after it, and the engine data.
@@ -496,28 +497,35 @@ fn int(v: f32) -> Node {
     Node::Number(format!("{}", v.round() as i32))
 }
 
-fn write_style(n: &mut Node, s: &CharStyle, font: usize) {
-    n.set("Font", Node::Number(font.to_string()));
-    n.set("FontSize", real(s.size));
-    n.set("FauxBold", Node::Bool(s.faux_bold));
-    n.set("FauxItalic", Node::Bool(s.faux_italic));
-    n.set("AutoLeading", Node::Bool(s.leading.is_none()));
-    n.set("Leading", real(s.leading.unwrap_or(0.0)));
-    n.set("HorizontalScale", real(s.scale_x / 100.0));
-    n.set("VerticalScale", real(s.scale_y / 100.0));
-    n.set("Tracking", int(s.tracking));
-    n.set("AutoKerning", Node::Bool(s.kerning == Kerning::Metric));
-    n.set("Kerning", int(s.manual_kerning));
-    n.set("BaselineShift", real(s.baseline_shift));
-    n.set("FontCaps", Node::Number(s.caps_code().to_string()));
-    n.set("FontBaseline", Node::Number(s.position_code().to_string()));
-    n.set("Underline", Node::Bool(s.underline));
-    n.set("Strikethrough", Node::Bool(s.strikethrough));
-    n.set("Ligatures", Node::Bool(s.features.get("liga") != Some(&0)));
-    n.set("DLigatures", Node::Bool(s.features.get("dlig").is_some_and(|v| *v > 0)));
+/// Writes the entries of a style. `old` is the style of the same run in the file: entries with
+/// the same value keep their text, for example a CMYK color.
+fn write_style(n: &mut Node, s: &CharStyle, font: usize, old: Option<&CharStyle>) {
+    let mut set = |key: &str, same: fn(&CharStyle, &CharStyle) -> bool, value: Node| {
+        if !old.is_some_and(|o| same(o, s)) {
+            n.set(key, value);
+        }
+    };
+    set("Font", |a, b| (&a.family, &a.style) == (&b.family, &b.style), Node::Number(font.to_string()));
+    set("FontSize", |a, b| a.size == b.size, real(s.size));
+    set("FauxBold", |a, b| a.faux_bold == b.faux_bold, Node::Bool(s.faux_bold));
+    set("FauxItalic", |a, b| a.faux_italic == b.faux_italic, Node::Bool(s.faux_italic));
+    set("AutoLeading", |a, b| a.leading.is_none() == b.leading.is_none(), Node::Bool(s.leading.is_none()));
+    set("Leading", |a, b| a.leading == b.leading, real(s.leading.unwrap_or(0.0)));
+    set("HorizontalScale", |a, b| a.scale_x == b.scale_x, real(s.scale_x / 100.0));
+    set("VerticalScale", |a, b| a.scale_y == b.scale_y, real(s.scale_y / 100.0));
+    set("Tracking", |a, b| a.tracking == b.tracking, int(s.tracking));
+    set("AutoKerning", |a, b| a.kerning == b.kerning, Node::Bool(s.kerning == Kerning::Metric));
+    set("Kerning", |a, b| a.manual_kerning == b.manual_kerning, int(s.manual_kerning));
+    set("BaselineShift", |a, b| a.baseline_shift == b.baseline_shift, real(s.baseline_shift));
+    set("FontCaps", |a, b| a.caps == b.caps, Node::Number(s.caps_code().to_string()));
+    set("FontBaseline", |a, b| a.position == b.position, Node::Number(s.position_code().to_string()));
+    set("Underline", |a, b| a.underline == b.underline, Node::Bool(s.underline));
+    set("Strikethrough", |a, b| a.strikethrough == b.strikethrough, Node::Bool(s.strikethrough));
+    set("Ligatures", |a, b| a.features.get("liga") == b.features.get("liga"), Node::Bool(s.features.get("liga") != Some(&0)));
+    set("DLigatures", |a, b| a.features.get("dlig") == b.features.get("dlig"), Node::Bool(s.features.get("dlig").is_some_and(|v| *v > 0)));
     let [r, g, b, a] = s.color.map(|v| real(v as f32 / 255.0));
     let values = vec![("Type".into(), Node::Number("1".into())), ("Values".into(), Node::List(vec![a, r, g, b]))];
-    n.set("FillColor", Node::Dict(values));
+    set("FillColor", |a, b| a.color == b.color, Node::Dict(values));
 }
 
 trait Codes {
@@ -583,8 +591,17 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
             c => c,
         })
         .collect();
-    let mut names = fonts(&root);
-    let old_styles: Vec<Node> = root.at(&["EngineDict", "StyleRun", "RunArray"]).map_or(Vec::new(), |r| r.list().to_vec());
+    let names = fonts(&root);
+    let base = normal(&root, "StyleSheetSet", "TheNormalStyleSheet", "StyleSheetData");
+    let old_styles: Vec<(Node, CharStyle)> = root.at(&["EngineDict", "StyleRun", "RunArray"]).map_or(Vec::new(), |r| {
+        let style = |n: &Node| char_style(&merge(base, n.at(&["StyleSheet", "StyleSheetData"])), &names);
+        r.list().iter().map(|n| (n.clone(), style(n))).collect()
+    });
+    // The reader joins runs with the same style, so a span can have another index than its run.
+    let old_run = |i: usize, s: &CharStyle| {
+        let same = |r: &&(Node, CharStyle)| r.1 == *s;
+        old_styles.iter().skip(i).find(same).or_else(|| old_styles.iter().find(same)).or(old_styles.get(i)).or(old_styles.first())
+    };
     let old_sheets: Vec<Node> = root.at(&["EngineDict", "ParagraphRun", "RunArray"]).map_or(Vec::new(), |r| r.list().to_vec());
     let dict = |key: &str, n: Node| Node::Dict(vec![(key.into(), n)]);
     let empty = || Node::Dict(Vec::new());
@@ -592,6 +609,7 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
 
     // The last run also has the character that ends the text.
     let mut chars = m.text.chars();
+    let mut names = names.clone();
     let mut styles = Vec::new();
     let mut lengths = Vec::new();
     let spans = if m.spans.is_empty() { vec![(0, m.base.clone())] } else { m.spans.clone() };
@@ -601,9 +619,12 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
             names.push(name.clone());
             names.len() - 1
         });
-        let mut run = old_styles.get(i).or(old_styles.first()).cloned().unwrap_or_else(|| dict("StyleSheet", dict("StyleSheetData", empty())));
+        let (mut run, was) = match old_run(i, s) {
+            Some((n, was)) => (n.clone(), Some(was)),
+            None => (dict("StyleSheet", dict("StyleSheetData", empty())), None),
+        };
         if let Some(data) = run.at_mut(&["StyleSheet", "StyleSheetData"]) {
-            write_style(data, s, index);
+            write_style(data, s, index, was);
         }
         styles.push(run);
         let units: usize = chars.by_ref().take(*n).map(char::len_utf16).sum();
@@ -626,8 +647,8 @@ pub fn write(old: Option<&[u8]>, m: &TextModel, font: impl Fn(&CharStyle) -> Str
         AntiAlias::None => ("Anno", 0),
         AntiAlias::Crisp => ("AnCr", 1),
         AntiAlias::Strong => ("AnSt", 2),
-        AntiAlias::Sharp => ("antiAliasSharp", 3),
-        AntiAlias::Smooth => ("AnSm", 4),
+        AntiAlias::Smooth => ("AnSm", 3),
+        AntiAlias::Sharp => ("antiAliasSharp", 4),
     };
     let engine = root.at_mut(&["EngineDict"]).ok_or("the engine data has no text")?;
     if let Some(n) = engine.at_mut(&["Editor"]) {
@@ -728,6 +749,62 @@ mod tests {
         assert_eq!(read(&block).unwrap(), m);
         for n in 0..block.len() {
             let _ = read(&block[..n]);
+        }
+    }
+
+    /// The engine data of a block as text.
+    fn engine(block: &[u8]) -> String {
+        let (d, _) = Descriptor::parse_versioned(&block[52..]).unwrap();
+        let Some(Item::Raw(e)) = d.get("EngineData") else { panic!("no engine data") };
+        String::from_utf8_lossy(e).split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_text_change_keeps_the_entries_of_each_run() {
+        let name = |s: &CharStyle| s.family.clone();
+        let base = CharStyle { family: "MyriadPro-Regular".into(), style: String::new(), ..CharStyle::default() };
+        let mut m = TextModel::new("abcdef", base, ParagraphStyle::default());
+        for (from, to, size) in [(0, 2, 20.0), (2, 4, 30.0), (4, 6, 40.0)] {
+            m.set_style(from, to, &mut |s| {
+                s.size = size;
+                Ok(())
+            })
+            .unwrap();
+        }
+        // The first two runs get the same model style, a CMYK color and different unknown entries.
+        let block = write(None, &m, name).unwrap();
+        let (mut d, end, mut root) = split(&block).unwrap();
+        let Some(Node::List(runs)) = root.at_mut(&["EngineDict", "StyleRun", "RunArray"]) else { panic!("no runs") };
+        for (i, run) in runs.iter_mut().enumerate() {
+            let data = run.at_mut(&["StyleSheet", "StyleSheetData"]).unwrap();
+            data.set("FontSize", real([20.0, 20.0, 40.0][i]));
+            data.set("Language", int(i as f32));
+            data.set("FillColor", parse(b"<< /Type 2 /Values [ 1.0 .25 .5 .75 0.0 ] >>").unwrap());
+        }
+        let mut data = Vec::new();
+        root.write(&mut data, 0);
+        d.set("EngineData", Item::Raw(data));
+        let mut file = block[..52].to_vec();
+        d.write_versioned(&mut file);
+        file.extend(&block[end..]);
+
+        let mut m = read(&file).unwrap();
+        assert_eq!(m.spans.len(), 2);
+        m.replace(0, 1, "x").unwrap();
+        let new = write(Some(&file), &m, name).unwrap();
+        assert_eq!(read(&new).unwrap(), m);
+        let text = engine(&new);
+        assert_eq!(text.matches("/Type 2 /Values [ 1.0 .25 .5 .75 0.0 ]").count(), 2, "{text}");
+        assert!(text.contains("/Language 0") && text.contains("/Language 2") && !text.contains("/Language 1"), "{text}");
+    }
+
+    #[test]
+    fn the_anti_aliasing_has_the_codes_of_photoshop() {
+        let mut m = TextModel::new("a", CharStyle::default(), ParagraphStyle::default());
+        for (aa, code) in [(AntiAlias::None, 0), (AntiAlias::Crisp, 1), (AntiAlias::Strong, 2), (AntiAlias::Smooth, 3), (AntiAlias::Sharp, 4)] {
+            m.anti_alias = aa;
+            let block = write(None, &m, |s| s.family.clone()).unwrap();
+            assert!(engine(&block).contains(&format!("/AntiAlias {code} ")));
         }
     }
 }

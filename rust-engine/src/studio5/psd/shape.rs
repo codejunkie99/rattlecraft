@@ -71,9 +71,13 @@ fn write_path(p: &Path, size: (u32, u32)) -> PathData {
 }
 
 /// The parameters of a rectangle or an ellipse. Other shapes use their path.
-fn parameters(rec: &LayerRecord) -> Option<Shape> {
+fn parameters(rec: &LayerRecord, path: &Path) -> Option<Shape> {
     let (d, _) = Descriptor::parse_versioned(rec.blocks.block(b"vogk")?.get(4..)?).ok()?;
     let [Item::Descriptor(k)] = d.list("keyDescriptorList")? else { return None };
+    // A path with more parts, or with changed points, has more than the parameters give.
+    if path.subpaths.len() != 1 || k.bool("keyShapeInvalidated") == Some(true) {
+        return None;
+    }
     let b = k.descriptor("keyOriginShapeBBox")?;
     let [left, top, right, bottom] = SIDES.map(|s| b.number(s).filter(|v| v.is_finite() && v.abs() < 1e6));
     let (x, y) = (left?, top?);
@@ -129,7 +133,7 @@ pub fn read(rec: &LayerRecord, path: &PathData, fill: &[u8], offset: (i32, i32),
     };
     let path = read_path(path, size);
     path.check().ok()?;
-    let shape = parameters(rec).unwrap_or(Shape::Path { path });
+    let shape = parameters(rec, &path).unwrap_or(Shape::Path { path });
     Some(ShapeLayer { items: vec![ShapeItem { shape, matrix: Matrix::IDENTITY, op: PathOp::Combine }], fill, stroke, offset })
 }
 
@@ -248,5 +252,22 @@ mod tests {
         let path = PathData::parse(&rec.blocks.block(b"vmsk").unwrap()[8..]);
         let fill = rec.blocks.block(b"vscg").unwrap()[4..].to_vec();
         assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64)), Some(l));
+
+        // The parameters do not describe a second subpath or a path with changed points.
+        let is_path = |rec: &LayerRecord, path: &PathData| {
+            let l = read(rec, path, &fill, (6, 8), (128, 64)).unwrap();
+            matches!(&l.items[0].shape, Shape::Path { path: p } if p.subpaths.len() == path.subpaths.len())
+        };
+        let mut two = path.clone();
+        two.subpaths.extend(path.subpaths.clone());
+        assert!(!is_path(&rec, &path) && is_path(&rec, &two));
+        let mut d = Descriptor::parse_versioned(&rec.blocks.block(b"vogk").unwrap()[4..]).unwrap().0;
+        let Some(Item::List(list)) = d.get("keyDescriptorList").cloned() else { panic!("no list") };
+        let [Item::Descriptor(k)] = &list[..] else { panic!("no parameters") };
+        d.set("keyDescriptorList", Item::List(vec![Item::Descriptor(k.clone().with("keyShapeInvalidated", Item::Bool(true)))]));
+        let mut out = vec![0, 0, 0, 1];
+        d.write_versioned(&mut out);
+        rec.blocks.set_block(b"vogk", out, false);
+        assert!(is_path(&rec, &path));
     }
 }
