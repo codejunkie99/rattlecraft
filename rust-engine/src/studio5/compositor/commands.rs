@@ -17,6 +17,8 @@ use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
 use crate::studio5::{blend, edit};
 
+mod matting;
+
 const fn cmd(id: &'static str, label: &'static str, description: &'static str) -> CommandSpec {
     CommandSpec { id, label, menu: "Layer", shortcut: None, description }
 }
@@ -951,26 +953,8 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             s.dirty = true;
             Ok(json!({"ok": true, "layers": done}))
         }
-        "layer.new.layerViaCopy" | "layer.new.layerViaCut" => via(s, id.ends_with("Cut")),
-        "layer.matting.defringe" => {
-            let w = p.i32("width", 1, 1..=64)?;
-            edit::edit_active(s, "Defringe", |o| Ok(defringe(o, w)))?;
-            Ok(json!({"ok": true, "width": w}))
-        }
-        "layer.matting.removeWhiteMatte" | "layer.matting.removeBlackMatte" => {
-            let m = if id.ends_with("WhiteMatte") { 255.0f32 } else { 0.0 };
-            edit::edit_active(s, "Remove Matte", |o| {
-                let mut n = o.clone_surface();
-                for q in n.data.chunks_exact_mut(4).filter(|q| q[3] > 0 && q[3] < 255) {
-                    let a = q[3] as f32 / 255.0;
-                    for c in &mut q[..3] {
-                        *c = ((*c as f32 - m * (1.0 - a)) / a + 0.5).clamp(0.0, 255.0) as u8;
-                    }
-                }
-                Ok(n)
-            })?;
-            Ok(json!({"ok": true, "matte": m}))
-        }
+        "layer.new.layerViaCopy" | "layer.new.layerViaCut" => matting::via(s, &p, id.ends_with("Cut")),
+        _ if id.starts_with("layer.matting.") => matting::matting(s, &p, &id["layer.matting.".len()..]),
         "layer.newFillLayer.solidColor" | "layer.newFillLayer.gradient" | "layer.newFillLayer.pattern" => new_fill(s, id, &p),
         "channels.toggleVisibility" => {
             let i = p.u32("index", 0, 0..=3)? as usize;
@@ -1046,62 +1030,6 @@ fn arrange(s: &mut StudioSession, how: &str, p: &Params) -> Res {
     }
     let at = index(s, first)?;
     Ok(json!({"ok": true, "layer": first, "layers": ids, "moved": moved, "index": at, "active_layer": s.doc.active_layer}))
-}
-
-/// Copies or moves the selected pixels of the active layer to a new layer.
-fn via(s: &mut StudioSession, cut: bool) -> Res {
-    let i = s.active_layer_idx();
-    let l = s.doc.layers.get(i).ok_or("The document has no layer")?;
-    if !l.has_pixels {
-        return Err("The active layer has no pixels".into());
-    }
-    if cut && (l.flags.locked_all || l.flags.locked_pixels) {
-        return Err("The active layer is locked".into());
-    }
-    let mut new = l.clone();
-    let mut old = l.pixels.clone_surface();
-    let mut count = 0usize;
-    for y in 0..old.h {
-        for x in 0..old.w {
-            let (dx, dy) = (x as i64 + l.offset_x as i64, y as i64 + l.offset_y as i64);
-            let inside = dx >= 0 && dy >= 0 && dx < s.doc.w as i64 && dy < s.doc.h as i64;
-            let m = if !s.doc.has_selection {
-                255
-            } else if inside {
-                s.doc.selection.get(dx as u32, dy as u32) as u32
-            } else {
-                0
-            };
-            let c = old.get_pixel(x, y);
-            let a = (c.a as u32 * m + 127) / 255;
-            count += (a > 0) as usize;
-            new.pixels.set_pixel(x, y, Rgba8::new(c.r, c.g, c.b, a as u8));
-            old.set_pixel(x, y, Rgba8::new(c.r, c.g, c.b, c.a - a as u8));
-        }
-    }
-    if count == 0 {
-        return Err("The selection contains no pixels of the active layer".into());
-    }
-    let from = l.id;
-    let name = if cut { "Layer via Cut" } else { "Layer via Copy" };
-    s.push_history(name);
-    new.name = format!("Layer {}", s.doc.next_layer_id).into_bytes();
-    if cut {
-        s.doc.layers[i].pixels = old;
-        s.v5.deep.layers.remove(&from);
-    }
-    let id = insert_above(s, new, Some(from));
-    copy_data(s, from, id);
-    // The float pixels do not contain the selection.
-    s.v5.deep.layers.remove(&id);
-    if s.doc.has_selection {
-        // A part of a text, a shape or a smart object has only pixels.
-        forget_kind(s, id);
-        if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
-            l.kind = LayerKind::Raster;
-        }
-    }
-    Ok(json!({"ok": true, "layer": id, "pixels": count}))
 }
 
 /// Gives each partly transparent pixel the color of the nearest opaque pixel.
