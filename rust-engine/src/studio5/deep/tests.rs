@@ -185,6 +185,22 @@ fn indexed_documents_use_only_the_colors_of_the_table() {
 }
 
 #[test]
+fn a_duotone_keeps_its_tones_as_a_multichannel_document() {
+    for depth in [BitDepth::U8, BitDepth::U16, BitDepth::F32] {
+        let mut s = deep(depth);
+        run(&mut s, "image.mode.grayscale", json!({}));
+        let before = s.doc.layers[0].pixels.clone_surface();
+        // A black ink with a straight curve does not change the gray image.
+        run(&mut s, "image.mode.duotone", json!({"type": "monotone", "ink1": "#000000"}));
+        run(&mut s, "image.mode.multichannel", json!({}));
+        assert_eq!((mode_of(&s), space_of(&s)), (Mode::Multichannel, Space::Gray));
+        for (i, (a, b)) in before.data.iter().zip(&s.doc.layers[0].pixels.data).enumerate() {
+            assert!(a.abs_diff(*b) <= 1, "{depth:?} value {i}: {a} {b}");
+        }
+    }
+}
+
+#[test]
 fn bitmap_duotone_and_multichannel_work_from_each_mode() {
     for method in ["threshold", "pattern", "diffusion", "halftone"] {
         let mut s = deep(BitDepth::U16);

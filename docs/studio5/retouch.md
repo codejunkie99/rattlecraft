@@ -123,7 +123,7 @@ Not measured. The test `measure_all_tools` measures each stroke tool on 1920 x 1
 ## Limits
 
 - Only pixel layers and layer masks can get paint. Painting stops at the canvas edge.
-- The tools blend encoded sRGB values, also in 32-bit documents. Merged samples in 32-bit documents use the 8-bit picture. Skin smoothing limits values to the range 0 to 1.
+- The tools blend encoded sRGB values, also in 32-bit documents. A color value that a tool does not change keeps its exact bits. In a 16-bit document, no value is above 1. Merged samples use the float picture when a layer has float pixels. Skin smoothing limits values to the range 0 to 1.
 - The maximum size of the Smudge tool is 2000 px, and of the Mixer Brush 1000 px.
 - A healed area can have 16,000,000 pixels at most, and a content-aware hole 4,000,000 pixels.
 - The frequency layers have 8 bits for each channel. The result is exact for opaque pixels. For transparent pixels, the compositor must clip the high layer to the low layer.
