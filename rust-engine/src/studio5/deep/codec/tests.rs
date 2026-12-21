@@ -329,8 +329,15 @@ fn documents_save_in_all_formats() {
     }
     let half = SaveRequest { scale_pct: 50, ..request("tif", &none) };
     assert_eq!(read(&s.encode_document(&half).unwrap()).native.w, 20);
+    // A document with colors gets one gray value for each pixel, between its color values.
+    let gray = read(&s.encode_document(&request("pgm", &none)).unwrap()).native;
+    assert_eq!((gray.w, gray.h, gray.space, gray.samples.depth()), (40, 20, Space::Gray, BitDepth::U16));
+    for (g, c) in gray.to_planes().data.chunks_exact(gray.stride()).zip(n.to_planes().data.chunks_exact(n.stride())) {
+        let (low, high) = (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
+        assert!((low - 1e-3..=high + 1e-3).contains(&g[0]), "{g:?} {c:?}");
+    }
     for (ext, bad) in [
-        ("pgm", json!({})),
+        ("pgm", json!({"bits": 12})),
         ("pbm", json!({})),
         ("tif", json!({"compression": "jpeg"})),
         ("tif", json!({"bits": 12})),

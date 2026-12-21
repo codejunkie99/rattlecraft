@@ -163,8 +163,17 @@ fn write(session: &StudioSession, path: &Path, bytes: &[u8], count: usize) -> Re
 }
 
 pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+    let before = library::sync(session);
+    let result = run(session, id, params);
+    if let (Err(_), Some(before)) = (&result, before) {
+        before.restore(session);
+    }
+    result
+}
+
+/// Runs a command. The library and the flat lists of the session agree already.
+fn run(session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
     let p = Params(params);
-    library::sync(session);
     match id {
         "presets.list" => list(session, &p),
         "presets.import" => import(session, &p),
@@ -581,6 +590,31 @@ mod tests {
         let mut s = StudioSession::new_blank("t", 64, 48, Rgba8::white());
         library::sync(&mut s);
         s
+    }
+
+    #[test]
+    fn a_failed_command_changes_nothing() {
+        for (id, params) in [
+            ("presets.delete", json!({})),
+            ("presets.import", json!({})),
+            ("presets.import", json!({"path": "does-not-exist.aco"})),
+            ("presets.rename", json!({"name": "x"})),
+            ("presets.move", json!({})),
+            ("presets.newGroup", json!({})),
+            ("presets.applyGradient", json!({"index": 9999})),
+            ("presets.fillPattern", json!({"index": 9999})),
+            ("presets.exportPat", json!({"index": 9999})),
+        ] {
+            // The library has more presets than the flat lists of a new session.
+            let mut s = StudioSession::new_blank("t", 8, 8, Rgba8::white());
+            let lists = |s: &StudioSession| (s.swatches.clone(), s.gradients.len(), s.patterns.len());
+            let (old, library) = (lists(&s), s.v5.formats.library.clone());
+            assert!(dispatch(&mut s, id, &params).is_err(), "{id}");
+            assert_eq!(lists(&s), old, "{id}");
+            assert!(Arc::ptr_eq(&s.v5.formats.library, &library), "{id}");
+            dispatch(&mut s, "presets.list", &json!({})).unwrap();
+            assert!(lists(&s) != old, "a command that succeeds keeps the presets");
+        }
     }
 
     fn folder(name: &str) -> std::path::PathBuf {

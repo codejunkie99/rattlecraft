@@ -107,9 +107,8 @@ replacement preset.
 
 The reader applies the EXIF orientation when it opens a file with one flat layer.
 
-A PGM file gets the luminance of each color and the tone curve of the document profile. The
-commands `file.export.exportPgm` and `file.export.exportPpm` accept any document. When another
-command saves a `.pgm` file, only a document in RGB mode with 8 bits or in Grayscale mode works.
+A PGM file gets the luminance of each color and the tone curve of the document profile. All save
+commands accept any document for a `.pgm` or `.ppm` file.
 
 `zip::read` permits 64 MB of unpacked data, or 100 times the size of the archive if this is
 more, up to 4 GB. `zip::read_all_limited` and `Archive::read_limited` take the limit from the caller.
@@ -131,11 +130,15 @@ These checks ran:
   to the expected picture was 0.0025 on a scale from 0 to 1.
 - Python `zipfile` and `xml.etree`, `xmllint` and `identify` read the exported OpenRaster file.
 
-The author of this page did not run the tests for gradients, patterns, the library, web export,
-slices, assets, metadata, the export commands of single formats, the ZIP limits, and all readers for ASL,
-CSH, ACV, ALV, AHU, CHA, ICO, CUR, ICNS, PCX, DDS, WBMP, XBM, XPM, XCF and KRA files. This code
-was not compiled when this page was written. No
-independent program read these files yet.
+- All tests of this area in the merged program of 23:19 UTC, before commit `c662990`: 86 passed,
+  0 failed, 1 ignored. They include the readers for ASL, CSH, ACV, ALV, AHU, CHA, ICO, CUR, ICNS,
+  PCX, DDS, WBMP, XBM, XPM, XCF and KRA files.
+
+These tests did not run yet: `a_failed_command_changes_nothing`, and the new PGM check in the test
+`documents_save_in_all_formats` of the deep area.
+
+The tests make their files in memory. No file from GIMP, Krita, Photoshop or another program was
+read, and no independent program read the preset, web and picture files yet.
 
 Python copies of the functions gave these results: the exported gradient stops of the test have an
 error of 0.0019 or less, all built-in patterns pass the seam test, and the BC7 part tables agree
