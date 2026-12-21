@@ -281,7 +281,7 @@ impl Snapshot {
     pub fn capture(s: &StudioSession, previous: Option<&Snapshot>, meter: &MemoryMeter) -> Self {
         // The threads need only the layers. The state of an area can be a type that threads
         // cannot share.
-        let copies: &[Arc<LayerCopy>] = previous.map_or(&[], |p| &p.layers);
+        let copies: &[Arc<LayerCopy>] = previous.map_or(&[], |p| p.layers.as_slice());
         let layers = s
             .doc
             .layers

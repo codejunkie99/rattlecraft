@@ -121,7 +121,13 @@ impl StudioSession {
     }
 
     pub fn remove_smart_filter(&mut self, fidx: usize) {
-        self.edit_smart_object("Delete Smart Filter", |so| fidx < so.filters.len() && !so.filters.remove(fidx).id.is_empty());
+        self.edit_smart_object("Delete Smart Filter", |so| {
+            let exists = fidx < so.filters.len();
+            if exists {
+                so.filters.remove(fidx);
+            }
+            exists
+        });
     }
 
     pub fn reset_smart_transform(&mut self) {

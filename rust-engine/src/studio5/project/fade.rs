@@ -24,10 +24,12 @@ pub fn fade(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
     }
     let id = layer.id;
     let before = s.state_layer_pixels(StateRef::Step(s.past.len() - 1), id)?;
-    let layer = s.layer_by_id_mut(id).ok_or("The document has no layer")?;
+    let layer = s.layer_by_id(id).ok_or("The document has no layer")?;
     if before.data == layer.pixels.data || before.data.len() != layer.pixels.data.len() {
         return Err(format!("The last step (\"{step}\") did not change the pixels of the active layer"));
     }
+    s.push_history(format!("Fade {step}"));
+    let layer = s.layer_by_id_mut(id).ok_or("The document has no layer")?;
     let amount = (opacity * 2.55).round() as u8;
     let width = layer.pixels.w as usize;
     let color = |p: &[u8]| Rgba8::new(p[0], p[1], p[2], p[3]);
@@ -42,7 +44,5 @@ pub fn fade(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
             new.copy_from_slice(&[c.r, c.g, c.b, c.a]);
         }
     });
-    let label = format!("Fade {step}");
-    s.push_history(&label);
     Ok(json!({"ok": true, "step": step, "layerId": id, "opacity": opacity, "mode": blend::name(mode)}))
 }
