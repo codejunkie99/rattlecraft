@@ -5,9 +5,19 @@ use std::collections::HashMap;
 use super::xml::Node;
 use crate::studio5::vector::geom::Matrix;
 
-/// All numbers of a list. The list ends at the first text that is not a number.
+/// All numbers of a list. The list ends at the first text that is not a number. A sign also
+/// starts a new number, as in `10-5`.
 pub fn numbers(text: &str) -> Vec<f64> {
-    text.split([' ', ',', '\t', '\n', '\r']).filter(|t| !t.is_empty()).map_while(|t| t.parse::<f64>().ok().filter(|v| v.is_finite())).collect()
+    let mut spaced = String::with_capacity(text.len() + 8);
+    let mut last = ' ';
+    for c in text.chars() {
+        if matches!(c, '-' | '+') && (last.is_ascii_digit() || last == '.') {
+            spaced.push(' ');
+        }
+        spaced.push(c);
+        last = c;
+    }
+    spaced.split([' ', ',', '\t', '\n', '\r']).filter(|t| !t.is_empty()).map_while(|t| t.parse::<f64>().ok().filter(|v| v.is_finite())).collect()
 }
 
 /// A length in pixels. `percent` is the size for 100 %.
@@ -181,7 +191,7 @@ impl Rules {
         let mut out: HashMap<String, String> = n.attrs.iter().filter(|a| a.0 != "style" && a.0 != "class").cloned().collect();
         let classes: Vec<&str> = n.attr("class").map(|c| c.split_whitespace().collect()).unwrap_or_default();
         for (s, d) in &self.list {
-            let fits = s.tag.as_ref().is_none_or(|t| *t == n.name) && s.id.as_ref().is_none_or(|i| n.attr("id") == Some(i)) && s.classes.iter().all(|c| classes.contains(&c.as_str()));
+            let fits = s.tag.as_ref().is_none_or(|t| *t == n.name) && s.id.as_ref().is_none_or(|i| n.attr("id") == Some(i.as_str())) && s.classes.iter().all(|c| classes.contains(&c.as_str()));
             if fits {
                 out.extend(d.iter().cloned());
             }
@@ -243,6 +253,7 @@ mod tests {
         assert_eq!(length("2em", 0.0, 10.0), Some(20.0));
         assert_eq!(length("1e2px", 0.0, 10.0), Some(100.0));
         assert_eq!(length("é", 0.0, 10.0), None);
+        assert_eq!(numbers("1,2 3-4.5\n1e-2"), [1.0, 2.0, 3.0, -4.5, 0.01]);
         // The last function acts first.
         let m = transform("translate(10,20) scale(2)").unwrap();
         let p = m.apply(crate::studio5::vector::geom::pt(3.0, 4.0));
