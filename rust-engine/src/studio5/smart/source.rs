@@ -350,7 +350,8 @@ impl SmartSource {
     fn flat(&self, ctx: &Context, project: Option<&Path>) -> Option<(BitDepth, DeepBuffer)> {
         let read = |s: &StudioSession| Some((deep::depth_of(s), deep::flat_pixels(s).ok()?));
         match &self.data {
-            SourceData::Document(d) => read(&d.lock()),
+            // The compositor works in parallel, so it must not hold the lock.
+            SourceData::Document(d) => read(&d.copy()),
             SourceData::File(_) => read(&self.open(ctx, project).ok()?),
             SourceData::Linked(l) => {
                 // A file that changed after the last update must not change the object.

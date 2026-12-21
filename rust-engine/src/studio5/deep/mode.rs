@@ -437,11 +437,15 @@ fn plain(session: &mut StudioSession, p: Params, mode: Mode, name: &str) -> Resu
             _ => Space::Cmy,
         },
     };
-    let target = Target::new(mode, space, depth_of(session));
+    let depth = depth_of(session);
+    let duotone = !inks_of(session).is_empty();
+    let target = Target::new(mode, space, depth);
     let layers = sources(session, flatten)?;
     let count = convert(session, &format!("Convert Mode: {name}"), target, layers, flatten, |s| {
         Ok(match s.native(space) {
-            // The gray channel of a duotone or multichannel document has the same meaning.
+            // The gray channel of a duotone and of a multichannel document has the same meaning, but in 32 bits only
+            // the channel of the duotone is encoded.
+            Some(n) if duotone => Pixels::Native(encoded_gray_to_document(n, depth)),
             Some(n) => Pixels::Native(n.clone()),
             None => Pixels::Rgba(s.rgba()),
         })
