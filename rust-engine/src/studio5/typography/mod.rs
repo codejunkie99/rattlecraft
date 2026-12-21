@@ -206,8 +206,6 @@ pub struct Preset {
 pub struct State {
     /// Versions of each type layer by layer id. The last one is the newest.
     layers: HashMap<u32, Vec<Arc<Version>>>,
-    /// The layer of the last `type.edit`, for edits that continue one undo step.
-    editing: Option<u32>,
     pub presets: BTreeMap<String, Preset>,
     /// Fonts that the user opened. They stay when the document changes.
     pub fonts: Vec<Arc<Entry>>,
@@ -241,14 +239,12 @@ impl AreaState for State {
         self.layers.clear();
         self.presets.clear();
         self.document_fonts.clear();
-        self.editing = None;
     }
 
     fn restore_from(&mut self, snapshot: &Self) {
         self.layers = snapshot.layers.clone();
         self.presets = snapshot.presets.clone();
         self.document_fonts = snapshot.document_fonts.clone();
-        self.editing = None;
     }
 
     fn save_chunks(&self) -> Vec<Chunk> {
@@ -550,16 +546,20 @@ fn draw(session: &StudioSession, model: &TextModel) -> (Layout, render::Raster) 
     (layout, raster)
 }
 
-/// Checks a changed model, draws it and stores it with one undo step.
+/// Checks a changed model, draws it and stores it with one undo step. Commands with `continues`
+/// that follow each other, with the same label and the same layer, make one step together.
 fn commit(session: &mut StudioSession, id: u32, model: TextModel, label: &str, continues: bool) -> Result<Value, String> {
     model.check()?;
     let (layout, raster) = draw(session, &model);
-    if !(continues && !session.can_redo() && session.v5.typography.editing == Some(id) && session.history_labels.last().is_some_and(|l| l == label)) {
+    if continues {
+        // The history adds the active layer to the key, but a command can change another layer.
+        session.push_history_merged(label, &format!("type.{label}.{id}"));
+    } else {
+        // Without a key of its own, the command can be a part of a series of its caller.
         session.push_history(label);
     }
     let result = summary(id, &model, &layout);
     store(session, id, model, raster)?;
-    session.v5.typography.editing = Some(id);
     Ok(result)
 }
 
@@ -712,7 +712,6 @@ fn add_layer(session: &mut StudioSession, model: TextModel, label: &str) -> Resu
     let id = session.doc.layers[index].id;
     let result = summary(id, &model, &layout);
     store(session, id, model, raster)?;
-    session.v5.typography.editing = Some(id);
     Ok(result)
 }
 

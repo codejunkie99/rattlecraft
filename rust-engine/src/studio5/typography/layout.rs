@@ -362,14 +362,22 @@ fn upright_characters(cx: &Context, text: &[char], start: usize, fonts: &[Option
 
 /// Changes a horizontal run to one upright group in a vertical line (tate-chu-yoko). The group
 /// gets the length of one em. The result is the factor for its width.
+///
+/// The line places the glyphs in visual order and moves on by the advance of each one. Only the
+/// last glyph has an advance, so that all glyphs of the group are at the same height.
 fn combine(piece: &mut Piece) -> f32 {
     let m = &piece.font.metrics;
     let total: i32 = piece.glyphs.iter().map(|g| g.advance).sum();
     let baseline = (m.units_per_em / 2.0 + (m.ascent + m.descent) / 2.0) as i32;
     let mut pen = -total / 2;
     let first = piece.glyphs.first().map_or(0, |g| g.cluster);
-    for (i, g) in piece.glyphs.iter_mut().enumerate() {
-        let advance = std::mem::replace(&mut g.advance, if i == 0 { m.units_per_em as i32 } else { 0 });
+    let mut visual: Vec<&mut ShapedGlyph> = piece.glyphs.iter_mut().collect();
+    if piece.level & 1 == 1 {
+        visual.reverse();
+    }
+    let last = visual.len().saturating_sub(1);
+    for (i, g) in visual.into_iter().enumerate() {
+        let advance = std::mem::replace(&mut g.advance, if i == last { m.units_per_em as i32 } else { 0 });
         g.x += pen;
         g.y -= baseline;
         g.cluster = first;

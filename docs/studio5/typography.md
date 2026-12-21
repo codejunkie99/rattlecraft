@@ -65,8 +65,10 @@ Paragraph style keys: `align` (`left`, `center`, `right`, `justifyLeft`, `justif
 (`everyLine`, `singleLine`), `kinsoku` (`none`, `weak`, `strict`), `hanging` (false),
 `hyphenate` (false, for text with an English `language`), `tabs`.
 
-A command that changes text adds one undo step. With `continueEdit`, more edits of the same layer
-stay in the step of the first edit.
+A command that changes text adds one undo step. Calls of the same command with `continueEdit` that
+follow each other and change the same layer make one undo step together. The first call of the
+series also needs `continueEdit`. A call without it, another undo step, an undo and
+`session.end_merge()` end the series.
 
 ## Session state
 
