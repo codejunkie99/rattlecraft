@@ -306,6 +306,17 @@ the time of the playback from the difference between `now` and the start. Thus a
 keeps its speed. `tx.wake_after(time)` asks for the next frame. Ask only when something changes: a picture of the timeline, the
 end of a message, or a job. The window does not draw when nothing changes.
 
+### Live preview of a slider
+
+`preview.rs` shows a fast picture above the document while a slider moves, and a job calculates the exact picture after a
+pause. These rules keep the stage correct:
+
+- A result of a job counts only if its token is still the newest one. Cancel, another tab and a new value change the token.
+- The copy for a job gets the settings of the view from `same_view`: channels, soft proof, gamut warning and exposure.
+- The panels and Undo work while the window is open. After each other `touch`, the pictures go away, and the newest values
+  get a new exact picture.
+- When the command reports an error, the stage shows the document, and the next value uses the normal preview.
+
 ### Background jobs
 
 Work that can take longer than one second runs beside the window.

@@ -636,8 +636,8 @@ pub(super) fn run_steps(session: &mut StudioSession, playback: &mut Playback) ->
                 states.drain(..extra);
                 states.extend(state_entry(s, command_label(id)));
             }
-        } else if id.starts_with("file.save") {
-            // A save command makes the document clean.
+        } else if s.saved_by_command() {
+            // A flat copy of a document with layers is not a save, so the changes stay unsaved.
             dirty = false;
         }
         s.dirty = false;

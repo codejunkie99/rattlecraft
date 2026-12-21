@@ -360,6 +360,15 @@ fn data_sets_from_a_table_fill_a_template() {
     assert_eq!(s.type_specs[&text].text, "Änne");
     run(&mut s, "image.variables.endPreview", json!({}));
     assert_eq!(print(&s), old, "a preview leaves nothing");
+    // A save during a preview writes the document and not the data set.
+    let original = s.type_specs[&text].text.clone();
+    run(&mut s, "image.variables.preview", json!({"index": 0}));
+    assert_ne!(s.type_specs[&text].text, original);
+    run(&mut s, "file.save", json!({"path": dir.path("template.rcraft")}));
+    let mut saved = StudioSession::new_blank("x", 1, 1, Rgba8::white());
+    saved.open_path(dir.path("template.rcraft")).unwrap();
+    assert_eq!((&saved.type_specs[&text].text, &s.type_specs[&text].text), (&original, &original));
+    assert_eq!((s.dirty, s.past.len()), (false, steps));
 
     run(&mut s, "image.variables.applyDataSet", json!({"index": 0}));
     assert_eq!((s.type_specs[&text].text.as_str(), s.past.len()), ("Änne", steps + 1));

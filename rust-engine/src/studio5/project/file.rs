@@ -1,11 +1,13 @@
 //! Open, new, save and export.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use super::{export, recovery};
 use crate::codecs_io::open_document_bytes;
+use crate::io_policy::IoPolicy;
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
@@ -135,6 +137,25 @@ impl StudioSession {
         self.open_bytes(&name, &bytes, Some(p))
     }
 
+    /// Runs a request of another program with its own file limits. The limits and the automatic
+    /// copy of this session stay. Without this, a request can select the file of the next
+    /// automatic copy, and the session writes this copy without the limits of the request.
+    pub fn with_file_limits<T>(&mut self, io: &IoPolicy, request: impl FnOnce(&mut Self) -> T) -> T {
+        let own = std::mem::replace(&mut self.io, io.clone());
+        let copy = self.v5.project.recovery_file.take();
+        let warnings = Arc::clone(&self.v5.project.open_warnings);
+        let result = request(self);
+        self.io = own;
+        // A new document has a new list of warnings. The copy belongs to the old document and stays.
+        let same_document = Arc::ptr_eq(&warnings, &self.v5.project.open_warnings);
+        self.v5.project.recovery_file = copy.filter(|_| same_document);
+        if !self.dirty {
+            // The request saved the document.
+            recovery::delete_own(self);
+        }
+        result
+    }
+
     /// Encodes the document for a file extension. All save and export commands use this
     /// function, so an export has the same pixels as the canvas.
     pub fn encode_document(&self, request: &SaveRequest) -> Result<Vec<u8>, String> {
@@ -211,6 +232,7 @@ impl StudioSession {
             path.set_extension("rcraft");
         }
         let ext = extension(&path).unwrap_or_default();
+        studio5::automate::variables::leave_preview(self);
         let keeps_pixels = || export::stores_transparency(&ext) || self.doc.layers[0].pixels.data.iter().skip(3).step_by(4).all(|a| *a == 255);
         let complete = keeps_layers(&ext) || (self.is_flat_image() && keeps_pixels());
         let (written, bytes) = self.save_path(&path, params)?;
@@ -275,7 +297,11 @@ pub fn save(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
 /// Loads the file of the document again. This is a normal undo step.
 pub fn revert(s: &mut StudioSession) -> Result<Value, String> {
     let path = s.path.clone().ok_or("The document has no file, so there is no saved state")?;
+    let project = s.v5.project.clone();
     s.replace_as_step("Revert", |s| s.open_path(&path))?;
+    // The automatic copy still belongs to this document. The next save or autosave needs its name.
+    s.v5.project.recovery_file = project.recovery_file;
+    s.v5.project.outer_recovery_file = project.outer_recovery_file;
     s.mark_clean();
     Ok(describe(s))
 }
@@ -312,4 +338,35 @@ pub fn quick_export(s: &mut StudioSession, params: &Value) -> Result<Value, Stri
         options.insert("format".into(), json!("png"));
     }
     export_as(s, &Value::Object(options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_does_not_select_the_file_of_the_automatic_copy() {
+        let base = std::env::temp_dir().join(format!("rc_file_limits_{}", std::process::id()));
+        for name in ["own", "root"] {
+            std::fs::create_dir_all(base.join(name)).unwrap();
+        }
+        let io = IoPolicy::confined(&base.join("root"), &base.join("root")).unwrap();
+        let mut s = StudioSession::new_blank("test", 8, 8, Rgba8::white());
+        s.autosave_path = base.join("own/autosave.rcraft").display().to_string();
+        s.dirty = true;
+        // The request writes a copy in its folder. The next copy of the session is in the own folder.
+        s.with_file_limits(&io, |s| s.dispatch("file.autosave", &json!({}))).unwrap();
+        let first = s.autosave().unwrap();
+        assert_eq!(first.parent(), Some(base.join("own").as_path()));
+        // The own copy goes away when a request saves the document.
+        s.with_file_limits(&io, |s| s.save_document(Some(Path::new("a.rcraft")), &json!({}))).unwrap();
+        assert!(!first.exists() && base.join("root/a.rcraft").exists());
+        // The copy of a document stays when a request replaces this document.
+        s.dirty = true;
+        let second = s.autosave().unwrap();
+        s.with_file_limits(&io, |s| s.dispatch("file.new", &json!({"width": 4, "height": 4}))).unwrap();
+        assert!(second.exists());
+        assert!(!s.io.is_confined());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 }

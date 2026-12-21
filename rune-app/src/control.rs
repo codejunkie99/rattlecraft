@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::mcp::control::{self, Request};
@@ -50,23 +51,53 @@ pub fn options(arguments: impl IntoIterator<Item = OsString>) -> Option<Result<I
 pub fn connect(handle: rune::AppHandle<AppState>, io: IoPolicy) {
     std::thread::spawn(move || {
         let limit = ServerOptions::default().max_message_bytes;
+        let seen = Arc::new(Mutex::new(None::<Mark>));
         let result = serve(io::stdin(), &mut io::stdout(), limit, |line, events| {
-            let io = io.clone();
-            handle.update(move |st, _| run(st, &io, line.as_deref(), &mut |v| drop(events.send(v))));
+            let (io, seen) = (io.clone(), Arc::clone(&seen));
+            handle.update(move |st, _| {
+                let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                run(st, &io, &mut seen, line.as_deref(), &mut |v| drop(events.send(v)));
+            });
         });
-        handle.update(move |st, _| end(st, result));
+        let (sender, last) = channel();
+        handle.update(move |st, _| end(st, result, &sender));
+        // This thread writes the event, because a full pipe must not stop the window.
+        for event in last {
+            drop(control::send(&mut io::stdout(), &event));
+        }
     });
 }
 
-/// The other program closed the channel. The window closes too, but not with changes that are not saved.
-fn end(st: &mut AppState, result: io::Result<()>) {
-    if let Err(e) = result {
-        st.error(format!("The control channel stopped. {e}"));
-    } else if !st.home && st.docs.iter().any(|d| d.session.dirty) {
-        st.info("The control channel ended. The window stays open, because a document has changes.");
-    } else {
+/// The other program closed the channel. The window closes too, but not with changes that are not saved. The event `end`
+/// tells the other program that it can stop the window: the automatic copies are complete.
+fn end(st: &mut AppState, result: io::Result<()>, event: &Sender<Value>) {
+    st.commit_typing();
+    let changes = !st.home && (st.gesture_active() || st.docs.iter().any(|d| d.session.dirty));
+    if result.is_ok() && !changes {
         std::process::exit(0);
     }
+    let failed = copy_changes(st);
+    match result {
+        Err(e) => st.error(format!("The control channel stopped. {e}")),
+        Ok(()) => st.info("The control channel ended. The window stays open, because a document has changes."),
+    }
+    if let Some(e) = failed.first() {
+        st.error(format!("Autosave failed. {e}"));
+    }
+    drop(event.send(json!({"event": "end", "copies_failed": failed.len()})));
+}
+
+/// Writes the automatic copy of each document with changes now. The result has the errors.
+fn copy_changes(st: &mut AppState) -> Vec<String> {
+    if st.home {
+        return Vec::new();
+    }
+    // The engine writes no copy while a preview is open. The preview is not a part of the document.
+    if st.preview_active() {
+        while st.cancel_dialog() {}
+        st.preview_cancel();
+    }
+    st.docs.iter_mut().filter(|d| d.session.dirty).filter_map(|d| d.session.autosave().err()).collect()
 }
 
 /// Reads requests until the input ends. `post` gives a line to the thread of the window. This thread sends the events and
@@ -93,30 +124,79 @@ pub fn serve(input: impl Read, output: &mut impl Write, limit: usize, mut post: 
     }
 }
 
-/// Runs one line on the window. `event` receives the events and the answer in their order.
-pub fn run(st: &mut AppState, io: &IoPolicy, line: Option<&[u8]>, event: &mut dyn FnMut(Value)) {
-    let Some(line) = line else { return event(control::ready(st.session())) };
+/// Runs one line on the window. `event` receives the events and the answer in their order. `seen` keeps the state after the
+/// last request, so the event `changed` also comes after a change by the person.
+pub fn run(st: &mut AppState, io: &IoPolicy, seen: &mut Option<Mark>, line: Option<&[u8]>, event: &mut dyn FnMut(Value)) {
+    let Some(line) = line else {
+        *seen = Some(mark(st));
+        return event(control::ready(st.session()));
+    };
     let request = match control::parse(line) {
         Ok(r) => r,
         Err(answer) => return event(answer),
     };
-    let before = mark(st);
+    let before = seen.take().unwrap_or_else(|| mark(st));
     let answer = match window::find(&request.command) {
-        Some(tool) => match tool.check(&request.params).and_then(|()| on_window(st, io, &request)) {
-            Ok(result) => control::success(&request.id, result),
-            Err(e) => control::failure(&request.id, "failed", e, Some(tool.input_schema())),
-        },
+        Some(tool) => {
+            let allowed = tool.check(&request.params).and_then(|()| if tool.read_only { Ok(()) } else { free(st) });
+            match allowed.and_then(|()| on_window(st, io, &request)) {
+                Ok(result) => control::success(&request.id, result),
+                Err(e) => control::failure(&request.id, "failed", e, Some(tool.input_schema())),
+            }
+        }
         None => on_document(st, io, &request, event),
     };
-    if mark(st) != before {
+    let after = mark(st);
+    if after != before {
         event(control::changed(&request.id, st.session()));
     }
+    *seen = Some(after);
     event(answer);
 }
 
 /// Changes when the person or a request shows or changes a document.
-fn mark(st: &AppState) -> (bool, usize, usize, u64) {
+type Mark = (bool, usize, usize, u64);
+
+fn mark(st: &AppState) -> Mark {
     (st.home, st.docs.len(), st.active, document::fingerprint(st.session()))
+}
+
+/// Gives an error while a dialog is open or while the person draws. Another tab or tool cancels a dialog and a drag.
+fn free(st: &AppState) -> Result<(), String> {
+    if st.dialog.is_some() {
+        return Err("A dialog is open in the window. Wait until the person closes it".into());
+    }
+    if st.gesture_active() {
+        return Err("The person draws or moves something now. Send the request again".into());
+    }
+    Ok(())
+}
+
+/// The commands and the tools that a request runs, with their parameters.
+fn steps(request: &Request) -> Vec<(&str, &Value)> {
+    fn step(v: &Value) -> (&str, &Value) {
+        (v["id"].as_str().unwrap_or_default(), &v["params"])
+    }
+    match request.command.as_str() {
+        "dispatch_command" => vec![step(&request.params)],
+        "run_commands" => request.params["commands"].as_array().into_iter().flatten().map(step).collect(),
+        own => vec![(own, &request.params)],
+    }
+}
+
+/// True for a step that makes a new document without the open document. The engine puts it in the place of the open document,
+/// and undo cannot bring the old document back.
+fn makes_document((id, params): &(&str, &Value)) -> bool {
+    let has = |key: &str| !params[key].is_null();
+    match *id {
+        "new_document" | "open_document" | "file.new" | "file.open" | "file.openRaw" | "file.recovery.restore" => true,
+        "file.import.animation" | "file.import.imageSequence" | "file.scripts.loadFilesIntoStack" => true,
+        "file.scripts.contactSheet" => !has("outputDir"),
+        "file.scripts.picturePackage" => has("path"),
+        "file.scripts.statistics" => has("files") || has("input"),
+        "image.hdrMerge" | "image.focusStack" | "image.panoramaStitch" => has("paths"),
+        _ => false,
+    }
 }
 
 /// The requests that belong to the window.
@@ -132,10 +212,9 @@ fn on_window(st: &mut AppState, io: &IoPolicy, request: &Request) -> Result<Valu
             st.activate(index);
         }
         "window_open_file" => {
-            let mut session = StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent());
-            session.io = io.clone();
-            session.open_path(Path::new(text("path")))?;
-            show(st, session);
+            let mut session = blank(st);
+            session.with_file_limits(io, |s| s.open_path(Path::new(text("path"))))?;
+            st.add_doc(session);
         }
         "window_select_tool" => {
             let mut all = GROUPS.iter().flat_map(|(_, t)| t.iter().copied());
@@ -198,43 +277,46 @@ fn tabs(st: &AppState) -> Value {
     json!({"home": st.home, "active": st.active, "tabs": list, "tool": st.tools.tool.name()})
 }
 
-/// Shows a new session in a tab. The person at the window can use all files.
-fn show(st: &mut AppState, mut session: StudioSession) {
+/// A session for a new tab. The person at the window can use all files.
+fn blank(st: &AppState) -> StudioSession {
+    let mut session = StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent());
     session.io = st.session().io.clone();
-    st.add_doc(session);
+    session
 }
 
 /// The commands and the tools of the MCP server on the active document.
 fn on_document(st: &mut AppState, io: &IoPolicy, request: &Request, event: &mut dyn FnMut(Value)) -> Value {
     let refuse = |text: &str| control::failure(&request.id, "failed", text, None);
+    let only_reads = tools::find(&request.command).is_some_and(|t| t.access == Access::Read);
+    if !only_reads && let Err(e) = free(st) {
+        return refuse(&e);
+    }
+    let steps = steps(request);
     // A new document gets its own tab. It does not replace the work of the person.
-    if matches!(request.command.as_str(), "new_document" | "open_document") {
-        let mut session = StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent());
-        session.io = io.clone();
-        let answer = control::answer(&mut session, request, event);
-        if answer["ok"] == true {
-            show(st, session);
+    if steps.first().is_some_and(makes_document) {
+        let mut session = blank(st);
+        let start = document::fingerprint(&session);
+        let answer = session.with_file_limits(io, |s| control::answer(s, request, event));
+        // A list of commands can fail after its first command. The document then stays, as in the engine.
+        if answer["ok"] == true || document::fingerprint(&session) != start {
+            st.add_doc(session);
         }
         return answer;
     }
-    let only_reads = tools::find(&request.command).is_some_and(|t| t.access == Access::Read);
+    // These two commands need the open document and then replace it.
+    let of_open = ["history.newDocumentFromState", "file.scripts.picturePackage"];
+    if let Some((id, _)) = steps.iter().find(|s| makes_document(s) || of_open.contains(&s.0)) {
+        return refuse(&format!("`{id}` replaces the document of the person. Make a new document with the first command of a request"));
+    }
     if !only_reads {
         if st.home {
             return refuse("No document is open. Use new_document or window_open_file");
-        }
-        if st.dialog.is_some() {
-            return refuse("A dialog is open in the window. Wait until the person closes it");
-        }
-        if st.gesture_active() {
-            return refuse("The person draws or moves something now. Send the request again");
         }
         st.commit_typing();
     }
     let size = st.doc_size();
     // The limits for files are only for the request.
-    let own = std::mem::replace(&mut st.session_mut().io, io.clone());
-    let answer = control::answer(st.session_mut(), request, event);
-    st.session_mut().io = own;
+    let answer = st.session_mut().with_file_limits(io, |s| control::answer(s, request, event));
     if !only_reads {
         st.touch();
         if st.doc_size() != size {
@@ -261,8 +343,11 @@ mod tests {
     /// Sends the lines to a window and returns all lines of the output.
     fn talk(st: &mut AppState, io: &IoPolicy, lines: &[Value]) -> Vec<Value> {
         let input: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output, 4096, |line, sender| run(st, io, line.as_deref(), &mut |v| sender.send(v).unwrap())).unwrap();
+        let (mut output, mut seen) = (Vec::new(), None);
+        serve(input.as_bytes(), &mut output, 4096, |line, sender| {
+            run(st, io, &mut seen, line.as_deref(), &mut |v| sender.send(v).unwrap());
+        })
+        .unwrap();
         String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
@@ -327,6 +412,90 @@ mod tests {
         let out = talk(&mut st, &io, &[json!({"id": 4, "command": "window_open_file", "params": {"path": "a.png"}})]);
         assert_eq!(answers(&out)[0]["result"]["tabs"].as_array().unwrap().len(), tabs + 1);
         assert_eq!((st.docs.len(), st.active), (tabs + 1, tabs));
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_new_document_does_not_replace_the_work_of_the_person() {
+        let (base, io) = folder("replace");
+        let mut st = AppState::new(true);
+        st.add_doc(StudioSession::new_blank("work", 32, 16, Rgba8::white()));
+        let new = json!({"id": "file.new", "params": {"width": 8, "height": 4}});
+        let invert = json!({"id": "image.adjustments.invert"});
+        let out = talk(
+            &mut st,
+            &io,
+            &[
+                json!({"id": 1, "command": "image.adjustments.invert"}),
+                json!({"id": 2, "command": "file.new", "params": {"width": 8, "height": 4}}),
+                json!({"id": 3, "command": "dispatch_command", "params": new}),
+                json!({"id": 4, "command": "run_commands", "params": {"commands": [new, invert]}}),
+                json!({"id": 5, "command": "window_select_tab", "params": {"index": 1}}),
+                json!({"id": 6, "command": "run_commands", "params": {"commands": [invert, new]}}),
+                json!({"id": 7, "command": "history.newDocumentFromState"}),
+            ],
+        );
+        let ok: Vec<bool> = answers(&out).iter().filter_map(|a| a["ok"].as_bool()).collect();
+        assert_eq!(ok, [true, true, true, true, true, false, false]);
+        assert_eq!((st.docs.len(), st.active, st.doc_size()), (5, 1, [32, 16]));
+        assert!(st.session().dirty && st.session().can_undo());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_channel_reports_a_change_by_the_person() {
+        let (base, io) = folder("person");
+        let mut st = AppState::new(true);
+        st.add_doc(StudioSession::new_blank("work", 32, 16, Rgba8::white()));
+        let (mut seen, mut out) = (None, Vec::new());
+        run(&mut st, &io, &mut seen, None, &mut |v| out.push(v));
+        assert!(st.cmd("image.adjustments.invert"));
+        for id in [1, 2] {
+            let line = json!({"id": id, "command": "window_state"}).to_string();
+            run(&mut st, &io, &mut seen, Some(line.as_bytes()), &mut |v| out.push(v));
+        }
+        let events: Vec<&Value> = out.iter().map(|v| &v["event"]).collect();
+        assert_eq!(events, [&json!("ready"), &json!("changed"), &Value::Null, &Value::Null]);
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_request_does_not_cancel_a_drag() {
+        let (base, io) = folder("drag");
+        let mut st = AppState::new(true);
+        st.add_doc(StudioSession::new_blank("work", 32, 16, Rgba8::white()));
+        let (tool, at) = (st.tools.tool, [4.0, 4.0]);
+        st.tools.gesture = Some(crate::tools::Gesture { tool, start: at, start_at: at, last: at, moved: true });
+        let out = talk(
+            &mut st,
+            &io,
+            &[
+                json!({"id": 1, "command": "window_select_tab", "params": {"index": 0}}),
+                json!({"id": 2, "command": "window_select_tool", "params": {"tool": "eraser"}}),
+                json!({"id": 3, "command": "new_document", "params": {"width": 20, "height": 10}}),
+                json!({"id": 4, "command": "window_state"}),
+            ],
+        );
+        let ok: Vec<bool> = answers(&out).iter().filter_map(|a| a["ok"].as_bool()).collect();
+        assert_eq!(ok, [false, false, false, true]);
+        assert_eq!((st.docs.len(), st.active, st.tools.tool), (2, 1, tool));
+        assert!(st.gesture_active());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_end_of_the_channel_writes_the_automatic_copies() {
+        let (base, _) = folder("end");
+        let mut st = AppState::new(true);
+        st.add_doc(StudioSession::new_blank("work", 32, 16, Rgba8::white()));
+        st.session_mut().dirty = true;
+        st.session_mut().autosave_path = base.join("autosave.rcraft").display().to_string();
+        let (sender, last) = channel();
+        end(&mut st, Ok(()), &sender);
+        assert_eq!(last.try_recv(), Ok(json!({"event": "end", "copies_failed": 0})));
+        let copies = st.session().recovery_files();
+        assert_eq!((copies.len(), copies[0].title.as_str(), copies[0].own), (1, "work", true));
+        assert!(st.session().dirty);
         std::fs::remove_dir_all(base).unwrap();
     }
 

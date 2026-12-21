@@ -331,6 +331,51 @@ fn commands_without_an_input_picture_work() {
     assert!(list.to_string().contains("\"inputSchema\""));
 }
 
+/// Runs the server with a shell script in the place of the window, and calls one tool with the arguments.
+#[cfg(unix)]
+fn call_with_window(base: &Folder, script: &str, tool: &str, arguments: Value) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
+    let program = base.at("window.sh");
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let root = base.path().display().to_string();
+    let hello = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}});
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}});
+    let words = ["mcp", "--read-root", &root, "--write-root", &root, "--window-timeout", "1", "--window", &program];
+    ok(cli_with_input(&words, &format!("{hello}\n{call}\n")))
+}
+
+/// The window has changes: it writes its copies in four seconds and then stays open.
+#[cfg(unix)]
+#[test]
+fn the_server_waits_for_the_automatic_copies_of_the_window() {
+    let base = Folder::new("window_copies");
+    let script = r#"#!/bin/sh
+echo '{"event":"ready","document":{}}'
+while read -r line; do echo '{"id":1,"ok":true,"result":{}}'; done
+sleep 4
+echo copy > "$3/copy.txt"
+echo '{"event":"end","copies_failed":0}'
+exec sleep 60
+"#;
+    let start = std::time::Instant::now();
+    call_with_window(&base, script, "window_state", json!({}));
+    assert!(base.path().join("copy.txt").exists());
+    assert!(start.elapsed().as_secs() < 25);
+}
+
+/// The window reads no request, and the request is longer than the pipe. The time limit must still work.
+#[cfg(unix)]
+#[test]
+fn a_full_pipe_to_the_window_does_not_stop_the_time_limit() {
+    let base = Folder::new("window_pipe");
+    let script = "#!/bin/sh\necho '{\"event\":\"ready\",\"document\":{}}'\nexec sleep 5\n";
+    let points: Vec<[u32; 2]> = (0..10_000).map(|i| [1000 + i, 1000 + i]).collect();
+    let text = call_with_window(&base, script, "paint_stroke", json!({"points": points}));
+    assert!(text.contains("no answer in 1 seconds"), "{text}");
+}
+
 /// A shell script takes the place of the window. It answers some requests, and it ends at `undo`.
 #[cfg(unix)]
 #[test]

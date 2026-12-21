@@ -6,6 +6,7 @@
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use rune::time::Instant;
@@ -32,11 +33,14 @@ use crate::ui::tokens::Palette;
 pub struct DocTab {
     pub session: StudioSession,
     pub view: DocView,
+    /// This number stays the same when other tabs open and close.
+    pub id: u64,
 }
 
 impl DocTab {
     pub fn new(session: StudioSession) -> Self {
-        Self { session, view: DocView::default() }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self { session, view: DocView::default(), id: NEXT.fetch_add(1, Ordering::Relaxed) }
     }
 
     pub fn size(&self) -> [u32; 2] {
@@ -177,6 +181,8 @@ pub struct AppState {
     last_autosave: Instant,
     /// The start looks for recovery files one time.
     looked_for_copies: bool,
+    /// The folder of the recovery files, and the lock that keeps other windows away from the copies of this one.
+    lock: Option<(PathBuf, std::fs::File)>,
     /// The time of the last look at the settings, and the settings on the disk.
     pub(crate) saved_settings: (Instant, String),
     pub headless: bool,
@@ -226,6 +232,7 @@ impl AppState {
             waits_for_file: None,
             last_autosave: Instant::now(),
             looked_for_copies: false,
+            lock: None,
             saved_settings: (Instant::now(), String::new()),
             headless,
         };
@@ -302,6 +309,13 @@ impl AppState {
         }
     }
 
+    /// Shows the document with this number of its tab. The result is false if the tab is closed.
+    pub fn activate_id(&mut self, id: u64) -> bool {
+        let Some(i) = self.docs.iter().position(|d| d.id == id) else { return false };
+        self.activate(i);
+        true
+    }
+
     /// Ends everything that refers to the active document and that is not finished.
     fn leave_document(&mut self) {
         while self.cancel_dialog() {}
@@ -336,8 +350,7 @@ impl AppState {
         }
         // The person decided about the changes, so the start must not offer the automatic copy.
         if !self.headless
-            && let Some(copy) = closed.recovery_files().into_iter().find(|f| f.own)
-            && let Err(e) = closed.discard_recovery(&copy.file)
+            && let Err(e) = closed.discard_own_recovery()
         {
             self.error(format!("The automatic copy cannot be deleted. {e}"));
         }
@@ -478,6 +491,16 @@ impl AppState {
 
     /// Sends a command to the engine. An error is shown to the person.
     pub fn apply(&mut self, id: &str, params: &Value) -> Option<Value> {
+        // While the contents of a smart object are open, the autosave cannot read the outer document.
+        if id == "layer.smartObjects.editContents"
+            && !self.headless
+            && self.settings.autosave > 0
+            && self.session().dirty
+            && !self.preview_active()
+            && let Err(e) = self.session_mut().autosave()
+        {
+            self.error(format!("Autosave failed. {e}"));
+        }
         let result = self.session_mut().dispatch(id, params);
         self.touch();
         match result {
@@ -597,7 +620,6 @@ impl AppState {
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = crate::jobs::poll(self, tx);
-        self.quick_poll(tx);
         if platform::IN_BROWSER {
             changed |= self.exchange_files();
         }
@@ -703,6 +725,8 @@ impl AppState {
         if let Err(e) = std::fs::create_dir_all(&dir) {
             return self.error(format!("The folder for the recovery files cannot be created. {e}"));
         }
+        // Without a lock, the window still works. Other windows then look only at the process number.
+        self.lock = crate::dialogs::recovery::hold_lock(&dir, std::process::id()).map(|f| (dir.clone(), f));
         let path = dir.join("autosave.rcraft").display().to_string();
         for d in &mut self.docs {
             d.session.autosave_path = path.clone();
@@ -735,9 +759,45 @@ impl AppState {
     }
 }
 
+/// The window closes without a question. So the end of the application writes a copy of each document with changes, and the
+/// next start offers the copies.
+impl Drop for AppState {
+    fn drop(&mut self) {
+        // Before the first frame, the copies have no folder yet, and no document has changes.
+        if platform::IN_BROWSER || !self.looked_for_copies {
+            return;
+        }
+        for d in self.docs.iter_mut().filter(|d| d.session.dirty) {
+            d.session.cancel_preview();
+            let _ = d.session.autosave();
+        }
+        if let Some((dir, lock)) = self.lock.take() {
+            drop(lock);
+            crate::dialogs::recovery::remove_lock(&dir);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_end_of_the_application_keeps_a_copy_of_unsaved_changes() {
+        let dir = crate::dialogs::path::sample_folder("quit");
+        let mut s = AppState::new(true);
+        s.looked_for_copies = true;
+        s.session_mut().autosave_path = dir.join("autosave.rcraft").display().to_string();
+        s.session_mut().dirty = true;
+        drop(s);
+        let mut next = StudioSession::new_blank("Next", 1, 1, Rgba8::white());
+        next.autosave_path = dir.join("autosave.rcraft").display().to_string();
+        let files = next.recovery_files();
+        assert!(!files.is_empty());
+        for f in files {
+            next.discard_recovery(&f.file).unwrap();
+        }
+    }
 
     #[test]
     fn a_drag_on_a_control_makes_one_undo_step() {
@@ -771,6 +831,23 @@ mod tests {
         assert_eq!(run(Picked::Path("/tmp/a.png".into())), (Some("/tmp/a.png".into()), false));
         assert_eq!(run(Picked::Cancelled), (None, false));
         assert_eq!(run(Picked::NoDialog), (None, true));
+    }
+
+    #[test]
+    fn a_late_answer_saves_the_document_that_asked() {
+        let dir = crate::dialogs::path::sample_folder("late");
+        let mut s = AppState::new(true);
+        s.add_doc(StudioSession::new_blank("First", 30, 10, Rgba8::white()));
+        // The dialog of the system opens only with a window.
+        s.headless = false;
+        crate::dialogs::path::save_as(&mut s);
+        s.headless = true;
+        let request = s.pending_file.take().expect("the request waits for `flush`");
+        s.add_doc(StudioSession::new_blank("Second", 20, 10, Rgba8::white()));
+        let file = dir.join("First.rcraft");
+        (request.answer)(&mut s, Picked::Path(file.clone()));
+        assert_eq!((s.active, s.session().path.as_ref()), (1, Some(&file)));
+        assert_eq!((s.doc_size(), s.docs[2].session.path.is_none()), ([30, 10], true));
     }
 
     #[test]

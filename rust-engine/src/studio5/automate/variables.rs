@@ -565,6 +565,13 @@ pub fn end_preview(s: &mut StudioSession) -> bool {
     true
 }
 
+/// Ends the preview before a save. The file must have the document and not the data set.
+pub fn leave_preview(s: &mut StudioSession) {
+    if end_preview(s) {
+        keep_without_step(s);
+    }
+}
+
 fn render(s: &mut StudioSession, set: usize, target: &Target, warnings: &mut Vec<String>) -> Result<super::output::Encoded, String> {
     without_change(s, |s| {
         end_preview(s);

@@ -121,8 +121,11 @@ pub fn start_with<T: Send + 'static>(
 
 /// Gives the results of complete jobs to their windows. The result is true if the window must be drawn again.
 pub fn poll(st: &mut AppState, tx: &mut Tx) -> bool {
+    // The pause of a slider can start a job here. This is before the look at the list, because a new job needs the next
+    // frame too, and in a browser its result is complete now.
+    let started = st.quick_poll(tx);
     if st.jobs.0.is_empty() {
-        return false;
+        return started;
     }
     let mut list = std::mem::take(&mut st.jobs.0);
     list.retain_mut(|j| !(j.finish)(st));
