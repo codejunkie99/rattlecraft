@@ -188,4 +188,6 @@ cargo test --release --locked --manifest-path rust-engine/Cargo.toml --lib studi
 - The area `motion` compares the document size itself. Its positions do not follow a turn or a
   mirror that keeps the size.
 - Linear light uses the sRGB curve for all documents.
+- `edit.contentAwareScale` calculates with 8 bits for each channel, also in a document with 16 or
+  32 bits.
 - `Document` has no field for the mask link, so other areas must read `State::unlinked_masks`.

@@ -315,10 +315,15 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         // A 32-bit document stores light, so its pixels need no conversion.
         let deep_options = Options { linear: job.options.linear && !matches!(session.doc.depth, BitDepth::F16 | BitDepth::F32), ..job.options };
         // Type that was drawn again has a new size, so its old buffers are not valid.
-        if let Some(d) = session.v5.deep.layers.get(&l.id).filter(|_| !redrawn) {
+        // The deep area stores no float pixels for a layer that has only 8-bit values. An
+        // interpolation makes values between them, so it needs the float pixels of such a layer
+        // too. An exact copy makes no new values.
+        let stored = session.v5.deep.layers.get(&l.id);
+        if !redrawn && (stored.is_some() || !is_exact(&place)) {
             // The resolved buffer has the changes that an 8-bit command made.
-            let d = deep::resolve(session, l.id).unwrap_or_else(|| d.clone());
-            n.deep = Some(transform_deep(&d, &place, &job.window, &deep_options)?.image);
+            if let Some(d) = deep::resolve(session, l.id).or_else(|| stored.cloned()) {
+                n.deep = Some(transform_deep(&d, &place, &job.window, &deep_options)?.image);
+            }
         }
         if let Some(v) = session.hdr_buffers.get(&l.id).filter(|_| !redrawn) {
             if v.len() >= l.pixels.w as usize * l.pixels.h as usize * 4 {
@@ -394,7 +399,8 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
         .filter(|l| l.has_pixels)
         .map(|l| {
             let k = m.mean_scale_at(session.doc.w as f64 / 2.0, session.doc.h as f64 / 2.0).powi(2);
-            let depth = if session.v5.deep.layers.contains_key(&l.id) { 20.0 } else { 4.0 };
+            let high = session.v5.deep.layers.contains_key(&l.id) || deep::depth_of(session) != BitDepth::U8;
+            let depth = if high { 20.0 } else { 4.0 };
             (l.pixels.w as f64 * l.pixels.h as f64 * k * depth).min(16384.0 * 16384.0 * depth)
         })
         .sum();

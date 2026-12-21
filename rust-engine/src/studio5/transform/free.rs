@@ -528,7 +528,9 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         nw,
         nh,
     );
-    let high = session.v5.deep.layers.get(&l.id).map(|d| deep::resolve(session, l.id).unwrap_or_else(|| d.clone()));
+    // A layer with only 8-bit values has no stored float pixels. The soft edge and the
+    // interpolation make values between them, so the float pixels are necessary here too.
+    let high = deep::resolve(session, l.id).or_else(|| session.v5.deep.layers.get(&l.id).cloned());
     let new_deep = match &high {
         Some(d) if d.w as usize == w && d.h as usize == h && d.rgba.len() >= w * h * 4 => {
             let float = DeepBuffer { w: d.w, h: d.h, rgba: Arc::new(select_alpha(&d.rgba, w, ox, oy, selection, false)) };
