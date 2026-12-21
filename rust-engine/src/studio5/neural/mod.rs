@@ -5,6 +5,18 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod control;
+pub mod conv;
+pub mod graph;
+mod kernels;
+pub mod layers;
+pub mod padding;
+mod parallel;
+#[cfg(test)]
+mod reference;
+pub mod tensor;
+pub mod tiles;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
