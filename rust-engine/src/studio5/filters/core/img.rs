@@ -34,8 +34,6 @@ pub enum Edge {
     Wrap,
     /// A transparent pixel.
     Transparent,
-    /// The reflection of the image.
-    Mirror,
 }
 
 impl Edge {
@@ -50,10 +48,6 @@ impl Edge {
             Edge::Repeat => Some(i.clamp(0, m - 1) as usize),
             Edge::Wrap => Some(i.rem_euclid(m) as usize),
             Edge::Transparent => None,
-            Edge::Mirror => {
-                let k = i.rem_euclid(2 * m);
-                Some(if k < m { k } else { 2 * m - 1 - k } as usize)
-            }
         }
     }
 }
@@ -433,13 +427,6 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Puts a straight color over a premultiplied pixel. `a` is the opacity.
-#[inline]
-pub fn over(p: Px, c: [f32; 3], a: f32) -> Px {
-    let k = 1.0 - a;
-    [p[0] * k + c[0] * a, p[1] * k + c[1] * a, p[2] * k + c[2] * a, p[3] * k + a]
-}
-
 pub fn rgb_f(c: [u8; 3]) -> [f32; 3] {
     c.map(|v| v as f32 / 255.0)
 }
@@ -484,7 +471,6 @@ mod tests {
         let at = |e: Edge| (-7..=9).map(|i| e.index(i, 3).map_or(-1, |v| v as i32)).collect::<Vec<_>>();
         assert_eq!(at(Edge::Repeat), [0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2]);
         assert_eq!(at(Edge::Wrap), [2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0]);
-        assert_eq!(at(Edge::Mirror), [0, 0, 1, 2, 2, 1, 0, 0, 1, 2, 2, 1, 0, 0, 1, 2, 2]);
         assert_eq!(at(Edge::Transparent), [-1, -1, -1, -1, -1, -1, -1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1]);
     }
 
@@ -525,7 +511,7 @@ mod tests {
     #[test]
     fn positions_that_are_not_finite_do_not_panic() {
         let img = Img::premul(&noise(5, 4));
-        for e in [Edge::Repeat, Edge::Wrap, Edge::Transparent, Edge::Mirror] {
+        for e in [Edge::Repeat, Edge::Wrap, Edge::Transparent] {
             let s = Sampler { img: &img, edge: e };
             for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30, 2.5] {
                 s.bilinear(v, 1.0);
