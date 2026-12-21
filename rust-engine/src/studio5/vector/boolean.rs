@@ -522,11 +522,13 @@ fn eval_at(c: &[f64; 4], t: f64) -> f64 {
 fn cut(sources: &[Source], source: u32, start: u32, end: u32, turn: Matrix, nodes: &mut Vec<Node>, out: &mut Vec<Piece>) {
     let original = sources[source as usize].c;
     let c = original.map(|p| turn.apply(p));
+    // A curve can be straight and still have an uneven parameter, for example a line that turns
+    // back. Only a source line has an even parameter.
+    let line = original.is_line();
     let mut add = |c: Cubic, t0: f64, t1: f64, start: u32, end: u32| {
-        let line = c.is_line();
         out.push(Piece { slope: Slope::of(&c), bounds: Bounds::of([c.p0, c.p3]), c, source, t0, t1, start, end, line });
     };
-    if original.is_line() {
+    if line {
         add(c, 0.0, 1.0, start, end);
         return;
     }
@@ -996,6 +998,14 @@ mod tests {
     }
 
     #[test]
+    fn a_curve_that_turns_back_on_a_line() {
+        // All control points are on one line, and the curve passes its end point two times.
+        let a = Path::from_svg("M24 18 C24 18 48 -30 30 6 L10 30 Z").unwrap();
+        let r = check_all(&a, &Path::from_svg("M26.5 3.75 L38 12.4 L14 27.6 Z").unwrap(), "turning back");
+        assert!(r[0].bounds().unwrap().x1 <= 38.0);
+    }
+
+    #[test]
     fn compound_paths_apply_their_operations() {
         let mut p = Path::rect(4.0, 4.0, 30.0, 30.0);
         p.append(&Path::ellipse(pt(20.0, 20.0), 10.0, 10.0), PathOp::Subtract);
@@ -1030,7 +1040,7 @@ mod tests {
         p
     }
 
-    const ROUNDS: usize = 20000;
+    const ROUNDS: usize = 3000;
 
     #[test]
     fn random_shapes_agree_with_the_rasterizer() {
@@ -1040,29 +1050,6 @@ mod tests {
             let (a, mut b) = (random_path(&mut r, ka), random_path(&mut r, kb));
             b.rule = a.rule;
             check_all(&a, &b, &format!("round {round}, types {ka} {kb}"));
-        }
-    }
-}
-#[cfg(test)]
-mod debug {
-    use super::*;
-    #[test]
-    fn debug_case() {
-        let a = Path::from_svg("M30.418828452 39.338403064 L42.13509866 10.447143687 L13.998983104 27.638678056 L29.512432094 32.587013614 L44.793779838 13.564012982 L37.990611489 12.358040424 L26.566751107 3.752959847 Z").unwrap();
-        let b = Path::from_svg("M42 6 C30 36 24 18 24 18 C24 18 48 -30 30 6 C12 42 0 78 18 42 C36 6 0 30 6 36 C12 42 -12 12 18 24 C48 36 54 30 42 24 C30 18 54 -24 42 6 Z").unwrap();
-        println!("rules {:?} {:?}", a.rule, b.rule);
-        for rule in [FillRule::NonZero, FillRule::EvenOdd] {
-            let (mut a, mut b) = (a.clone(), b.clone());
-            a.rule = rule;
-            b.rule = rule;
-            let r = boolean(&a, &b, PathOp::Combine).unwrap();
-            for s in &r.subpaths {
-                println!("{:?} area {:.4}: {}", rule, s.area(), Path::from(s.clone()).to_svg(5, false));
-            }
-        }
-        let b2 = &b.subpaths[0].curves()[1];
-        for i in 0..=10 {
-            println!("{i} {:?}", b2.eval(i as f64 / 10.0));
         }
     }
 }

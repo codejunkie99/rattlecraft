@@ -9,8 +9,11 @@ pub mod boolean;
 mod contact;
 pub mod fit;
 pub mod geom;
+pub mod library;
 pub mod path;
 pub mod pathdata;
+pub mod shapes;
+pub mod stroke;
 
 pub const COMMANDS: &[CommandSpec] = &[];
 
