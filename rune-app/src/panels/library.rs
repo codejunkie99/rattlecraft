@@ -209,6 +209,9 @@ pub fn import(st: &mut AppState, path: &Path) -> Result<(Option<Tab>, usize), St
     };
     if commands::exists(command) {
         let r = st.session_mut().dispatch(command, &json!({"path": path.display().to_string()}))?;
+        if command == "brush.import" {
+            super::brushes::copy_library(st);
+        }
         let tab = Tab::ALL.into_iter().find(|t| r["kind"].as_str() == Some(t.kind()));
         return Ok((tab, r["count"].as_u64().unwrap_or(1) as usize));
     }
