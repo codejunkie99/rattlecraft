@@ -61,6 +61,18 @@ pub(crate) enum ImagePlace {
     Cover,
     /// Copies with this size in points, from the top left corner.
     Repeat([f32; 2]),
+    /// A place in points from the top left corner of the element. It can go over the edges.
+    Wrap([f32; 4], PixelsWrap),
+}
+
+/// What an element shows outside of an image with a fixed place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PixelsWrap {
+    /// Copies of the image.
+    Repeat,
+    /// The outermost pixels of the image.
+    Extend,
 }
 
 /// How an image is sampled when its size on the screen is not its size in pixels.

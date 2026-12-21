@@ -102,6 +102,8 @@ pub struct Settings {
     pub unit: Unit,
     /// The wheel moves the view. Without this, it zooms.
     pub wheel_moves: bool,
+    /// Windows, menus and lists open without movement. The setting of the system is also valid while this is false.
+    pub reduce_motion: bool,
     /// The last commands from the command search, the newest first.
     pub commands: Vec<String>,
     pub sizes: Vec<UsedSize>,
@@ -109,7 +111,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { folder: None, autosave: 1, undo_steps: 50, undo_memory: 1024, unit: Unit::Px, wheel_moves: false, commands: Vec::new(), sizes: Vec::new() }
+        Self { folder: None, autosave: 1, undo_steps: 50, undo_memory: 1024, unit: Unit::Px, wheel_moves: false, reduce_motion: false, commands: Vec::new(), sizes: Vec::new() }
     }
 }
 
@@ -125,6 +127,7 @@ impl Settings {
             "undoMemory": self.undo_memory,
             "unit": self.unit.short(),
             "wheelMoves": self.wheel_moves,
+            "reduceMotion": self.reduce_motion,
             "commands": self.commands,
             "sizes": self.sizes.iter().map(|s| json!([s.w, s.h, s.unit.short(), s.ppi])).collect::<Vec<_>>(),
         })
@@ -139,6 +142,7 @@ impl Settings {
         self.undo_memory = number("undoMemory", 65536).filter(|n| *n >= 64).unwrap_or(self.undo_memory);
         self.unit = v["unit"].as_str().and_then(Unit::from_short).unwrap_or(self.unit);
         self.wheel_moves = v["wheelMoves"].as_bool().unwrap_or(self.wheel_moves);
+        self.reduce_motion = v["reduceMotion"].as_bool().unwrap_or(self.reduce_motion);
         if let Some(list) = v["commands"].as_array() {
             self.commands = list.iter().filter_map(Value::as_str).filter(|id| commands::exists(id)).map(str::to_string).take(12).collect();
         }
@@ -282,6 +286,7 @@ impl Preferences {
             .child(switch("pref-taskbar", "Task bar with the next useful actions", v.task_bar, |st, on| st.view.task_bar = on))
             .child(switch("pref-rulers", "Rulers", v.rulers, |st, on| st.view.rulers = on))
             .child(switch("pref-pixelgrid", "Lines between pixels from 800 % on", v.pixel_grid, |st, on| st.view.pixel_grid = on))
+            .child(switch("pref-motion", "Reduce motion", ui.s.settings.reduce_motion, |st, on| st.settings.reduce_motion = on))
             .child(ui.gap(12.0))
             .child(ui.section("Wheel"))
             .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| change(st, |s| s.wheel_moves = on)))
@@ -484,15 +489,18 @@ mod tests {
 
     #[test]
     fn settings_survive_a_round_trip_and_wrong_values_are_ignored() {
-        let mut a = Settings { folder: Some("/tmp".into()), autosave: 5, undo_steps: 90, undo_memory: 256, unit: Unit::Mm, wheel_moves: true, ..Settings::default() };
+        let mut a = Settings { folder: Some("/tmp".into()), autosave: 5, undo_steps: 90, undo_memory: 256, unit: Unit::Mm, wheel_moves: true, reduce_motion: true, ..Settings::default() };
         a.note_command("edit.undo");
         a.note_size(UsedSize { w: 210.0, h: 297.0, unit: Unit::Mm, ppi: 300.0 });
         let mut b = Settings::default();
         b.read(&a.to_json());
         assert_eq!(a, b);
-        b.read(&json!({"autosave": -4, "undoSteps": 0, "undoMemory": 1, "unit": "mile", "sizes": [[0, 1, "px", 72], "x"], "commands": ["no.such", 4]}));
+        b.read(&json!({"autosave": -4, "undoSteps": 0, "undoMemory": 1, "unit": "mile", "reduceMotion": "no", "sizes": [[0, 1, "px", 72], "x"], "commands": ["no.such", 4]}));
         assert_eq!((b.autosave, b.undo_steps, b.undo_memory, b.unit), (5, 90, 256, Unit::Mm));
         assert!(b.sizes.is_empty() && b.commands.is_empty());
+        assert!(b.reduce_motion, "a text is not a value for a switch");
+        b.read(&json!({"reduceMotion": false}));
+        assert!(!b.reduce_motion);
         b.read(&Value::Null);
         assert_eq!(b.autosave, 5);
     }

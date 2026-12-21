@@ -104,7 +104,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         _ => None,
     });
     let kit = Kit::neutral(s.palette.theme().dark);
-    let ui = Ui::new(s, &kit, [w, h]);
+    // The setting of the system stays valid while ours is off.
+    if s.settings.reduce_motion {
+        cx.reduced_motion(true);
+    }
+    let mut ui = Ui::new(s, &kit, [w, h]);
+    ui.moves = !s.settings.reduce_motion && !cx.is_reduced_motion() && cx.window_focused();
     let a = areas(s);
     let mut root = el().key("root").w_full().h_full().fill(ui.t.stage).on_drop_files(|st: &mut AppState, files: &[std::path::PathBuf], _| {
         crate::transfer::drop_files(st, files, crate::transfer::Target::Tabs);

@@ -5,7 +5,7 @@ use std::time::Duration;
 use rune::time::Instant;
 
 use rattlecraft_engine::doc::Layer;
-use rune::{El, Mods, Shape};
+use rune::{El, Shape};
 use serde_json::json;
 
 use super::{StageInput, Tool, handles};
@@ -33,7 +33,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { auto_select: true, show_frame: true, mods: Mods::default(), drag: None, lines: Vec::new(), last_nudge: None, artboard: None }
+        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, artboard: None }
     }
 }
 
@@ -274,6 +274,8 @@ pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rune::Mods;
+
     use super::*;
 
     #[test]
@@ -284,9 +286,8 @@ mod tests {
 
     /// Drags on the stage while modifier keys are down. The positions are document pixels.
     fn drag(s: &mut AppState, from: [f32; 2], to: [f32; 2], mods: Mods) {
-        s.tools.keys.now = mods;
+        s.tools.keys = crate::tools::Keys::new(mods, 1);
         crate::tools::simulate(s, &[from, to]);
-        s.tools.keys.now = Mods::default();
     }
 
     #[test]

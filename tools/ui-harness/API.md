@@ -201,8 +201,11 @@ signatures come from the real source (`crates/` in the Rune repository, branch `
 | `El::instant_changes` | `rune-el/src/el/motion.rs:411` | no effect |
 | `El::animated_height_auto` | `rune-el/src/el/layout/animated.rs:65` | open: the height of the content, closed: 0 |
 | `El::pixels`, `El::pixels_tile` | `rune-el/src/el/visuals/image.rs:11` | drawn |
+| `El::pixels_wrap`, `PixelsWrap` | `rune-el/src/el/visuals/image.rs:58`, `rune-image/src/place.rs:253` | drawn |
+| `El::shader`, `ElementShader::new`, `ElementShader::clock` | `rune-el/src/el/shader.rs:310` | no effect |
 | `El::transform_matrix`, `El::origin` | `rune-el/src/el/visuals/motion.rs:110` | drawn, but the pointer does not follow the matrix |
 | `Pixels::update_rects` | `rune-image/src/pixels/update.rs:314` | drawn |
 | `Curve::tween`, `Easing::cubic`, `Anim`, `Transition` | `rune-motion/src/curve.rs`, `easing.rs`, `transition.rs` | no effect |
 | `Tx::instant`, `Tx::animated` | `rune-el/src/el/tx.rs:681` | no effect |
 | `Cx::reduced_motion` | `rune-el/src/runtime/cx.rs:620` | no effect |
+| `Cx::is_reduced_motion`, `Cx::window_focused` | `rune-el/src/runtime/cx.rs:770`, `:737` | always false, always true |
