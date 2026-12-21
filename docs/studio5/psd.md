@@ -57,7 +57,11 @@ Decisions:
 - If the user paints on a type layer or a shape, the file has a pixel layer. This is also true for a smart object with new smart filters.
 - A new type layer or smart object goes into the file as an editable layer. A new shape with solid colors goes into the file as an editable shape. A shape with a gradient or a pattern goes into the file as a pixel layer.
 - A type layer keeps the pixels of the file until its text changes. A font that is not installed keeps its PostScript name.
-- A smart object keeps the pixels of the file until its place or its content changes. New content goes into the block `lnk2`.
+- After a change of text, each run keeps the entries of its old run that have the same value, for example a CMYK color.
+- A smart object keeps the pixels of the file until its place or its content changes. New content goes into the block `lnk2`, and the old content with the same id goes away in all blocks.
+- A smart object with a new place keeps the warp and the size of the file. This is also true when the engine cannot decode the content or when the file does not have it.
+- A new smart object with a missing linked file goes into the file as a pixel layer.
+- A shape uses the parameters in `vogk` only for one subpath without the entry `keyShapeInvalidated`.
 - `auto` selects PSB if a side is larger than 30,000 pixels or if the file is larger than 2 GB.
 
 ## Checks
@@ -88,7 +92,7 @@ Not measured.
 - The smart filters of a file are only kept. A warp with more than one patch, or with a named style, is only kept.
 - The content of a new smart object that is a RattleCraft document stays a RattleCraft document in the file. Other programs cannot open this content.
 - The guides of an artboard, slices, the grid, print data, the copyright flag and the URL are only kept.
-- XMP, EXIF and IPTC data go into the file when the user changes them. The session does not show the data of the opened file yet, because `Metadata::read` does not read PSD files. `psd::import::metadata_of` has the data.
+- XMP, EXIF and IPTC data go into the file when the user changes them. Only the changed parts get new bytes. If the user removes a part, its resource goes away.
 - A shape with a solid fill and a solid stroke is an editable shape. A shape without a stroke is a fill layer with a vector mask. A shape with a stroke and a gradient or a pattern keeps the pixels of the file. The parameters of a rectangle (with 4 radii) and an ellipse are read. Other shapes use their path.
 - Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
 - The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.

@@ -242,10 +242,10 @@ pub fn available(s: &StudioSession, before: Option<&State>, source: &SmartSource
     known(before, source) || source.link().is_none() || source.file_bytes(&s.io, s.path.as_deref()).is_ok()
 }
 
-/// The corners of the file after a change. For a content that the engine cannot decode, the
+/// The corners of the file after a change. For a content that the engine does not have, the
 /// object has the rectangle of the pixels. `from` is this rectangle in the file, and `to` is
 /// its place now.
-fn moved(corners: &[f64], from: &Quad, to: &Quad) -> Option<Quad> {
+fn moved(corners: &Quad, from: &Quad, to: &Quad) -> Option<Quad> {
     let [x0, y0] = from[0];
     let (w, h) = (from[1][0] - x0, from[3][1] - y0);
     if w <= 0.0 || h <= 0.0 || *from != rect_quad(x0, y0, w, h) {
@@ -258,7 +258,7 @@ fn moved(corners: &[f64], from: &Quad, to: &Quad) -> Option<Quad> {
             a + u * (b - a) + v * (d - a) + u * v * (a - b + c - d)
         })
     };
-    Some(quad(corners)?.map(place))
+    Some(corners.map(place))
 }
 
 fn rect(w: f64, h: f64) -> Descriptor {
@@ -270,6 +270,7 @@ fn rect(w: f64, h: f64) -> Descriptor {
 /// object of the file with the same content. Then the size stays, and also a warp that the model
 /// cannot have.
 pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, before: Option<&SmartObject>, wide: bool) {
+    let in_file = read_layer(rec, 0).map(|l| l.0);
     let old = [b"SoLd", b"SoLE"].into_iter().find_map(|k| Some((k, Descriptor::parse_versioned(rec.blocks.block(k)?.get(8..)?).ok()?.0)));
     let ratio = || {
         let d = Descriptor::new("null").with("numerator", Item::Int(0)).with("denominator", Item::Int(600));
@@ -289,10 +290,17 @@ pub fn write_layer(rec: &mut LayerRecord, o: &SmartObject, s: &SmartSource, befo
         (b"SoLd", d)
     });
     let (w, h) = (s.w as f64, s.h as f64);
-    let place = before.filter(|_| s.from_preview).and_then(|b| moved(&doubles(&d, "Trnf"), &b.quad, &o.quad)).unwrap_or(o.quad);
+    // An object with another id than the file: the file does not have the content, so the engine
+    // made a content from the pixels. The id and the place of the file stay valid.
+    let (id, place) = match (in_file, before) {
+        (Some(f), Some(b)) if f.source != b.source => (f.source, moved(&f.quad, &b.quad, &o.quad)),
+        (Some(f), Some(b)) if s.from_preview => (f.source, moved(&f.quad, &b.quad, &o.quad)),
+        _ => (o.source.clone(), None),
+    };
+    let place = place.unwrap_or(o.quad);
     let corners: Vec<Item> = place.iter().flatten().map(|v| Item::Double(*v)).collect();
     // The descriptor adds the zero that ends the text.
-    d.set("Idnt", Item::Text(o.source.clone()));
+    d.set("Idnt", Item::Text(id));
     d.set("Trnf", Item::List(corners.clone()));
     d.set("nonAffineTransform", Item::List(corners));
     let one = o.mesh.as_ref().filter(|m| m.points.len() == 16);
@@ -436,6 +444,13 @@ mod tests {
         assert_eq!((back.quad, size), ([[102.0, 52.0], [163.0, 53.0], [160.0, 77.0], [100.0, 76.0]], (30.0, 24.0)));
         let d = Descriptor::parse_versioned(&rec.blocks.block(b"SoLd").unwrap()[8..]).unwrap().0;
         assert_eq!(d.descriptor("warp").unwrap().get("warpStyle"), Some(&arc));
+
+        // The file does not have the content, so the engine has a new id. The id of the file stays.
+        let before = SmartObject::new("new".into(), o.quad);
+        let after = SmartObject::new("new".into(), rect_quad(101.0, 52.0, 80.0, 40.0));
+        write_layer(&mut rec, &after, &SmartSource { from_preview: false, ..preview }, Some(&before), false);
+        let (back, _) = read_layer(&rec, 7).unwrap();
+        assert_eq!((back.source, back.quad), (o.source, [[103.0, 54.0], [164.0, 55.0], [161.0, 79.0], [101.0, 78.0]]));
     }
 
     #[test]
