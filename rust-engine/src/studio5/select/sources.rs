@@ -25,6 +25,12 @@ pub fn image(s: &StudioSession, all_layers: bool) -> Result<Surface, String> {
     Ok(place(&layer.pixels, layer.offset_x, layer.offset_y, s.doc.w, s.doc.h))
 }
 
+/// An image from its RGBA values.
+pub fn surface(w: u32, h: u32, data: Vec<u8>) -> Surface {
+    debug_assert_eq!(data.len(), w as usize * h as usize * 4);
+    Surface { w, h, data, ..Surface::blank(1, 1) }
+}
+
 /// Puts an image at a position on a transparent canvas of `w` x `h` pixels.
 pub fn place(src: &Surface, x: i32, y: i32, w: u32, h: u32) -> Surface {
     if (x, y, w, h) == (0, 0, src.w, src.h) {

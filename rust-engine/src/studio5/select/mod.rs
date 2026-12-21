@@ -4,13 +4,14 @@
 //! (`Document::selection`). All commands of this area end in [`mask::commit`]. So an empty
 //! result always removes the selection, and each change is one undo step.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{Value, json};
 
 use super::outline::FillRule;
 use super::params::{ParamSpec, Params};
-use super::{Area, AreaState};
+use super::{Area, AreaState, Chunk};
 use crate::rt_core::doc::Document;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{CommandSpec, StudioSession};
@@ -18,32 +19,83 @@ use crate::session::{CommandSpec, StudioSession};
 mod catalog;
 
 pub mod blur;
+pub mod channels;
 pub mod contour;
+pub mod detect;
 pub mod distance;
+pub mod fill;
 pub mod lab;
 pub mod livewire;
 pub mod mask;
+pub mod matting;
+pub mod maxflow;
 pub mod morph;
+pub mod quick;
 pub mod range;
+pub mod refine;
+pub mod regions;
 pub mod shapes;
 pub mod sources;
 pub mod transform;
+pub mod view;
 pub mod wand;
 
 pub use catalog::COMMANDS;
 use mask::Combine;
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct State {
     /// The last selection that had pixels, for the command "Reselect".
     pub last: Option<Arc<Mask8>>,
+    /// The regions of the image that Quick Selection used last.
+    pub quick: Option<quick::Cache>,
+    /// The stroke of Quick Selection that is active now.
+    pub stroke: Option<Box<quick::Stroke>>,
+    /// The solidity of each spot channel in percent. The key is the name of the channel.
+    pub spots: BTreeMap<String, u8>,
+    /// The ids of the layers that "All Layers" selected.
+    pub layers: Vec<u32>,
+}
+
+/// An undo snapshot does not need the regions or an active stroke, and they are large.
+impl Clone for State {
+    fn clone(&self) -> Self {
+        Self {
+            last: self.last.clone(),
+            quick: None,
+            stroke: None,
+            spots: self.spots.clone(),
+            layers: self.layers.clone(),
+        }
+    }
 }
 
 impl AreaState for State {
     fn on_document_replaced(&mut self, _doc: &Document) {
         *self = Self::default();
     }
+
+    fn restore_from(&mut self, snapshot: &Self) {
+        // The regions have a check of their own, so they can stay.
+        *self = Self { quick: self.quick.take(), ..snapshot.clone() };
+    }
+
+    fn save_chunks(&self) -> Vec<Chunk> {
+        if self.spots.is_empty() { Vec::new() } else { vec![Chunk::new(SPOTS, json!(self.spots).to_string().into_bytes())] }
+    }
+
+    fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
+        for c in chunks.iter().filter(|c| c.name == SPOTS) {
+            let spots: BTreeMap<String, u8> =
+                serde_json::from_slice(&c.data).map_err(|e| format!("The list of spot channels is damaged: {e}"))?;
+            self.spots = spots.into_iter().map(|(name, v)| (name, v.min(100))).collect();
+        }
+        Ok(())
+    }
 }
+
+/// The name of the block with the spot channels in the project file.
+const SPOTS: &str = "select.spots";
 
 pub struct Module;
 
@@ -145,6 +197,26 @@ impl Area for Module {
                 let img = sources::image(s, p.bool("sampleAllLayers", true)?)?;
                 Ok(mask::commit_combined(s, "Magic Wand", wand::magic_wand(&img, x, y, o), op))
             }
+            "select.quickSelect" => {
+                let o = quick::Options {
+                    mode: Combine::from_params(p)?,
+                    auto_enhance: p.bool("autoEnhance", true)?,
+                    sample_all_layers: p.bool("sampleAllLayers", true)?,
+                };
+                let radius = p.f32("radius", 15.0, 0.5..=2500.0)?;
+                let limit = -32768.0..=32768.0;
+                let point = (p.f32("x", 0.0, limit.clone())?, p.f32("y", 0.0, limit)?);
+                let points = if p.has("points") {
+                    shapes::points(p, "points", 1)?
+                } else if p.has("x") && p.has("y") {
+                    vec![point]
+                } else {
+                    return Err("Quick Selection needs `points` or `x` and `y`: the positions of the brush".into());
+                };
+                quick::begin(s, o)?;
+                quick::extend(s, &points, radius)?;
+                quick::finish(s)
+            }
             "select.grow" | "select.similar" => {
                 let tolerance = p.u32("tolerance", 32, 0..=255)? as u8;
                 let smooth = p.bool("antiAlias", true)?;
@@ -182,9 +254,60 @@ impl Area for Module {
                 v["anchors"] = json!(anchors);
                 Ok(v)
             }
+            "select.allLayers" => {
+                // The background layer is not in the list, because its position is locked.
+                let ids = s.doc.layers.iter().filter(|l| !l.flags.locked_position && !l.flags.locked_all).map(|l| l.id).collect();
+                s.v5.select.layers = ids;
+                Ok(json!({"ok": true, "layerIds": s.v5.select.layers, "count": s.v5.select.layers.len()}))
+            }
+            "select.deselectLayers" => {
+                let n = std::mem::take(&mut s.v5.select.layers).len();
+                Ok(json!({"ok": true, "layerIds": [], "removed": n}))
+            }
+            "select.layerTransparency" | "select.layerMask" | "select.fromChannel" | "select.luminosity" => {
+                channels::select_from(s, id, p)
+            }
+            "select.fromPath" => {
+                let rule = [FillRule::NonZero, FillRule::EvenOdd][mask::choice(p, "fillRule", catalog::FILL_RULES, 0)?];
+                let m = sources::path(s, p, rule)?;
+                shape(s, p, "Selection from Path", m)
+            }
+            "select.saveSelection" => channels::save(s, p),
+            "select.saveToAlpha" => channels::save_to_alpha(s, p),
+            "select.loadSelection" => channels::load(s, p, "channel"),
+            "select.loadFromAlpha" => channels::load(s, p, if p.has("index") { "index" } else { "channel" }),
+            "select.selectAndMask" => refine::select_and_mask(s, p),
+            "select.focusArea" | "select.sky" => detect::dispatch(s, id, p),
+            "edit.fill" => fill::fill(s, p),
+            "edit.stroke" => fill::stroke(s, p),
+            _ if id.starts_with("channels.") || id.starts_with("image.") => channels::dispatch(s, id, p),
             _ => Err(format!("Unknown command: {id}")),
         }
     }
+}
+
+/// Finds the object inside of a rectangle `(x, y, w, h)` of an image. The mask has the size of
+/// the image.
+pub type ObjectSelector = fn(&Surface, (u32, u32, u32, u32)) -> Result<Mask8, String>;
+
+static OBJECT_SELECTOR: OnceLock<ObjectSelector> = OnceLock::new();
+
+/// Sets the function that finds objects. The area with the function calls this once. The
+/// result is false if a function is set already.
+pub fn set_object_selector(f: ObjectSelector) -> bool {
+    OBJECT_SELECTOR.set(f).is_ok()
+}
+
+/// Selects the object inside of a rectangle, for the rectangle mode of the object tool.
+pub fn select_object(s: &mut StudioSession, rect: (u32, u32, u32, u32), op: Combine, all_layers: bool) -> Result<Value, String> {
+    let find = OBJECT_SELECTOR.get().ok_or("No function for object selection is available")?;
+    let (x, y, w, h) = rect;
+    if x >= s.doc.w || y >= s.doc.h || w == 0 || h == 0 {
+        return Err("The rectangle is outside of the canvas".into());
+    }
+    let img = sources::image(s, all_layers)?;
+    let m = find(&img, (x, y, w.min(s.doc.w - x), h.min(s.doc.h - y)))?;
+    Ok(mask::commit_combined(s, "Object Selection", m, op))
 }
 
 /// Calculates a Color Range mask without a change of the document. The UI uses it for the
