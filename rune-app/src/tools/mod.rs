@@ -226,6 +226,11 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
 /// Runs the active tool along positions of the document: press at the first one, release at the last one. Scenes and tests
 /// use it, because only the framework can make a drag event.
 pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
+    play(st, points, |_| {});
+}
+
+/// The same as [`simulate`]. `frame` runs after each event, as the window draws a frame after an event.
+fn play(st: &mut AppState, points: &[[f32; 2]], mut frame: impl FnMut(&AppState)) {
     let (Some(&start), Some(&end)) = (points.first(), points.last()) else { return };
     let (tool, xf) = (st.tools.tool, st.xform());
     let start_at = xf.to_stage(start);
@@ -242,6 +247,7 @@ pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
         let e = StageInput { doc, at, last: g.last, start, start_at, phase, moved: g.moved, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
         g.last = doc;
         input_for(st, tool, &e);
+        frame(st);
     }
     st.tools.gesture = None;
     st.touch();
@@ -352,6 +358,23 @@ mod tests {
         let points: Vec<_> = (0..60).map(|i| [20.0 + i as f32 * 4.0, 50.0]).collect();
         simulate(&mut s, &points);
         assert_eq!(s.session().past.len(), steps + 1);
+    }
+
+    /// During a stroke a frame draws only the part that the tool changed. The stage must show the complete result.
+    #[test]
+    fn each_frame_of_a_stroke_shows_the_document() {
+        let points: Vec<_> = (0..14).map(|i| [30.0 + i as f32 * 18.0, 60.0 + (i % 5) as f32 * 20.0]).collect();
+        for tool in [Tool::Brush, Tool::Pencil, Tool::Eraser, Tool::MixerBrush, Tool::Smudge, Tool::Dodge, Tool::Blur] {
+            let mut s = state(tool);
+            let start = s.flat().data.clone();
+            let mut frames = 0;
+            play(&mut s, &points, |s| {
+                assert!(s.flat().data == s.session().composite_rgba().data, "{tool:?}, frame {frames}");
+                frames += 1;
+            });
+            assert_eq!(frames, points.len() + 1, "{tool:?}");
+            assert!(s.flat().data != start, "{tool:?} must change the picture");
+        }
     }
 
     #[test]

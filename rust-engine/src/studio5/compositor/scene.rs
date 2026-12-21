@@ -520,6 +520,35 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// True when a change of pixels in the layer `at` or in its masks can change the picture only at the
+/// same position. An effect or a soft mask of the layer, of its groups or of the base of a
+/// clipping group moves the change to other positions.
+pub fn edit_stays_local(session: &StudioSession, doc: &Document, at: usize) -> bool {
+    let state = &session.v5.compositor;
+    let spreads = |l: &Layer| {
+        let styled = match state.styles.get(&l.id) {
+            Some(s) => s.enabled,
+            None => legacy::convert(&l.effects, session.ext_styles.get(&l.id)).is_some(),
+        };
+        let soft = state.masks.get(&l.id).is_some_and(|m| m.feather > 0.0 || m.vector_feather > 0.0);
+        let texture = state.options.get(&l.id).is_some_and(|o| o.texture.is_some());
+        styled || soft || texture
+    };
+    let parents = parents(doc);
+    let mut next = Some(at);
+    // `parents` has no cycles, so the loop ends.
+    while let Some(i) = next {
+        let Some(l) = doc.layers.get(i) else { return false };
+        // The base of a clipping group is the nearest layer below that is not clipped.
+        let base = (0..=i).rev().find(|j| parents[*j] == parents[i] && !doc.layers[*j].flags.clipped).unwrap_or(i);
+        if spreads(l) || spreads(&doc.layers[base]) {
+            return false;
+        }
+        next = parents[i];
+    }
+    true
+}
+
 /// The image of a pattern: its own one, a built-in one, or the one in the library.
 fn find_pattern(session: &StudioSession, p: &PatternFill) -> Option<Arc<Surface>> {
     if let Some(t) = &p.tile {

@@ -218,6 +218,47 @@ pub fn composite_region(session: &StudioSession, x: i32, y: i32, w: u32, h: u32)
     out
 }
 
+/// Brings a picture of [`composite_view`] up to date after a change of pixels in the active
+/// layer or in its masks, for example one dab of a brush. The change is inside a rectangle of
+/// the document. The function draws only the tiles of this rectangle, and it reads only these
+/// tiles of the layers. The exception is another layer with an effect or a soft mask: the
+/// limits of its pixels, or its complete mask, are read each time.
+///
+/// The result is false when the change can be visible at other positions too: a layer effect, a
+/// soft mask, artboards, spot channels, an exposure for the view. The picture did not change
+/// then, and the caller needs a new one from [`composite_view`].
+///
+/// The caller must know that nothing else changed after the picture was made. The tests of this
+/// crate compare each result with a complete picture.
+pub fn update_view(session: &StudioSession, view: &mut Surface, x: i32, y: i32, w: u32, h: u32) -> bool {
+    let doc = &session.doc;
+    let exposure = session.bit_depth == BitDepth::F32 && session.hdr_ev_stops.abs() > 0.01;
+    if (view.w, view.h) != (doc.w, doc.h)
+        || view.data.len() != doc.w as usize * doc.h as usize * 4
+        || exposure
+        || !session.v5.select.spots.is_empty()
+        || !artboards::live(session, doc).is_empty()
+        || !scene::edit_stays_local(session, doc, session.active_layer_idx())
+    {
+        return false;
+    }
+    let end = |a: i32, n: u32| a.saturating_add(n.min(i32::MAX as u32) as i32);
+    let part = Rect::new(x, y, end(x, w), end(y, h)).intersect(&Rect::new(0, 0, doc.w as i32, doc.h as i32));
+    if !part.is_empty() {
+        let mut s = super::color::apply_view(session, render::surface(session, doc, part));
+        apply_channel_view(&mut s, session.color_mode, session.channel_vis, session.solo_channel);
+        let line = part.w() * 4;
+        for (i, row) in s.data.chunks_exact(line).enumerate() {
+            let at = ((part.y0 as usize + i) * view.w as usize + part.x0 as usize) * 4;
+            view.data[at..at + line].copy_from_slice(row);
+        }
+    }
+    if cfg!(test) {
+        assert!(view.data == composite_view(session).data, "a change outside the rectangle ({x}, {y}, {w}, {h})");
+    }
+    true
+}
+
 /// Flattens the document for the canvas and applies the view settings.
 pub fn composite_view(session: &StudioSession) -> Surface {
     let mut s = if session.bit_depth == BitDepth::F32 && session.hdr_ev_stops.abs() > 0.01 {

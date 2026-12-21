@@ -91,6 +91,10 @@ Functions for the UI:
 - `composite_output_deep(session)`: the document in 32-bit floating point.
 - `composite_region(session, x, y, w, h)`: a part of the document without view settings.
 - `composite_view(session)`: the document with view settings.
+- `update_view(session, picture, x, y, w, h)`: draws only the tiles of a rectangle again in a picture of
+  `composite_view`. A brush uses it for each dab. The change must be in the active layer or in its mask. The
+  result is `false`, and the picture stays, when an effect, a soft mask, an artboard, a spot channel or an
+  exposure can move the change to other positions. A debug build compares the result with a complete picture.
 - `commands::style_of(session, id)`: the style and the blending options of a layer.
 - `linked(session, id)` and `linked_all(session, ids)`: the layers that move together.
 - `cache.stats()`: the number of entries and the memory of the cache.
