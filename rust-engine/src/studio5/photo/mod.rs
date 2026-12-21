@@ -143,12 +143,12 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
-        // Camera Raw without settings only opens the dialog.
-        if id == "filter.cameraRaw"
+        // Without settings, these commands only open the dialog or return an error.
+        if matches!(id, "filter.cameraRaw" | "filter.lensCorrection")
             && params.as_object().is_some_and(|m| !m.is_empty())
             && let Some(result) = super::smart::apply_as_smart_filter(session, id, params)
         {
-            if result.is_ok() {
+            if result.is_ok() && id == "filter.cameraRaw" {
                 session.v5.photo.last_develop = develop::DevelopParams::from_json(params)?.0;
             }
             return result;

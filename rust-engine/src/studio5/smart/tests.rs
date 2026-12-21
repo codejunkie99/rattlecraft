@@ -602,3 +602,87 @@ fn the_list_of_filters_has_all_groups() {
     assert!(ids.contains(&"filter.cameraRaw") && ids.contains(&"filter.filterGallery"));
     assert!(!ids.contains(&"filter.last"));
 }
+
+fn activate(s: &mut StudioSession, id: u32) {
+    s.doc.active_layer = s.doc.layers.iter().position(|l| l.id == id).unwrap();
+}
+
+/// Switches the first filter off and on, so that the engine draws the object again.
+fn draw_again(s: &mut StudioSession) {
+    run(s, "layer.smartObjects.toggleFilter", json!({"index": 0}));
+    run(s, "layer.smartObjects.toggleFilter", json!({"index": 0}));
+}
+
+#[test]
+fn a_filter_reads_another_layer_and_keeps_the_last_copy() {
+    let (mut s, id) = smart_document();
+    let mut l = Layer::new_raster(0, b"Map", 1, 1, Rgba8::transparent());
+    l.pixels = Surface::new(40, 30, Rgba8::new(255, 128, 128, 255));
+    s.doc.add_layer(l);
+    let map = s.doc.layers.last().unwrap().id;
+    activate(&mut s, id);
+    let before = layer(&s, id).pixels.data.clone();
+    run(&mut s, "filter.distort.displace", json!({"horizontalScale": 10, "mapLayer": map}));
+    let right = layer(&s, id).pixels.data.clone();
+    assert!(right != before);
+    let i = s.doc.layers.iter().position(|l| l.id == map).unwrap();
+    s.doc.layers[i].pixels = Surface::new(40, 30, Rgba8::new(0, 128, 128, 255));
+    render(&mut s, id).unwrap();
+    let left = layer(&s, id).pixels.data.clone();
+    assert!(left != right, "the filter reads the new pixels of the layer");
+    s.doc.layers.remove(i);
+    activate(&mut s, id);
+    draw_again(&mut s);
+    assert!(layer(&s, id).pixels.data == left, "the filter keeps the last copy");
+    let mut other = State::default();
+    other.load_chunks(&s.v5.smart.save_chunks()).unwrap();
+    let image = |state: &State| state.objects[&id].filters.filters[0].image.clone();
+    assert!(image(&other).is_some());
+    assert_eq!(image(&other), image(&s.v5.smart));
+}
+
+#[test]
+fn match_color_and_the_gallery_read_a_layer() {
+    let (mut s, id) = smart_document();
+    let below = s.doc.layers[0].id;
+    run(&mut s, "image.adjustments.matchColor", json!({"sourceLayer": below}));
+    let entry = json!({"id": "filter.texture.texturizer", "values": {"texture": "Loaded"}});
+    run(&mut s, "filter.filterGallery", json!({"entries": [entry], "textureLayer": below}));
+    let o = &s.v5.smart.objects[&id];
+    assert!(o.warnings.is_empty(), "{:?}", o.warnings);
+    assert!(o.filters.filters.len() == 2 && o.filters.filters.iter().all(|f| f.image.is_some()));
+    let past = s.past.len();
+    assert!(s.dispatch("image.adjustments.matchColor", &json!({"sourceLayer": 999})).is_err());
+    assert_eq!(s.past.len(), past);
+}
+
+#[test]
+fn the_strokes_of_liquify_move_with_the_object() {
+    let (mut s, id) = smart_document();
+    let before = layer(&s, id).pixels.data.clone();
+    run(&mut s, "filter.liquify", json!({"strokes": [{"size": 20, "points": [[20, 20], [30, 20]]}]}));
+    let warped = layer(&s, id).pixels.data.clone();
+    assert!(warped != before);
+    run(&mut s, "layer.smartObjects.setTransform", json!({"x": 34, "y": 26}));
+    draw_again(&mut s);
+    assert_eq!((layer(&s, id).offset_x, layer(&s, id).offset_y), (14, 11));
+    assert!(layer(&s, id).pixels.data == warped);
+}
+
+#[test]
+fn filters_of_other_areas_are_smart_filters() {
+    let (mut s, id) = smart_document();
+    let lens = crate::studio5::photo::lens::LensProfile { name: "Lens".into(), ..Default::default() };
+    s.v5.photo.lens_profiles.push(lens);
+    run(&mut s, "filter.cameraRaw", json!({"exposure": 0.5, "lensProfile": "Lens"}));
+    run(&mut s, "filter.deep.gaussianBlur", json!({"radius": 1.5}));
+    run(&mut s, "filter.lensCorrection", json!({"removeDistortion": 20}));
+    run(&mut s, "filter.shaderPluginRun", json!({"code": "color.rgb = 1.0 - color.rgb;"}));
+    // The filter has its own copy of the profile.
+    s.v5.photo.lens_profiles.clear();
+    draw_again(&mut s);
+    let o = &s.v5.smart.objects[&id];
+    assert!(o.warnings.is_empty(), "{:?}", o.warnings);
+    assert_eq!((o.filters.filters.len(), layer(&s, id).kind), (4, LayerKind::SmartObject));
+    assert!(s.dispatch("filter.cameraRaw", &json!({"exposure": 0.5, "lensProfile": "Lens"})).is_err());
+}
