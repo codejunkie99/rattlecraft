@@ -5,11 +5,16 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod icc;
+pub mod jpeg;
 pub mod layout;
 pub mod marks;
 pub mod paper;
+pub mod pdf;
+pub mod raster;
 pub mod setup;
 pub mod shape;
+pub mod stream;
 
 pub const COMMANDS: &[CommandSpec] = &[];
 

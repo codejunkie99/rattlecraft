@@ -5,6 +5,7 @@
 //! take the same pages and a list of images, so the preview shows what the file contains.
 
 use super::marks::{Bars, Marks, PageText, cell_marks, overlap_ticks};
+use super::raster::Ink;
 use super::setup::{MAX_PAGE_PT, NO_BACKGROUND, Orientation, PageBox, PageSetup, PaperSize, Position, ScaleMode};
 use super::shape::{Edges, Paint, PxRect, Rect, Shape, fit_text, rect_outline, text_outline, text_width};
 
@@ -133,7 +134,7 @@ pub struct Page {
     /// The area inside the margins.
     pub live: Rect,
     /// The area and the color of the background.
-    pub background: Option<(Rect, [u8; 3])>,
+    pub background: Option<(Rect, Paint)>,
     pub images: Vec<Placed>,
     /// Vector objects above the images, in draw order.
     pub shapes: Vec<Shape>,
@@ -142,12 +143,22 @@ pub struct Page {
     /// Inverts the complete page.
     pub negative: bool,
     /// The ink of a separation page.
-    pub ink: Option<String>,
+    pub ink: Option<Ink>,
 }
 
 impl Page {
     pub fn sheet(&self) -> Rect {
         Rect::new(0.0, 0.0, self.w, self.h)
+    }
+
+    /// Changes the color of the background and of all shapes.
+    pub fn repaint(&mut self, change: impl Fn(Paint) -> Paint) {
+        if let Some((_, paint)) = &mut self.background {
+            *paint = change(*paint);
+        }
+        for s in &mut self.shapes {
+            s.paint = change(s.paint);
+        }
     }
 }
 
@@ -227,8 +238,8 @@ fn border(setup: &PageSetup, visible: Rect) -> Option<Shape> {
     (w > 0.0).then(|| Shape::stroke(rect_outline(visible.inset(Edges::all(w / 2.0))), Paint::Color(setup.border_color), w))
 }
 
-fn background(setup: &PageSetup, area: Rect) -> Option<(Rect, [u8; 3])> {
-    (setup.background != NO_BACKGROUND).then_some((area, setup.background))
+fn background(setup: &PageSetup, area: Rect) -> Option<(Rect, Paint)> {
+    (setup.background != NO_BACKGROUND).then_some((area, Paint::Color(setup.background)))
 }
 
 /// One image on one page.
