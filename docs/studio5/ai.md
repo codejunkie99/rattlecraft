@@ -47,7 +47,7 @@ These parameters have the same meaning in all commands that have them:
 | `ai.removeObject` | needs a selection; `grow` (0–100, 4); `colorAdaptation`; `mirror`; `output`; `allLayers` (false) | as `edit.contentAwareFill` |
 | `ai.fillTransparent` | `colorAdaptation`; `mirror` | as `edit.contentAwareFill`. The result is a new layer. |
 | `ai.removeBackground` | uses the selection, or finds the subject; `radius` (0–100, 6); `decontaminate` (true) | `pixels`, `bounds`, `confidence`, `decontaminated` |
-| `ai.contentAwareScale` | `widthPct`, `heightPct` (1–400, 80 and 100), or `width`, `height` in pixels; `amount` (0–100, 100); `protectSkin` (false); `protectSelection` (true) | `width`, `height`, `x`, `y`, `protected` |
+| `edit.contentAwareScale` | `widthPct`, `heightPct` (1–400, 80 and 100), or `width`, `height` in pixels; `amount` (0–100, 100); `protectSkin` (false); `protectSelection` (true) | `width`, `height`, `x`, `y`, `protected` |
 
 `edit.contentAwareFill` also accepts the old parameters: `apply`, `mode`, `grain` (no effect),
 `margin`, `colorAdapt` (0–100) and `newLayer`. `image.ai.generativeExpand` keeps all layers. It

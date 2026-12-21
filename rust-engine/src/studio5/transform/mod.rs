@@ -45,7 +45,7 @@ const fn command(id: &'static str, label: &'static str, menu: &'static str, desc
 pub const COMMANDS: &[CommandSpec] = &[
     command("edit.transform.again", "Transform Again", "Edit", "Applies the last free transform again"),
     command("edit.transform.againCopy", "Transform Again with Copy", "Edit", "Applies the last free transform to a copy"),
-    command("edit.contentAwareScale", "Content-Aware Scale with Channel…", "Edit", "Changes the size of a pixel layer and keeps its details. An alpha channel can protect pixels"),
+    command("edit.contentAwareScale", "Content-Aware Scale…", "Edit", "Changes the size of a pixel layer and keeps its details. An alpha channel can protect pixels"),
     command("edit.transform.scale", "Scale…", "Edit", "Changes the width and the height of the target"),
     command("edit.transform.rotate", "Rotate…", "Edit", "Turns the target by an angle"),
     command("edit.transform.skew", "Skew…", "Edit", "Skews the target horizontally and vertically"),
@@ -402,7 +402,8 @@ fn content_aware_scale(session: &mut StudioSession, p: &Params) -> Result<Value,
     }
     let (id, w, h, ox, oy) = (l.id, l.pixels.w, l.pixels.h, l.offset_x, l.offset_y);
     let size = |v: u32, percent: f32| ((v as f32 * percent / 100.0).round() as u32).max(1);
-    let (nw, nh) = (size(w, pw), size(h, ph));
+    // A size in pixels has priority over the percent values.
+    let (nw, nh) = (p.u32("width", size(w, pw), 1..=16384)?, p.u32("height", size(h, ph), 1..=16384)?);
     check_size(nw, nh)?;
     let mut masks: Vec<&Mask8> = channel.iter().map(|c| &session.alpha_channels[*c].mask).collect();
     if selection {

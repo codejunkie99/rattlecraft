@@ -55,6 +55,7 @@ const MENUS: [(&str, &[Fixed]); 10] = [
         &[
             C("file.new"), C("file.open"), Recent, Sep, C("ui.closeTab"), C("file.save"), C("ui.saveAs"), C("file.revert"), Sep,
             C("file.export.quickExportAsPng"), C("file.export.exportAs"), G("Export", "file.export."), G("Import", "file.import."), Sep,
+            C("file.placeEmbedded"), C("file.placeLinked"), Sep,
             G("Automate", "file.automate."), G("Scripts", "file.scripts."), Sep, C("file.print"), G("Print", "file.print"),
         ],
     ),
@@ -63,7 +64,7 @@ const MENUS: [(&str, &[Fixed]); 10] = [
         &[
             C("edit.undo"), C("edit.redo"), C("edit.toggleLastState"), Sep, C("edit.cut"), C("edit.copy"), C("edit.copyMerged"), C("edit.paste"),
             G("Paste Special", "edit.pasteSpecial."), C("edit.clear"), Sep, C("edit.search"), Sep, C("edit.fill"), C("edit.stroke"), C("edit.contentAwareFill"),
-            C("edit.fade"), Sep, C("edit.freeTransform"), G("Transform", "edit.transform."), C("edit.puppetWarp"), C("edit.perspectiveWarp"), C("edit.warpCage"), Sep,
+            C("edit.fade"), Sep, C("edit.contentAwareScale"), C("edit.freeTransform"), G("Transform", "edit.transform."), C("edit.puppetWarp"), C("edit.perspectiveWarp"), C("edit.warpCage"), Sep,
             G("Presets", "presets."), G("Actions", "actions."), C("edit.colorPicker"),
         ],
     ),

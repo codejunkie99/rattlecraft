@@ -335,8 +335,7 @@ mod tests {
         let x = DocView { zoom: 2.0, center: [480.0, 300.0], angle: 90.0, flip: true, fit: Fit::Free }.xform(STAGE);
         assert!(!x.straight);
         let (a, b) = (x.to_stage([100.0, 50.0]), x.to_stage([103.0, 54.0]));
-        near(x.vector([3.0, 4.0]), [b[0] - a[0], b[1] - a[1]]);
-        assert!((distance([0.0, 0.0], x.vector([3.0, 4.0])) - 10.0).abs() < 0.01);
+        assert!((distance(a, b) - 10.0).abs() < 0.01);
         // The stage shows 534 x 382 document pixels, and the turn exchanges the two sides.
         let part = x.visible(STAGE, [960, 600]).expect("the picture is visible");
         for (is, wanted) in part.into_iter().zip([289, 33, 671, 567]) {

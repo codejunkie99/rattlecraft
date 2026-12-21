@@ -1700,7 +1700,8 @@ mod tests {
         assert_eq!(action(&st).name, "Soft skin");
         delete(&mut st);
         assert!(names(&st).iter().all(|(_, a)| a != "Soft skin"));
-        select(&mut st, &Node::Set(library(st.session()).find_set("Portraits").expect("the set exists")));
+        let set = Node::Set(library(st.session()).find_set("Portraits").expect("the set exists"));
+        select(&mut st, &set);
         delete(&mut st);
         assert!(library(st.session()).find_set("Portraits").is_none());
     }

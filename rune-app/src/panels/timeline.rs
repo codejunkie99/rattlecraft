@@ -511,7 +511,7 @@ pub fn toggle_play(st: &mut AppState) {
     // At the last frame the playback starts again.
     let last = match &m.timeline {
         Timeline::Video(v) => length - frame_length(v),
-        Timeline::Frames(a) => length - a.frames.last().map_or(0, visible_time),
+        Timeline::Frames(a) => length - a.frames.last().map_or(0, |f| visible_time(f)),
         Timeline::None => length,
     };
     let from = if (0..last).contains(&from) { from } else { 0 };

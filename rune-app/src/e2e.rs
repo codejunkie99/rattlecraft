@@ -74,7 +74,7 @@ impl App {
     }
 
     fn picture(&self) -> Vec<u8> {
-        self.s().composite_rgba()
+        self.s().composite_rgba().data
     }
 
     fn click(&mut self, key: &str) {
@@ -414,7 +414,7 @@ const STEPS: &[Step] = &[
         let picture = a.picture();
         for ext in ["rcraft", "psd", "png", "jpg", "tiff", "webp", "bmp", "pdf"] {
             let p = a.path(&format!("picture.{ext}"));
-            a.st().session_mut().save_path(&p).unwrap_or_else(|e| panic!("{ext}: {e}"));
+            a.st().session_mut().save_path(&p, &json!({})).unwrap_or_else(|e| panic!("{ext}: {e}"));
             assert!(std::fs::metadata(&p).unwrap().len() > 100, "{ext}");
         }
         for ext in ["rcraft", "psd", "png"] {
@@ -478,7 +478,7 @@ const STEPS: &[Step] = &[
         a.st().select_layer(0);
         a.menu("Layer", "layer.smartObjects.convertToSmartObject");
         let id = a.layer().id;
-        assert!(a.s().smart_objects.contains_key(&id) || a.layer().kind != LayerKind::Pixel, "{:?}", a.messages());
+        assert!(a.s().smart_objects.contains_key(&id) || a.layer().kind != LayerKind::Raster, "{:?}", a.messages());
         let before = a.picture();
         a.engine("filter.blur.gaussianBlur", json!({"radius": 4}));
         assert_ne!(a.picture(), before);

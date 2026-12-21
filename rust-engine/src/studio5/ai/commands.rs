@@ -30,7 +30,6 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.removeBackground", "Remove Background", "Layer", "Hide the background with a layer mask (saliency, graph cut and closed-form matting)"),
     cmd("ai.removeStroke", "Remove Tool", "Edit", "Remove what a brush stroke covers (patch synthesis)"),
     cmd("ai.removeObject", "Remove Selected Object", "Edit", "Remove the selected object and fill its place (patch synthesis)"),
-    cmd("ai.contentAwareScale", "Content-Aware Scale…", "Edit", "Change the size of the layer and keep the parts with details (seam carving with forward energy)"),
     cmd("ai.autoStraighten", "Auto Straighten", "Image", "Rotate the layer so that the horizon and vertical lines are level (line detection)"),
     cmd("ai.dehaze", "Dehaze…", "Image", "Remove haze (dark channel prior and guided filter)"),
     cmd("ai.lowLight", "Brighten Low Light…", "Image", "Make dark areas brighter (light map and guided filter)"),
@@ -97,13 +96,6 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             ParamSpec::int("color", "Color Noise", Unit::Percent, 0, 100, 50),
             ParamSpec::int("detail", "Keep Details", Unit::Percent, 0, 100, 10),
         ] },
-        "ai.contentAwareScale" => const { &[
-            ParamSpec::float("widthPct", "Width", Unit::Percent, 1.0, 400.0, 80.0),
-            ParamSpec::float("heightPct", "Height", Unit::Percent, 1.0, 400.0, 100.0),
-            ParamSpec::int("amount", "Amount", Unit::Percent, 0, 100, 100),
-            ParamSpec::bool("protectSkin", "Protect Skin Tones", false),
-            ParamSpec::bool("protectSelection", "Protect Selection", true),
-        ] },
         "ai.autoStraighten" => const { &[ParamSpec::float("limit", "Largest Angle", Unit::Degrees, 1.0, 30.0, 15.0), ParamSpec::choice("corners", "Corners", &["transparent", "fill"], 0)] },
         "ai.dehaze" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 80)] },
         "ai.lowLight" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 70)] },
@@ -152,7 +144,6 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
         "ai.fillTransparent" => fill_transparent(s, &p),
         "image.ai.generativeExpand" => expand(s, &p),
         "image.ai.denoise" => reduce_noise(s, &p),
-        "ai.contentAwareScale" => content_aware_scale(s, &p),
         "ai.autoStraighten" => auto_straighten(s, &p),
         "ai.dehaze" => dehaze(s, &p),
         "ai.lowLight" => low_light(s, &p),
@@ -834,49 +825,6 @@ fn reduce_noise(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     Ok(json!({"strength": strength, "noiseLuminance": round3(found.luminance), "noiseColor": round3(found.color), "method": if method == Method::Wavelet { "wavelet" } else { "nonLocalMeans" }}))
 }
 
-/// Changes the size of the active layer around its center. The selection can protect an area.
-fn content_aware_scale(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
-    let (px, py) = (p.f32("widthPct", 80.0, 1.0..=400.0)?, p.f32("heightPct", 100.0, 1.0..=400.0)?);
-    let set = seam::Settings { amount: p.u32("amount", 100, 0..=100)? as f32 / 100.0, skin: p.bool("protectSkin", false)? };
-    let protect_selection = p.bool("protectSelection", true)?;
-    let idx = s.active_layer_idx();
-    let layer = s.doc.layers.get(idx).ok_or("The document has no layer")?;
-    let (w, h) = (layer.pixels.w, layer.pixels.h);
-    let to = |v: u32, pct: f32| ((v as f32 * pct / 100.0).round() as u32).max(1);
-    let (nw, nh) = (p.u32("width", to(w, px), 1..=16384)?, p.u32("height", to(h, py), 1..=16384)?);
-    if nw > 16384 || nh > 16384 || nw as u64 * nh as u64 > 100_000_000 {
-        return Err(format!("The new size {nw} x {nh} is too large"));
-    }
-    let (ox, oy) = (layer.offset_x, layer.offset_y);
-    let protect = (s.doc.has_selection && protect_selection).then(|| {
-        let mut m = Mask8::new(w, h, 0);
-        for (i, v) in m.data.iter_mut().enumerate() {
-            let (x, y) = ((i % w as usize) as i32 + ox, (i / w as usize) as i32 + oy);
-            if x >= 0 && y >= 0 && (x as u32) < s.doc.w && (y as u32) < s.doc.h {
-                *v = s.doc.selection.get(x as u32, y as u32);
-            }
-        }
-        m
-    });
-    let progress = s.v5.ai.progress.clone();
-    let layer = &s.doc.layers[idx];
-    if !layer.has_pixels {
-        return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
-    }
-    if layer.flags.locked_all || layer.flags.locked_pixels {
-        return Err("The active layer is locked".into());
-    }
-    // The selection protects pixels here. It does not limit the edit, so this is not `edit_active`.
-    let new = seam::scale(&layer.pixels, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
-    s.push_history("Content-Aware Scale");
-    s.dirty = true;
-    let layer = &mut s.doc.layers[idx];
-    layer.pixels = new;
-    layer.offset_x = ox + (w as i32 - nw as i32) / 2;
-    layer.offset_y = oy + (h as i32 - nh as i32) / 2;
-    Ok(json!({"width": nw, "height": nh, "x": layer.offset_x, "y": layer.offset_y, "protected": protect.is_some()}))
-}
-
 fn auto_straighten(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let limit = p.f32("limit", 15.0, 1.0..=30.0)?;
     let corners = choice(p, "corners", &["transparent", "fill"], 0)?;
@@ -1329,7 +1277,7 @@ mod tests {
         let (mut s, _) = scene();
         run(&mut s, "select.rect", json!({"x": 100, "y": 60, "w": 90, "h": 90}));
         let old = s.doc.layers[0].pixels.clone_surface();
-        let out = run(&mut s, "ai.contentAwareScale", json!({"widthPct": 75}));
+        let out = run(&mut s, "edit.contentAwareScale", json!({"widthPct": 75}));
         assert_eq!((s.doc.layers[0].pixels.w, s.doc.layers[0].pixels.h, s.doc.layers[0].offset_x), (240, 210, 40));
         assert_eq!(out["protected"], json!(true));
         assert!(s.doc.has_selection);
@@ -1341,7 +1289,7 @@ mod tests {
         }
         run(&mut s, "edit.undo", json!({}));
         assert!(s.doc.has_selection && s.doc.layers[0].pixels.w == 320 && s.doc.layers[0].offset_x == 0);
-        fails(&mut s, "ai.contentAwareScale", json!({"width": 90000}), "width");
+        fails(&mut s, "edit.contentAwareScale", json!({"width": 90000}), "width");
     }
 
     #[test]

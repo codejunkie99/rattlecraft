@@ -111,7 +111,7 @@ const KNOWN: &[(&str, usize, &Icon, &str, &str)] = &[
     ("edit.contentAwareFill", 1, &icons::PATCH, "Content-aware fill", "Fills the selected area"),
     ("ai.fillTransparent", 1, &icons::BUCKET, "Fill transparent areas", "Continues the picture"),
     ("image.ai.generativeExpand", 1, &icons::CROP, "Expand canvas", "Continues the picture outside"),
-    ("ai.contentAwareScale", 1, &icons::TRANSFORM, "Content-aware scale", "Keeps the areas with details"),
+    ("edit.contentAwareScale", 1, &icons::TRANSFORM, "Content-aware scale", "Keeps the areas with details"),
     ("image.ai.denoise", 2, &icons::BLUR, "Reduce noise", "Keeps edges and details"),
     ("neural.denoise", 2, &icons::BLUR, "Reduce noise with a model", "Uses a neural model"),
     ("ai.deblur", 2, &icons::SHARPEN, "Reduce blur", "For soft focus or motion"),
