@@ -1,5 +1,7 @@
 //! Commands for layers, masks, fill layers, layer styles and channels.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use super::options::{BlendOptions, Knockout};
@@ -10,6 +12,8 @@ use crate::rt_core::doc::{FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::deep::DeepBuffer;
+use crate::studio5::layout::frames;
+use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
 use crate::studio5::{blend, edit};
 
@@ -411,19 +415,66 @@ fn copy_data(s: &mut StudioSession, from: u32, to: u32) {
         ($($m:expr),*) => { $( if let Some(v) = $m.get(&from).cloned() { $m.insert(to, v); } )* };
     }
     copy!(s.type_specs, s.smart_objects, s.hdr_buffers, s.ext_styles, s.vector_masks, s.v5.deep.layers);
-    let c = &mut s.v5.compositor;
+    let v = &mut s.v5;
+    let c = &mut v.compositor;
     copy!(c.styles, c.fills, c.options, c.masks);
+    copy!(v.vector.shapes, v.vector.masks, v.smart.objects, v.retouch.live_gradients);
+    v.adjust.copy_layer(from, to);
+    if let Some(scene) = v.scene3d.scene(from).map(|a| (**a).clone()) {
+        v.scene3d.insert(to, scene);
+    }
+    let content = &mut v.layout.content;
+    frames::copy(content, from, to);
+    if let Some(mut a) = content.artboards.iter().find(|a| a.layer_id == from).cloned() {
+        a.layer_id = to;
+        content.artboards.push(a);
+    }
+    for set in [&mut content.unlinked_masks, &mut content.unlinked_vector_masks] {
+        if set.contains(&from) {
+            set.insert(to);
+        }
+    }
+    match &mut v.motion.timeline {
+        Timeline::None => {}
+        Timeline::Video(t) => copy!(t.clips),
+        Timeline::Frames(t) => {
+            for f in &mut t.frames {
+                if let Some(l) = f.layers.get(&from).cloned() {
+                    Arc::make_mut(f).layers.insert(to, l);
+                }
+            }
+        }
+    }
 }
 
-/// Removes the entries of a layer that no longer has a style, for example after a merge.
-fn forget(s: &mut StudioSession, id: u32) {
-    s.ext_styles.remove(&id);
-    s.vector_masks.remove(&id);
+/// Removes the data that makes a layer more than pixels: text, shape, smart object, fill.
+fn forget_kind(s: &mut StudioSession, id: u32) {
     s.type_specs.remove(&id);
     s.smart_objects.remove(&id);
+    let v = &mut s.v5;
+    v.compositor.fills.remove(&id);
+    v.vector.shapes.remove(&id);
+    v.smart.objects.remove(&id);
+    v.retouch.live_gradients.remove(&id);
+    v.adjust.remove(id);
+    v.layout.content.frames.retain(|f| f.layer_id != id);
+}
+
+/// Removes the entries of a layer that no longer has a style, for example after a merge. The
+/// layer keeps its place in the timeline.
+fn forget(s: &mut StudioSession, id: u32) {
+    forget_kind(s, id);
+    s.ext_styles.remove(&id);
+    s.vector_masks.remove(&id);
     s.hdr_buffers.remove(&id);
-    s.v5.deep.layers.remove(&id);
-    s.v5.compositor.forget(id);
+    let v = &mut s.v5;
+    v.vector.masks.remove(&id);
+    v.deep.layers.remove(&id);
+    v.compositor.forget(id);
+    let content = &mut v.layout.content;
+    content.artboards.retain(|a| a.layer_id != id);
+    content.unlinked_masks.remove(&id);
+    content.unlinked_vector_masks.remove(&id);
 }
 
 /// Draws some layers without the others.
@@ -454,6 +505,23 @@ fn set_pixels(s: &mut StudioSession, i: usize, baked: (Surface, Option<DeepBuffe
 
 fn delete(s: &mut StudioSession, ids: &[u32]) {
     s.doc.layers.retain(|l| !ids.contains(&l.id));
+    // The undo step has a copy of all entries.
+    for id in ids {
+        forget(s, *id);
+        match &mut s.v5.motion.timeline {
+            Timeline::None => {}
+            Timeline::Video(t) => {
+                t.clips.remove(id);
+                t.groups.iter_mut().for_each(|g| g.layers.retain(|l| l != id));
+                t.groups.retain(|g| !g.layers.is_empty());
+            }
+            Timeline::Frames(t) => {
+                for f in t.frames.iter_mut().filter(|f| f.layers.contains_key(id)) {
+                    Arc::make_mut(f).layers.remove(id);
+                }
+            }
+        }
+    }
     s.doc.active_layer = s.doc.active_layer.min(s.doc.layers.len().saturating_sub(1));
     s.v5.compositor.selected.clear();
     s.dirty = true;
@@ -819,9 +887,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
                 let c = &mut s.v5.compositor;
                 if let Some(v) = own.0 { c.styles.insert(i, v); }
                 if let Some(v) = own.1 { c.options.insert(i, v); }
-                c.fills.remove(&i);
-                s.type_specs.remove(&i);
-                s.smart_objects.remove(&i);
+                forget_kind(s, i);
                 let k = index(s, i)?;
                 let l = &mut s.doc.layers[k];
                 (l.pixels, l.has_pixels, l.kind, l.offset_x, l.offset_y) = (baked.0, true, LayerKind::Raster, 0, 0);
@@ -939,6 +1005,13 @@ fn via(s: &mut StudioSession, cut: bool) -> Res {
     copy_data(s, from, id);
     // The float pixels do not contain the selection.
     s.v5.deep.layers.remove(&id);
+    if s.doc.has_selection {
+        // A part of a text, a shape or a smart object has only pixels.
+        forget_kind(s, id);
+        if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
+            l.kind = LayerKind::Raster;
+        }
+    }
     Ok(json!({"ok": true, "layer": id, "pixels": count}))
 }
 

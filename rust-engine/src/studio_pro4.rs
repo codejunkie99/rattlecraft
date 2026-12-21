@@ -142,8 +142,20 @@ impl TimelineState {
     }
 }
 
-/// Renders all Timeline frames into a real looping animated GIF89a byte stream.
+/// Renders all Timeline frames into a real looping animated GIF89a byte stream. The frames have
+/// only the data of the document. Use [`export_animated_gif_session`] if there is a session.
 pub fn export_animated_gif(doc: &Document, tl: &TimelineState, max_w: u32) -> Result<Vec<u8>, String> {
+    let blank = crate::session::StudioSession::new_blank("", 1, 1, Rgba8::transparent());
+    export_animated_gif_session(&blank, doc, tl, max_w)
+}
+
+/// The same as [`export_animated_gif`], with the styles, fills and masks of the session.
+pub fn export_animated_gif_session(
+    session: &crate::session::StudioSession,
+    doc: &Document,
+    tl: &TimelineState,
+    max_w: u32,
+) -> Result<Vec<u8>, String> {
     if tl.frames.is_empty() {
         return Err("Timeline has no frames".into());
     }
@@ -168,7 +180,7 @@ pub fn export_animated_gif(doc: &Document, tl: &TimelineState, max_w: u32) -> Re
                     l.offset_y += fr.offset_y;
                 }
             }
-            let flat = crate::studio_pro3::composite_document_fast(&d, &std::collections::HashMap::new(), &std::collections::HashMap::new());
+            let flat = crate::studio5::compositor::composite_doc(session, &d);
             let scaled = if (scale - 1.0).abs() > 0.01 { flat.resample_bilinear(tw, th) } else { flat };
             let mut img = RgbaImage::new(scaled.w, scaled.h);
             for y in 0..scaled.h {

@@ -37,6 +37,9 @@ pub struct Adjuster {
 
 impl Adjuster {
     fn new(custom: Option<Arc<dyn PixelAdjustment>>, params: AdjustmentParams, depth: BitDepth) -> Self {
+        if custom.is_some() {
+            return Self { custom, params, table: None, depth };
+        }
         let mut table = Box::new([[0.0f32; 256]; 3]);
         for v in 0..=255u8 {
             let p = eval_adjustment_pixel(Rgba8::new(v, v, v, 255), params);
@@ -91,14 +94,20 @@ impl Adjuster {
         out
     }
 
-    pub fn apply(&self, r: &mut [f32], g: &mut [f32], b: &mut [f32]) {
+    /// Changes one row of straight colors. `x` and `y` are the document position of the first
+    /// pixel. They select the noise of an adjustment with dither.
+    pub fn apply(&self, r: &mut [f32], g: &mut [f32], b: &mut [f32], x: i32, y: i32) {
+        if let Some(a) = &self.custom {
+            if !a.is_identity() {
+                self.apply_custom(&**a, r, g, b, x, y);
+            }
+            return;
+        }
         let mut last = ([f32::NAN; 3], [0.0; 3]);
         for i in 0..r.len() {
             let c = [r[i], g[i], b[i]];
             if c != last.0 {
-                let v = if let Some(a) = &self.custom {
-                    a.apply(c).map(|v| finite(v, 0.0, 0.0, if self.depth == BitDepth::F32 { 1e9 } else { 1.0 }))
-                } else if self.depth == BitDepth::F32 {
+                let v = if self.depth == BitDepth::F32 {
                     // The part above 1 is not in the range of the tables. It stays.
                     let e = self.eval(c.map(|v| linear_to_srgb(v.min(1.0))));
                     std::array::from_fn(|k| decode(e[k]) + (c[k] - 1.0).max(0.0))
@@ -108,6 +117,46 @@ impl Adjuster {
                 last = (c, v);
             }
             [r[i], g[i], b[i]] = last.1;
+        }
+    }
+
+    /// The row functions of the adjustment need only one virtual call for a part of the row.
+    fn apply_custom(&self, a: &dyn PixelAdjustment, r: &mut [f32], g: &mut [f32], b: &mut [f32], x: i32, y: i32) {
+        const PART: usize = 128;
+        let mut x = x;
+        for ((r, g), b) in r.chunks_mut(PART).zip(g.chunks_mut(PART)).zip(b.chunks_mut(PART)) {
+            let len = r.len() * 4;
+            if self.depth == BitDepth::U8 && a.dither() {
+                // The noise needs the 8-bit values and the position.
+                let mut row = [255u8; PART * 4];
+                let row = &mut row[..len];
+                for (i, p) in row.chunks_exact_mut(4).enumerate() {
+                    for (o, v) in p.iter_mut().zip([r[i], g[i], b[i]]) {
+                        *o = (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                    }
+                }
+                a.apply_row_u8(row, x as u32, y as u32);
+                for (i, p) in row.chunks_exact(4).enumerate() {
+                    [r[i], g[i], b[i]] = [p[0], p[1], p[2]].map(|v| v as f32 / 255.0);
+                }
+            } else {
+                let mut row = [1.0f32; PART * 4];
+                let row = &mut row[..len];
+                for (i, p) in row.chunks_exact_mut(4).enumerate() {
+                    [p[0], p[1], p[2]] = [r[i], g[i], b[i]];
+                }
+                let top = if self.depth == BitDepth::F32 {
+                    a.apply_row_linear(row);
+                    1e9
+                } else {
+                    a.apply_row(row);
+                    1.0
+                };
+                for (i, p) in row.chunks_exact(4).enumerate() {
+                    [r[i], g[i], b[i]] = [p[0], p[1], p[2]].map(|v| finite(v, 0.0, 0.0, top));
+                }
+            }
+            x = x.wrapping_add(PART as i32);
         }
     }
 }
@@ -331,7 +380,7 @@ impl<'a> Builder<'a> {
                 Content::Group { children, pass: l.blend == BlendMode::PassThrough }
             }
             LayerKind::Adjustment => {
-                let custom = self.session.v5.adjust.adjustment_for(l.id);
+                let custom = session.v5.adjust.adjustment_for_layer(l);
                 match &custom {
                     Some(a) => {
                         h.word(Arc::as_ptr(a) as *const () as usize as u64);
@@ -343,12 +392,18 @@ impl<'a> Builder<'a> {
             }
             LayerKind::Fill => {
                 fill_pixels = true;
-                Content::Fill(match state.fills.get(&l.id) {
-                    Some(f) => {
+                // The gradient layer of the retouch area has the exact end points and the method.
+                let live = session.v5.retouch.live_gradients.get(&l.id);
+                Content::Fill(match (live, state.fills.get(&l.id)) {
+                    (Some(g), _) => {
+                        h.bytes(format!("{:?} {:?} {}", g.from, g.to, g.params).as_bytes());
+                        Paint::Live(Box::new(g.clone()), linear)
+                    }
+                    (None, Some(f)) => {
                         h.key(of_json(3, f));
                         context(rect, linear).paint(f, rect)
                     }
-                    None => {
+                    (None, None) => {
                         h.bytes(format!("{:?}", l.fill).as_bytes());
                         Paint::Base { fill: l.fill, w: self.rect.x1, h: self.rect.y1, linear }
                     }

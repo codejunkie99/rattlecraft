@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::deep::DeepBuffer;
+use super::layout::artboards;
 use super::params::ParamSpec;
 use super::{Area, AreaState, Chunk};
 use crate::color_modes::{apply_channel_view, hdr_to_surface};
@@ -147,14 +148,31 @@ pub fn composite_output(session: &StudioSession) -> Surface {
 
 /// Flattens another version of the document with the styles and masks of the session. The
 /// timeline uses this function to draw one frame.
+///
+/// The rectangle of an artboard cuts its content. The function that draws the artboards gives
+/// each part of the document back to the renderer, without the group of the artboard.
 pub fn composite_doc(session: &StudioSession, doc: &Document) -> Surface {
-    render::surface(session, doc, Rect::new(0, 0, i32::MAX, i32::MAX))
+    artboards::composite(session, doc, |d| render::surface(session, d, Rect::new(0, 0, i32::MAX, i32::MAX)))
 }
 
 /// Flattens the document in 32-bit floating point. Documents with 16 or 32 bits per channel
 /// use this function for export and color conversion.
+///
+/// A document with artboards has the precision of 8 bits per channel here, because the
+/// artboards are drawn with 8 bits.
 pub fn composite_output_deep(session: &StudioSession) -> DeepBuffer {
-    render::deep(session, &session.doc)
+    if artboards::live(session, &session.doc).is_empty() {
+        return render::deep(session, &session.doc);
+    }
+    let flat = composite_output(session);
+    let mut rgba: Vec<f32> = flat.data.iter().map(|v| *v as f32 / 255.0).collect();
+    if session.bit_depth == BitDepth::F32 {
+        // The float pixels of a 32-bit document are linear light.
+        for p in rgba.chunks_exact_mut(4) {
+            p[..3].iter_mut().for_each(|v| *v = paint::decode(*v));
+        }
+    }
+    DeepBuffer { w: flat.w, h: flat.h, rgba: Arc::new(rgba) }
 }
 
 /// Flattens a part of the document without the view settings. The result has the size of the
@@ -162,7 +180,21 @@ pub fn composite_output_deep(session: &StudioSession) -> DeepBuffer {
 /// [`composite_output`].
 pub fn composite_region(session: &StudioSession, x: i32, y: i32, w: u32, h: u32) -> Surface {
     let end = |a: i32, n: u32| a.saturating_add(n.min(i32::MAX as u32) as i32);
-    render::surface(session, &session.doc, Rect::new(x, y, end(x, w), end(y, h)))
+    let part = Rect::new(x, y, end(x, w), end(y, h));
+    if artboards::live(session, &session.doc).is_empty() {
+        return render::surface(session, &session.doc, part);
+    }
+    // The artboards need the complete canvas. The tiles below them come from the cache.
+    let full = composite_output(session);
+    let part = part.intersect(&Rect::new(0, 0, full.w as i32, full.h as i32));
+    let mut out = Surface::blank(part.w().max(1) as u32, part.h().max(1) as u32);
+    for (i, row) in out.data.chunks_exact_mut(part.w().max(1) * 4).enumerate().take(part.h()) {
+        let from = ((part.y0 as usize + i) * full.w as usize + part.x0 as usize) * 4;
+        if let Some(src) = full.data.get(from..from + part.w() * 4) {
+            row[..src.len()].copy_from_slice(src);
+        }
+    }
+    out
 }
 
 /// Flattens the document for the canvas and applies the view settings.
@@ -176,5 +208,9 @@ pub fn composite_view(session: &StudioSession) -> Surface {
     };
     s = super::color::apply_view(session, s);
     apply_channel_view(&mut s, session.color_mode, session.channel_vis, session.solo_channel);
+    // The inks of the spot channels are not a part of the export. A single channel shows alone.
+    if session.solo_channel.is_none() {
+        super::select::channels::draw_spots(session, &mut s);
+    }
     s
 }

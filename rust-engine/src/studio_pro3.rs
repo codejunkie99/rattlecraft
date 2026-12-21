@@ -1461,8 +1461,15 @@ fn read_zip(bytes: &[u8]) -> Result<HashMap<String, Vec<u8>>, String> {
     Ok(map)
 }
 
-/// Exports a layered document as a standards-compliant OpenRaster (`.ora`) archive.
+/// Exports a layered document as a standards-compliant OpenRaster (`.ora`) archive. The merged
+/// image has only the data of the document. Use [`export_ora_session`] if there is a session.
 pub fn export_ora_bytes(doc: &Document) -> Vec<u8> {
+    let blank = crate::session::StudioSession::new_blank("", 1, 1, Rgba8::transparent());
+    export_ora_session(&blank, doc)
+}
+
+/// The same as [`export_ora_bytes`], with the styles, fills and masks of the session.
+pub fn export_ora_session(session: &crate::session::StudioSession, doc: &Document) -> Vec<u8> {
     let mut owned: Vec<(String, Vec<u8>, bool)> = Vec::new();
     owned.push(("mimetype".into(), b"image/openraster".to_vec(), false));
     let mut xml = format!(
@@ -1485,7 +1492,7 @@ pub fn export_ora_bytes(doc: &Document) -> Vec<u8> {
     }
     xml.push_str("  </stack>\n</image>\n");
     owned.push(("stack.xml".into(), xml.into_bytes(), true));
-    let flat = composite_document_fast(doc, &HashMap::new(), &HashMap::new());
+    let flat = crate::studio5::compositor::composite_doc(session, doc);
     owned.push(("mergedimage.png".into(), crate::rt_core::format::encode_png_rgba(&flat), false));
     let refs: Vec<(&str, Vec<u8>, bool)> = owned.iter().map(|(n, d, c)| (n.as_str(), d.clone(), *c)).collect();
     write_zip(&refs)
