@@ -12,12 +12,11 @@ use crate::rt_core::color::Rgba8;
 use crate::session::StudioSession;
 use crate::studio5::{self, SaveRequest};
 
-/// Extensions that `StudioSession::encode_document` knows. It writes PNG data for each other
-/// extension that no area handles.
+/// Extensions that the base codecs write. The areas in `studio5` write the others.
 const BASE_WRITE: &[&str] = &["rcraft", "rcrf", "psd", "png", "jpg", "jpeg", "webp", "bmp", "tga", "tif", "tiff", "qoi", "ppm", "pnm"];
 
-/// Extensions that the base codecs read but do not write.
-const BASE_READ_ONLY: &[&str] = &["gif", "ico", "hdr", "pgm", "pbm", "pam"];
+/// Extensions whose reader looks at the content of the file, so an empty file does not find it.
+const READERS: &[&str] = &["gif", "ico", "cur", "icns", "hdr", "exr", "pfm", "pgm", "pbm", "pam", "dds", "pcx", "xpm", "xcf", "kra", "psb", "psd"];
 
 /// Extension, other spelling, name.
 const KNOWN: &[(&str, &str, &str)] = &[
@@ -26,6 +25,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("psb", "", "Photoshop large document"),
     ("ora", "", "OpenRaster"),
     ("xcf", "", "GIMP image"),
+    ("kra", "", "Krita document"),
     ("png", "", "PNG"),
     ("apng", "", "Animated PNG"),
     ("jpg", "jpeg", "JPEG"),
@@ -62,6 +62,13 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("svg", "", "SVG"),
     ("pdf", "", "PDF"),
     ("eps", "", "Encapsulated PostScript"),
+    ("obj", "", "Wavefront 3D model"),
+    ("stl", "", "STL 3D model"),
+    ("ply", "", "PLY 3D model"),
+    ("glb", "gltf", "glTF 3D model"),
+    ("avi", "", "AVI video"),
+    ("mov", "", "QuickTime video"),
+    ("y4m", "", "Raw video"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +121,7 @@ fn encode(ext: &str) -> Option<Result<Vec<u8>, String>> {
 
 /// True if the engine has an encoder for this extension. The extension is in lower case.
 pub fn can_write(ext: &str) -> bool {
-    !ext.is_empty() && (BASE_WRITE.contains(&ext) || encode(ext).is_some())
+    !ext.is_empty() && (BASE_WRITE.contains(&ext) || matches!(encode(ext), Some(Ok(_))))
 }
 
 fn can_read(ext: &str, write: bool) -> bool {
@@ -127,7 +134,7 @@ fn can_read(ext: &str, write: bool) -> bool {
         _ => false,
     };
     // An area that selects a file by its extension answers with an error for an empty file.
-    BASE_READ_ONLY.contains(&ext) || (write && own_file()) || studio5::open(&mut probe_session(), &name, &[]).is_some()
+    READERS.contains(&ext) || (write && own_file()) || studio5::open(&mut probe_session(), &name, &[]).is_some()
 }
 
 /// Checks the extension of an output path before a command writes the file.
@@ -135,6 +142,10 @@ pub fn check_output(path: &Path) -> Result<(), String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
     if can_write(&ext) {
         return Ok(());
+    }
+    // An area can know the format and explain why it does not write it.
+    if let Some(Err(e)) = encode(&ext) {
+        return Err(e);
     }
     let known: Vec<&str> = list().iter().filter(|f| f.write).map(|f| f.extension).collect();
     let problem = if ext.is_empty() {
@@ -157,8 +168,14 @@ mod tests {
             assert!(f.read && f.write, "{f:?}");
         }
         assert_eq!((get("jpg").alias, get("tiff").alias), ("jpeg", "tif"));
-        for ext in BASE_READ_ONLY {
+        for ext in READERS.iter().chain(&["ora", "svg", "obj", "glb", "wbmp", "xbm"]) {
             assert!(get(ext).read, "{ext}");
+        }
+        for ext in ["ora", "psb", "gif", "apng", "ico", "exr", "hdr", "svg", "avi"] {
+            assert!(get(ext).write, "{ext}");
+        }
+        for ext in ["heic", "avif", "jxl", "jp2", "xcf", "obj"] {
+            assert!(!list().iter().any(|f| f.extension == ext && f.write), "{ext}");
         }
         assert_eq!(get("png").describe(), json!({"extensions": ["png"], "name": "PNG", "read": true, "write": true}));
     }
@@ -169,6 +186,7 @@ mod tests {
         assert_eq!(check_output(Path::new("Größe.png")), Ok(()));
         let error = check_output(Path::new("a.xyz")).unwrap_err();
         assert!(error.contains("`xyz`") && error.contains("rcraft, psd"), "{error}");
+        assert!(check_output(Path::new("a.heic")).unwrap_err().contains("HEIC"));
         assert!(check_output(Path::new("dir.png/name")).unwrap_err().contains("no file extension"));
         assert!(check_output(Path::new("")).is_err());
     }

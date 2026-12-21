@@ -321,7 +321,8 @@ impl Area for Module {
         let animated = state.timeline != model::Timeline::None;
         let p = Params(request.params);
         let result = match request.ext {
-            "gif" if animated => export::gif_bytes(session, &state, p),
+            // A document without an animation gives a file with one picture.
+            "gif" => export::gif_bytes(session, &state, p),
             "webp" if animated => export::anim_bytes(session, &state, p, codec::anim::Kind::WebP),
             "apng" => export::anim_bytes(session, &state, p, codec::anim::Kind::Apng),
             "avi" => export::avi_bytes(session, &state, p),

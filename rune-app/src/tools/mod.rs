@@ -85,14 +85,14 @@ impl Keys {
     fn update(&mut self, now: Mods) {
         self.now = now;
         let h = &mut self.held;
-        *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl };
+        *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl, logo: h.logo && now.logo };
     }
 
     /// The keys that the person pressed after the start of the drag. A key can have one function at the start and
     /// another function later.
     pub fn later(&self) -> Mods {
         let (n, h) = (self.now, self.held);
-        Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl }
+        Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl, logo: n.logo && !h.logo }
     }
 
     pub fn double(&self) -> bool {
@@ -530,10 +530,10 @@ mod tests {
         }
     }
 
-    const SHIFT: Mods = Mods { shift: true, alt: false, cmd: false, ctrl: false };
-    const ALT: Mods = Mods { shift: false, alt: true, cmd: false, ctrl: false };
-    const BOTH: Mods = Mods { shift: true, alt: true, cmd: false, ctrl: false };
-    const CTRL: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: true };
+    const SHIFT: Mods = Mods::SHIFT;
+    const ALT: Mods = Mods::ALT;
+    const BOTH: Mods = Mods { shift: true, alt: true, ..Mods::NONE };
+    const CTRL: Mods = Mods { ctrl: true, ..Mods::NONE };
 
     /// A drag with keys that are down from the start to the end.
     fn with_keys(s: &mut AppState, keys: Mods, clicks: u32, points: &[[f32; 2]]) {

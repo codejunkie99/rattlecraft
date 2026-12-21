@@ -27,8 +27,8 @@ struct App {
     dir: PathBuf,
 }
 
-const CMD: Mods = Mods { shift: false, alt: false, cmd: true, ctrl: true };
-const NONE: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: false };
+const CMD: Mods = Mods { cmd: true, ctrl: true, ..Mods::NONE };
+const NONE: Mods = Mods::NONE;
 
 impl App {
     /// The window with the sample document.

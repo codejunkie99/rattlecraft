@@ -1193,7 +1193,7 @@ mod tests {
         let mut s = state();
         s.view.snap = false;
         open(&mut s);
-        s.tools.keys = crate::tools::Keys::new(Mods { shift, alt, ctrl, cmd: false }, 1);
+        s.tools.keys = crate::tools::Keys::new(Mods { shift, alt, ctrl, ..Mods::NONE }, 1);
         drag(&mut s, from, to);
         let d = s.dialog_ref::<FreeTransform>().unwrap();
         (d.now.quad, d.parts())

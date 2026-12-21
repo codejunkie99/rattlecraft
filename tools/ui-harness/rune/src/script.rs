@@ -42,7 +42,7 @@ fn point(value: &Value) -> Option<(f32, f32)> {
 fn key_event(step: &Value) -> Result<KeyEvent, String> {
     let name = step["key"].as_str().ok_or("`key` needs a name or a character")?;
     let has = |m: &str| step["mods"].as_array().is_some_and(|l| l.iter().any(|v| v.as_str() == Some(m)));
-    let mods = Mods { shift: has("shift"), alt: has("alt"), cmd: has("cmd"), ctrl: has("ctrl") };
+    let mods = Mods { shift: has("shift"), alt: has("alt"), cmd: has("cmd"), ctrl: has("ctrl"), logo: has("logo") };
     let key = match name {
         "Escape" => Key::Escape,
         "Enter" => Key::Enter,

@@ -271,19 +271,19 @@ cargo test --offline --manifest-path tools/ui-harness/Cargo.toml --workspace
 
 ## 9. Motion, time and long work
 
-### State of these parts
+### Where these parts are
 
-| Part | Where | State |
-| --- | --- | --- |
-| Playback clock | `AppState::poll`, `panels/timeline.rs` | In the program |
-| Background jobs | `jobs.rs` | In the program. Batch is the first window that uses it |
-| Window of the system for a file to open | `AppState::pick_file` | In the program |
-| Windows of the system for folders and for Save | Separate change | Not in this text's version of the program |
-| Motion | Separate change | Not in this text's version of the program. The rules below apply to it |
-| Canvas on the graphics processor | Separate change | Not in this text's version of the program |
-| Web build | Separate change | **Not compiled yet** |
-
-Change this table when a part arrives.
+| Part | Where |
+| --- | --- |
+| Playback clock | `AppState::poll`, `panels/timeline.rs` |
+| Background jobs | `jobs.rs`. Batch, the export of the timeline and the exact picture of a filter use it |
+| Fast picture while a slider moves | `preview.rs`, and `studio5/filters/quick.rs` in the engine |
+| Windows of the system for Open, Save and folders | `AppState::pick_file`, `dialogs/path.rs` |
+| Motion | `ui/motion.rs` |
+| Canvas on the graphics processor | `render.rs`, `shell/stage.rs` |
+| Colors of the monitor | `display.rs` |
+| Control from another program | `control.rs` |
+| Web page | `web.rs`. **Not compiled yet** |
 
 ### Motion
 
@@ -330,7 +330,6 @@ window of the program for a place and a name. All file operations go through the
 
 - **The tests use a test double of the framework.** It is in `tools/ui-harness/rune` and `tools/ui-harness/rune-kit`. The
   screenshots come from the double too, so text and shadows can look different in the program.
-- **The parts in the table of section 9 that are not in the program are not tested together.**
 - **Motion has no test.** The double has no clock. It draws only the end state.
 - **Pen data is not proven.** The program has no proven function for the pressure or the tilt of a pen.
 - **A field for a folder accepts text.** Its button takes the folder of a file that the person selects.

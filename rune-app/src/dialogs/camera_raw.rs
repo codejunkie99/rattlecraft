@@ -22,7 +22,7 @@ use crate::geometry::{ViewXform, distance};
 use crate::tools::{StageInput, handles};
 use crate::ui::kit::alpha;
 use crate::ui::tokens::{rgb, rgba, size};
-use crate::ui::{Bar, Button, Edit, Look, Num, Ui, icons};
+use crate::ui::{Bar, Button, Edit, Look, Num, Ui, icons, motion};
 
 const SECTIONS: [&str; 9] = ["Light", "Color", "Effects", "Curve", "Color mixer", "Color grading", "Detail", "Optics", "Geometry"];
 const LIGHT: usize = 0;
@@ -745,6 +745,7 @@ impl Dialog for CameraRaw {
             body = body.child(ui.hr()).child(ws::group_head(ui, &format!("raw-section-{i}"), name, self.open[i], Some(tools), move |st| {
                 with(st, |d, _| d.open[i] ^= true)
             }));
+            let mut part = motion::fold(col().key(format!("raw-fold-{i}")).w(INNER), self.open[i]);
             if self.open[i] {
                 let content = match i {
                     LIGHT => self.light(ui),
@@ -758,8 +759,9 @@ impl Dialog for CameraRaw {
                     GEOMETRY => self.geometry(ui),
                     _ => el(),
                 };
-                body = body.child(content).child(ui.gap(16.0));
+                part = part.child(content).child(ui.gap(16.0));
             }
+            body = body.child(part);
         }
         body
     }

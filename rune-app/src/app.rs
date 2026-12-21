@@ -76,6 +76,8 @@ pub struct ViewOptions {
     pub pixel_grid: bool,
     /// Position of the line between the previous state (left) and the current state (right), 0 to 1 of the stage width.
     pub compare: Option<f32>,
+    /// The stage shows the mask of this layer in gray while the layer is active.
+    pub mask: Option<u32>,
     /// Only the picture: no bars and no panels.
     pub clean: bool,
 }
@@ -91,6 +93,7 @@ impl Default for ViewOptions {
             task_bar: true,
             pixel_grid: true,
             compare: None,
+            mask: None,
             clean: false,
         }
     }
@@ -306,6 +309,7 @@ impl AppState {
         crate::tools::cancel(self);
         self.override_view = None;
         self.view.compare = None;
+        self.view.mask = None;
         self.quick_mask = false;
     }
 

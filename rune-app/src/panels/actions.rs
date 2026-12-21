@@ -144,7 +144,8 @@ pub fn library(s: &StudioSession) -> Arc<Library> {
     Arc::new(Library { sets: vec![ActionSet { name: "Default Actions".into(), actions: s.action_sets.iter().map(action).collect() }] })
 }
 
-/// Gives a document the actions of another one. Each document has its own session, but the actions belong to the person.
+/// Gives a document the actions, the grid settings and the guide presets of another one. Each document has its own
+/// session, but these things belong to the person.
 /// Call this when a document opens or becomes active.
 pub fn carry_over(from: &StudioSession, to: &mut StudioSession) {
     to.v5.automate.library = from.v5.automate.library.clone();
@@ -153,6 +154,7 @@ pub fn carry_over(from: &StudioSession, to: &mut StudioSession) {
     to.v5.automate.speed = from.v5.automate.speed;
     to.action_sets = from.action_sets.clone();
     to.active_action_idx = from.active_action_idx;
+    to.v5.layout.copy_application(&from.v5.layout);
 }
 
 fn command_label(id: &str) -> String {

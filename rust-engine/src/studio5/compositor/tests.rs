@@ -539,13 +539,15 @@ fn the_thread_count_does_not_change_the_result() {
 fn old_effects_convert_and_keep_their_place() {
     let (mut s, id) = square();
     let e = &mut layer(&mut s, id).effects;
-    (e.effects_enabled, e.drop_shadow_on, e.outer_glow_on) = (true, true, true);
+    (e.effects_enabled, e.drop_shadow_on) = (true, true);
     e.drop_shadow_color = Rgba8::new(0, 0, 0, 255);
     (e.drop_shadow_opacity, e.drop_shadow_dx, e.drop_shadow_dy, e.drop_shadow_blur) = (255, 6, 3, 0);
     e.outer_glow_color = Rgba8::new(0, 0, 255, 255);
     (e.outer_glow_opacity, e.outer_glow_radius) = (255, 6);
     assert_eq!(at(&s, 45, 42), [0, 0, 0, 255], "the shadow has the old offset");
     assert_eq!(at(&s, 46, 43), [255, 255, 255, 255]);
+    // The glow is above the shadow, so it comes after the check of the shadow.
+    layer(&mut s, id).effects.outer_glow_on = true;
     let glow = at(&s, 19, 30);
     assert!(glow[0] < 250 && glow[2] == 255, "the glow also shows: {glow:?}");
     for b in 0..=255u8 {

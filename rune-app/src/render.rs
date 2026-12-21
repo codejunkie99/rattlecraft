@@ -209,7 +209,7 @@ impl AppState {
         if r.flat.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
             let other = match &self.override_view {
                 Some(s) => Some(s.clone_surface()),
-                None => crate::panels::timeline::stage_picture(self).map(|s| s.clone_surface()),
+                None => self.mask_picture().or_else(|| crate::panels::timeline::stage_picture(self).map(|s| s.clone_surface())),
             };
             let (mut old, shown, part) = (r.flat.take(), r.shown.take(), r.part.take());
             let session = self.session();
@@ -239,6 +239,22 @@ impl AppState {
             r.flat = Some((self.revision, flat));
         }
         r
+    }
+
+    /// The mask of the active layer in gray, if the person wants to see it.
+    fn mask_picture(&self) -> Option<Surface> {
+        let id = self.view.mask?;
+        let mask = &self.active_layer().filter(|l| l.id == id && l.has_mask)?.mask;
+        let [w, h] = self.doc_size();
+        let mut s = Surface::blank(w, h);
+        s.data.par_chunks_exact_mut(w as usize * 4).enumerate().for_each(|(y, line)| {
+            for (x, p) in line.chunks_exact_mut(4).enumerate() {
+                let (x, y) = (x as u32, y as u32);
+                let v = if x < mask.w && y < mask.h { mask.get(x, y) } else { 0 };
+                p.copy_from_slice(&[v, v, v, 255]);
+            }
+        });
+        Some(s)
     }
 
     /// Draws only the part that a stroke changed into the picture of the revision `rev`. False if other parts can be

@@ -35,6 +35,7 @@ fn to_json(st: &AppState) -> Value {
         "styles": st.panels.styles.to_json(),
         // Actions and data of the automation. They belong to the person, not to a document.
         "automate": st.session().v5.automate.save_application(),
+        "layout": st.session().v5.layout.save_application(),
         "tools": {
             "autoSelect": st.tools.move_.auto_select,
             "showFrame": st.tools.move_.show_frame,
@@ -81,6 +82,7 @@ fn from_json(st: &mut AppState, v: &Value) {
             *value = (n as f32).clamp(0.0, max);
         }
     }
+    st.session_mut().v5.layout.load_application(&v["layout"]);
     if v["automate"].is_object()
         && let Err(e) = st.session_mut().v5.automate.load_application(&v["automate"])
     {
@@ -152,12 +154,22 @@ mod tests {
         a.tools.paint.tolerance = 77.0;
         a.tools.paint.pressure_size ^= true;
         a.tools.move_.auto_select ^= true;
+        for (id, params) in
+            [("view.gridSettings", json!({"spacing": 25, "subdivisions": 5, "style": "dots"})), ("view.rulerSettings", json!({"unit": "mm"}))]
+        {
+            a.session_mut().dispatch(id, &params).unwrap();
+        }
         let saved = to_json(&a);
         let mut b = AppState::new(true);
         assert_ne!(to_json(&b)["tools"], saved["tools"]);
         from_json(&mut b, &saved);
         assert_eq!(to_json(&b)["tools"], saved["tools"]);
         assert_eq!(to_json(&b)["automate"], saved["automate"]);
+        assert_eq!(to_json(&b)["layout"], saved["layout"]);
+        assert_eq!((saved["layout"]["grid"]["spacing"].as_f64(), saved["layout"]["unit"].as_str()), (Some(25.0), Some("Mm")));
+        // A new document gets them too.
+        b.add_doc(rattlecraft_engine::session::StudioSession::new_blank("Next", 8, 8, rattlecraft_engine::color::Rgba8::white()));
+        assert_eq!(to_json(&b)["layout"], saved["layout"]);
         assert!(b.toasts.is_empty());
     }
 

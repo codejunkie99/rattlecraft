@@ -404,6 +404,7 @@ impl<'a> Ui<'a> {
                         }
                         sc.live = true;
                         st.controls.scrub = Some(sc);
+                        st.session_mut().end_merge();
                         drag_set(st, sc.from, Edit::Begin);
                     }
                     let base = Num { value: sc.from, ..n };
@@ -415,6 +416,7 @@ impl<'a> Ui<'a> {
                         let base = Num { value: sc.from, ..n };
                         let v = if d.cancelled() { sc.from } else { base.scrubbed(d.x - sc.start_x) };
                         drag_set(st, v, Edit::End);
+                        st.session_mut().end_merge();
                     } else if !d.cancelled() {
                         let set = drag_set.clone();
                         st.begin_typing(&drag_key, &n.plain(), move |st, typed| {
@@ -538,6 +540,8 @@ impl<'a> Ui<'a> {
                     Phase::Down => {
                         st.commit_typing();
                         st.controls.scrub = Some(Scrub { from: n.value, start_x: d.x, live: true });
+                        // Each drag is one undo step. The session joins only the changes of the same drag.
+                        st.session_mut().end_merge();
                         drag_set(st, n.value, Edit::Begin);
                         drag_set(st, v, Edit::Change);
                     }
@@ -545,6 +549,7 @@ impl<'a> Ui<'a> {
                     Phase::Up => {
                         let from = st.controls.scrub.take().map_or(n.value, |s| s.from);
                         drag_set(st, if d.cancelled() { from } else { v }, Edit::End);
+                        st.session_mut().end_merge();
                     }
                 }
             })

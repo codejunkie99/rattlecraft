@@ -11,8 +11,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::params::{ParamSpec, Params};
 use super::{Area, AreaState, Chunk};
@@ -101,6 +102,45 @@ pub struct State {
     pub content: Content,
     pub view: View,
     pub prefs: Prefs,
+}
+
+impl State {
+    /// The settings that belong to the person: units, grids, snapping, and the colors and the presets of the guides.
+    pub fn save_application(&self) -> Value {
+        json!({
+            "unit": self.view.rulers.unit,
+            "grid": self.view.grid,
+            "pixelGrid": self.view.pixel_grid,
+            "snap": self.prefs.snap,
+            "autoNest": self.prefs.auto_nest,
+            "guideColor": self.prefs.guide_color,
+            "guidePresets": self.prefs.guide_presets,
+        })
+    }
+
+    /// Reads the result of [`State::save_application`]. A value that is missing or wrong changes nothing.
+    pub fn load_application(&mut self, v: &Value) {
+        fn read<T: DeserializeOwned>(v: &Value, to: &mut T) {
+            if let Ok(x) = serde_json::from_value(v.clone()) {
+                *to = x;
+            }
+        }
+        let (view, prefs) = (&mut self.view, &mut self.prefs);
+        read(&v["unit"], &mut view.rulers.unit);
+        read(&v["grid"], &mut view.grid);
+        view.grid.subdivisions = view.grid.subdivisions.clamp(1, 100);
+        read(&v["pixelGrid"], &mut view.pixel_grid);
+        read(&v["snap"], &mut prefs.snap);
+        read(&v["autoNest"], &mut prefs.auto_nest);
+        read(&v["guideColor"], &mut prefs.guide_color);
+        read(&v["guidePresets"], &mut prefs.guide_presets);
+    }
+
+    /// Gives this document the settings of the person from another document.
+    pub fn copy_application(&mut self, from: &Self) {
+        self.prefs = from.prefs.clone();
+        (self.view.grid, self.view.pixel_grid, self.view.rulers.unit) = (from.view.grid, from.view.pixel_grid, from.view.rulers.unit);
+    }
 }
 
 /// The data of the project file.

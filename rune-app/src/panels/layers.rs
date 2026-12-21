@@ -605,6 +605,20 @@ fn press(st: &mut AppState, lines: &[Line], k: usize, id: u32, at: [f32; 2], mod
     {
         return change(st, "Clipping Mask", upper, |l| l.flags.clipped ^= true);
     }
+    // The picture that the person presses is the target of the brush. Alt also shows the mask on the stage.
+    let shown = st.view.mask.take();
+    if on_mask {
+        st.tools.paint.on_mask = true;
+        st.view.mask = (mods.alt && shown != Some(id)).then_some(id);
+    } else if on(pictures.layer) || st.active_layer_id() != Some(id) {
+        st.tools.paint.on_mask = false;
+    }
+    if shown != st.view.mask {
+        st.touch();
+    }
+    if on_mask {
+        return choose(st, id, Pick::One);
+    }
     let pick = match mods {
         Mods { shift: true, .. } => Pick::Range,
         m if command(m) => Pick::Toggle,
@@ -988,7 +1002,10 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
     r = r.child(picture(ui, l));
     let mut pictures = Pictures { layer: used, mask: None };
     used += if l.kind == LayerKind::Group { 24.0 } else { 40.0 };
-    if let Some(m) = l.has_mask.then(|| mask_picture(ui, l)).flatten() {
+    if let Some(mut m) = l.has_mask.then(|| mask_picture(ui, l)).flatten() {
+        if active && st.tools.paint.on_mask {
+            m = m.border(1.5, t.accent);
+        }
         r = r.child(m.key(format!("ly-mask-{id}")).help(if f.mask_enabled { "Layer mask" } else { "Layer mask (off)" }));
         pictures.mask = Some(used);
         used += 40.0;
@@ -1584,7 +1601,7 @@ mod tests {
         }
     }
 
-    const NONE: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: false };
+    const NONE: Mods = Mods::NONE;
     const SHIFT: Mods = Mods { shift: true, ..NONE };
     const ALT: Mods = Mods { alt: true, ..NONE };
     const CTRL: Mods = Mods { ctrl: true, ..NONE };
@@ -1661,6 +1678,27 @@ mod tests {
         assert_eq!(rt.state.active_layer_id(), Some(4), "the chosen layer does not change");
         press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], SHIFT);
         assert!(!rt.state.session().doc.layers[3].flags.mask_enabled);
+    }
+
+    #[test]
+    fn a_press_on_the_mask_makes_it_the_target_and_alt_shows_it() {
+        let mut rt = window(|st| {
+            st.select_layer(3);
+            st.cmd("layer.layerMask.revealAll");
+        });
+        let picture = EYE_W + 12.0 - W * 0.5;
+        let color = |rt: &Runtime<AppState>| rt.state.flat().data[..4].to_vec();
+        let before = color(&rt);
+        press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], NONE);
+        assert!(rt.state.tools.paint.on_mask && rt.state.view.mask.is_none());
+        press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], ALT);
+        assert_eq!((rt.state.view.mask, color(&rt)), (Some(4), vec![255; 4]), "the mask shows all, so it is white");
+        press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], ALT);
+        assert_eq!((rt.state.view.mask, color(&rt)), (None, before.clone()));
+        press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], ALT);
+        press_near(&mut rt, "ly-row-4", [picture, 0.0], NONE);
+        assert!(!rt.state.tools.paint.on_mask && rt.state.view.mask.is_none());
+        assert_eq!(color(&rt), before);
     }
 
     fn chosen(list: &[u32]) -> AppState {

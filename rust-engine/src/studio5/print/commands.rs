@@ -985,7 +985,8 @@ mod tests {
         let chunks = c.s.v5.print.save_chunks();
         let mut other = Case::new("setup2", 10, 10, 72);
         other.s.v5.print.load_chunks(&chunks).unwrap();
-        assert_eq!(other.s.v5.print.setup, c.s.v5.print.setup);
+        // The file has lengths in the unit of the setup with 6 decimals, so the values in points can differ by 1e-6.
+        assert_eq!(other.s.v5.print.setup.to_json(), c.s.v5.print.setup.to_json());
         let out = c.run("file.pageSetup", json!({"reset": true})).unwrap();
         assert_eq!(out["setup"]["paper"], "Letter");
     }

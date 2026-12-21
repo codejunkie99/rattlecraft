@@ -59,6 +59,13 @@ pub struct Mods {
     pub alt: bool,
     pub cmd: bool,
     pub ctrl: bool,
+    pub logo: bool,
+}
+
+impl Mods {
+    pub const NONE: Self = Self { shift: false, alt: false, cmd: false, ctrl: false, logo: false };
+    pub const SHIFT: Self = Self { shift: true, ..Self::NONE };
+    pub const ALT: Self = Self { alt: true, ..Self::NONE };
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
