@@ -13,6 +13,7 @@ use crate::io_policy::IoPolicy;
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::Layer;
 use crate::rt_core::raster::{Mask8, Surface};
+use crate::studio5::deep::{self, DeepBuffer};
 
 const PICTURE: u32 = 2;
 
@@ -685,4 +686,74 @@ fn filters_of_other_areas_are_smart_filters() {
     assert!(o.warnings.is_empty(), "{:?}", o.warnings);
     assert_eq!((o.filters.filters.len(), layer(&s, id).kind), (4, LayerKind::SmartObject));
     assert!(s.dispatch("filter.cameraRaw", &json!({"exposure": 0.5, "lensProfile": "Lens"})).is_err());
+}
+
+const RAMP: u32 = 4096;
+
+/// A smart object with a red ramp of 4096 steps from 0 to `top`, in a document with this mode.
+fn deep_object(mode: &str, top: f32) -> (StudioSession, u32) {
+    let mut s = StudioSession::new_blank("Deep", RAMP, 8, Rgba8::white());
+    run(&mut s, mode, json!({}));
+    s.doc.add_layer(Layer::new_raster(0, b"Ramp", RAMP, 8, Rgba8::black()));
+    let id = s.doc.layers.last().unwrap().id;
+    activate(&mut s, id);
+    let data = (0..RAMP * 8).flat_map(|i| [(i % RAMP) as f32 / (RAMP - 1) as f32 * top, 0.25, 0.5, 1.0]).collect();
+    deep::store(&mut s, id, DeepBuffer::new(RAMP, 8, data).unwrap()).unwrap();
+    let v = run(&mut s, "layer.smartObjects.convertToSmartObject", json!({}));
+    let id = v["layer"].as_u64().unwrap() as u32;
+    (s, id)
+}
+
+/// The number of different red values of the opaque pixels.
+fn reds(b: &DeepBuffer) -> usize {
+    b.rgba.chunks_exact(4).filter(|p| p[3] == 1.0).map(|p| p[0].to_bits()).collect::<HashSet<u32>>().len()
+}
+
+#[test]
+fn a_smart_object_keeps_16_bits() {
+    let (mut s, id) = deep_object("image.mode.16BitsPerChannel", 1.0);
+    let object = |s: &StudioSession| deep::resolve(s, id).unwrap();
+    assert_eq!(reds(&object(&s)), RAMP as usize, "a copy keeps each value");
+    run(&mut s, "layer.smartObjects.setTransform", json!({"scaleX": 50}));
+    assert!(reds(&object(&s)) > 1000, "{}", reds(&object(&s)));
+    run(&mut s, "layer.smartObjects.setTransform", json!({"rotate": 2}));
+    assert!(reds(&object(&s)) > 1000, "{}", reds(&object(&s)));
+    run(&mut s, "layer.smartObjects.setTransform", json!({"rotate": 0}));
+    run(&mut s, "filter.blur.gaussianBlur", json!({"radius": 1}));
+    assert!(reds(&object(&s)) > 1000, "{}", reds(&object(&s)));
+    assert!(s.v5.smart.objects[&id].warnings.is_empty(), "{:?}", s.v5.smart.objects[&id].warnings);
+    assert!(reds(&crate::studio5::compositor::composite_output_deep(&s)) > 256, "the canvas keeps the values");
+    assert!(object(&s).to_surface(deep::pixels::Transfer::Encoded).data == layer(&s, id).pixels.data);
+    // A filter without a float version says so.
+    run(&mut s, "filter.sketch.stamp", json!({}));
+    let warnings = &s.v5.smart.objects[&id].warnings;
+    assert!(warnings.len() == 1 && warnings[0].contains("8 bits"), "{warnings:?}");
+}
+
+#[test]
+fn a_smart_object_keeps_values_above_white() {
+    let (mut s, id) = deep_object("image.mode.32BitsPerChannel", 4.0);
+    let top = |s: &StudioSession| deep::resolve(s, id).unwrap().rgba.chunks_exact(4).map(|p| p[0]).fold(0.0, f32::max);
+    assert!((top(&s) - 4.0).abs() < 1.0e-6);
+    run(&mut s, "layer.smartObjects.setTransform", json!({"scaleX": 50}));
+    assert!(top(&s) > 3.9, "{}", top(&s));
+    run(&mut s, "filter.blur.gaussianBlur", json!({"radius": 1}));
+    assert!(top(&s) > 3.5, "{}", top(&s));
+}
+
+#[test]
+fn an_8_bit_document_has_the_bytes_of_the_8_bit_path() {
+    let (mut s, id) = smart_document();
+    run(&mut s, "layer.smartObjects.setTransform", json!({"scaleX": 70, "rotate": 10}));
+    run(&mut s, "filter.blur.gaussianBlur", json!({"radius": 1.5}));
+    let o = s.v5.smart.objects[&id].clone();
+    let r = o.rendered.unwrap();
+    let area = geom::PixelRect::new(r.x, r.y, r.w, r.h);
+    let placed = resample::Placed::new(40, 30, &o.quad, None).unwrap();
+    let drawn = placed.draw(&SourceImage::new(gradient(40, 30)), o.sampling, None, resample::Detail::Final).unwrap();
+    let io = IoPolicy::unrestricted();
+    let stage = filters::Stage { area, quad: &o.quad, io: &io };
+    let (want, _) = o.filters.run(&render::embed(drawn, area).pixels, &stage, None).unwrap();
+    assert!(layer(&s, id).pixels.data == want.data);
+    assert!(s.v5.deep.layers.is_empty() && deep::resolve(&s, id).is_none());
 }

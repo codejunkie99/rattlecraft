@@ -51,8 +51,8 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Layers and masks | [Yes](https://getartcraft.com/apps/photocraft) | `layer.*`, `layer.layerMask.*`, [compositor.md](studio5/compositor.md) | complete |
 | Adjustment layers | [16](https://getartcraft.com/apps/photocraft) | 16 types, `layer.adjustment.*`, [adjust.md](studio5/adjust.md) | complete |
 | Layer styles | [Full set](https://getartcraft.com/apps/photocraft) | 10 kinds of effects, `layer.layerStyle.*`, [compositor.md](studio5/compositor.md) | partial: no command makes layers from a style |
-| Smart objects | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartObjects.*`, [smart.md](studio5/smart.md) | partial: the pixels of a smart object have 8 bits for each channel |
-| Smart filters | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartFilters.*`, [smart.md](studio5/smart.md) | partial: a filter that needs a second layer gives an error |
+| Smart objects | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartObjects.*`, [smart.md](studio5/smart.md) | partial: 16-bit and 32-bit documents keep their depth, but stack modes and Convert to Layers with a scale use 8 bits |
+| Smart filters | [Yes](https://getartcraft.com/apps/photocraft) | `layer.smartFilters.*`, [smart.md](studio5/smart.md) | partial: some filters work with 8 bits in 16-bit and 32-bit documents (`warnings` names them). The Blur Gallery and Liquify windows refuse a smart object |
 
 ### Filters
 
