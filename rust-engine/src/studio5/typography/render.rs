@@ -1,5 +1,7 @@
 //! Outlines and pixels of a type layer: path text, warp, faux styles, anti-aliasing and color.
 
+use super::color::{self, Picture};
+use super::fonts::has_pictures;
 use super::layout::{Layout, Placed};
 use super::model::{AntiAlias, PathFrame, TextModel, Warp};
 use crate::rt_core::color::Rgba8;
@@ -15,7 +17,16 @@ pub const WARP_STYLES: [&str; 15] = [
 #[derive(Clone, Debug)]
 pub struct Shape {
     pub color: [u8; 4],
+    /// The outline of the letters. For a color glyph, its outline without color.
     pub outline: Outline,
+    /// A color glyph.
+    pub picture: Option<Picture>,
+}
+
+impl Shape {
+    fn bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        self.picture.as_ref().map(|p| p.bounds).or_else(|| self.outline.bounds())
+    }
 }
 
 /// The warp of a point. `area` is the box of the text: left, top, right, bottom.
@@ -180,13 +191,14 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
     let warp = model.warp.as_ref().filter(|w| track.is_none() && (w.bend != 0.0 || w.horizontal != 0.0 || w.vertical != 0.0));
     let area = layout.bounds();
     let m = model.transform;
+    let mut with_pictures: Vec<(*const super::fonts::FontInstance, bool)> = Vec::new();
     for g in &layout.glyphs {
         let style = model.spans.get(g.span).map_or(&model.base, |s| &s.1);
         let Some(line) = layout.lines.get(g.line) else { continue };
-        let shape = match out.iter().position(|s| s.color == style.color) {
+        let shape = match out.iter().position(|s| s.color == style.color && s.picture.is_none()) {
             Some(i) => i,
             None => {
-                out.push(Shape { color: style.color, outline: Outline::new() });
+                out.push(Shape { color: style.color, outline: Outline::new(), picture: None });
                 out.len() - 1
             }
         };
@@ -210,11 +222,36 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
         let bend = |o: Outline| if warp.is_some() { divide(&o, (style.size / 12.0).max(1.0)) } else { o };
         let source = g.font.outline(g.id);
         let slant = if style.faux_italic { 12f32.to_radians().tan() } else { 0.0 };
-        let local = |shift: f32| source.map(|x, y| {
+        let at = |shift: f32, x: f32, y: f32| {
             let (dx, dy) = (shift + x * g.scale.0 + y * g.scale.1 * slant, -y * g.scale.1);
             if g.turned { (g.x - dy, g.y + dx) } else { (g.x + dx, g.y + dy) }
-        });
-        if style.faux_bold {
+        };
+        let local = |shift: f32| source.map(|x, y| at(shift, x, y));
+        // Read the color tables one time for each font.
+        let key = std::sync::Arc::as_ptr(&g.font);
+        let colored = match with_pictures.iter().find(|p| p.0 == key) {
+            Some(p) => p.1,
+            None => {
+                let found = g.font.with_face(has_pictures).unwrap_or(false);
+                with_pictures.push((key, found));
+                found
+            }
+        };
+        let picture = if colored {
+            let trace = |o: &Outline| bend(o.map(|x, y| at(0.0, x, y))).map(place);
+            let spot = |x: f32, y: f32| {
+                let (x, y) = at(0.0, x, y);
+                place(x, y)
+            };
+            color::picture(&g.font, g.id, style.color, &trace, slope(&spot, g.font.metrics.units_per_em))
+        } else {
+            None
+        };
+        if let Some(picture) = picture {
+            let own = bend(local(0.0)).map(place);
+            let outline = if own.is_empty() { picture.outline() } else { own };
+            out.push(Shape { color: style.color, outline, picture: Some(picture) });
+        } else if style.faux_bold {
             // Three copies next to each other make the stems wider.
             let d = style.size / 60.0;
             for shift in [-d, 0.0, d] {
@@ -242,8 +279,17 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
             }
         }
     }
-    out.retain(|s| !s.outline.is_empty());
+    out.retain(|s| !s.outline.is_empty() || s.picture.is_some());
     out
+}
+
+/// The matrix that agrees with `f` near the middle of the em. A warp is not a matrix, so the colors
+/// of a gradient follow it only approximately.
+fn slope(f: &dyn Fn(f32, f32) -> (f32, f32), em: f32) -> color::Matrix {
+    let (c, h) = (em / 2.0, em / 10.0);
+    let (p, x, y) = (f(c, c), f(c + h, c), f(c, c + h));
+    let (a, b, d, e) = ((x.0 - p.0) / h, (x.1 - p.1) / h, (y.0 - p.0) / h, (y.1 - p.1) / h);
+    [a, b, d, e, p.0 - (a + d) * c, p.1 - (b + e) * c]
 }
 
 /// Position above the baseline and thickness of the underline and of the strikethrough.
@@ -305,7 +351,7 @@ pub fn rasterize(shapes: &[Shape], aa: AntiAlias, w: u32, h: u32) -> Raster {
     let (fw, fh) = (w as f32, h as f32);
     let mut area = [0.0f32, 0.0, fw, fh];
     let limit = |v: f32, size: f32| v.clamp(-size, 2.0 * size);
-    for b in shapes.iter().filter_map(|s| s.outline.bounds()) {
+    for b in shapes.iter().filter_map(Shape::bounds) {
         area = [area[0].min(limit(b.0, fw)), area[1].min(limit(b.1, fh)), area[2].max(limit(b.2, fw)), area[3].max(limit(b.3, fh))];
     }
     let (x0, y0) = (area[0].floor(), area[1].floor());
@@ -313,6 +359,10 @@ pub fn rasterize(shapes: &[Shape], aa: AntiAlias, w: u32, h: u32) -> Raster {
     let size = |a: f32, b: f32| (b.ceil() - a).clamp(1.0, most) as u32;
     let mut surface = Surface::blank(size(x0, area[2]), size(y0, area[3]));
     for s in shapes {
+        if let Some(p) = &s.picture {
+            color::draw(&mut surface, x0, y0, p, &over);
+            continue;
+        }
         let Some(b) = s.outline.bounds() else { continue };
         let left = (b.0.floor() - 1.0).max(x0);
         let top = (b.1.floor() - 1.0).max(y0);

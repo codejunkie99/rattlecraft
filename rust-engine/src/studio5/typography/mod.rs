@@ -21,6 +21,7 @@ use crate::session::{CommandSpec, StudioSession};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 
 pub mod bidi;
+pub mod color;
 pub mod fonts;
 pub mod hyphen;
 pub mod layout;
@@ -976,6 +977,9 @@ fn contours(outline: &super::outline::Outline, name: &str) -> Vec<VectorPath> {
 fn outlines_of(session: &StudioSession, id: u32) -> Result<(TextModel, Vec<render::Shape>), String> {
     let (m, layout) = layout_of(session, id)?;
     let shapes = render::shapes(&m, &layout);
+    if shapes.iter().any(|s| s.picture.as_ref().is_some_and(|p| p.bitmap)) {
+        return Err("The text has pictures without outlines, for example emoji. Rasterize the layer or remove these characters".into());
+    }
     if shapes.is_empty() { Err("The type layer has no visible letters".into()) } else { Ok((m, shapes)) }
 }
 
