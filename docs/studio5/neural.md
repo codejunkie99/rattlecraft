@@ -132,6 +132,11 @@ programs active.
 
 - The model for super resolution is small. It makes edges sharper, but it does not invent detail.
   It knows images that were made smaller by two. Noise and JPEG blocks also become sharper.
+- The quality of `neural.superRes4x` is not measured. It runs the 2x model two times, and the second
+  run gets an image that the training did not contain. `model: bicubic2x` gives the classical result.
+- At the base version, undo restores only the document and the text data. After `target: document`, the
+  other data beside the document (for example paths and alpha channels) stays large until the history
+  also saves it.
 - There is no trained model for denoise, for JPEG cleanup or for segmentation. A denoise training
   stopped after about 100 steps, and its result was not useful. Segmentation needs a large model.
 - There is no ONNX importer. The input of a model must be RGB: models for one luma channel do not run.
