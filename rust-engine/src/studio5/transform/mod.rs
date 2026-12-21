@@ -284,7 +284,7 @@ impl AreaState for State {
             let id = e["id"].as_u64().and_then(|i| u32::try_from(i).ok()).ok_or_else(|| bad("layer id"))?;
             let r: Vec<i64> = e["rect"].as_array().map(|a| a.iter().filter_map(|n| n.as_i64()).collect()).unwrap_or_default();
             let m: Vec<f64> = e["matrix"].as_array().map(|a| a.iter().filter_map(|n| n.as_f64()).collect()).unwrap_or_default();
-            let ([x, y, w, h], [a, b, c, d, f, g, i, j, k]) = (r[..], m[..]) else { return Err(bad("matrix")) };
+            let (&[x, y, w, h], &[a, b, c, d, f, g, i, j, k]) = (r.as_slice(), m.as_slice()) else { return Err(bad("matrix")) };
             let matrix = Mat3([[a, b, c], [d, f, g], [i, j, k]]);
             let side = |v: i64| i32::try_from(v).map_err(|_| bad("rectangle"));
             let length = |v: i64| u32::try_from(v).map_err(|_| bad("rectangle"));
@@ -294,7 +294,7 @@ impl AreaState for State {
             layer_matrices.insert(id, OwnMatrix { matrix, x: side(x)?, y: side(y)?, w: length(w)?, h: length(h)? });
         }
         let ids = v["unlinkedMasks"].as_array().filter(|l| l.len() <= MAX_ENTRIES).ok_or_else(|| bad("mask links"))?;
-        let unlinked_masks = ids
+        let unlinked_masks: BTreeSet<u32> = ids
             .iter()
             .map(|i| i.as_u64().and_then(|i| u32::try_from(i).ok()).ok_or_else(|| bad("layer id")))
             .collect::<Result<_, _>>()?;
@@ -397,7 +397,7 @@ fn extend(session: &mut StudioSession, m: &Mat3, old: (u32, u32), color: Rgba8) 
     let mut fine = deep.as_ref().map(|_| vec![0.0f32; w as usize * h as usize * 4]);
     let c = [color.r, color.g, color.b];
     for (i, o) in out.data.chunks_exact_mut(4).enumerate() {
-        let (x, y) = ((i % w as usize) as i32 - l.offset_x, (i / w as usize) as i32 - l.offset_y);
+        let (x, y) = ((i % w as usize) as i64 - l.offset_x as i64, (i / w as usize) as i64 - l.offset_y as i64);
         let p = if x < 0 || y < 0 { Rgba8::transparent() } else { l.pixels.get_pixel(x as u32, y as u32) };
         // The two parts do not overlap, so their coverages add up.
         let new = 1.0 - inside.data[i] as f32 / 255.0;
@@ -410,7 +410,7 @@ fn extend(session: &mut StudioSession, m: &Mat3, old: (u32, u32), color: Rgba8) 
             *o = (v * 255.0 + 0.5) as u8;
         }
         if let (Some(d), Some(f)) = (&deep, &mut fine) {
-            let k = (y as i64 * d.w as i64 + x as i64) * 4;
+            let k = (y * d.w as i64 + x) * 4;
             let ok = x >= 0 && y >= 0 && (x as u32) < d.w && (y as u32) < d.h && k as usize + 4 <= d.rgba.len();
             let q = if ok { std::array::from_fn(|j| d.rgba[k as usize + j]) } else { [0.0; 4] };
             f[i * 4..i * 4 + 4].copy_from_slice(&mix(q));

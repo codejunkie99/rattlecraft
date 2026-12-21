@@ -245,7 +245,7 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
     };
     let place = Mat3::translate(l.offset_x as f64, l.offset_y as f64).then(m);
     let surface = |s: &Surface, m: &Mat3| transform_surface(s, m, &job.window, &job.options);
-    let mut put = |n: &mut NewLayer, p: Placed<Surface>| {
+    let put = |n: &mut NewLayer, p: Placed<Surface>| {
         (n.layer.pixels, n.layer.offset_x, n.layer.offset_y) = (p.image, p.x, p.y);
     };
     let moves_only = is_exact(m) && m.0[0][0] == 1.0 && m.0[1][1] == 1.0;
@@ -255,9 +255,10 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
                 n.layer.shape = s;
                 (n.layer.offset_x, n.layer.offset_y) = (0, 0);
                 if l.has_pixels {
-                    let p = surface(&l.pixels, &place)?;
-                    n.layer.pixels = p.image;
-                    (n.layer.shape.x, n.layer.shape.y) = (s.x, s.y);
+                    // The style and the pixel copy use the same offset, so keep it at zero.
+                    let mut image = Surface::blank((job.canvas.x1 - job.canvas.x0) as u32, (job.canvas.y1 - job.canvas.y0) as u32);
+                    paste(&mut image, &surface(&l.pixels, &place)?);
+                    n.layer.pixels = image;
                 }
             }
             None => {
@@ -294,7 +295,7 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         };
         if let Some((mut s, k)) = retype {
             // Type has an exact form at each size. Draw it again and do not resample it.
-            let p = m.apply((s.x + l.offset_x) as f64, (s.y + l.offset_y) as f64);
+            let p = m.apply(s.x as f64 + l.offset_x as f64, s.y as f64 + l.offset_y as f64);
             (s.x, s.y) = (p.0.round() as i32, p.1.round() as i32);
             s.size_px = (s.size_px as f64 * k) as f32;
             s.tracking = (s.tracking as f64 * k) as f32;

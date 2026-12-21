@@ -357,7 +357,15 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     session.doc.next_layer_id += new.len() as u32;
     let mut ids = Vec::new();
     for mut n in new {
-        n.layer.id = fresh[&n.layer.id];
+        let old = n.layer.id;
+        n.layer.id = fresh[&old];
+        // The copy has its own smart object data and its own extended style.
+        if let Some(v) = session.smart_objects.get(&old).cloned() {
+            session.smart_objects.insert(n.layer.id, v);
+        }
+        if let Some(v) = session.ext_styles.get(&old).cloned() {
+            session.ext_styles.insert(n.layer.id, v);
+        }
         n.layer.parent_id = fresh.get(&n.layer.parent_id).copied().unwrap_or(n.layer.parent_id);
         n.layer.name.extend_from_slice(b" copy");
         ids.push(n.layer.id);

@@ -141,7 +141,7 @@ fn hull(mut p: Vec<Pt>) -> Vec<Pt> {
     p.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     p.dedup();
     let turn = |a: Pt, b: Pt, c: Pt| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-    let mut half = |list: &mut dyn Iterator<Item = Pt>| {
+    let half = |list: &mut dyn Iterator<Item = Pt>| {
         let mut out: Vec<Pt> = Vec::new();
         for q in list {
             while out.len() >= 2 && turn(out[out.len() - 2], out[out.len() - 1], q) <= 0.0 {

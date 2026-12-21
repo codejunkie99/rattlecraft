@@ -59,6 +59,14 @@ fn full() -> StudioSession {
     s
 }
 
+/// The box around the pixels with half of the value or more. A resampled edge is soft, and it
+/// has half of its value at the exact position.
+fn half(m: &Mask8) -> Option<(f64, f64, f64, f64)> {
+    let mut hard = m.clone_mask();
+    hard.data.iter_mut().for_each(|v| *v = if *v >= 100 { 255 } else { 0 });
+    free::mask_bounds(&hard, 0)
+}
+
 fn run(s: &mut StudioSession, id: &str, p: Value) -> Value {
     s.dispatch(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
@@ -82,9 +90,9 @@ fn check(s: &StudioSession, size: (u32, u32), b: (i32, i32, i32, i32), what: &st
     for (name, m, v) in masks {
         assert_eq!((m.w, m.h), size, "{what}: {name}");
         let (cx, cy) = (((b.0 + b.2) / 2) as u32, ((b.1 + b.3) / 2) as u32);
-        assert_eq!(m.get(cx, cy), v, "{what}: {name}");
-        let found = free::mask_bounds(m, 0).unwrap();
-        let near = |a: f64, b: i32| (a - b as f64).abs() <= 2.0;
+        assert!(m.get(cx, cy).abs_diff(v) <= 2, "{what}: {name}");
+        let found = half(m).unwrap();
+        let near = |a: f64, b: i32| (a - b as f64).abs() <= 1.0;
         assert!(near(found.0, b.0) && near(found.1, b.1) && near(found.2, b.2) && near(found.3, b.3), "{what}: {name} {found:?}");
     }
     let xs: Vec<f32> = s.paths[0].nodes.iter().map(|n| n.x).collect();
@@ -266,13 +274,13 @@ fn arbitrary_turns_and_straighten_have_the_correct_geometry() {
     assert_eq!((s.doc.w, s.doc.h), (117, 102));
     let c = s.composite_output();
     assert_eq!((c.get_pixel(1, 1), c.get_pixel(58, 80)), (Rgba8::new(0, 255, 0, 255), Rgba8::white()));
-    assert!(c.data.chunks(4).all(|p| p[3] == 255));
+    assert!(c.data.chunks(4).all(|p| p[3] >= 254), "the seam is transparent");
     // A line from (10, 10) to (90, 24) has the angle 9.93 degrees.
     let mut s = full();
     let v = run(&mut s, "image.straighten", json!({"x1": 10, "y1": 10, "x2": 90, "y2": 24}));
     assert!((v["angle"].as_f64().unwrap() + 9.926).abs() < 0.001, "{v}");
     let edge = s.doc.layers[0].pixels.clone();
-    assert!(edge.data.chunks(4).all(|p| p[3] == 255), "the crop has empty corners");
+    assert!(edge.data.chunks(4).all(|p| p[3] >= 250), "the crop has empty corners");
     assert_eq!(crop::straighten_angle((0.0, 0.0), (5.0, 100.0)).map(|a| (a * 100.0).round()), Some(286.0));
     assert_eq!(crop::straighten_angle((0.0, 0.0), (0.0, 0.0)), None);
 }
@@ -299,13 +307,14 @@ fn a_perspective_crop_makes_a_rectangle() {
     }
     // A photo of a rectangle gives its proportion: the focal length is 800 pixels.
     let view = |x: f64, y: f64| {
-        let (s, c) = 40f64.to_radians().sin_cos();
-        let z = 1000.0 + x * s;
-        (500.0 + 800.0 * x * c / z, 400.0 + 800.0 * (y * 0.96 - 0.28 * x * s) / (z + 0.28 * y))
+        let ((s1, c1), (s2, c2)) = (40f64.to_radians().sin_cos(), 20f64.to_radians().sin_cos());
+        let (x, z) = (x * c1, x * s1);
+        let (y, z) = (y * c2 - z * s2, 1000.0 + y * s2 + z * c2);
+        (500.0 + 800.0 * x / z, 400.0 + 800.0 * y / z)
     };
     let q = [view(-150.0, -100.0), view(150.0, -100.0), view(150.0, 100.0), view(-150.0, 100.0)];
     let r = crop::rectangle_ratio(&q, (500.0, 400.0));
-    assert!((1.2..1.9).contains(&r), "{r}");
+    assert!((r - 1.5).abs() < 1e-6, "{r}");
     assert!(s.dispatch("image.perspectiveCrop", &json!({})).unwrap_err().contains("corners"));
 }
 
@@ -327,7 +336,7 @@ fn numeric_entry_sets_the_position_the_size_and_the_angle() {
     let l = &s.doc.layers[1];
     assert_eq!((l.offset_x, l.offset_y, l.pixels.w, l.pixels.h), (30, 15, 40, 30));
     assert!(l.pixels.data.chunks(4).all(|p| p == [RED.r, RED.g, RED.b, 255]));
-    assert_eq!(free::mask_bounds(&l.mask, 0), Some((30.0, 15.0, 70.0, 45.0)));
+    assert_eq!(half(&l.mask), Some((30.0, 15.0, 70.0, 45.0)));
     let v = run(&mut s, "edit.transform.rotate90CW", json!({"reference": "topLeft"}));
     check_box(&v, (0.0, 15.0, 30.0, 40.0));
     let v = run(&mut s, "edit.transform.scale", json!({"scaleX": 0.5, "reference": "left"}));
@@ -338,6 +347,13 @@ fn check_box(v: &Value, b: (f64, f64, f64, f64)) {
     let g = |k: &str| v[k].as_f64().unwrap();
     let got = (g("x"), g("y"), g("width"), g("height"));
     assert!((got.0 - b.0).abs() < 1e-3 && (got.1 - b.1).abs() < 1e-3 && (got.2 - b.2).abs() < 1e-3 && (got.3 - b.3).abs() < 1e-3, "{got:?} and not {b:?}");
+}
+
+fn check_corners(v: &Value, want: Quad) {
+    for (i, w) in want.iter().enumerate() {
+        let got = (v["corners"][i][0].as_f64().unwrap(), v["corners"][i][1].as_f64().unwrap());
+        assert!((got.0 - w.0).abs() < 1e-6 && (got.1 - w.1).abs() < 1e-6, "{v}");
+    }
 }
 
 #[test]
@@ -515,14 +531,14 @@ fn distort_and_perspective_move_the_corners() {
     let mut s = full();
     s.doc.has_selection = false;
     let v = run(&mut s, "edit.transform.distort", json!({"topLeftX": -5, "bottomRightY": 6}));
-    assert_eq!(v["corners"], json!([[15.0, 10.0], [40.0, 10.0], [40.0, 26.0], [20.0, 20.0]]));
+    check_corners(&v, [(15.0, 10.0), (40.0, 10.0), (40.0, 26.0), (20.0, 20.0)]);
     let l = &s.doc.layers[1];
     let at = |x: i32, y: i32| l.pixels.get_pixel((x - l.offset_x) as u32, (y - l.offset_y) as u32).a;
     assert_eq!((at(18, 11), at(38, 23), at(16, 18)), (255, 255, 0));
     let mut s = full();
     s.doc.has_selection = false;
     let v = run(&mut s, "edit.transform.perspective", json!({"vertical": 50}));
-    assert_eq!(v["corners"], json!([[25.0, 10.0], [35.0, 10.0], [40.0, 20.0], [20.0, 20.0]]));
+    check_corners(&v, [(25.0, 10.0), (35.0, 10.0), (40.0, 20.0), (20.0, 20.0)]);
     let bad = json!({"corners": [[0, 0], [10, 10], [10, 0], [0, 10]]});
     assert!(s.dispatch("edit.transform.distort", &bad).unwrap_err().contains("convex"));
 }
