@@ -142,16 +142,11 @@ pub struct Camera {
     /// Vertical field of view. An orthographic view shows the height that a perspective view
     /// shows at the target, so a change of the projection keeps the size of the object.
     pub fov: f32,
-    /// Depth of field: the diameter of the blur of a very distant point, in percent of the
-    /// image height. 0 switches it off.
-    pub blur: f32,
-    /// The distance of the sharp plane. 0 uses the distance of the target.
-    pub focus: f32,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera { target: Vec3::ZERO, yaw: 25.0, pitch: 18.0, roll: 0.0, distance: 5.0, projection: Projection::Perspective, fov: 35.0, blur: 0.0, focus: 0.0 }
+        Camera { target: Vec3::ZERO, yaw: 25.0, pitch: 18.0, roll: 0.0, distance: 5.0, projection: Projection::Perspective, fov: 35.0 }
     }
 }
 
@@ -180,18 +175,6 @@ impl Camera {
         (self.fov.clamp(FOV_RANGE.0, FOV_RANGE.1).to_radians() * 0.5).tan()
     }
 
-    /// Radius of the lens for the depth of field.
-    pub fn lens_radius(&self) -> f32 {
-        if self.projection == Projection::Orthographic {
-            return 0.0;
-        }
-        self.blur.max(0.0) / 100.0 * self.focus_distance() * self.tan_half_fov()
-    }
-
-    pub fn focus_distance(&self) -> f32 {
-        if self.focus > 0.0 { self.focus } else { self.distance }
-    }
-
     /// Turns around the target. The camera cannot go over the pole.
     pub fn orbit(&mut self, yaw: f32, pitch: f32) {
         self.yaw = (self.yaw + yaw + 180.0).rem_euclid(360.0) - 180.0;
@@ -213,7 +196,7 @@ impl Camera {
 
     /// Moves values into their range. `false` means that a number is not finite.
     pub fn check(&mut self) -> bool {
-        let ok = self.target.is_finite() && [self.yaw, self.pitch, self.roll, self.distance, self.fov, self.blur, self.focus].iter().all(|v| v.is_finite());
+        let ok = self.target.is_finite() && [self.yaw, self.pitch, self.roll, self.distance, self.fov].iter().all(|v| v.is_finite());
         if !ok {
             *self = Camera::default();
         }
@@ -221,8 +204,6 @@ impl Camera {
         self.pitch = self.pitch.clamp(-90.0, 90.0);
         self.distance = self.distance.clamp(1e-4, 1e7);
         self.fov = self.fov.clamp(FOV_RANGE.0, FOV_RANGE.1);
-        self.blur = self.blur.clamp(0.0, 50.0);
-        self.focus = self.focus.max(0.0);
         ok
     }
 
@@ -242,7 +223,7 @@ impl Camera {
             u.x.atan2(u.z)
         }
         .to_degrees();
-        let mut c = Camera { target: eye - back * distance, yaw, pitch, roll: 0.0, distance, projection, fov, blur: 0.0, focus: 0.0 };
+        let mut c = Camera { target: eye - back * distance, yaw, pitch, roll: 0.0, distance, projection, fov };
         let (r0, u0, _) = c.axes();
         c.roll = (-up.dot(r0)).atan2(up.dot(u0)).to_degrees();
         c
@@ -421,11 +402,6 @@ pub struct RenderSettings {
     pub occlusion_radius: f32,
     /// Adds less than one 8-bit step of a fixed pattern, so that soft gradients show no steps.
     pub dither: bool,
-    /// Settings of the final renderer.
-    pub paths: u32,
-    pub bounces: u32,
-    pub denoise: bool,
-    pub seed: u32,
 }
 
 impl Default for RenderSettings {
@@ -439,10 +415,6 @@ impl Default for RenderSettings {
             occlusion: 0.7,
             occlusion_radius: 8.0,
             dither: true,
-            paths: 64,
-            bounces: 6,
-            denoise: true,
-            seed: 1,
         }
     }
 }
@@ -459,8 +431,6 @@ impl RenderSettings {
             2..=4 => 4,
             _ => 8,
         };
-        self.paths = self.paths.clamp(1, 65_536);
-        self.bounces = self.bounces.clamp(0, 32);
     }
 }
 
@@ -705,7 +675,6 @@ impl Scene {
         }
         c.target = center;
         c.distance = (d * 1.15).clamp(1e-4, 1e7);
-        c.focus = 0.0;
     }
 
     pub fn triangle_count(&self) -> usize {
