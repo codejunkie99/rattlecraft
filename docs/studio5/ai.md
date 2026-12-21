@@ -17,7 +17,10 @@ Coordinates are document pixels. `points` and `lasso` are lists such as `[[10, 2
 These parameters have the same meaning in all commands that have them:
 
 - `mode`: `replace` (default), `add`, `subtract`, `intersect`. It combines the result with the selection.
-- `output` of a selection command: `selection` (default), `layerMask`, `channel`.
+- `output` of a selection command: `selection` (default), `layerMask`, `channel`, `newLayer`.
+  `newLayer` makes a copy of the active layer with the result as its mask, and hides the old layer.
+- `softEdge` (0–100 pixels, 4): the width of the band at the border where closed-form matting finds
+  the opacity. With 0, the mask keeps the border of the graph cut.
 - `output` of a fill command: `current` (default), `newLayer`, `duplicate`.
 - `allLayers`: true reads the merged image, false reads the active layer.
 - `colorAdaptation`: `none`, `default`, `high`. It removes the color step at the border of the fill.
@@ -26,9 +29,9 @@ These parameters have the same meaning in all commands that have them:
 
 | Id | Parameters (range, default) | Result |
 |---|---|---|
-| `ai.selectObject` | `rect`, `lasso` or `points` (one is mandatory if there is no selection); a point can be `[x, y, false]` for the background; `radius` (0.5–500, 4); `mode`; `output`; `allLayers` (true) | `pixels`, `bounds`, `output`, `borderQuality` |
-| `ai.refineObject` | `points` (mandatory); `add` (true); `radius` (0.5–500, 4); `mode`; `output` | same as above |
-| `image.ai.autoSubject` | `candidate` (0–3, 0); `mode`; `output`; `allLayers` (true) | `has_selection`, `confidence`, `candidate`, `candidates` (list of `confidence`, `coverage`, `bounds`) |
+| `ai.selectObject` | `rect`, `lasso` or `points` (one is mandatory if there is no selection); a point can be `[x, y, false]` for the background; `radius` (0.5–500, 4); `softEdge`; `mode`; `output`; `allLayers` (true) | `pixels`, `bounds`, `output`, `borderQuality` |
+| `ai.refineObject` | `points` (mandatory); `add` (true); `radius` (0.5–500, 4); `softEdge`; `mode`; `output` | same as above. It starts from the last object. If the selection changed after that, it starts from the selection. |
+| `image.ai.autoSubject` | `candidate` (0–3, 0); `softEdge`; `mode`; `output`; `allLayers` (true) | `has_selection`, `confidence`, `candidate`, `candidates` (list of `confidence`, `coverage`, `bounds`) |
 | `ai.refineHair` | `radius` (1–100, 10); `output`; `allLayers` (true) | `pixels`, `bounds`, `softPixels` |
 | `ai.selectSky` | `mode`; `output`; `allLayers` (true) | `pixels`, `bounds`, `borderQuality` |
 | `ai.similarRegions` | needs a selection as the example; `tolerance` (0–100, 25); `output`; `allLayers` (true) | `pixels`, `bounds`, `output` |
@@ -63,7 +66,7 @@ adds one layer with the new border pixels.
 | `ai.colorTransfer` | `path` (mandatory); `method` (`optimalTransport`, `statistics`); `strength` (0–100, 100) | `reference` (size) |
 | `ai.autoStraighten` | `limit` (1–30, 15); `corners` (`transparent`, `fill`) | `degrees`, `tilt`, `confidence`, `lines`, `crop`, `changed` |
 | `ai.reduceJpegArtifacts` | `strength` (0–100, 50) | `strength`, `blockiness` |
-| `ai.colorize` | `scribbles` (mandatory): a list of `color` (`#rrggbb`), `points` and an optional `radius`; `radius` (0.5–500, 4) for all others | `scribbles` (count) |
+| `ai.colorize` | `scribbles` (mandatory): a list of `color` (`#rrggbb`), `points` and an optional `radius`; `radius` (0.5–500, 4) for all others; `strength` (0–100, 100) | `scribbles` (count) |
 | `ai.palette` | `count` (1–16, 6) | `colors` (list of `hex`, `rgb`, `name`, `share`) |
 
 ## Methods
@@ -83,6 +86,17 @@ adds one layer with the new border pixels.
 | Colorize | Weighted least squares on the lightness (after Levin and others), solved from a small image to the full image |
 | JPEG blocks | Hard limit on the coefficients of an 8 x 8 cosine transform at 16 shifted positions |
 | Straighten | Groups of pixels with similar gradient direction, and one weighted line fit for each group |
+
+## In the window
+
+- The tool Object Selection sends a box or a press to `ai.selectObject`. "Output to" in the options
+  bar selects the selection, a layer mask or a new layer with a mask.
+- "Correct with strokes" sends strokes to `ai.refineObject`. The button Subtract of the options bar
+  removes a part. The user interface framework does not give the Shift and Alt keys for a drag.
+- "Remove tool" in the options of the Spot Healing Brush sends a stroke to `ai.removeStroke`.
+- Filter > Colorize opens a window for `ai.colorize`. A press on the picture sets a color hint.
+- The AI panel shows all functions. For a function without its neural model, the panel gives the
+  task of the model and a button that opens the file dialog.
 
 ## Session state
 
@@ -116,9 +130,13 @@ State on 2026-12-21:
 
 | Group | Tests | State |
 |---|---|---|
-| Object selection, superpixels, color mixtures, max-flow, matting, fill, noise, image helpers, progress | 35 | Passed in the last run |
+| Object selection, superpixels, color mixtures, max-flow, matting, fill, noise, image helpers, progress | 36 | 35 passed in the last run. One test is new and was not run. |
 | Subject (`subject.rs`) | 7 | 6 passed in the last run. `an_image_without_a_subject_has_no_sure_candidate` failed. The code was changed after that run, and the test was not run again. |
-| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 34 | Written, but not compiled and not run |
+| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 36 | Written, but not run in this area |
+| Window: object tool, remove tool, Colorize, AI panel | 9 | Written, but not run in this area |
+
+The soft edge, the output `newLayer`, the strength of `ai.colorize` and the controls in the window
+are newer than the last compile.
 
 The complete test suite of the engine was not run with this area.
 

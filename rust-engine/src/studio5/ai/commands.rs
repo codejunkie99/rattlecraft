@@ -1147,6 +1147,34 @@ mod tests {
     }
 
     #[test]
+    fn an_object_goes_to_a_new_layer_with_a_soft_mask() {
+        let (mut s, truth) = scene();
+        let input = json!({"rect": [90, 40, 130, 140], "output": "newLayer"});
+        let out = run(&mut s, "ai.selectObject", input.clone());
+        assert_eq!((&out["output"], s.doc.layers.len(), s.doc.active_layer), (&json!("newLayer"), 2, 1));
+        assert!(s.doc.layers[1].has_mask && s.doc.layers[1].flags.visible && !s.doc.layers[0].flags.visible);
+        let mask = &s.doc.layers[1].mask;
+        assert!(iou(mask, &truth) > 0.97, "{}", iou(mask, &truth));
+        let soft = |m: &Mask8| m.data.iter().filter(|v| **v > 20 && **v < 235).count();
+        assert!(soft(mask) > 50, "{}", soft(mask));
+        assert!(!s.doc.has_selection);
+        run(&mut s, "edit.undo", json!({}));
+        assert!(s.doc.layers.len() == 1 && s.doc.layers[0].flags.visible);
+        fails(&mut s, "ai.selectObject", json!({"rect": [90, 40, 130, 140], "softEdge": 900}), "softEdge");
+    }
+
+    #[test]
+    fn a_correction_uses_the_selection_of_the_person() {
+        let (mut s, truth) = scene();
+        run(&mut s, "ai.selectObject", json!({"rect": [90, 40, 130, 140]}));
+        // The selection changes with a different tool, so the last object is not correct any more.
+        run(&mut s, "select.rect", json!({"x": 5, "y": 130, "w": 70, "h": 75}));
+        run(&mut s, "ai.refineObject", json!({"points": [[280, 30]], "radius": 8}));
+        assert!(s.doc.selection.get(280, 30) > 200 && s.doc.selection.get(40, 168) > 200);
+        assert!(iou(&s.doc.selection, &truth) < 0.5, "the old object must not come back");
+    }
+
+    #[test]
     fn a_selection_command_without_input_names_the_missing_parameter() {
         let (mut s, truth) = scene();
         fails(&mut s, "ai.selectObject", json!({}), "Missing `rect`");

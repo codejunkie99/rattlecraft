@@ -185,6 +185,7 @@ impl Dialog for Colorize {
         }
         let Some(h) = self.held.and_then(|i| self.hints.get_mut(i)) else { return true };
         if e.cancelled {
+            // The start is the place of a new hint, and close to the old place of a hint that moved.
             h.at = e.start;
         } else if e.moved {
             h.at = e.doc;
@@ -280,7 +281,8 @@ mod tests {
         let steps = st.session().past.len();
         open(&mut st);
         press(&mut st, [-40.0, 5.0]);
-        assert!(!st.confirm_dialog());
+        st.confirm_dialog();
+        assert!(st.dialog_ref::<Colorize>().is_some(), "without a hint, the window stays open");
         press(&mut st, [20.0, 20.0]);
         change(&mut st, Edit::End, |d| d.hints.clear());
         assert_eq!(st.session().doc.layers[0].pixels.get_pixel(20, 20).r, 90);
