@@ -51,6 +51,11 @@ pub fn link(steps: &[Step]) -> Result<Transform, String> {
             if prof.space != current {
                 return Err(mismatch());
             }
+            // The device between two steps is real, for example the press of a soft proof. Curves and a matrix alone
+            // would let colors outside of its gamut pass.
+            if i > 0 {
+                p.push(Stage::Clamp);
+            }
             push_input(&mut p, prof, step.intent)?;
             current = prof.pcs;
         } else {
@@ -91,6 +96,10 @@ pub fn round_trip(p: &Profile, intent: Intent) -> Result<Transform, String> {
     let scaled = p.version.0 >= 4 && matches!(intent, Intent::Perceptual | Intent::Saturation) && p.matrix.is_none() && p.gray.is_none();
     connect(&mut l, Space::Lab, p.pcs, if scaled { black_scale([0.0; 3], PERCEPTUAL_BLACK) } else { None });
     push_output(&mut l, p, intent)?;
+    // Lab and XYZ have natural units, and all other spaces have values in 0..1.
+    if !p.space.is_pcs() {
+        l.push(Stage::Clamp);
+    }
     push_input(&mut l, p, Intent::RelativeColorimetric)?;
     connect(&mut l, p.pcs, Space::Lab, None);
     Ok(Transform { from: Space::Lab, to: Space::Lab, pipeline: l, fast: OnceLock::new() })

@@ -88,6 +88,7 @@ These steps do not change pixels. A profile that is already in an encoded file s
 
 - Pixel storage stays RGB after a conversion to CMYK. The conversion limits the pixels to colors that the press can print, sets the press profile and sets the color mode.
 - 32-bit documents use linear values. They can convert only to profiles with primaries.
+- The soft proof and the gamut warning limit the colors to the values that the proof device can hold. This is true for RGB devices too.
 - The dither does not change areas of one color, and it does not change indexed documents.
 - The CMYK profile is a calculation. It uses a Neugebauer model with a Yule-Nielsen factor of 2, dot gain of 13 % (C, M, Y) and 16 % (K), and a total ink limit of 300 %. The solid ink colors are aim values for coated paper of ISO 12647-2 that the author wrote from memory. No person compared them with the standard. Do not use the profile as a replacement for a measured profile.
 - Some profiles have no table for the selected intent. LittleCMS then uses 0 as the black point. This engine measures the black point of the table that it uses. The results are different for such CMYK profiles.
@@ -113,7 +114,7 @@ The last row is the black point difference in "Decisions".
 - "RattleCraft Coated 300 %": 625 ink mixes went from ink to Lab, to ink and to Lab. ΔE2000 was 0.108 on average and 1.378 at most. sRGB black gives 299.2 % ink. A gray ramp stays neutral (chroma below 0.6) down to L* 10. The press cannot print L* 5: the table gives a color with L* 10.8 and chroma 2.1 for it. This check used only this engine.
 - 139 named colors have the same values as Pillow `ImageColor`.
 
-`tests.rs` has 28 more tests. They did not run when this page was written.
+The first complete run of the engine tests found one defect and one wrong test in this area. The gamut warning did not mark colors for an RGB proof device. A test expected no pixels from a function that makes one pixel at least. Both are corrected, but no run checked the corrections when this page was written.
 
 ## Performance
 
