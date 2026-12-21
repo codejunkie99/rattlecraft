@@ -67,10 +67,11 @@ pub const LIST: &[CoreFilter] = &[
             run: smart_sharpen,
         },
         traits: Traits {
-            // Two steps of the blur, and the tone of the fade.
+            // Two Gaussian blurs or three blurs with a disk or a line, and the tone of the fade.
             reach: |v| {
+                let r = v.float("radius");
                 let tone = v.float("shadowRadius").max(v.float("highlightRadius"));
-                Reach::Pixels((2 * gaussian_reach(v.float("radius"))).max(gaussian_reach(tone)) + 2)
+                Reach::Pixels((2 * gaussian_reach(r)).max(3 * (r.ceil() as u32 + 3)).max(gaussian_reach(tone)) + 2)
             },
             ..Traits::DEFAULT
         },
@@ -183,19 +184,24 @@ fn smart_sharpen(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface
     }
     let img = Img::premul(s);
     let (w, h) = (img.w, img.h);
-    // Two steps of the iteration e = e + (image - blur(e)). The second step also gives back
-    // the detail that one step leaves.
-    let once = lens(ctx, &img, v)?;
-    ctx.report(0.3);
-    let step = Img::from_rows(ctx, w, h, |y, row| {
-        for ((o, p), q) in row.iter_mut().zip(img.row(y)).zip(once.row(y)) {
-            for c in 0..4 {
-                o[c] = 2.0 * p[c] - q[c];
-            }
-        }
-    })?;
-    let twice = lens(ctx, &step, v)?;
-    ctx.report(0.6);
+    // The inverse of the blur is a sum of the terms blur^i(image) - blur^(i + 1)(image). Each
+    // term is zero in flat areas, so the mean tone stays.
+    let weights: &[f32] = if v.choice("remove") == 0 {
+        // The response of a Gaussian is never negative. These are two steps of the iteration
+        // e = e + w * (image - blur(e)) with w = 1.5 and then w = 1.
+        &[2.5, -1.5]
+    } else {
+        // The response b of a disk and of a line is negative for some details, and there the
+        // iteration makes the error larger. This is the least squares fit to 1 / b for b from
+        // -0.25 to 1. The square of the gain counts with the factor 0.03, to limit the noise.
+        &[-0.51, 11.34, -12.58]
+    };
+    let mut soft: Vec<Img> = Vec::with_capacity(weights.len());
+    for i in 1..=weights.len() {
+        let next = lens(ctx, soft.last().unwrap_or(&img), v)?;
+        soft.push(next);
+        ctx.report(0.6 * i as f32 / weights.len() as f32);
+    }
     // A small difference is noise. The curve d^3 / (d^2 + t^2) removes it without a step.
     let noise = (v.float("reduceNoise") / 100.0 * 16.0 / 255.0).powi(2);
     let side = |fade: &str, width: &str, radius: &str| -> Result<Option<(f32, f32, Plane)>, String> {
@@ -224,14 +230,18 @@ fn smart_sharpen(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface
             if let Some((f, width, tone)) = &lights {
                 k *= 1.0 - f * smoothstep(1.0 - width, 1.0, tone.px[i][0]);
             }
-            let (e, q) = (step.px[i], twice.px[i]);
             let src = unpremul(p);
             // The range of the visible neighbors, to keep halos small.
             let near = [a[x], below[x], b[x.saturating_sub(1)], b[(x + 1).min(w - 1)]];
             for c in 0..3 {
-                // The correction of the premultiplied color, for the alpha of this pixel.
+                // The colors without the alpha. A blurred pixel without alpha has no color.
                 let color = |v: Px| if v[3] > 1e-3 { v[c] / v[3] } else { src[c] };
-                let d = color(e) - color(q);
+                let (mut d, mut last) = (0.0f32, src[c]);
+                for (blurred, weight) in soft.iter().zip(weights) {
+                    let next = color(blurred.px[i]);
+                    d += weight * (last - next);
+                    last = next;
+                }
                 let d = if noise > 0.0 { d * d * d / (d * d + noise) } else { d };
                 let v = src[c] + k * d;
                 let (lo, hi) = near.iter().filter(|n| n[3] > 0.0).fold((src[c], src[c]), |(l, h), n| {
