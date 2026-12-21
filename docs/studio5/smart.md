@@ -1,7 +1,8 @@
 # Smart objects and smart filters
 
-**Status:** The geometry and the resampling compiled, and their 25 tests passed. The other parts of
-this area are written, but the compiler did not check them yet, and their tests did not run.
+**Status:** The geometry and the resampling passed their 25 tests. The common build of all areas
+compiled the other parts, but the author did not run their tests. The connection of the filter
+commands (see "Filter commands on a smart object") is newer than that build.
 
 ## Purpose
 
@@ -77,6 +78,24 @@ The first filter on an object takes the active selection as the filter mask.
 A blur from the registry gets a transparent border, so that it can go over the edge of the object. An
 edge on or outside the canvas gets no border.
 
+### Filter commands on a smart object
+
+When the active layer is a smart object, these commands add a smart filter and do not change the source:
+
+- all filters of the registry (core, gallery, looks) and `filter.last`,
+- `filter.filterGallery` with `entries`,
+- `image.adjustments.*` and `image.autoTone`,
+- `filter.cameraRaw` with settings. Without settings, the command only opens the dialog.
+
+The result is the description of the smart object, with `smartFilter` (the id) and `index`. `ignored` has the
+options that have no effect on a smart object: `edgeMode`, `extendBounds`, `filterMask`, `filterMaskInvert`.
+
+With `target` = mask, selection or alpha, a filter changes the mask or the selection as on other layers. A filter
+for one channel or for the transparency gives an error.
+
+Commands that write pixels directly (`edit::edit_active`) refuse smart objects and live shapes. The message names
+Rasterize Layer.
+
 ## Session state
 
 `session.v5.smart` has:
@@ -139,7 +158,11 @@ Not measured.
 - The pixels of a smart object have 8 bits per channel, also in a document with 16 or 32 bits.
 - Smart objects can contain other smart objects up to a depth of 10.
 - One object can have up to 100 filters.
-- A filter that needs a second image (displacement map, texture) gets no image.
+- A filter that needs a second image from the document (another layer, a mask, a channel) gives an error. The
+  filter gallery can read a texture from a file (`texturePath`), but not from a layer.
+- Camera Raw as a smart filter does not accept a lens profile.
+- Lens Correction, Liquify, the `filter.deep.*` commands and the shader filters are not connected. Use
+  `layer.smartObjects.addFilter` with their id.
 - Convert to Layers does not keep smart filters. With a transform that is not a move by whole pixels, text and
   shapes become pixels. The result `notes` reports both.
 - The conversion of an adjustment layer changes the look where the layers below are partly transparent.

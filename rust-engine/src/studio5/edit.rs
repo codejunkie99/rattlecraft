@@ -3,6 +3,7 @@
 use rayon::prelude::*;
 
 use crate::rt_core::color::{Rgba8, lerp_u8};
+use crate::rt_core::doc::LayerKind;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 
@@ -11,6 +12,9 @@ use crate::session::StudioSession;
 /// The function checks the layer locks, adds one undo step with `label`, and blends the
 /// result with the old pixels where a selection exists. A result with a different size
 /// replaces the complete layer. If `f` fails, the document and the history do not change.
+///
+/// Smart objects and live shapes draw their pixels from other data, so an edit would disappear
+/// at the next change of that data. The function refuses these layers.
 pub fn edit_active(
     session: &mut StudioSession,
     label: &str,
@@ -23,6 +27,12 @@ pub fn edit_active(
     }
     if layer.flags.locked_all || layer.flags.locked_pixels {
         return Err("The active layer is locked".into());
+    }
+    if layer.kind == LayerKind::SmartObject {
+        return Err("The active layer is a smart object. Edit its contents, or use Rasterize Layer to change its pixels.".into());
+    }
+    if super::vector::is_shape_layer(session, layer.id) {
+        return Err("The active layer is a live shape. Use Rasterize Layer to change its pixels.".into());
     }
     let old = &layer.pixels;
     let mut new = f(old)?;
@@ -124,5 +134,20 @@ mod tests {
         s.doc.layers.clear();
         assert!(edit_active(&mut s, "None", white).is_err());
         assert_eq!(s.past.len(), 1);
+    }
+
+    #[test]
+    fn smart_objects_and_live_shapes_keep_their_pixels() {
+        use crate::studio5::vector::layer::{Paint, ShapeLayer};
+        use crate::studio5::vector::shapes::Shape;
+        let mut s = session();
+        s.doc.layers[0].kind = LayerKind::SmartObject;
+        assert!(edit_active(&mut s, "White", white).unwrap_err().contains("Rasterize Layer"));
+        s.doc.layers[0].kind = LayerKind::Raster;
+        let shape = Shape::Rectangle { x: 1.0, y: 1.0, w: 4.0, h: 2.0, radii: [0.0; 4] };
+        let shape = ShapeLayer::new(shape, Paint::solid([255, 0, 0, 255]), None);
+        crate::studio5::vector::add_shape_layer(&mut s, "Shape", shape).unwrap();
+        assert!(edit_active(&mut s, "White", white).unwrap_err().contains("Rasterize Layer"));
+        assert_eq!(s.past.len(), 0);
     }
 }

@@ -126,8 +126,13 @@ impl Area for Module {
         }
         if id == gallery::stack::COMMAND.id {
             // Without a list of filters, the command opens the window.
-            let list = params.get("entries").is_some_and(|v| !v.is_null());
-            return if list { gallery::stack::run_command(session, params) } else { Ok(json!({"ui_action": "filterGallery"})) };
+            if params.get("entries").is_none_or(Value::is_null) {
+                return Ok(json!({"ui_action": "filterGallery"}));
+            }
+            return match super::smart::apply_as_smart_filter(session, id, params) {
+                Some(result) => result,
+                None => gallery::stack::run_command(session, params),
+            };
         }
         match find(id) {
             Some(spec) => run(session, spec, params),
