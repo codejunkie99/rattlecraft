@@ -113,9 +113,7 @@ pub fn view(
     for i in 0..=4 {
         let k = i as f32 / 4.0;
         let (x, y) = ((PAD + inner[0] * k).round() + 0.5, (PAD + inner[1] * k).round() + 0.5);
-        shape = shape
-            .line([x, PAD], [x, GRAPH_H - PAD], 1.0, LineCap::Butt, t.line)
-            .line([PAD, y], [w - PAD, y], 1.0, LineCap::Butt, t.line);
+        shape = shape.line([x, PAD], [x, GRAPH_H - PAD], 1.0, LineCap::Butt, t.line).line([PAD, y], [w - PAD, y], 1.0, LineCap::Butt, t.line);
     }
     shape = shape.line(g.at([0.0, 0.0]), g.at([255.0, 255.0]), 1.0, LineCap::Butt, t.line_strong);
     let line: Vec<[f32; 2]> = curve.sample(method).iter().enumerate().map(|(i, y)| g.at([i as f32, y.clamp(0.0, 255.0)])).collect();
@@ -143,7 +141,9 @@ pub fn view(
                 }
             }
             Phase::Move | Phase::Up => {
-                let Some(mut drag) = st.panels.properties.curve_drag.take() else { return };
+                let Some(mut drag) = st.panels.properties.curve_drag.take() else {
+                    return;
+                };
                 drag.moved |= (d.x - drag.from[0]).hypot(d.y - drag.from[1]) > 2.0;
                 if d.cancelled() {
                     st.panels.properties.point = None;
@@ -167,11 +167,7 @@ pub fn view(
             let on = selected == Some(i);
             let side = if on { 9.0 } else { 7.0 };
             graph = graph.child(
-                el().absolute((x - side * 0.5).round(), (y - side * 0.5).round())
-                    .size(side, side)
-                    .radius(side * 0.5)
-                    .fill(if on { t.accent } else { t.knob })
-                    .border(1.0, t.panel),
+                el().absolute((x - side * 0.5).round(), (y - side * 0.5).round()).size(side, side).radius(side * 0.5).fill(if on { t.accent } else { t.knob }).border(1.0, t.panel),
             );
         }
     }

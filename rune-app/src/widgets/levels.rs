@@ -69,15 +69,7 @@ fn strip(w: usize) -> Pixels {
     Pixels::from_rgba(w as u32, 1, px)
 }
 
-pub fn view(
-    ui: &Ui,
-    key: &str,
-    l: LevelsChannel,
-    counts: Option<&[u64]>,
-    tint: Color,
-    w: f32,
-    set: impl Fn(&mut AppState, LevelsChannel, Edit) + Clone + 'static,
-) -> El {
+pub fn view(ui: &Ui, key: &str, l: LevelsChannel, counts: Option<&[u64]>, tint: Color, w: f32, set: impl Fn(&mut AppState, LevelsChannel, Edit) + Clone + 'static) -> El {
     let t = ui.t;
     let h = handles(&l);
     let drag = |group: std::ops::Range<usize>, set: _| {
@@ -97,7 +89,9 @@ pub fn view(
                     }
                 }
                 Phase::Up => {
-                    let Some((i, start)) = st.panels.properties.handle.take() else { return };
+                    let Some((i, start)) = st.panels.properties.handle.take() else {
+                        return;
+                    };
                     // A press without a move also puts the handle there.
                     set(st, if d.cancelled() { start } else { moved(start, i, to) }, Edit::End);
                 }

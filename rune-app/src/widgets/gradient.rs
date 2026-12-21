@@ -76,7 +76,9 @@ pub fn view(ui: &Ui, key: &str, g: &Gradient, method: GradientMethod, w: f32, se
                 }
             }
             Phase::Move | Phase::Up => {
-                let Some(mut p) = st.panels.properties.stop_drag.take() else { return };
+                let Some(mut p) = st.panels.properties.stop_drag.take() else {
+                    return;
+                };
                 p.moved |= (d.x - p.from[0]).hypot(d.y - p.from[1]) > 2.0;
                 if d.cancelled() {
                     st.panels.properties.point = None;
@@ -107,11 +109,7 @@ pub fn view(ui: &Ui, key: &str, g: &Gradient, method: GradientMethod, w: f32, se
         let on = selected == Some(i);
         let c = Rgba8::new(s.color[0], s.color[1], s.color[2], 255);
         bar = bar.child(
-            el().absolute(x.round(), BAR_H + 2.0)
-                .size(STOP[0], STOP[1])
-                .radius(3.0)
-                .fill(color_of(c))
-                .border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.text2 }),
+            el().absolute(x.round(), BAR_H + 2.0).size(STOP[0], STOP[1]).radius(3.0).fill(color_of(c)).border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.text2 }),
         );
     }
     let mut line = row().w(w).h(size::FIELD_H).gap(8.0).items_center();

@@ -71,7 +71,9 @@ pub fn of_layer(st: &AppState, l: &Layer) -> Arc<Model> {
 
 /// Changes the parameters of the active layer. One gesture is one undo step.
 pub fn edit_layer(st: &mut AppState, phase: Edit, change: Change) {
-    let Some(l) = st.active_layer().filter(|l| l.kind == LayerKind::Adjustment) else { return };
+    let Some(l) = st.active_layer().filter(|l| l.kind == LayerKind::Adjustment) else {
+        return;
+    };
     if l.flags.locked_all {
         if phase == Edit::Begin {
             st.error("The layer is locked. Unlock it in the Layers panel to change it.");
@@ -201,9 +203,13 @@ impl<F: Fn(&mut AppState, Edit, Change) + Clone + 'static> Fields<'_, '_, F> {
         let set = self.set.clone();
         move |st, key, v, phase| {
             let key = key.to_string();
-            set(st, phase, Box::new(move |m| {
-                set_value(m, &key, v);
-            }))
+            set(
+                st,
+                phase,
+                Box::new(move |m| {
+                    set_value(m, &key, v);
+                }),
+            )
         }
     }
 
@@ -301,13 +307,12 @@ fn preset_row(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<&Rc<Hi
             let open = ui.is_open(&key);
             let toggle = key.clone();
             out = out.child(
-                ui.btn_look(key.clone(), "Auto", Button::Secondary, crate::ui::Look::on(open))
-                    .h(size::FIELD_H)
-                    .help("Find the values from the tones of the picture")
-                    .on_press(move |st: &mut AppState| {
+                ui.btn_look(key.clone(), "Auto", Button::Secondary, crate::ui::Look::on(open)).h(size::FIELD_H).help("Find the values from the tones of the picture").on_press(
+                    move |st: &mut AppState| {
                         let open = st.controls.open_select.as_deref() == Some(toggle.as_str());
                         st.controls.open_select = (!open).then(|| toggle.clone());
-                    }),
+                    },
+                ),
             );
             if open {
                 let mut list = col().w(w).padding(5.0).radius(size::R_BUTTON).fill(ui.t.control);
@@ -336,14 +341,7 @@ fn whole(st: &mut AppState, set: &impl Fn(&mut AppState, Edit, Change), model: M
 }
 
 /// The editor of an adjustment. `histogram` has the tones of the picture before the adjustment.
-pub fn editor(
-    ui: &Ui,
-    prefix: &str,
-    m: &Model,
-    w: f32,
-    histogram: Option<Rc<Histogram>>,
-    set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static,
-) -> El {
+pub fn editor(ui: &Ui, prefix: &str, m: &Model, w: f32, histogram: Option<Rc<Histogram>>, set: impl Fn(&mut AppState, Edit, Change) + Clone + 'static) -> El {
     let kind = m.key();
     let group_key = format!("{prefix}-{kind}");
     let f = Fields { ui, prefix, m, values: Value::Object(fields::flat(m)), w, set: set.clone() };
@@ -364,11 +362,15 @@ pub fn editor(
                 tint(ui, c),
                 w,
                 move |st, next: LevelsChannel, phase| {
-                    set(st, phase, Box::new(move |m| {
-                        if let Model::Levels(l) = m {
-                            l.channels[c] = next;
-                        }
-                    }))
+                    set(
+                        st,
+                        phase,
+                        Box::new(move |m| {
+                            if let Model::Levels(l) = m {
+                                l.channels[c] = next;
+                            }
+                        }),
+                    )
                 },
             ))
         }
@@ -376,11 +378,15 @@ pub fn editor(
             let c = channel(4);
             let counts = histogram.as_ref().map(|h| h.counts[c].as_slice());
             let editor = curve::view(ui, &format!("{prefix}-curve"), &v.channels[c], v.interpolation, counts, tint(ui, c), w, move |st, next: Curve, phase| {
-                set(st, phase, Box::new(move |m| {
-                    if let Model::Curves(v) = m {
-                        v.channels[c] = next;
-                    }
-                }))
+                set(
+                    st,
+                    phase,
+                    Box::new(move |m| {
+                        if let Model::Curves(v) = m {
+                            v.channels[c] = next;
+                        }
+                    }),
+                )
             });
             let out = out.child(params::group_choice(ui, &group_key, &CHANNELS, c, w)).child(ui.gap(2.0)).child(editor);
             f.list(out, keys("", &["interpolation"]))
@@ -434,11 +440,15 @@ pub fn editor(
         }
         Model::GradientMap(g) => {
             let bar = gradient::view(ui, &format!("{prefix}-gradient"), &g.gradient, g.method, w, move |st, next, phase| {
-                set(st, phase, Box::new(move |m| {
-                    if let Model::GradientMap(g) = m {
-                        g.gradient = next;
-                    }
-                }))
+                set(
+                    st,
+                    phase,
+                    Box::new(move |m| {
+                        if let Model::GradientMap(g) = m {
+                            g.gradient = next;
+                        }
+                    }),
+                )
             });
             f.list(out.child(bar), keys("", &["smoothness", "method", "reverse", "dither"]))
         }
@@ -468,7 +478,9 @@ fn hue_bounds<F: Fn(&mut AppState, Edit, Change) + Clone + 'static>(f: &Fields<F
     let (ui, w) = (f.ui, f.w);
     let field_w = ((w - 24.0) / 4.0).floor();
     let mut fields = row().w(w).justify_between();
-    for (i, (name, help)) in [("FalloffStart", "Start of the transition"), ("Start", "Start of the range"), ("End", "End of the range"), ("FalloffEnd", "End of the transition")].into_iter().enumerate() {
+    for (i, (name, help)) in
+        [("FalloffStart", "Start of the transition"), ("Start", "Start of the range"), ("End", "End of the range"), ("FalloffEnd", "End of the transition")].into_iter().enumerate()
+    {
         let (set, id) = (f.by_key(), format!("{key}{name}"));
         let n = Num::new(bounds[i].rem_euclid(360) as f32, 0.0, 360.0, "°");
         fields = fields.child(ui.num_field(&format!("{}-{id}", f.prefix), "", n, field_w, move |st, v, e| set(st, &id, json!(v.round() as i64), e)).help(help));

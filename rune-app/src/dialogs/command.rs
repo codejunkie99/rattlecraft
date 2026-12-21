@@ -6,14 +6,14 @@ use std::time::{Duration, Instant};
 
 use rattlecraft_engine::studio5::adjust::auto::Histogram;
 use rattlecraft_engine::studio5::params::{ParamKind, ParamSpec};
-use rune::{El, col, el, row};
+use rune::{El, col, row};
 use serde_json::{Map, Value, json};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
 use crate::geometry::Fit;
-use crate::ui::kit::{Button, scroll};
+use crate::ui::kit::Button;
 use crate::ui::{Edit, Ui, measure};
 use crate::widgets::{adjust, params};
 
@@ -61,7 +61,9 @@ pub struct Command {
 
 /// Opens the window of a command. The result is false if the command has no parameters.
 pub fn open(st: &mut AppState, id: &str) -> bool {
-    let Some(spec) = commands::spec(id) else { return false };
+    let Some(spec) = commands::spec(id) else {
+        return false;
+    };
     let specs = commands::params(id);
     let kind = adjust::kind_of_command(id);
     if specs.is_empty() && kind.is_none() {
@@ -88,7 +90,7 @@ pub fn open(st: &mut AppState, id: &str) -> bool {
 /// A live preview is possible only for a command that changes nothing except the document. All other commands run one
 /// time, when the person confirms.
 fn has_preview(id: &str, specs: &[ParamSpec]) -> bool {
-    let files = specs.iter().any(|s| matches!(s.kind, ParamKind::File { .. }));
+    let files = specs.iter().any(|s| matches!(s.kind, ParamKind::File { save: true, .. }));
     let pixels = id.starts_with("filter.") || id.starts_with("image.adjustments.") || matches!(id, "image.autoTone" | "edit.stroke" | "edit.fill");
     pixels && !files && !id.starts_with("filter.plugin.") && !id.contains("shader")
 }
@@ -139,11 +141,6 @@ impl Command {
         };
         h + if v.error.is_some() { 48.0 } else { 0.0 }
     }
-
-    /// The width of the controls. A list that scrolls keeps space for the scroll bar.
-    fn inner_w(&self, st: &AppState) -> f32 {
-        if self.content_h(st) > MAX_H { W - 10.0 } else { W }
-    }
 }
 
 impl Dialog for Command {
@@ -158,7 +155,7 @@ impl Dialog for Command {
 
     fn view(&self, ui: &Ui) -> El {
         let v = self.values.borrow();
-        let w = self.inner_w(ui.s);
+        let w = W;
         let (id, values) = (self.id, self.values.clone());
         let mut out = col().w(w).gap(12.0);
         if let Some(e) = &v.error {
@@ -178,7 +175,8 @@ impl Dialog for Command {
                 params::controls(ui, "command", self.specs, &map, w, move |st, key, v, phase| change(st, id, &values, key, v, phase))
             }
         });
-        el().key("command-body").w(W).h_full().scroll(scroll()).child(out)
+        // The frame of the window has the scroll area.
+        out
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
@@ -274,18 +272,16 @@ fn report(st: &mut AppState, id: &str, result: &Value) {
 }
 
 /// The windows for the pictures in the documentation and for the tests of the complete window.
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn with(layer: usize, id: &str) -> AppState {
-        let mut st = AppState::new(true);
-        st.select_layer(layer);
-        open(&mut st, id);
-        st
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    fn with(st: &mut AppState, id: &str) {
+        st.select_layer(0);
+        open(st, id);
     }
     vec![
-        ("command-gaussian-blur", || with(0, "filter.blur.gaussianBlur")),
-        ("command-levels", || with(0, "image.adjustments.levels")),
-        ("command-curves", || with(0, "image.adjustments.curves")),
-        ("command-hue-saturation", || with(0, "image.adjustments.hueSaturation")),
+        ("command-gaussian-blur", |s| with(s, "filter.blur.gaussianBlur")),
+        ("command-levels", |s| with(s, "image.adjustments.levels")),
+        ("command-curves", |s| with(s, "image.adjustments.curves")),
+        ("command-hue-saturation", |s| with(s, "image.adjustments.hueSaturation")),
     ]
 }
 

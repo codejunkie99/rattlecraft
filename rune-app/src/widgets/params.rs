@@ -163,9 +163,7 @@ fn control_h(spec: &ParamSpec, w: f32) -> f32 {
 
 /// The height of [`controls`] with all lists closed. A dialog uses it for its own height.
 pub fn height(specs: &[ParamSpec], w: f32) -> f32 {
-    let rows = |group: Option<&str>| {
-        specs.iter().filter(|s| split_label(s.label).0 == group).map(|s| control_h(s, w) + GAP).sum::<f32>()
-    };
+    let rows = |group: Option<&str>| specs.iter().filter(|s| split_label(s.label).0 == group).map(|s| control_h(s, w) + GAP).sum::<f32>();
     let groups = groups(specs);
     let most = groups.iter().map(|g| rows(Some(g))).fold(0.0, f32::max);
     let selector = if groups.is_empty() { 0.0 } else { 32.0 + GAP };
@@ -173,14 +171,7 @@ pub fn height(specs: &[ParamSpec], w: f32) -> f32 {
 }
 
 /// All controls of a list of parameters. Parameters with the label "Group: name" are behind a choice of the group.
-pub fn controls(
-    ui: &Ui,
-    prefix: &str,
-    specs: &[ParamSpec],
-    values: &Value,
-    w: f32,
-    set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static,
-) -> El {
+pub fn controls(ui: &Ui, prefix: &str, specs: &[ParamSpec], values: &Value, w: f32, set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static) -> El {
     let mut out = col().w(w).gap(GAP);
     for s in specs.iter().filter(|s| split_label(s.label).0.is_none()) {
         out = out.child(control(ui, prefix, s, values, w, set.clone()));
@@ -218,14 +209,7 @@ pub fn group_choice(ui: &Ui, prefix: &str, names: &[&str], now: usize, w: f32) -
 }
 
 /// One control.
-pub fn control(
-    ui: &Ui,
-    prefix: &str,
-    spec: &ParamSpec,
-    values: &Value,
-    w: f32,
-    set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static,
-) -> El {
+pub fn control(ui: &Ui, prefix: &str, spec: &ParamSpec, values: &Value, w: f32, set: impl Fn(&mut AppState, &str, Value, Edit) + Clone + 'static) -> El {
     let key = spec.key;
     let id = format!("{prefix}-{key}");
     let name = split_label(spec.label).1;
@@ -293,12 +277,9 @@ pub fn choice(ui: &Ui, id: &str, name: &str, options: &[&str], now: usize, w: f3
         ChoiceForm::Segments { beside: true, w: side } => ui.prop_row(name, ui.segmented(id, &refs, now, side, pick)),
         ChoiceForm::Segments { .. } => stacked(ui, name, w, ui.segmented(id, &refs, now, w, pick)),
         // The list opens below its field and moves the rest down, so the row has no fixed height.
-        ChoiceForm::List { beside: true, w: side } => row()
-            .w(w)
-            .py(4.0)
-            .justify_between()
-            .child(row().h(size::FIELD_H).items_center().child(ui.label2(name)))
-            .child(ui.select_inline(id, &labels, Some(now), side, pick)),
+        ChoiceForm::List { beside: true, w: side } => {
+            row().w(w).py(4.0).justify_between().child(row().h(size::FIELD_H).items_center().child(ui.label2(name))).child(ui.select_inline(id, &labels, Some(now), side, pick))
+        }
         ChoiceForm::List { .. } => stacked(ui, name, w, ui.select_inline(id, &labels, Some(now), w, pick)),
     }
 }
@@ -330,12 +311,7 @@ pub fn text_field(ui: &Ui, id: &str, now: &str, empty: &str, w: f32, set: impl F
     let t = ui.t;
     if ui.is_typing(id) {
         return el().w(w).child(
-            TextInput::new(&ui.s.controls.typing_edit.0)
-                .placeholder(empty)
-                .on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0)
-                .build(ui.kit)
-                .w(w)
-                .key("typing-input"),
+            TextInput::new(&ui.s.controls.typing_edit.0).placeholder(empty).on_edit(|st: &mut AppState| &mut st.controls.typing_edit.0).build(ui.kit).w(w).key("typing-input"),
         );
     }
     let (shown, color) = if now.is_empty() { (empty.to_string(), t.text3) } else { (measure::fit_middle(now, w - 18.0, 12.0, 450.0), t.text) };
