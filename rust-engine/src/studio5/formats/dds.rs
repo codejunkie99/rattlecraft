@@ -312,7 +312,7 @@ mod tests {
         assert_eq!((s.w, s.h), (3, 2));
         assert_eq!(s.data[..12], [255, 0, 0, 255, 0, 0, 255, 255, 170, 0, 85, 255]);
         let s = read(&file(4, 4, b"ATI1", None, &[200, 100, 0b10_001_000, 0, 0, 0, 0, 0])).unwrap();
-        assert_eq!((s.data[0], s.data[4], s.data[8]), (200, 100, (6 * 200 + 100) / 7));
+        assert_eq!((s.data[0], s.data[4], s.data[8]), (200, 100, 185));
     }
 
     #[test]

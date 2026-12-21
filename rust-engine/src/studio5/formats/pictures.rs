@@ -246,7 +246,7 @@ fn xpm(b: &[u8]) -> Result<Surface, String> {
     let n: Vec<u32> = head.split_whitespace().map_while(|t| t.parse().ok()).collect();
     let [w, h, colors, per, ..] = n[..] else { return Err(bad()) };
     let ((w, h), colors, per) = (size(w, h)?, colors as usize, per as usize);
-    if !(1..=8).contains(&per) || list.len() < 1 + colors.min(1 << 24) + h {
+    if !(1..=8).contains(&per) || list.len() < colors.saturating_add(1 + h) {
         return Err(bad());
     }
     let mut table = std::collections::HashMap::new();

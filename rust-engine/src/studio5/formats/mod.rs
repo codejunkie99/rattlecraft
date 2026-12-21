@@ -35,6 +35,7 @@ pub mod swatches;
 pub mod tones;
 pub mod web;
 pub mod writers;
+pub mod xcf;
 pub mod xml;
 
 const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, styles::COMMANDS, web::COMMANDS, writers::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
@@ -226,6 +227,12 @@ impl Area for Module {
     fn open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) -> Option<Result<(), String>> {
         if ora::is_ora(name, bytes) {
             return Some(ora::import(bytes).map(|f| install(session, name, f)));
+        }
+        if xcf::is_xcf(bytes) {
+            return Some(xcf::import(bytes).map(|f| install(session, name, f)));
+        }
+        if kra::is_kra(name, bytes) {
+            return Some(kra::import(bytes).map(|f| install(session, name, f)));
         }
         if let Some(result) = pictures::read(name, bytes) {
             return Some(result.map(|list| install(session, name, pictures::document(list))));
