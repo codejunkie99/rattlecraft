@@ -22,6 +22,8 @@ mod commands;
 mod control;
 #[path = "rattlecraft_cli/help.rs"]
 mod help;
+#[path = "rattlecraft_cli/window.rs"]
+mod window;
 
 fn main() -> ExitCode {
     let mut arguments = Vec::new();

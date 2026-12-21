@@ -17,7 +17,8 @@ use super::protocol::{
     is_valid_id, notification, parse_message, success,
 };
 use super::tools::{self, Access, Context, TOOLS};
-use super::{document, prompts, resources, run};
+use super::window::{self, Remote};
+use super::{document, preview, prompts, resources, run};
 use crate::session::StudioSession;
 
 /// The largest number of messages in one batch.
@@ -175,6 +176,36 @@ where
     R: Read + Send + 'static,
     W: Write + Send + 'static,
 {
+    serve_with(session, None, input, output, options)
+}
+
+/// As [`serve`], but the tools run in an open window. `session` gives only the file policy for
+/// the text that describes the server.
+pub fn serve_window<R, W>(
+    session: &mut StudioSession,
+    window: &mut dyn Remote,
+    input: R,
+    output: W,
+    options: ServerOptions,
+) -> Result<(), String>
+where
+    R: Read + Send + 'static,
+    W: Write + Send + 'static,
+{
+    serve_with(session, Some(window), input, output, options)
+}
+
+fn serve_with<R, W>(
+    session: &mut StudioSession,
+    window: Option<&mut dyn Remote>,
+    input: R,
+    output: W,
+    options: ServerOptions,
+) -> Result<(), String>
+where
+    R: Read + Send + 'static,
+    W: Write + Send + 'static,
+{
     let shared = Arc::new(Shared {
         output: Mutex::new(Box::new(output)),
         closed: AtomicBool::new(false),
@@ -183,7 +214,7 @@ where
         signal: Condvar::new(),
         pending: Mutex::default(),
         read_error: Mutex::new(None),
-        instructions: instructions(session),
+        instructions: instructions(session, window.is_some()),
         options,
     });
     // The thread is not joined. It can wait for input after the client closed the output.
@@ -195,6 +226,7 @@ where
 
     let mut worker = Worker {
         session,
+        window,
         shared: &shared,
         subscriptions: BTreeSet::new(),
         seen: 0,
@@ -209,13 +241,19 @@ where
 }
 
 /// The text that a client can give to a language model.
-fn instructions(session: &StudioSession) -> String {
+fn instructions(session: &StudioSession, window: bool) -> String {
     let mut text = String::from(
         "RattleCraft is a layered image editor. The server has one open document. \
          Find a command with search_commands, run it with dispatch_command, and check the \
          result with get_preview. Commands change the active layer inside the selection. \
          Select a layer with select_layer. Each edit is one undo step.",
     );
+    if window {
+        text.push_str(
+            " The tools work in an open window, on the document of the active tab. A person can \
+             see and change this document at the same time. window_list_tabs shows all documents.",
+        );
+    }
     if let (Some(read), Some(write)) = (session.io.read_root(), session.io.write_root()) {
         text.push_str(&format!(
             " The server reads files only in {} and writes files only in {}. A relative path \
@@ -382,8 +420,10 @@ fn hello(shared: &Shared, version: Version) -> Value {
     })
 }
 
-struct Worker<'a> {
+struct Worker<'a, 'w> {
     session: &'a mut StudioSession,
+    /// The open window that runs the tools instead of the session.
+    window: Option<&'a mut (dyn Remote + 'w)>,
     shared: &'a Arc<Shared>,
     /// The addresses of the resources that the client watches.
     subscriptions: BTreeSet<String>,
@@ -391,7 +431,7 @@ struct Worker<'a> {
     seen: u64,
 }
 
-impl Worker<'_> {
+impl Worker<'_, '_> {
     fn run(&mut self, job: Job) {
         match job {
             Job::Single(call) => {
@@ -447,12 +487,18 @@ impl Worker<'_> {
         match call.method.as_str() {
             "tools/list" => {
                 one_page()?;
-                let list: Vec<Value> = TOOLS.iter().map(|t| t.describe(version)).collect();
+                let mut list: Vec<Value> = TOOLS.iter().map(|t| t.describe(version)).collect();
+                if self.window.is_some() {
+                    list.extend(window::TOOLS.iter().map(|t| t.describe(version)));
+                }
                 Ok(json!({"tools": list}))
             }
             "tools/call" => self.call_tool(call),
             "resources/list" => one_page().map(|()| resources::list(version)),
             "resources/templates/list" => one_page().map(|()| resources::templates(version)),
+            "resources/read" if self.window.is_some() && resources::is_live(uri()?) => {
+                self.read_window(uri()?)
+            }
             "resources/read" => {
                 let uri = uri()?;
                 run::guarded(self.session, |s| resources::read(s, uri))
@@ -463,7 +509,7 @@ impl Worker<'_> {
                 if !resources::exists(uri) {
                     return Err(resources::not_found(uri));
                 }
-                self.seen = document::fingerprint(self.session);
+                self.seen = self.fingerprint();
                 self.subscriptions.insert(uri.to_string());
                 Ok(json!({}))
             }
@@ -484,13 +530,21 @@ impl Worker<'_> {
         let params = &call.params;
         let name = params["name"].as_str();
         let name = name.ok_or_else(|| RpcError::invalid_params("Missing `name`"))?;
-        let tool = tools::find(name)
-            .ok_or_else(|| RpcError::invalid_params(format!("Unknown tool: {name}")))?;
+        let tool = tools::find(name);
+        let own = window::find(name).filter(|_| self.window.is_some());
+        if tool.is_none() && own.is_none() {
+            return Err(RpcError::invalid_params(format!("Unknown tool: {name}")));
+        }
         let arguments = match &params["arguments"] {
             Value::Null => &json!({}),
             value => value,
         };
-        tool.check(arguments).map_err(|e| {
+        let checked = match (tool, own) {
+            (Some(tool), _) => tool.check(arguments),
+            (None, Some(own)) => own.check(arguments),
+            (None, None) => Ok(()),
+        };
+        checked.map_err(|e| {
             RpcError::invalid_params(format!("Invalid arguments for the tool {name}: {e}"))
         })?;
 
@@ -506,13 +560,20 @@ impl Worker<'_> {
             self.shared
                 .send(&notification("notifications/progress", value));
         };
-        let mut context = Context {
-            session: self.session,
-            cancelled: &call.cancelled,
-            progress: &mut progress,
+        let result = match (&mut self.window, tool) {
+            (Some(window), _) => window.call(name, arguments, &call.cancelled, &mut progress),
+            (None, Some(tool)) => {
+                let mut context = Context {
+                    session: self.session,
+                    cancelled: &call.cancelled,
+                    progress: &mut progress,
+                };
+                tool.call(&mut context, arguments)
+            }
+            (None, None) => Err(run::Failure::new(format!("Unknown tool: {name}"))),
         };
-        let result = tool.call(&mut context, arguments);
-        if tool.access != Access::Read {
+        // A person can change the document of a window, so each call can find a change there.
+        if self.window.is_some() || tool.is_some_and(|t| t.access != Access::Read) {
             self.send_updates();
         }
         match &result {
@@ -521,6 +582,41 @@ impl Worker<'_> {
             }
             _ => Ok(tools::result_json(&result, call.version)),
         }
+    }
+
+    fn fingerprint(&self) -> u64 {
+        match &self.window {
+            Some(window) => window.changes(),
+            None => document::fingerprint(self.session),
+        }
+    }
+
+    /// The content of a live resource from the open window.
+    fn read_window(&mut self, uri: &str) -> Result<Value, RpcError> {
+        let (tool, mime) = match uri {
+            "rattlecraft://document" => ("get_document_info", "application/json"),
+            "rattlecraft://document/layers" => ("get_layer_tree", "application/json"),
+            "rattlecraft://document/preview" => ("get_preview", "image/png"),
+            _ => return Err(resources::not_found(uri)),
+        };
+        let window = self
+            .window
+            .as_mut()
+            .ok_or_else(|| resources::not_found(uri))?;
+        let never = AtomicBool::new(false);
+        let output = window
+            .call(tool, &json!({}), &never, &mut |_, _, _| {})
+            .map_err(|f| RpcError::new(INTERNAL_ERROR, f.message))?;
+        let mut content = json!({"uri": uri, "mimeType": mime});
+        let picture = output.content.iter().find_map(|c| match c {
+            tools::Content::Png(png) => Some(preview::base64(png)),
+            tools::Content::Text(_) => None,
+        });
+        match picture {
+            Some(blob) if mime == "image/png" => content["blob"] = json!(blob),
+            _ => content["text"] = json!(output.structured.to_string()),
+        }
+        Ok(json!({"contents": [content]}))
     }
 
     /// Tells the client which of its resources changed.
@@ -533,7 +629,7 @@ impl Worker<'_> {
         if live.is_empty() {
             return;
         }
-        let now = document::fingerprint(self.session);
+        let now = self.fingerprint();
         if now != self.seen {
             self.seen = now;
             for uri in live {

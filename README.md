@@ -83,8 +83,9 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
 
 - **Window:** The window compiles with the source of Rune, and also with the test double. The pictures
   and the tests of the window use the test double.
-- **Proofs:** There are 236 theorems. No proof was checked for this version. 100 theorems of the
-  earlier version have a recorded result from that time. The program `antt` never checked the other 136.
+- **Proofs:** The program `antt` accepts all 244 theorems. They are about formulas, and they do not
+  prove the complete Rust code. [`docs/studio5/verification.md`](docs/studio5/verification.md) has the
+  limits.
   [`verification/VERIFICATION.md`](verification/VERIFICATION.md) has the details and the commands.
 - **Systems:** The work ran on Linux x86-64. Nobody tested macOS or Windows.
   [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines tests for the three systems. This

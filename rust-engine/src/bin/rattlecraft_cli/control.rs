@@ -2,14 +2,11 @@
 //! request. The document stays open between two requests.
 
 use std::io::{self, ErrorKind, Read, Write};
-use std::sync::atomic::AtomicBool;
 
 use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::mcp::lines::{Line, LineReader};
-use rattlecraft_engine::mcp::tools::{self, Content, Context};
-use rattlecraft_engine::mcp::{ServerOptions, document, preview};
+use rattlecraft_engine::mcp::{ServerOptions, control, document};
 use rattlecraft_engine::session::StudioSession;
-use serde_json::{Value, json};
 
 use super::args::{Args, CliResult, OUTPUT, error, usage};
 use super::chain;
@@ -31,32 +28,6 @@ pub fn run(args: &Args) -> CliResult {
     }
 }
 
-fn send(output: &mut impl Write, value: &Value) -> io::Result<()> {
-    output.write_all(format!("{value}\n").as_bytes())?;
-    output.flush()
-}
-
-fn state(session: &StudioSession) -> Value {
-    json!({
-        "title": session.title,
-        "width": session.doc.w,
-        "height": session.doc.h,
-        "layers": session.doc.layers.len(),
-        "active_layer": session.active_layer_idx(),
-        "dirty": session.dirty,
-        "can_undo": session.can_undo(),
-        "can_redo": session.can_redo(),
-    })
-}
-
-fn failure(id: &Value, code: &str, message: impl Into<String>, schema: Option<Value>) -> Value {
-    let mut problem = json!({"code": code, "message": message.into()});
-    if let Some(schema) = schema {
-        problem["schema"] = schema;
-    }
-    json!({"id": id, "ok": false, "error": problem})
-}
-
 pub fn serve(
     session: &mut StudioSession,
     input: impl Read,
@@ -64,111 +35,42 @@ pub fn serve(
     limit: usize,
 ) -> io::Result<()> {
     let mut lines = LineReader::new(input, limit);
-    let version = env!("CARGO_PKG_VERSION");
-    send(
-        output,
-        &json!({"event": "ready", "version": version, "document": state(session)}),
-    )?;
+    control::send(output, &control::ready(session))?;
     let mut before = document::fingerprint(session);
     loop {
         let line = match lines.next_line()? {
             Line::End => return Ok(()),
             Line::TooLong => {
-                let text = format!("The request is longer than {limit} bytes");
-                send(output, &failure(&Value::Null, "too_long", text, None))?;
+                control::send(output, &control::too_long(limit))?;
                 continue;
             }
             Line::Text(line) if line.trim_ascii().is_empty() => continue,
             Line::Text(line) => line,
         };
-        let answer = match serde_json::from_slice::<Value>(&line) {
-            Err(e) => failure(
-                &Value::Null,
-                "invalid_json",
-                format!("The line is not valid JSON: {e}"),
-                None,
-            ),
-            Ok(request) => answer(session, &request, output)?,
+        let mut problem = None;
+        let answer = match control::parse(&line) {
+            Err(answer) => answer,
+            Ok(request) => control::answer(session, &request, &mut |event| {
+                problem = control::send(output, &event).err().or(problem.take());
+            }),
         };
+        if let Some(e) = problem {
+            return Err(e);
+        }
         let after = document::fingerprint(session);
         if after != before {
             before = after;
-            send(
-                output,
-                &json!({"event": "changed", "id": answer["id"], "document": state(session)}),
-            )?;
+            control::send(output, &control::changed(&answer["id"], session))?;
         }
-        send(output, &answer)?;
+        control::send(output, &answer)?;
     }
-}
-
-fn answer(
-    session: &mut StudioSession,
-    request: &Value,
-    output: &mut impl Write,
-) -> io::Result<Value> {
-    let id = &request["id"];
-    let wrong = |text: &str| Ok(failure(id, "invalid_request", text, None));
-    let Some(object) = request.as_object() else {
-        return wrong("The request must be a JSON object");
-    };
-    if !(id.is_null() || id.is_string() || id.is_number()) {
-        return Ok(failure(
-            &Value::Null,
-            "invalid_request",
-            "The `id` must be a string or a number",
-            None,
-        ));
-    }
-    if let Some(key) = object
-        .keys()
-        .find(|k| !["id", "command", "params"].contains(&k.as_str()))
-    {
-        return wrong(&format!("The request has the unknown key `{key}`"));
-    }
-    let Some(name) = request["command"].as_str() else {
-        return wrong("The request has no `command`");
-    };
-    let mut problem = None;
-    let cancelled = AtomicBool::new(false);
-    let result = tools::execute(
-        &mut Context {
-            session,
-            cancelled: &cancelled,
-            progress: &mut |done, total, text| {
-                let event = json!({"event": "progress", "id": id, "done": done, "total": total, "text": text});
-                problem = send(output, &event).err().or(problem.take());
-            },
-        },
-        name,
-        &request["params"],
-    );
-    if let Some(e) = problem {
-        return Err(e);
-    }
-    Ok(match result {
-        Err(f) => failure(
-            id,
-            if f.internal { "internal" } else { "failed" },
-            f.message,
-            f.schema,
-        ),
-        Ok(done) => {
-            let mut answer = json!({"id": id, "ok": true, "result": done.structured});
-            for content in &done.content {
-                if let Content::Png(bytes) = content {
-                    answer["png"] = json!(preview::base64(bytes));
-                }
-            }
-            answer
-        }
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rattlecraft_engine::rt_core::color::Rgba8;
+    use serde_json::{Value, json};
 
     fn talk(input: &str) -> Vec<Value> {
         let mut session = StudioSession::new_blank("t", 32, 16, Rgba8::white());
