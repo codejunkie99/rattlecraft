@@ -432,6 +432,14 @@ fn seed_pixels(hints: &[Hint], w: usize, h: usize, scale: f32) -> std::collectio
     out
 }
 
+/// Finds the object inside of a rectangle `(x, y, w, h)` of an image, without a session. The area
+/// `select` uses this function for the rectangle mode of its object tool.
+pub fn object_in_rect(image: &Surface, (x, y, w, h): (u32, u32, u32, u32)) -> Result<Mask8, String> {
+    let model = Arc::new(ImageModel::new(image.clone_surface()));
+    let rect = [x as f32, y as f32, x.saturating_add(w) as f32, y.saturating_add(h) as f32];
+    Ok(Object::select(model, vec![Hint::Rect(rect)])?.mask().clone_mask())
+}
+
 /// Calls `f` for each pixel with its center in a stroke. A small stroke marks at least one pixel.
 pub fn for_stroke(points: &[[f32; 2]], radius: f32, scale: f32, w: usize, h: usize, mut f: impl FnMut(usize)) {
     let r = (radius * scale).max(0.71);
@@ -864,6 +872,13 @@ mod tests {
             assert!(v > 0.97, "noise {noise}: intersection over union {v}");
             assert!(o.border_quality() > 0.6, "{}", o.border_quality());
         }
+    }
+
+    #[test]
+    fn the_function_for_the_select_area_finds_the_object() {
+        let (s, truth) = object_scene(640, 420, 6.0);
+        let mask = object_in_rect(&s, (180, 80, 260, 280)).unwrap();
+        assert!(iou(&mask, &truth) > 0.97, "{}", iou(&mask, &truth));
     }
 
     #[test]
