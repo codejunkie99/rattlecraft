@@ -7,7 +7,6 @@ use std::sync::{Arc, LazyLock};
 use serde_json::{Value, json};
 
 use super::graph::Graph;
-use super::layers::Ratio;
 use super::safetensors::{self, DataType};
 use super::sha256;
 use super::tensor::Shape;
@@ -174,7 +173,7 @@ impl Model {
         if shape.c != results {
             return Err(format!("The network has {} output channels, but this task needs {results}", shape.c));
         }
-        if graph.scale() != [Ratio { num: scale, den: 1 }; 2] || [shape.h, shape.w] != test.map(|v| v * scale) {
+        if graph.scale().iter().any(|r| r.num != r.den * scale) || [shape.h, shape.w] != test.map(|v| v * scale) {
             return Err(format!("The size of the result does not agree with the scale {scale} in model.json"));
         }
         let name = text(&info, "name", 200)?;
@@ -227,7 +226,7 @@ pub fn write(info: &Value, tensors: &[(&str, &[usize], &[f32])], kind: DataType)
 }
 
 /// The packages in the program. `tools/train_models` makes them.
-const FILES: &[&[u8]] = &[];
+const FILES: &[&[u8]] = &[include_bytes!("../../../assets/models/superres2x.rcmodel")];
 
 /// The models that are part of the program.
 pub fn built_in() -> &'static [Arc<Model>] {

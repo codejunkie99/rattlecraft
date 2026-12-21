@@ -6,7 +6,7 @@ use crate::rt_core::doc::{Document, Layer};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, LayerStyle};
-use crate::text_engine::rasterize_type_layer;
+use crate::text_engine::{TypeLayerSpec, rasterize_type_layer};
 
 use super::image::{enlarge_mask, result_size};
 
@@ -95,7 +95,7 @@ pub fn enlarge(session: &mut StudioSession, k: usize, label: &str, upscale: &dyn
         new.mask = mask(&l.mask, k)?;
         if l.pixels.w > 0 && l.pixels.h > 0 {
             let (lw, lh) = result_size(l.pixels.w, l.pixels.h, k)?;
-            let draw = |spec, w, h| {
+            let draw = |spec: &TypeLayerSpec, w: u32, h: u32| {
                 let mut s = Surface::new(w, h, Rgba8::transparent());
                 rasterize_type_layer(&mut s, spec);
                 s

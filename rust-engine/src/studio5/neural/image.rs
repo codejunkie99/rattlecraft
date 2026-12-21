@@ -70,23 +70,24 @@ pub fn fill_hidden(src: &Surface) -> Cow<'_, Surface> {
     Cow::Owned(out)
 }
 
-fn padded(model: &Model, w: usize, h: usize) -> Result<(usize, usize, Tiling), String> {
+/// Divides the image into tiles. An image for a network with steps gets a padding at the right
+/// and at the bottom, up to a multiple of the step.
+fn tiles(model: &Model, w: usize, h: usize) -> Result<Tiling, String> {
     let m = model.graph.multiple()?;
     let (pw, ph) = (w.next_multiple_of(m[1].max(1)), h.next_multiple_of(m[0].max(1)));
     let options = TileOptions { approximate_overlap: model.overlap, ..Default::default() };
-    let tiling = model.graph.tiling(ph, pw, &options)?;
-    Ok((pw, ph, tiling))
+    model.graph.tiling(ph, pw, &options)
 }
 
 /// The work for one image, for the progress of several images.
 pub fn cost(model: &Model, w: u32, h: u32) -> Result<u64, String> {
-    Ok(padded(model, w as usize, h as usize)?.2.cost)
+    Ok(tiles(model, w as usize, h as usize)?.cost)
 }
 
 /// Runs the network. `put` gets the channel, the row, the first column and the values.
 fn execute(model: &Model, src: &Surface, noise: f32, control: &Control, mut put: impl FnMut(usize, usize, usize, &[f32])) -> Result<(), String> {
     let (w, h, k) = (src.w as usize, src.h as usize, model.scale);
-    let (_, _, tiling) = padded(model, w, h)?;
+    let tiling = tiles(model, w, h)?;
     let [low, high] = model.range;
     let table: Vec<f32> = (0..256)
         .map(|v| v as f32 / 255.0)
@@ -133,7 +134,8 @@ fn enlarge_bytes(data: &[u8], w: usize, h: usize, k: usize) -> Result<Vec<u8>, S
 }
 
 pub fn enlarge_mask(m: &Mask8, k: usize) -> Result<Mask8, String> {
-    let mut out = Mask8::new(m.w * k as u32, m.h * k as u32, 0);
+    let (w, h) = result_size(m.w, m.h, k)?;
+    let mut out = Mask8::new(w, h, 0);
     out.data = enlarge_bytes(&m.data, m.w as usize, m.h as usize, k)?;
     Ok(out)
 }

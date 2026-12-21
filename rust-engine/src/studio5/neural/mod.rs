@@ -162,10 +162,10 @@ fn super_resolution(session: &mut StudioSession, p: &Params, factor: usize) -> R
         document::enlarge(session, factor, &label, &upscale)?
     };
     control.finish();
-    let layer = &session.doc.layers[session.active_layer_idx()].pixels;
+    let active = session.doc.layers.get(session.active_layer_idx()).map_or((0, 0), |l| (l.pixels.w, l.pixels.h));
     Ok(json!({
         "ok": true, "w": session.doc.w, "h": session.doc.h, "target": target, "layers": layers,
-        "layerWidth": layer.w, "layerHeight": layer.h, "model": model.id,
+        "layerWidth": active.0, "layerHeight": active.1, "model": model.id,
         "method": if model.graph.param_count() > 0 { "network" } else { "bicubic" },
     }))
 }
@@ -228,11 +228,13 @@ fn filter(session: &mut StudioSession, label: &str, model: &Model, noise: f32, s
     Ok(json!({"ok": true, "model": model.id, "w": layer.w, "h": layer.h, "changedPixels": count}))
 }
 
-fn active_noise(session: &StudioSession, given: f32) -> f32 {
-    if given > 0.0 {
-        return given;
+/// The noise level that the caller gives, or the measured level of the active layer.
+fn active_noise(session: &StudioSession, given: f32) -> Result<f32, String> {
+    let layer = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
+    if !layer.has_pixels {
+        return Err("The active layer has no pixels. Select a pixel layer or rasterize this layer.".into());
     }
-    session.doc.layers.get(session.active_layer_idx()).map_or(0.0, |l| image::estimate_noise(&l.pixels))
+    Ok(if given > 0.0 { given } else { image::estimate_noise(&layer.pixels) })
 }
 
 fn denoise(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
@@ -240,7 +242,7 @@ fn denoise(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let strength = p.f32("strength", 100.0, 0.0..=200.0)? / 100.0;
     let detail = p.f32("detail", 0.0, 0.0..=100.0)? / 100.0;
     let model = session.v5.neural.find(p.str_or("model", "")?, Some(Task::Denoise))?;
-    let measured = active_noise(session, given);
+    let measured = active_noise(session, given)?;
     let noise = (measured * strength).min(MAX_NOISE);
     if noise < NO_NOISE {
         return Ok(json!({"ok": true, "model": model.id, "noise": measured, "changedPixels": 0, "message": "The noise level is too low for a change"}));
@@ -277,8 +279,10 @@ fn segment(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let selected = mask.data.iter().filter(|v| **v >= 128).count();
     session.push_history("Select with Model");
     if output == "layerMask" {
-        session.doc.layers[idx].mask = mask;
-        session.doc.layers[idx].has_mask = true;
+        let layer = &mut session.doc.layers[idx];
+        layer.mask = mask;
+        layer.has_mask = true;
+        layer.flags.mask_enabled = true;
     } else {
         session.doc.selection = mask;
         session.doc.has_selection = true;
@@ -325,25 +329,31 @@ impl Area for Module {
     }
 
     fn params(&self, id: &str) -> &'static [ParamSpec] {
-        const LOAD: &[ParamSpec] = &[ParamSpec::file("path", "Model file", &["rcmodel"], false)];
+        const NOISE: ParamSpec = ParamSpec::float("noise", "Noise level (0: measure)", Unit::None, 0.0, MAX_NOISE, 0.0);
         const STRENGTH: ParamSpec = ParamSpec::float("strength", "Strength", Unit::Percent, 0.0, 100.0, 100.0);
+        const DENOISE: &[ParamSpec] = &[
+            ParamSpec::float("strength", "Strength", Unit::Percent, 0.0, 200.0, 100.0),
+            ParamSpec::float("detail", "Keep detail", Unit::Percent, 0.0, 100.0, 0.0),
+            NOISE,
+            MODEL,
+        ];
+        const JPEG: &[ParamSpec] = &[STRENGTH, MODEL];
+        const SEGMENT: &[ParamSpec] = &[
+            ParamSpec::choice("output", "Output", &["selection", "layerMask"], 0),
+            ParamSpec::float("threshold", "Threshold (0: soft edges)", Unit::Percent, 0.0, 100.0, 0.0),
+            MODEL,
+        ];
+        const RUN: &[ParamSpec] = &[MODEL, STRENGTH, NOISE];
+        const LOAD: &[ParamSpec] = &[ParamSpec::file("path", "Model file", &["rcmodel"], false)];
+        const REMOVE: &[ParamSpec] = &[ParamSpec::text("model", "Model id", "")];
         match id {
             "image.ai.superRes2x" | "neural.superRes4x" => SUPER_RES,
-            "neural.denoise" => &[
-                ParamSpec::float("strength", "Strength", Unit::Percent, 0.0, 200.0, 100.0),
-                ParamSpec::float("detail", "Keep detail", Unit::Percent, 0.0, 100.0, 0.0),
-                ParamSpec::float("noise", "Noise level (0: measure)", Unit::None, 0.0, MAX_NOISE, 0.0),
-                MODEL,
-            ],
-            "neural.jpegCleanup" => &[STRENGTH, MODEL],
-            "neural.segment" => &[
-                ParamSpec::choice("output", "Output", &["selection", "layerMask"], 0),
-                ParamSpec::float("threshold", "Threshold (0: soft edges)", Unit::Percent, 0.0, 100.0, 0.0),
-                MODEL,
-            ],
-            "neural.runModel" => &[MODEL, STRENGTH, ParamSpec::float("noise", "Noise level (0: measure)", Unit::None, 0.0, MAX_NOISE, 0.0)],
+            "neural.denoise" => DENOISE,
+            "neural.jpegCleanup" => JPEG,
+            "neural.segment" => SEGMENT,
+            "neural.runModel" => RUN,
             "neural.loadModel" => LOAD,
-            "neural.removeModel" => &[ParamSpec::text("model", "Model id", "")],
+            "neural.removeModel" => REMOVE,
             _ => &[],
         }
     }
@@ -367,7 +377,7 @@ impl Area for Module {
                 if model.output == OutputKind::Mask {
                     return Err(format!("The model \"{}\" gives a mask. Use neural.segment", model.id));
                 }
-                let noise = if model.noise_level { active_noise(session, noise) } else { 0.0 };
+                let noise = if model.noise_level { active_noise(session, noise)? } else { 0.0 };
                 filter(session, "Run Neural Model", &model, noise, strength, 0.0)
             }
             "neural.loadModel" => load_model(session, &p),
