@@ -47,7 +47,10 @@ fn read_picture(path: &Path) -> Small {
     if !small_enough || s.open_path(path).is_err() {
         return Small::None;
     }
-    let (size, data) = render::thumbnail(&s.composite_output(), [0, 0], [s.doc.w, s.doc.h], [PICTURE[0] as u32 * 2, PICTURE[1] as u32 * 2]);
+    let doc = [s.doc.w.max(1), s.doc.h.max(1)];
+    // Two pixels for each point, for screens with a high resolution.
+    let k = (PICTURE[0] * 2.0 / doc[0] as f32).min(PICTURE[1] * 2.0 / doc[1] as f32);
+    let (size, data) = render::thumbnail(&s.composite_output(), [0, 0], doc, doc.map(|v| ((v as f32 * k).round() as u32).max(2)));
     Small::Ready(size, data)
 }
 

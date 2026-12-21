@@ -201,7 +201,7 @@ pub(super) fn file_name(p: &Path) -> String {
 // ---- Saving ----
 
 /// True if a flat picture file contains the complete document.
-fn is_flat(s: &StudioSession) -> bool {
+pub(super) fn is_flat(s: &StudioSession) -> bool {
     let [l] = s.doc.layers.as_slice() else { return false };
     l.kind == LayerKind::Raster
         && l.has_pixels
