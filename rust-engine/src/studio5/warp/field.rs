@@ -33,10 +33,16 @@ pub struct Field {
     nx: usize,
     ny: usize,
     data: Arc<Vec<[f32; 2]>>,
-    /// The edges of the image do not move. The renderer then never shows a transparent
-    /// line at the edge that comes only from the interpolation between two nodes.
-    pub pinned: bool,
+    /// The sides of the image that do not move: a sum of the `PIN_...` values. The renderer
+    /// keeps the source position inside these sides, so that a rounding error cannot make
+    /// the edge of the image transparent.
+    pub pins: u8,
 }
+
+pub const PIN_LEFT: u8 = 1;
+pub const PIN_TOP: u8 = 2;
+pub const PIN_RIGHT: u8 = 4;
+pub const PIN_BOTTOM: u8 = 8;
 
 fn node_count(pixels: u32, step: u32) -> usize {
     (pixels.max(1) - 1).div_ceil(step) as usize + 1
@@ -64,7 +70,7 @@ impl Field {
         if nx as u64 * ny as u64 > MAX_NODES {
             return Err("The mesh has too many nodes".into());
         }
-        Ok(Field { rect, step, nx, ny, data: Arc::new(vec![[0.0; 2]; nx * ny]), pinned: false })
+        Ok(Field { rect, step, nx, ny, data: Arc::new(vec![[0.0; 2]; nx * ny]), pins: 0 })
     }
 
     /// Makes a field from a function that gives the source position for an output position.
@@ -174,7 +180,7 @@ impl Field {
     pub fn then(&self, next: &Field) -> Result<Field, String> {
         let rect = self.rect.union(&next.rect);
         let mut out = Field::from_map(rect, self.step.min(next.step), |p| self.source(next.source(p)))?;
-        out.pinned = self.pinned && next.pinned;
+        out.pins = self.pins & next.pins;
         Ok(out)
     }
 
@@ -196,7 +202,7 @@ impl Field {
             let d = self.at(q);
             p + v2(d.x * kx, d.y * ky)
         })?;
-        f.pinned = self.pinned;
+        f.pins = self.pins;
         Ok(f)
     }
 
@@ -409,6 +415,12 @@ impl Field {
         let end = (region.y1 - out.rect.y0) as usize * width;
         let (ox, oy) = tex.origin();
         let (tw, th) = tex.size();
+        let side = |pin: u8, at: f32, free: f32| if self.pins & pin != 0 { at } else { free };
+        let held = Held {
+            tex,
+            lo: [side(PIN_LEFT, 0.0, f32::MIN), side(PIN_TOP, 0.0, f32::MIN)],
+            hi: [side(PIN_RIGHT, tw as f32 - 1.0, f32::MAX), side(PIN_BOTTOM, th as f32 - 1.0, f32::MAX)],
+        };
         out.px[start..end].par_chunks_mut(width * BLOCK).enumerate().for_each(|(block, rows)| {
             let mut cur = vec![[0.0f32; 2]; n + 1];
             let mut below = vec![[0.0f32; 2]; n + 1];
@@ -423,12 +435,14 @@ impl Field {
                     let (d, right, down) = (cur[k], cur[k + 1], below[k]);
                     let (cx, cy) = (sx + k as i64, sy);
                     let mut p = [cx as f32 + d[0], cy as f32 + d[1]];
-                    if self.pinned && cx >= 0 && cy >= 0 && cx < tw as i64 && cy < th as i64 {
-                        p = [p[0].clamp(0.0, tw as f32 - 1.0), p[1].clamp(0.0, th as f32 - 1.0)];
-                    }
                     let jx = [1.0 + right[0] - d[0], right[1] - d[1]];
                     let jy = [down[0] - d[0], 1.0 + down[1] - d[1]];
-                    *px = pixel(tex, p, jx, jy);
+                    if self.pins != 0 && cx >= 0 && cy >= 0 && cx < tw as i64 && cy < th as i64 {
+                        p = held.limit(p[0], p[1]);
+                        *px = pixel(&held, p, jx, jy);
+                    } else {
+                        *px = pixel(tex, p, jx, jy);
+                    }
                 }
                 std::mem::swap(&mut cur, &mut below);
             }
@@ -468,7 +482,7 @@ impl Field {
             return self.clone();
         }
         match Field::from_map(self.rect, step, |p| self.source(p)) {
-            Ok(f) => Field { pinned: self.pinned, ..f },
+            Ok(f) => Field { pins: self.pins, ..f },
             Err(_) => self.clone(),
         }
     }
@@ -477,7 +491,7 @@ impl Field {
     fn thinned(&self, factor: usize, max_error: f32) -> Option<Field> {
         let step = self.step.checked_mul(factor as u32).filter(|s| *s <= MAX_STEP)?;
         let mut f = Field::identity(self.rect, step).ok()?;
-        f.pinned = self.pinned;
+        f.pins = self.pins;
         let (cnx, cny) = (f.nx, f.ny);
         let nodes = f.nodes_mut();
         for j in 0..cny {
@@ -524,7 +538,7 @@ impl Field {
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
         out.push(VERSION);
-        out.push(self.pinned as u8);
+        out.push(self.pins);
         out.extend_from_slice(&(f.step as u16).to_le_bytes());
         out.extend_from_slice(&f.rect.x0.to_le_bytes());
         out.extend_from_slice(&f.rect.y0.to_le_bytes());
@@ -564,7 +578,10 @@ impl Field {
         }
         let rect = IRect::from_size(u32_at(8) as i32, u32_at(12) as i32, w, h);
         let mut f = Field::identity(rect, step).map_err(|e| bad(&e))?;
-        f.pinned = bytes[5] & 1 != 0;
+        if bytes[5] > 15 {
+            return Err(bad("the flags are not supported"));
+        }
+        f.pins = bytes[5];
         let count = f.data.len();
         let mut plain = Vec::new();
         // One value needs at most five bytes. One more byte shows that the data is too long.
@@ -609,6 +626,48 @@ impl Field {
             return Err(bad("the data is too long"));
         }
         Ok(f)
+    }
+}
+
+/// An image whose pinned sides continue without end. A pixel that covers a large area next to
+/// a pinned side then does not become transparent.
+struct Held<'a, T> {
+    tex: &'a T,
+    lo: [f32; 2],
+    hi: [f32; 2],
+}
+
+impl<T> Held<'_, T> {
+    #[inline]
+    fn limit(&self, x: f32, y: f32) -> [f32; 2] {
+        [x.max(self.lo[0]).min(self.hi[0]), y.max(self.lo[1]).min(self.hi[1])]
+    }
+}
+
+impl<T: Texture> Texture for Held<'_, T> {
+    type Px = T::Px;
+
+    fn origin(&self) -> (i32, i32) {
+        self.tex.origin()
+    }
+
+    fn size(&self) -> (i32, i32) {
+        self.tex.size()
+    }
+
+    fn exact(&self, x: i32, y: i32) -> T::Px {
+        self.tex.exact(x, y)
+    }
+
+    #[inline]
+    fn cubic(&self, x: f32, y: f32) -> [f32; 4] {
+        let p = self.limit(x, y);
+        self.tex.cubic(p[0], p[1])
+    }
+
+    #[inline]
+    fn encode(&self, v: [f32; 4]) -> T::Px {
+        self.tex.encode(v)
     }
 }
 
@@ -872,10 +931,10 @@ mod tests {
     fn the_compact_form_keeps_the_values_and_is_small() {
         let rect = IRect::new(-7, 5, 600, 400);
         let mut f = swirl(rect, 1, 1.2);
-        f.pinned = true;
+        f.pins = PIN_LEFT | PIN_BOTTOM;
         let exact = f.to_bytes(0.0);
         let back = Field::from_bytes(&exact).unwrap();
-        assert_eq!((back.rect(), back.step(), back.pinned), (rect, 1, true));
+        assert_eq!((back.rect(), back.step(), back.pins), (rect, 1, PIN_LEFT | PIN_BOTTOM));
         let worst = |g: &Field| {
             let mut w = 0.0f64;
             for j in 0..rect.h() {
