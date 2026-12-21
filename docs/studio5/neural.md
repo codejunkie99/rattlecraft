@@ -75,8 +75,21 @@ training program (Rust, with its own gradients and Adam) and `pack.py`.
 
 The training data was only drawings that the program makes (shapes, textures, landscapes, screens,
 text in the bundled fonts) and the columns 0 to 479 of `examples/sierra_dusk.png`. The training ran
-for 5.2 minutes: 0.5 minutes with two threads and then on one processor core, at low priority. It
-stopped before its planned end of 12.5 minutes, so a longer training can give a better model.
+for 5.2 minutes (751 steps with 12 image parts each): 0.5 minutes with two threads and then on one
+processor core, at low priority. It stopped before its planned end of 12.5 minutes, so a longer
+training can give a better model.
+
+To train again, use these commands:
+
+```
+cargo build --release --manifest-path tools/train_models/Cargo.toml
+train-models train superres 30 2 <folder>
+train-models evaluate superres <folder>
+python3 tools/train_models/pack.py <folder> rust-engine/assets/models/superres2x.rcmodel \
+    rattlecraft-superres2x "Super Resolution 2x" superResolution 2 "<description>"
+```
+
+After a new training, change the PSNR value in the test `the_built_in_network_has_the_documented_quality`.
 
 PSNR in dB / SSIM on images that are not in the training data, without a border of 4 pixels:
 
@@ -112,7 +125,7 @@ Python, NumPy and `zipfile`, so the engine test that loads it also checks the re
 
 The time for an image of 1920x1080 pixels is not measured. The super resolution model needs
 approximately 24,000 multiplications for each input pixel. One convolution (32 channels, 3x3) made
-8 to 10 billion multiplications each second on one thread of the 2.3 GHz test computer, with other
+8 to 10.5 billion multiplications each second on one thread of the 2.3 GHz test computer, with other
 programs active.
 
 ## Limits
@@ -120,7 +133,7 @@ programs active.
 - The model for super resolution is small. It makes edges sharper, but it does not invent detail.
   It knows images that were made smaller by two. Noise and JPEG blocks also become sharper.
 - There is no trained model for denoise, for JPEG cleanup or for segmentation. A denoise training
-  stopped after 95 steps, and its result was not useful. Segmentation needs a large model.
+  stopped after about 100 steps, and its result was not useful. Segmentation needs a large model.
 - There is no ONNX importer. The input of a model must be RGB: models for one luma channel do not run.
 - The commands work with 8-bit pixels. `target: document` returns an error for a document with 16-bit
   or 32-bit layers. It removes the old HDR buffers (`hdr_buffers`).

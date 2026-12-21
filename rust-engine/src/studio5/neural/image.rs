@@ -202,8 +202,8 @@ pub fn segment(model: &Model, src: &Surface, control: &Control) -> Result<Mask8,
 
 /// Measures the noise level in steps of an 8-bit image.
 ///
-/// The filter of Immerkaer removes flat areas, ramps and straight edges. The median of the
-/// quiet blocks is then the noise, because texture makes only some of the blocks louder.
+/// The filter of Immerkaer removes flat areas and ramps. Texture and edges make a block louder,
+/// so the result is the level that a fifth of the blocks do not reach.
 pub fn estimate_noise(src: &Surface) -> f32 {
     const BLOCK: usize = 16;
     let (w, h) = (src.w as usize, src.h as usize);
