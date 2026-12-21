@@ -90,7 +90,7 @@ pub fn read(name: &str, bytes: &[u8]) -> Result<Palette, String> {
 
 // ---- Adobe Color (.aco) ------------------------------------------------------------------
 
-fn aco_color(space: u16, v: [u16; 4]) -> Option<SwatchColor> {
+pub(super) fn aco_color(space: u16, v: [u16; 4]) -> Option<SwatchColor> {
     let unit = |v: u16| v as f32 / 65535.0;
     let signed = |v: u16| v as i16 as f32 / 100.0;
     Some(match space {

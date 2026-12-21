@@ -1,25 +1,61 @@
 //! Preset files of other editors, OpenRaster, other image formats, metadata and web export.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use super::params::{ParamSpec, Params};
-use super::{Area, AreaState, SaveRequest};
+use super::{Area, AreaState, Chunk, SaveRequest};
 use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
 pub mod bytes;
 pub mod colors;
+pub mod gif;
+pub mod gradients;
 pub mod groups;
 pub mod kra;
+pub mod library;
 pub mod ora;
+pub mod patterns;
 pub mod png;
+pub mod presets;
 #[cfg(test)]
 mod samples;
+pub mod quantize;
 pub mod scale;
 pub mod swatches;
+pub mod web;
 pub mod xml;
 
-pub const COMMANDS: &[CommandSpec] = &[];
+const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS];
+
+const fn count(lists: &[&[CommandSpec]]) -> usize {
+    let (mut n, mut i) = (0, 0);
+    while i < lists.len() {
+        n += lists[i].len();
+        i += 1;
+    }
+    n
+}
+
+/// The commands of all modules of this area in one list.
+pub const COMMANDS: &[CommandSpec] = &{
+    const N: usize = count(LISTS);
+    let mut all = [const { CommandSpec { id: "", label: "", menu: "", shortcut: None, description: "" } }; N];
+    let (mut n, mut i) = (0, 0);
+    while i < LISTS.len() {
+        let mut k = 0;
+        while k < LISTS[i].len() {
+            let c = &LISTS[i][k];
+            all[n] = CommandSpec { id: c.id, label: c.label, menu: c.menu, shortcut: c.shortcut, description: c.description };
+            n += 1;
+            k += 1;
+        }
+        i += 1;
+    }
+    all
+};
 
 /// Messages about content that a file format cannot hold. Each message appears one time.
 #[derive(Clone, Debug, Default)]
@@ -40,15 +76,47 @@ impl Notes {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct State {
     /// Messages about the file that is open: content that the reader converted or skipped.
     pub open_notes: Vec<String>,
+    /// The preset library. It is an application setting.
+    pub library: Arc<library::Library>,
+    /// The slices of the document. `None` before the first slice command.
+    pub slices: Option<Arc<Vec<web::Slice>>>,
+    /// Up to four encoded variants for the comparison in the Save for Web dialog.
+    pub previews: Vec<Option<web::Preview>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { open_notes: Vec::new(), library: library::Library::built_in(), slices: None, previews: Vec::new() }
+    }
 }
 
 impl AreaState for State {
     fn on_document_replaced(&mut self, _doc: &Document) {
         self.open_notes.clear();
+        self.slices = None;
+        self.previews.clear();
+    }
+
+    fn restore_from(&mut self, snapshot: &Self) {
+        self.open_notes = snapshot.open_notes.clone();
+        self.slices = snapshot.slices.clone();
+    }
+
+    fn save_chunks(&self) -> Vec<Chunk> {
+        let slices = self.slices.iter().filter_map(|s| serde_json::to_vec(s.as_ref()).ok());
+        slices.map(|data| Chunk::new("slices", data)).collect()
+    }
+
+    fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
+        if let Some(c) = chunks.iter().find(|c| c.name == "slices") {
+            let list: Vec<web::Slice> = serde_json::from_slice(&c.data).map_err(|e| format!("The slices of the project are damaged: {e}"))?;
+            self.slices = Some(Arc::new(list));
+        }
+        Ok(())
     }
 }
 
@@ -64,13 +132,25 @@ impl Area for Module {
     }
 
     fn overrides(&self) -> &'static [&'static str] {
-        &["file.export.exportOra"]
+        const {
+            &[
+                "file.export.exportOra",
+                "file.export.webSlices",
+                "presets.addSwatch",
+                "presets.applyGradient",
+                "presets.fillPattern",
+                "presets.exportAco",
+                "presets.exportPat",
+                "presets.exportGrd",
+            ]
+        }
     }
 
     fn params(&self, id: &str) -> &'static [ParamSpec] {
         match id {
             "file.export.exportOra" => const { &[ParamSpec::file("path", "OpenRaster file", &["ora"], true)] },
-            _ => &[],
+            _ if id.starts_with("presets.") => presets::params(id),
+            _ => web::params(id),
         }
     }
 
@@ -91,7 +171,8 @@ impl Area for Module {
                     "notes": out.notes,
                 }))
             }
-            _ => Err(format!("Unknown command: {id}")),
+            _ if id.starts_with("presets.") => presets::dispatch(session, id, params),
+            _ => web::dispatch(session, id, params).unwrap_or_else(|| Err(format!("Unknown command: {id}"))),
         }
     }
 
@@ -118,7 +199,7 @@ fn install(session: &mut StudioSession, name: &str, file: ora::Imported) {
     session.bit_depth = depth;
     session.v5.deep.layers.extend(file.deep);
     if let Some(icc) = file.icc {
-        session.v5.color.document_profile = Some(std::sync::Arc::new(icc));
+        session.v5.color.document_profile = Some(Arc::new(icc));
     }
     session.v5.formats.open_notes = file.notes;
 }
