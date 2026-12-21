@@ -166,14 +166,8 @@ fn split(s: &mut StudioSession, id: u32, st: LayerStyle, o: BlendOptions, list: 
     if !base.flags.clipped {
         // The new layers go above the layers that are already clipped to this layer.
         let parents = scene::parents(&s.doc);
-        for k in i + 1..parents.len() {
-            if parents[k] == parents[i] {
-                if !s.doc.layers[k].flags.clipped {
-                    break;
-                }
-                above = k + 1;
-            }
-        }
+        let siblings = (i + 1..parents.len()).filter(|k| parents[*k] == parents[i]);
+        above = siblings.take_while(|k| s.doc.layers[*k].flags.clipped).last().map_or(i + 1, |k| k + 1);
     }
     let order = |p: &Part| match p.place {
         Place::Below => 0,
