@@ -278,19 +278,38 @@ fn a_document_that_a_step_opens_goes_away_after_an_error() {
     );
     let before = print(&s);
     let library = s.v5.automate.library.clone();
-    fail(&mut s, "actions.play", json!({"name": "Open"}));
+    fail(&mut s, "actions.play", json!({"name": "Open", "replaceChanged": true}));
     assert_eq!(print(&s), before);
     assert_eq!(s.path.as_deref(), Some(std::path::Path::new("/x/mine.psd")));
     assert_eq!((s.variables.len(), s.v5.automate.variables.len()), (1, 1));
     assert_eq!(s.v5.automate.library, library);
     // Without the error, the history starts with the new document.
     run(&mut s, "actions.deleteStep", json!({"step": 3}));
-    let out = run(&mut s, "actions.play", json!({"name": "Open"}));
+    let out = run(&mut s, "actions.play", json!({"name": "Open", "replaceChanged": true}));
     assert_eq!(out["stepsRan"], json!(3));
     assert_eq!((s.doc.w, s.doc.h, s.past.len(), s.dirty), (12, 10, 1, true));
     assert_eq!(s.history_labels, ["Open other.rcraft", "Open"]);
     s.undo();
     assert_eq!(s.composite_output().data, other.composite_output().data);
+}
+
+#[test]
+fn an_action_does_not_replace_a_document_with_unsaved_changes() {
+    let dir = TempDir::new("replace");
+    let mut s = sample(8, 8, 1);
+    let new = cmd("file.new", json!({"w": 3, "h": 3}));
+    let save = cmd("file.saveAs", json!({"path": dir.path("saved.rcraft")}));
+    let invert = cmd("image.adjustments.invert", json!({}));
+    new_action(&mut s, "Lose", vec![invert.clone(), new.clone()]);
+    new_action(&mut s, "Keep", vec![invert, save, new]);
+    s.dirty = false;
+    let before = print(&s);
+    let e = s.dispatch("actions.play", &json!({"name": "Lose"})).unwrap_err();
+    assert!(e.contains("changes that are not saved"), "{e}");
+    assert!(print(&s).layers == before.layers && s.doc.w == 8);
+    // After a step that saves the document, nothing can be lost.
+    run(&mut s, "actions.play", json!({"name": "Keep"}));
+    assert_eq!((s.doc.w, dir.files()), (3, vec!["saved.rcraft".to_string()]));
 }
 
 #[test]

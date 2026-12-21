@@ -277,11 +277,18 @@ fn automatic_commands_use_the_tones_of_the_layer() {
     let mut s = tones(&[[10; 3], [11; 3], [12; 3], [200; 3]]);
     run(&mut s, "image.adjustments.equalize", json!({}));
     assert_eq!([0, 1, 2, 3].map(|i| get(&s, i)[0]), [0, 85, 170, 255]);
-    // An image with one tone does not change.
-    for id in ["image.autoTone", "image.adjustments.autoContrast", "image.adjustments.autoColor", "image.adjustments.equalize"] {
-        let mut s = flat([90, 100, 110]);
-        run(&mut s, id, json!({"snapMidtones": false}));
-        assert_eq!(first(&s), [90, 100, 110], "{id}");
+    // An image with one tone does not change. Equalize counts the tones of the three channels together, so for Equalize
+    // only a gray image has one tone.
+    let one_color = [90, 100, 110];
+    for (id, color) in [
+        ("image.autoTone", one_color),
+        ("image.adjustments.autoContrast", one_color),
+        ("image.adjustments.autoColor", one_color),
+        ("image.adjustments.equalize", [100; 3]),
+    ] {
+        let mut s = flat(color);
+        run(&mut s, id, if id.ends_with("autoColor") { json!({"snapMidtones": false}) } else { json!({}) });
+        assert_eq!(first(&s), color, "{id}");
     }
 }
 

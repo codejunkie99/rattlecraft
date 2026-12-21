@@ -185,6 +185,7 @@ const PLAY: &[ParamSpec] = &[
     ParamSpec::text("from", "Start at step", "0"),
     ParamSpec::choice("onError", "After an error", ON_ERROR, 0),
     ParamSpec::choice("undoSteps", "Undo steps", &["one", "each"], 0),
+    ParamSpec::bool("replaceChanged", "Steps can replace a document with unsaved changes", false),
     ParamSpec::choice("stops", "Messages and dialogs", &["pause", "skip"], 0),
     ParamSpec::choice("speed", "Speed", SPEEDS, 0),
     ParamSpec::float("pauseSeconds", "Pause (seconds)", Unit::None, 0.1, 60.0, 1.0),

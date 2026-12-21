@@ -61,6 +61,8 @@ pub struct PlayOptions {
     pub single_step: bool,
     /// The complete action is one undo step.
     pub one_undo_step: bool,
+    /// A step can open another document in the place of a document with changes that are not saved.
+    pub replace_changed: bool,
     pub max_steps: u32,
     pub max_depth: u32,
 }
@@ -73,6 +75,7 @@ impl Default for PlayOptions {
             pause_at_dialogs: true,
             single_step: false,
             one_undo_step: true,
+            replace_changed: false,
             max_steps: DEFAULT_MAX_STEPS,
             max_depth: DEFAULT_MAX_DEPTH,
         }
@@ -82,7 +85,7 @@ impl Default for PlayOptions {
 impl PlayOptions {
     /// For a batch: no pause, and the caller throws the session away after an error.
     pub fn unattended(on_error: OnError) -> Self {
-        Self { on_error, pause_at_stops: false, pause_at_dialogs: false, ..Self::default() }
+        Self { on_error, pause_at_stops: false, pause_at_dialogs: false, replace_changed: true, ..Self::default() }
     }
 }
 
@@ -476,6 +479,10 @@ impl Playback {
                     return Ok(Some(Pause { reason: PauseReason::Dialog, note, params, allow_continue: true }));
                 }
                 let params = resolve(params, &self.scope(session))?;
+                if !self.options.replace_changed && session.dirty && opens_document(id) {
+                    let e = "This step opens another document, and the open document has changes that are not saved. Save the document first, or use `replaceChanged`";
+                    return Err(Fault::Step(e.into()));
+                }
                 let result = session.dispatch(id, &params);
                 after(session, id);
                 match result {
@@ -547,6 +554,20 @@ fn fault_text(f: Fault) -> String {
     match f {
         Fault::Step(s) | Fault::Limit(s) => s,
     }
+}
+
+/// True for a command that puts another document in the place of the open document. Undo cannot bring the old document back.
+pub fn opens_document(id: &str) -> bool {
+    matches!(
+        id,
+        "file.new"
+            | "file.open"
+            | "file.openRaw"
+            | "file.recovery.restore"
+            | "file.import.animation"
+            | "file.import.imageSequence"
+            | "history.newDocumentFromState"
+    )
 }
 
 fn push_note(list: &mut Vec<Note>, note: Note) {

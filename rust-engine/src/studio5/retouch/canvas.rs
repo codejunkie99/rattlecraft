@@ -1141,17 +1141,18 @@ mod tests {
             let mut s = session();
             s.bit_depth = depth;
             let id = s.doc.layers[0].id;
-            let half = if linear { decode(0.5) } else { 0.5 };
+            // The level of 16 bits that is nearest to 0.5.
+            let half = if linear { decode(0.5) } else { 32768.0 / 65535.0 };
             let buf = DeepBuffer { w: 40, h: 30, rgba: Arc::new([half, half, half, 1.0].repeat(1200)) };
-            s.v5.deep.layers.insert(id, buf);
+            crate::studio5::deep::store(&mut s, id, buf).unwrap();
             let mut t = Target::open(&mut s, Plane::Pixels).unwrap();
-            assert!((t.before.px(3, 3)[0] - 0.5).abs() < 1e-6);
+            assert!((t.before.px(3, 3)[0] - 0.5).abs() < 1e-5);
             t.render(&mut s, Bounds::new(0, 0, 2, 1), &|_, _, row| row.fill([0.25, 0.5, 0.75, 1.0])).unwrap();
             assert_eq!(t.commit(&mut s, "Deep").unwrap().pixels, 2);
             assert_eq!(s.doc.layers[0].pixels.get_pixel(1, 0), Rgba8::new(64, 128, 191, 255));
             let d = s.v5.deep.layer(id).unwrap();
             let want = if linear { decode(0.25) } else { 0.25 };
-            assert!((d.rgba[4] - want).abs() < 1e-6, "{} {want}", d.rgba[4]);
+            assert!((d.rgba[4] - want).abs() < 1e-5, "{} {want}", d.rgba[4]);
             assert_eq!(d.rgba[8], half);
         }
     }

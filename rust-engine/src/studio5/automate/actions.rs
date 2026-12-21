@@ -273,6 +273,7 @@ fn play_options(s: &StudioSession, p: &Params) -> Result<(PlayOptions, Speed), S
         pause_at_dialogs: pause,
         single_step: speed != Speed::Accelerated,
         one_undo_step: one,
+        replace_changed: p.bool("replaceChanged", false)?,
         max_steps: p.u32("maxSteps", DEFAULT_MAX_STEPS, 1..=MAX_MAX_STEPS)?,
         max_depth: p.u32("maxDepth", DEFAULT_MAX_DEPTH, 1..=MAX_MAX_DEPTH)?,
     };
