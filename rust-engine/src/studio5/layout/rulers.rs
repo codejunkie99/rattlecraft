@@ -409,10 +409,7 @@ fn ruler_settings(session: &mut StudioSession, p: Params) -> Result<Value, Strin
     if let Some(v) = opt_length(p, "originY", LengthUnit::Px, axis_scale(&session.doc, false))? {
         r.origin_y = v;
     }
-    if r != session.v5.layout.view.rulers {
-        session.v5.layout.view.rulers = r;
-        session.dirty = true;
-    }
+    session.v5.layout.view.rulers = r;
     Ok(json!({"ok": true, "unit": r.unit.name(), "originX": neat(r.origin_x), "originY": neat(r.origin_y)}))
 }
 
@@ -455,10 +452,7 @@ fn grid_settings(session: &mut StudioSession, p: Params) -> Result<Value, String
             return Err(format!("The distance of the {name} grid lines must be between {GRID_MIN} and {GRID_MAX} pixels"));
         }
     }
-    if g != session.v5.layout.view.grid {
-        session.v5.layout.view.grid = g;
-        session.dirty = true;
-    }
+    session.v5.layout.view.grid = g;
     let mut out = g.json();
     out["ok"] = json!(true);
     out["spacingPx"] = json!(neat(g.metrics(true, axis_scale(&session.doc, true)).0));
@@ -475,10 +469,7 @@ fn pixel_grid(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     g.visible = p.bool("visible", toggled)?;
     g.color = color.unwrap_or(g.color);
     g.min_zoom = zoom.map_or(g.min_zoom, |z| z / 100.0);
-    if g != session.v5.layout.view.pixel_grid {
-        session.v5.layout.view.pixel_grid = g;
-        session.dirty = true;
-    }
+    session.v5.layout.view.pixel_grid = g;
     Ok(json!({"ok": true, "visible": g.visible, "color": g.color, "minZoom": neat(g.min_zoom * 100.0)}))
 }
 

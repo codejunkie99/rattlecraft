@@ -1,11 +1,12 @@
 //! Artboards, guides, grids, snapping, alignment, notes and measurements.
 //!
-//! The state has four parts:
+//! The state has three parts:
 //! - [`Content`] belongs to the document. Undo restores it, and the project file has it.
-//! - [`View`] has the settings of the canvas for this document: rulers, grid and the scale for
-//!   measurements. The project file has it, but undo does not change it.
-//! - `log` has the recorded measurements. The project file has them, but undo does not remove them.
-//! - [`Prefs`] has the settings of the application. They stay when another document opens.
+//! - [`View`] has the settings of the canvas: the rulers and the grids.
+//! - [`Prefs`] has the other settings of the application.
+//!
+//! The settings are not in the project file, and a change of them adds no undo step. They stay
+//! when another document opens. Only the zero point of the rulers goes back to the corner.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -332,6 +333,7 @@ mod tests {
     fn settings_are_not_a_part_of_the_document() {
         let mut s = full();
         let (chunks, steps) = (s.v5.layout.save_chunks(), s.past.len());
+        s.dirty = false;
         for (id, params) in [
             ("view.gridSettings", json!({"spacing": 31})),
             ("view.rulerSettings", json!({"unit": "mm", "originX": 7})),
@@ -343,6 +345,7 @@ mod tests {
             run_ok(&mut s, id, params);
             assert!(s.v5.layout.save_chunks() == chunks, "{id} changed the project file");
             assert_eq!(s.past.len(), steps, "{id} added an undo step");
+            assert!(!s.dirty, "{id} marked the document as changed");
         }
     }
 
