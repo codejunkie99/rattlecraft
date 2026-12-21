@@ -899,9 +899,10 @@ fn the_mixer_brush_lays_paint_and_mixes_it_with_the_canvas() {
     assert!(r["reservoir"].as_f64().unwrap() > 95.0);
     // Wet blue paint and yellow paint give green.
     let mut s = session(100, 40, blue);
-    run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"wet": 50, "mix": 60, "load": 100})));
+    run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"points": [[40, 20]], "wet": 50, "mix": 50, "load": 100})));
+    // One dab with the mix 50 % is the paint of both colors in equal parts.
     let c = px(&s, 0, 40, 20);
-    assert!(c.g > c.r && c.g as i32 > c.b as i32 + 10, "{c:?}");
+    assert!(c.r.abs_diff(106) <= 2 && c.g.abs_diff(157) <= 2 && c.b.abs_diff(76) <= 2, "{c:?}");
     // A small load ends before the stroke does.
     let mut s = session(100, 40, blue);
     let r = run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"wet": 0, "load": 10})));
