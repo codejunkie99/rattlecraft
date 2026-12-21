@@ -10,11 +10,10 @@ cargo build --release --manifest-path rust-engine/Cargo.toml
 ## 2. Native GPU UI (`rune-app/`)
 `RattleCraft` uses `anomalyco/rune` (Metal backend + standard menus enabled automatically on macOS, Vulkan on Linux/Windows).
 
-Inside this VM, `rune-app/Cargo.toml` uses `/home/antigravity/rune-upstream`. For standalone clones:
+`rune-app/Cargo.toml` uses the path `../../rune-upstream`. Rune must be a checkout with the name `rune-upstream` next to this repository:
 
 ```bash
 git clone https://github.com/anomalyco/rune.git ../rune-upstream
-# Update the two path deps in rune-app/Cargo.toml from /home/antigravity/rune-upstream to ../../rune-upstream
 cargo build --release --manifest-path rune-app/Cargo.toml
 ```
 
@@ -27,4 +26,6 @@ hdiutil create -volname RattleCraft -srcfolder dist/RattleCraft.app -ov -format 
 ```
 
 ### Linux Zero-Libc Stage-0 ELF (`bin/rattle-craft`)
+`tools/rattle-stage0-build.sh crates.txt bin/rattle-craft` builds this program. The script needs a checkout of Rattle with a release build of `antt`. The default folder is `rattle-upstream` next to this repository. The variable `RATTLE_UPSTREAM` selects a different folder, and `RATTLE_STAGE0_CACHE` selects the cache folder.
+
 Only `bin/rattle-craft` targets `x86_64-linux` direct syscalls (`crates/os/src/lib.rt`). All desktop app users should run `RattleCraft` / `rattlecraft-cli`.

@@ -1,8 +1,8 @@
 {
   "name": "rattlecraft",
   "mounts": {
-    "std": "/home/antigravity/rattle-upstream/antt/lib",
-    "native": "/home/antigravity/rattle-upstream/antt/lib/native"
+    "std": "../../rattle-upstream/antt/lib",
+    "native": "../../rattle-upstream/antt/lib/native"
   },
   "native-extensions": ["nat"]
 }

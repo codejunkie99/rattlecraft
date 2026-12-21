@@ -1,21 +1,21 @@
-core /home/antigravity/rattle-upstream/rattle/library/core/src/lib.rt
-global /home/antigravity/rattle-upstream/rattle/library/global/src/lib.rt
-alloc /home/antigravity/rattle-upstream/rattle/library/alloc/src/lib.rt global
-bump /home/antigravity/rattle-upstream/rattle/library/bump/src/lib.rt
-os /home/antigravity/rattlecraft/crates/os/src/lib.rt global alloc
-geom /home/antigravity/rattlecraft/crates/geom/src/lib.rt global alloc
-color /home/antigravity/rattlecraft/crates/color/src/lib.rt global alloc geom
-raster /home/antigravity/rattlecraft/crates/raster/src/lib.rt global alloc geom color
-doc /home/antigravity/rattlecraft/crates/doc/src/lib.rt global alloc geom color raster
-algo /home/antigravity/rattlecraft/crates/algo/src/lib.rt global alloc geom color raster doc
-retouch /home/antigravity/rattlecraft/crates/retouch/src/lib.rt global alloc geom color raster
-protools /home/antigravity/rattlecraft/crates/protools/src/lib.rt global alloc geom color raster retouch
-colormode /home/antigravity/rattlecraft/crates/colormode/src/lib.rt global alloc geom color raster
-paint /home/antigravity/rattlecraft/crates/paint/src/lib.rt global alloc geom color raster doc
-vector /home/antigravity/rattlecraft/crates/vector/src/lib.rt global alloc geom color raster doc
-compose /home/antigravity/rattlecraft/crates/compose/src/lib.rt global alloc geom color raster doc algo vector
-format /home/antigravity/rattlecraft/crates/format/src/lib.rt global alloc geom color raster doc
-psd /home/antigravity/rattlecraft/crates/psd/src/lib.rt global alloc geom color raster doc compose
-presets /home/antigravity/rattlecraft/crates/presets/src/lib.rt global alloc geom color raster doc algo colormode
-engine /home/antigravity/rattlecraft/crates/engine/src/lib.rt global alloc geom color raster doc algo retouch protools colormode paint vector compose format psd presets
-cli /home/antigravity/rattlecraft/crates/cli/src/main.rt global alloc bump os geom color raster doc algo retouch protools colormode paint vector compose format psd presets engine
+core ../rattle-upstream/rattle/library/core/src/lib.rt
+global ../rattle-upstream/rattle/library/global/src/lib.rt
+alloc ../rattle-upstream/rattle/library/alloc/src/lib.rt global
+bump ../rattle-upstream/rattle/library/bump/src/lib.rt
+os crates/os/src/lib.rt global alloc
+geom crates/geom/src/lib.rt global alloc
+color crates/color/src/lib.rt global alloc geom
+raster crates/raster/src/lib.rt global alloc geom color
+doc crates/doc/src/lib.rt global alloc geom color raster
+algo crates/algo/src/lib.rt global alloc geom color raster doc
+retouch crates/retouch/src/lib.rt global alloc geom color raster
+protools crates/protools/src/lib.rt global alloc geom color raster retouch
+colormode crates/colormode/src/lib.rt global alloc geom color raster
+paint crates/paint/src/lib.rt global alloc geom color raster doc
+vector crates/vector/src/lib.rt global alloc geom color raster doc
+compose crates/compose/src/lib.rt global alloc geom color raster doc algo vector
+format crates/format/src/lib.rt global alloc geom color raster doc
+psd crates/psd/src/lib.rt global alloc geom color raster doc compose
+presets crates/presets/src/lib.rt global alloc geom color raster doc algo colormode
+engine crates/engine/src/lib.rt global alloc geom color raster doc algo retouch protools colormode paint vector compose format psd presets
+cli crates/cli/src/main.rt global alloc bump os geom color raster doc algo retouch protools colormode paint vector compose format psd presets engine
