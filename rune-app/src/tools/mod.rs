@@ -378,24 +378,26 @@ mod tests {
 
     #[test]
     fn quick_mask_paints_the_selection_and_not_the_layer() {
-        let mut s = state(Tool::Brush);
+        let mut s = state(Tool::Eraser);
         // A locked layer is no problem, because the pixels do not change.
         s.session_mut().doc.layers[0].flags.locked_all = true;
         let before = s.session().doc.layers[0].pixels.data.clone();
         assert!(paint::quick_mask_picture(&s).is_none());
+        // Without a selection, the mode starts with everything selected.
         s.toggle_quick_mask();
         assert!(paint::quick_mask_picture(&s).is_some());
+        let all = selected(&s);
         let line = [[60.0, 60.0], [120.0, 60.0], [200.0, 60.0]];
         simulate(&mut s, &line);
-        let painted = selected(&s);
-        assert!(painted > 1000, "{painted}");
-        s.set_tool(Tool::Eraser);
+        let erased = selected(&s);
+        assert!(erased + 1000 < all, "{erased} of {all}");
+        s.set_tool(Tool::Brush);
         simulate(&mut s, &line[1..]);
-        assert!(selected(&s) < painted);
+        assert!(selected(&s) > erased);
         s.cmd("edit.undo");
-        assert_eq!(selected(&s), painted);
+        assert_eq!(selected(&s), erased);
         s.cmd("edit.undo");
-        assert_eq!(selected(&s), 0);
+        assert_eq!(selected(&s), all);
         assert!(s.session().doc.layers[0].pixels.data == before);
     }
 

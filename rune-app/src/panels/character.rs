@@ -136,7 +136,8 @@ pub fn view(ui: &Ui) -> El {
     } else {
         body = body.child(ui.btn("ch-tool", "Select the Type tool", Button::Secondary).on_press(|st: &mut AppState| st.set_tool(Tool::Type)));
     }
-    ui.panel_body("character", body)
+    // The dock scrolls the panel.
+    body
 }
 
 /// The text in upper case (0), in lower case (1), or with a capital letter at the start of each word (2).
