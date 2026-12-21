@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::align::{Model, align_direct, phase_shift};
 use super::blend::{Placed, largest_rectangle, seams};
+use super::commands::deep_to_surface;
 use super::develop::Frame;
 use super::linalg::Mat3;
 use super::pano::{self, Layout, Projection};
@@ -71,13 +72,16 @@ pub fn linear_deep(f: &Frame) -> DeepBuffer {
 }
 
 /// The pixels of a layer: the 8-bit copy and, in a deep document, the high-precision pixels.
+///
+/// The 8-bit copy must be the plain conversion of the deep pixels. The deep area compares the two
+/// after each command and reads any other 8-bit image as an edit, which replaces the deep pixels.
 pub fn layer_pixels(f: &Frame, depth: BitDepth) -> (Surface, Option<DeepBuffer>) {
+    if matches!(depth, BitDepth::F16 | BitDepth::F32) {
+        let d = linear_deep(f);
+        return (deep_to_surface(&d, true), Some(d));
+    }
     let e = encode_frame(f);
-    let deep = match depth {
-        BitDepth::U8 => None,
-        BitDepth::U16 => Some(e.to_deep()),
-        _ => Some(linear_deep(f)),
-    };
+    let deep = matches!(depth, BitDepth::U16).then(|| e.to_deep());
     (e.to_surface(), deep)
 }
 

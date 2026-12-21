@@ -17,7 +17,7 @@ Each command uses its default values when a parameter is absent. An unknown valu
 | `image.panoramaStitch` | `projection` (`auto`, `perspective`, `cylindrical`, `spherical`, `collage`, `reposition`; `auto`), `blend` (true), `exposure` (true), `vignette` (false), `crop` (false), `fill` (false), `output` (`merged`, `layers`; `merged`), `focal` (0 to 3000 mm, 0 = automatic) | `w`, `h`, `images`, `unused`, `projection`, `error` in pixels, `focal35`, `viewAngle`, `transparentPixels`, `layers`, `filled` |
 | `edit.autoAlignLayers` | `projection` and `focal` as above, `reference` (layer id) | `aligned`, `unused`, `reference`, `error`, `method` |
 | `edit.autoBlendLayers` | `mode` (`auto`, `panorama`, `stack`; `auto`), `seamless` (true) | `mode`, `layers` |
-| `image.hdrMerge` | `method` (`radiance`, `fusion`; `radiance`), `tone` (`reinhard`, `drago`, `durand`, `localLaplacian`; `reinhard`), `align` (true), `deghost` (`none`, `low`, `medium`, `high`; `medium`), `response` (`srgb`, `estimate`; `srgb`), `exposures` (list of stops), `times` (list of seconds) | `layers`, `w`, `h`, `exposures`, `exposureSource`, `reference`, `largestShift`, `bitDepth`, `peak`, `dynamicRange` |
+| `image.hdrMerge` | `method` (`radiance`, `fusion`; `radiance`), `tone` (`reinhard`, `drago`, `durand`, `localLaplacian`; `reinhard`), `align` (true), `deghost` (`none`, `low`, `medium`, `high`; `medium`), `response` (`srgb`, `estimate`; `srgb`), `exposures` (list of stops), `times` (list of seconds) | `layers`, `w`, `h`, `exposures`, `exposureSource`, `reference`, `largestShift`, `bitDepth`, `peak`, `dynamicRange`, `radianceLayer`, `toneLayer` |
 | `image.focusStack` | `align` (true), `smoothing` (0 to 100, 50), `output` (`merged`, `layers`; `merged`) | `layers`, `parts`, `scales`, `layer` |
 | `file.openRaw` | `path` (necessary), `ev` (-10 to 10, 0), `warmth` (-100 to 100, 0), `demosaic` (`auto`, `bilinear`, `malvar`; `auto`), `hotPixels` (true), `recoverHighlights` (true), `settings` (Camera Raw settings) | `w`, `h`, `bitDepth`, `camera`, `sensor`, `sampleBits`, `compression`, `temperature`, `baselineExposure`, `repairedPixels` |
 
@@ -25,7 +25,8 @@ The commands for several photos accept `paths` (a list of files) or `layers` (a 
 
 ### Decisions
 
-- `image.hdrMerge` makes a 32-bit document. The old behavior is `method: "fusion"`, which adds one layer.
+- `image.hdrMerge` makes a 32-bit document with two layers. The lower layer contains the radiance. The upper layer contains the tone-mapped image with 8 bits. The 8-bit copy of a deep layer is always its plain conversion, so the tone-mapped image is a separate layer. Hide the upper layer before you export the radiance.
+- The old behavior of `image.hdrMerge` is `method: "fusion"`, which adds one layer.
 - A command with layers has an undo step. A command with `paths` replaces the document, as for an opened file.
 - With `output: "layers"`, the pixels inside each mask have the blended colors. Thus the layers show the same picture as one merged layer.
 - The operator `durand` uses a guided filter in place of a bilateral filter.
