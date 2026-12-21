@@ -663,7 +663,6 @@ fn mask_picture(ui: &Ui, l: &Layer) -> Option<El> {
     Some(e)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, hidden: bool) -> El {
     let st = ui.s;
     let t = ui.t;
@@ -786,6 +785,7 @@ fn layer_row(ui: &Ui, lines: &Rc<Vec<Line>>, k: usize, l: &Layer, depth: usize, 
 }
 
 /// One indented line below the active layer with its own eye button.
+#[allow(clippy::too_many_arguments)]
 fn child_row(ui: &Ui, key: String, depth: usize, shown: bool, eye_button: Option<El>, ic: Option<&'static Icon>, label: &str, right: El, right_w: f32) -> El {
     let t = ui.t;
     let left = EYE_W + depth as f32 * INDENT;

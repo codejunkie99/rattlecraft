@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rattlecraft_engine::color::{BlendMode, Rgba8};
-use rattlecraft_engine::doc::{Layer, LayerEffects};
+use rattlecraft_engine::doc::{Layer, LayerEffects, LayerKind};
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio_pro3::ExtendedLayerStyle;
@@ -1440,7 +1440,8 @@ fn pattern_controls(out: El, c: &Controls, p: &PatternFill) -> El {
 
 fn blending_page(ui: &Ui, e: &Editing, channel: usize) -> El {
     let b = e.blending;
-    let modes = mode_list(false);
+    let group = ui.s.session().doc.layers.iter().any(|l| l.id == e.id && l.kind == LayerKind::Group);
+    let modes = mode_list(group);
     let percent = |v: u8| (v as f32 / 2.55).round();
     let mode = ui.select_inline("ls-layer-mode", &modes.names, modes.index_of(b.mode), COL, move |st: &mut AppState, i| {
         if let Some(Some(m)) = modes.modes.get(i) {
