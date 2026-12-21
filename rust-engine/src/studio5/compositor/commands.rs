@@ -420,6 +420,7 @@ fn copy_data(s: &mut StudioSession, from: u32, to: u32) {
     copy!(c.styles, c.fills, c.options, c.masks);
     copy!(v.vector.shapes, v.vector.masks, v.smart.objects, v.retouch.live_gradients);
     v.adjust.copy_layer(from, to);
+    v.typography.copy_layer(from, to);
     if let Some(scene) = v.scene3d.scene(from).map(|a| (**a).clone()) {
         v.scene3d.insert(to, scene);
     }
@@ -457,6 +458,8 @@ fn forget_kind(s: &mut StudioSession, id: u32) {
     v.smart.objects.remove(&id);
     v.retouch.live_gradients.remove(&id);
     v.adjust.remove(id);
+    v.typography.remove(id);
+    v.scene3d.remove(id);
     v.layout.content.frames.retain(|f| f.layer_id != id);
 }
 

@@ -49,6 +49,10 @@ impl State {
         self.scenes.insert(layer, Arc::new(scene));
     }
 
+    pub fn remove(&mut self, layer: u32) {
+        self.scenes.remove(&layer);
+    }
+
     /// The ids of the layers with a scene.
     pub fn layers(&self) -> impl Iterator<Item = u32> + '_ {
         self.scenes.keys().copied()
