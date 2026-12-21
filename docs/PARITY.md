@@ -111,7 +111,7 @@ not have them.
 | Function | RattleCraft | Known gaps |
 |---|---|---|
 | 3D layers | 28 commands, a renderer with materials, light and shadows, GLB and OBJ files, `studio5/scene3d/`, [scene3d.md](studio5/scene3d.md) | No path tracer, no depth of field, no texture painting, no handles for the pointer |
-| Timeline | 50 commands, frame animation, video layers, keyframes, sound, GIF, APNG, WebP and AVI files, `studio5/motion/`, [motion.md](studio5/motion.md) | MP4, WebM and ProRes need the program ffmpeg |
+| Timeline | 50 commands, frame animation, video layers, keyframes, sound, GIF, APNG, WebP and AVI files, `studio5/motion/`, [motion.md](studio5/motion.md) | MP4 (H.264) has no sound, WebM and ProRes need the program ffmpeg |
 | Printing | 9 commands, page setup, tiles, picture package, separations, PDF files, IPP printers, `studio5/print/`, [print.md](studio5/print.md) | No direct printing on Windows. Text and shapes are pixels in the PDF file |
 | Plug-ins | `plugin.*`, packages for shaders, panels and other programs, `studio5/shader/plugins.rs`, [shader.md](studio5/shader.md) | An installed plug-in stays only until the program stops. A plug-in that starts a program has no sandbox. No Photoshop plug-ins |
 | Shader virtual machine | A language for filters that runs on the CPU, 26 examples in `examples/plugins/`, `studio5/shader/`, [shader.md](studio5/shader.md) | It uses the 8-bit pixels of a layer |

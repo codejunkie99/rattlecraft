@@ -77,7 +77,7 @@ impl Format {
 
     fn note(self) -> &'static str {
         match self {
-            Format::Mp4 => "Needs the program ffmpeg on this computer.",
+            Format::Mp4 => "Plays everywhere. The file has no sound: use AVI for sound.",
             Format::Avi => "Large files. Most video editors can read them.",
             Format::Apng => "All colors and transparency. Browsers play it.",
             Format::Gif => "256 colors for each frame. Plays everywhere.",

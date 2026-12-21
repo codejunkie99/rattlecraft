@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::audio::{self, Format};
 use super::codec::{anim, gif, png, video as files};
+use super::h264;
 use super::media::Media;
 use super::model::*;
 use super::render::{At, render_frames};
@@ -483,8 +484,35 @@ fn file_argument(p: &Path) -> Result<String, String> {
 
 pub const VIDEO_FORMATS: &[&str] = &["mp4", "webm", "prores"];
 
+/// The encoders for MP4: the one of this program, or the program ffmpeg.
+pub const ENCODERS: &[&str] = &["internal", "ffmpeg"];
+
+/// Writes an MP4 file with H.264 and without another program. The file has no sound.
+fn mp4(session: &mut StudioSession, state: &State, p: Params) -> Result<Value, String> {
+    let target = session.output_path(p.0, "video.mp4");
+    session.io.resolve_write(&target)?;
+    let (quality, matte) = (p.u32("quality", 80, 1..=100)?, matte(p)?);
+    let plan = plan(session, state, p, true)?;
+    let rate = plan.rate.unwrap_or_default();
+    let mut e = h264::Encoder::new(plan.size.0, plan.size.1, (rate.num(), rate.den()), quality)?;
+    draw(session, &plan, |_, mut s| {
+        files::flatten(&mut s, matte);
+        e.push(&s.data, s.w)
+    })?;
+    let stream = e.finish()?;
+    let bytes = h264::mp4::write(&stream)?;
+    state.check_job()?;
+    let written = session.io.write(target, &bytes)?;
+    let mut out = json!({"path": written.display().to_string(), "bytes": bytes.len(), "frames": plan.frames.len(), "encoder": "internal", "fps": rate.fps(),
+        "width": stream.width, "height": stream.height, "duration": to_seconds(plan.duration())});
+    if p.bool("sound", true)? && state.audio.iter().any(|c| !c.mute) {
+        out["warning"] = json!("The MP4 file has no sound. Select MOV or AVI, or the encoder ffmpeg, for a video with sound.");
+    }
+    Ok(out)
+}
+
+/// Writes MP4, WebM or ProRes. Only MP4 is possible without the program ffmpeg.
 pub fn ffmpeg_export(session: &mut StudioSession, state: &State, p: Params) -> Result<Value, String> {
-    external(session)?;
     // Without `format`, the ending of the file name decides.
     let ending = p.str("path")?.and_then(|s| Path::new(s).extension()).and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let usual = match ending.as_str() {
@@ -493,6 +521,10 @@ pub fn ffmpeg_export(session: &mut StudioSession, state: &State, p: Params) -> R
         _ => 0,
     };
     let format = choice(p, "format", VIDEO_FORMATS, usual)?;
+    if format == 0 && choice(p, "encoder", ENCODERS, 0)? == 0 {
+        return mp4(session, state, p);
+    }
+    external(session)?;
     let ext = ["mp4", "webm", "mov"][format];
     let target = session.output_path(p.0, &format!("video.{ext}"));
     session.io.resolve_write(&target)?;
