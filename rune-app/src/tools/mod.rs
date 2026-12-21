@@ -125,12 +125,14 @@ macro_rules! families {
             last: [Option<Tool>; GROUPS.len()],
             pub gesture: Option<Gesture>,
             pub keys: Keys,
+            /// The dialog wants its main action after this event, for example after a double press.
+            pub confirm_dialog: bool,
             $(pub $module: $module::State,)+
         }
 
         impl Default for ToolState {
             fn default() -> Self {
-                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, keys: Keys::default(), $($module: Default::default(),)+ }
+                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, keys: Keys::default(), confirm_dialog: false, $($module: Default::default(),)+ }
             }
         }
 
@@ -254,6 +256,9 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         let used = dialog.stage_input(st, &e);
         if st.dialog.is_none() {
             st.dialog = Some(dialog);
+        }
+        if std::mem::take(&mut st.tools.confirm_dialog) {
+            st.confirm_dialog();
         }
         if !used {
             // The hand and the zoom tool work while a dialog is open. Other tools would change the document.
@@ -669,5 +674,28 @@ mod tests {
         let none = Mods::default();
         assert!(light(Tool::Dodge, none) > 280 && light(Tool::Dodge, ALT) < 280);
         assert!(light(Tool::Burn, none) < 280 && light(Tool::Burn, ALT) > 280);
+    }
+
+    #[test]
+    fn alt_keeps_the_center_of_a_free_transform_and_a_double_press_confirms() {
+        let mut s = state(Tool::Move);
+        crate::dialogs::transform::open(&mut s);
+        let mut s = in_window(s, ALT, ALT, [320.0, 240.0], [300.0, 225.0]);
+        assert!(s.dialog.is_some(), "one press does not confirm");
+        // The double of the framework has no double press, so this part has no window.
+        let (doc, xf) = ([100.0, 80.0], s.xform());
+        let at = xf.to_stage(doc);
+        s.tools.keys = Keys::new(Mods::default(), 2);
+        for phase in [Phase::Down, Phase::Up] {
+            let e = StageInput { doc, at, last: doc, start: doc, start_at: at, phase, moved: false, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+            let mut d = s.dialog.take().unwrap();
+            assert!(d.stage_input(&mut s, &e));
+            s.dialog = Some(d);
+        }
+        assert!(std::mem::take(&mut s.tools.confirm_dialog));
+        assert!(s.confirm_dialog());
+        let doc = &s.session().doc;
+        let r = crate::layers::bounds(doc, doc.layers[0].id).unwrap();
+        assert!((r.center()[0] - 160.0).abs() <= 1.0 && (r.center()[1] - 120.0).abs() <= 1.0 && (r.w - 280.0).abs() <= 2.0, "{r:?}");
     }
 }
