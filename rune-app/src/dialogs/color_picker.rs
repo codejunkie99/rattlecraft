@@ -126,24 +126,24 @@ impl Model {
 
     pub fn channels(self) -> &'static [Channel] {
         match self {
-            Model::Rgb => const { &[channel("R", "Red", 0.0, 255.0, ""), channel("G", "Green", 0.0, 255.0, ""), channel("B", "Blue", 0.0, 255.0, "")] },
-            Model::Hsb => {
-                const { &[channel("H", "Hue", 0.0, 360.0, "°"), channel("S", "Saturation", 0.0, 100.0, "%"), channel("B", "Brightness", 0.0, 100.0, "%")] }
-            }
-            Model::Lab => const { &[channel("L", "Lightness", 0.0, 100.0, ""), channel("a", "Green to red", -128.0, 127.0, ""), channel("b", "Blue to yellow", -128.0, 127.0, "")] },
-            Model::Cmyk => {
-                const {
-                    &[
-                        channel("C", "Cyan", 0.0, 100.0, "%"),
-                        channel("M", "Magenta", 0.0, 100.0, "%"),
-                        channel("Y", "Yellow", 0.0, 100.0, "%"),
-                        channel("K", "Black", 0.0, 100.0, "%"),
-                    ]
-                }
-            }
+            Model::Rgb => RGB,
+            Model::Hsb => HSB,
+            Model::Lab => LAB,
+            Model::Cmyk => CMYK,
         }
     }
 }
+
+const RGB: &[Channel] = &[channel("R", "Red", 0.0, 255.0, ""), channel("G", "Green", 0.0, 255.0, ""), channel("B", "Blue", 0.0, 255.0, "")];
+const HSB: &[Channel] = &[channel("H", "Hue", 0.0, 360.0, "°"), channel("S", "Saturation", 0.0, 100.0, "%"), channel("B", "Brightness", 0.0, 100.0, "%")];
+const LAB: &[Channel] =
+    &[channel("L", "Lightness", 0.0, 100.0, ""), channel("a", "Green to red", -128.0, 127.0, ""), channel("b", "Blue to yellow", -128.0, 127.0, "")];
+const CMYK: &[Channel] = &[
+    channel("C", "Cyan", 0.0, 100.0, "%"),
+    channel("M", "Magenta", 0.0, 100.0, "%"),
+    channel("Y", "Yellow", 0.0, 100.0, "%"),
+    channel("K", "Black", 0.0, 100.0, "%"),
+];
 
 /// One color in all models. The model that changed last keeps its exact numbers, also when they are outside of RGB.
 #[derive(Clone, Copy, Debug, PartialEq)]
