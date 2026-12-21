@@ -438,13 +438,15 @@ impl Writer<'_> {
                 let smart = &self.s.v5.smart;
                 let object = smart.objects.get(&l.id).filter(|_| l.kind == LayerKind::SmartObject && (ch.placed || ch.kind));
                 let object = object.and_then(|o| Some((o, smart.sources.get(&o.source)?)));
+                let object = object.filter(|o| placed::available(self.s, self.base.map(|b| &b.smart), o.1));
                 if ch.pixels || ch.kind || typed.is_some() || object.is_some() || self.force || (vector && ch != Changes::default()) {
                     let live = LIVE.iter().any(|k| rec.blocks.block(k).is_some());
                     if let Some(m) = &typed {
                         let old = rec.blocks.block(b"TySh").map(|d| d.to_vec());
                         rec.blocks.set_block(b"TySh", type_layer::write(old.as_deref(), m, |s| self.font_name(s))?, wide);
                     } else if let Some((o, source)) = object {
-                        placed::write_layer(&mut rec, o, source, wide);
+                        let before = self.base.filter(|_| same_kind).and_then(|b| placed::same_content(&b.smart, smart, l.id));
+                        placed::write_layer(&mut rec, o, source, before, wide);
                     } else if self.write_shape(&mut rec, l)? {
                         // The blocks of the shape are new.
                     } else if live && ch.pixels {
@@ -1081,7 +1083,8 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         if s.doc.layers.iter().any(|l| l.kind == LayerKind::Text) && unchanged < s.doc.layers.len() {
             // The document has a copy of all text that is not correct after a change.
             let text = |l: &&Layer| l.kind == LayerKind::Text;
-            let keep = changes.as_ref().is_some_and(|c| s.doc.layers.iter().zip(c).filter(|(l, _)| text(l)).all(|(_, c)| !c.pixels && !c.kind));
+            let keep =
+                changes.as_ref().is_some_and(|c| s.doc.layers.iter().zip(c).filter(|(l, _)| text(l)).all(|(_, c)| !c.pixels && !c.kind && !c.typed));
             if !keep {
                 file.layers.blocks.remove_block(b"Txt2");
             }
@@ -1090,7 +1093,8 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
 
     write_resources(s, &mut file, parts);
     if base.is_none_or(|b| b.metadata != s.v5.formats.metadata) {
-        write_metadata(&s.v5.formats.metadata, &mut file);
+        let none = Metadata::default();
+        write_metadata(&s.v5.formats.metadata, base.map_or(&none, |b| &b.metadata), &mut file);
     }
     // The merged image is new when a visible part of the document is different.
     let visible = force
@@ -1195,17 +1199,23 @@ fn add_patterns(file: &mut File, patterns: &Patterns, wide: bool) {
     }
 }
 
-/// Writes the parts that the session has. A part that it does not have stays in the file.
-fn write_metadata(m: &Metadata, file: &mut File) {
+/// Writes the parts that are different from `old`, the metadata of the original file. The other
+/// parts keep their bytes. A part that the user removed goes away.
+fn write_metadata(m: &Metadata, old: &Metadata, file: &mut File) {
     let exif = (!m.exif.is_empty()).then(|| m.exif.to_bytes());
     let iptc = (!m.iptc.is_empty()).then(|| write_iptc(&m.iptc));
-    for (id, data) in [(1060, m.xmp_bytes()), (1058, exif), (1028, iptc)] {
-        if let Some(d) = data {
-            file.resources.set(id, d);
+    let r = &mut file.resources;
+    for (id, same, data) in [(1060, m.xmp == old.xmp, m.xmp_bytes()), (1058, m.exif == old.exif, exif), (1028, m.iptc == old.iptc, iptc)] {
+        match data {
+            _ if same => {}
+            Some(d) => r.set(id, d),
+            None => r.remove(id),
         }
     }
-    // This digest belongs to the old IPTC data.
-    file.resources.remove(1061);
+    if m.iptc != old.iptc {
+        // This digest belongs to the old IPTC data.
+        r.remove(1061);
+    }
 }
 
 fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 7]>) {
@@ -1402,4 +1412,35 @@ fn thumbnail(matte: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
     Put::u16(&mut v, 1);
     v.extend(jpeg);
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_changes_only_the_resources_of_the_changed_parts() {
+        let mut file = File::parse(&Blob::from(super::super::tests::file("layers.psd"))).unwrap();
+        for id in [1060, 1058, 1028, 1061] {
+            file.resources.set(id, vec![id as u8; 5]);
+        }
+        let get = |f: &File, id: u16| f.resources.get(id).map(|d| d.to_vec());
+        let old = Metadata { iptc: vec![(2, 5, b"Title".to_vec())], ..Metadata::default() };
+
+        // The IPTC data is new. The other resources and unreadable data keep their bytes.
+        let mut new = file.clone();
+        let m = Metadata { iptc: vec![(2, 5, b"Other".to_vec())], ..old.clone() };
+        write_metadata(&m, &old, &mut new);
+        assert_eq!(get(&new, 1028), Some(write_iptc(&m.iptc)));
+        assert_eq!((get(&new, 1060), get(&new, 1058)), (get(&file, 1060), get(&file, 1058)));
+        assert_eq!(get(&new, 1061), None);
+
+        // The user removed the IPTC data.
+        let mut new = file.clone();
+        write_metadata(&Metadata::default(), &old, &mut new);
+        assert_eq!((get(&new, 1028), get(&new, 1061)), (None, None));
+        let mut new = file.clone();
+        write_metadata(&old, &old, &mut new);
+        assert_eq!(new, file);
+    }
 }

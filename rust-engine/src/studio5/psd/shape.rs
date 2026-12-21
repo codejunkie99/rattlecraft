@@ -20,6 +20,11 @@ fn color(d: &Descriptor) -> Option<Paint> {
     Some(Paint::solid([part("Rd  ")?, part("Grn ")?, part("Bl  ")?, 255]))
 }
 
+/// The opacity of the stroke with 256 levels.
+fn alpha(d: &Descriptor) -> u8 {
+    (d.number("strokeStyleOpacity").unwrap_or(100.0).clamp(0.0, 100.0) * 2.55).round() as u8
+}
+
 /// A length in pixels.
 fn length(d: &Descriptor, key: &str, ppi: f64) -> Option<f64> {
     let v = match d.get(key)? {
@@ -71,9 +76,13 @@ fn write_path(p: &Path, size: (u32, u32)) -> PathData {
 }
 
 /// The parameters of a rectangle or an ellipse. Other shapes use their path.
-fn parameters(rec: &LayerRecord) -> Option<Shape> {
+fn parameters(rec: &LayerRecord, path: &Path) -> Option<Shape> {
     let (d, _) = Descriptor::parse_versioned(rec.blocks.block(b"vogk")?.get(4..)?).ok()?;
     let [Item::Descriptor(k)] = d.list("keyDescriptorList")? else { return None };
+    // A path with more parts, or with changed points, has more than the parameters give.
+    if path.subpaths.len() != 1 || k.bool("keyShapeInvalidated") == Some(true) {
+        return None;
+    }
     let b = k.descriptor("keyOriginShapeBBox")?;
     let [left, top, right, bottom] = SIDES.map(|s| b.number(s).filter(|v| v.is_finite() && v.abs() < 1e6));
     let (x, y) = (left?, top?);
@@ -124,12 +133,18 @@ pub fn read(rec: &LayerRecord, path: &PathData, fill: &[u8], offset: (i32, i32),
         ..Default::default()
     };
     let stroke = match s.bool("strokeEnabled") {
-        Some(true) => Some(ShapeStroke { style, paint: color(s.descriptor("strokeStyleContent")?)? }),
+        Some(true) => {
+            let mut paint = color(s.descriptor("strokeStyleContent")?)?;
+            if let Paint::Solid { color } = &mut paint {
+                color[3] = alpha(&s);
+            }
+            Some(ShapeStroke { style, paint })
+        }
         _ => None,
     };
     let path = read_path(path, size);
     path.check().ok()?;
-    let shape = parameters(rec).unwrap_or(Shape::Path { path });
+    let shape = parameters(rec, &path).unwrap_or(Shape::Path { path });
     Some(ShapeLayer { items: vec![ShapeItem { shape, matrix: Matrix::IDENTITY, op: PathOp::Combine }], fill, stroke, offset })
 }
 
@@ -185,10 +200,18 @@ pub fn write(rec: &mut LayerRecord, l: &ShapeLayer, size: (u32, u32), wide: bool
     let factor = |v: &f64| Item::Unit(*b"#Nne", v / style.width.max(1e-6));
     s.set("strokeStyleLineDashSet", Item::List(style.dashes.iter().map(factor).collect()));
     s.set("strokeStyleContent", Item::Descriptor(line));
+    if let Some(Paint::Solid { color: [.., a] }) = l.stroke.as_ref().map(|s| &s.paint)
+        && *a != alpha(&s)
+    {
+        s.set("strokeStyleOpacity", Item::Unit(*b"#Prc", f64::from(*a) / 2.55));
+    }
 
     let path = write_path(&l.path()?, size).write();
     let key = if rec.blocks.block(b"vsms").is_some() { b"vsms" } else { b"vmsk" };
-    let mut mask = vec![0, 0, 0, 3, 0, 0, 0, 0];
+    // The flags stay, for example "not linked".
+    let flags = rec.blocks.block(key).and_then(|d| d.get(4..8)).map_or(vec![0; 4], |f| f.to_vec());
+    let mut mask = vec![0, 0, 0, 3];
+    mask.extend(flags);
     mask.extend(path);
     mask.pad(0, 4);
     rec.blocks.set_block(key, mask, wide);
@@ -248,5 +271,32 @@ mod tests {
         let path = PathData::parse(&rec.blocks.block(b"vmsk").unwrap()[8..]);
         let fill = rec.blocks.block(b"vscg").unwrap()[4..].to_vec();
         assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64)), Some(l));
+
+        // The opacity of the stroke goes into the file, and the flags of the mask stay.
+        let mut half = read(&rec, &path, &fill, (6, 8), (128, 64)).unwrap();
+        half.stroke.as_mut().unwrap().paint = Paint::solid([1, 2, 3, 128]);
+        let mut mask = rec.blocks.block(b"vmsk").unwrap().to_vec();
+        mask[7] = 2;
+        rec.blocks.set_block(b"vmsk", mask, false);
+        assert!(write(&mut rec, &half, (128, 64), false).unwrap());
+        assert_eq!(read(&rec, &path, &fill, (6, 8), (128, 64)), Some(half));
+        assert_eq!(rec.blocks.block(b"vmsk").unwrap()[7], 2);
+
+        // The parameters do not describe a second subpath or a path with changed points.
+        let is_path = |rec: &LayerRecord, path: &PathData| {
+            let l = read(rec, path, &fill, (6, 8), (128, 64)).unwrap();
+            matches!(&l.items[0].shape, Shape::Path { path: p } if p.subpaths.len() == path.subpaths.len())
+        };
+        let mut two = path.clone();
+        two.subpaths.extend(path.subpaths.clone());
+        assert!(!is_path(&rec, &path) && is_path(&rec, &two));
+        let mut d = Descriptor::parse_versioned(&rec.blocks.block(b"vogk").unwrap()[4..]).unwrap().0;
+        let Some(Item::List(list)) = d.get("keyDescriptorList").cloned() else { panic!("no list") };
+        let [Item::Descriptor(k)] = &list[..] else { panic!("no parameters") };
+        d.set("keyDescriptorList", Item::List(vec![Item::Descriptor(k.clone().with("keyShapeInvalidated", Item::Bool(true)))]));
+        let mut out = vec![0, 0, 0, 1];
+        d.write_versioned(&mut out);
+        rec.blocks.set_block(b"vogk", out, false);
+        assert!(is_path(&rec, &path));
     }
 }
