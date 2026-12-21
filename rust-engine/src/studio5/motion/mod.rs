@@ -7,6 +7,7 @@ pub mod eval;
 pub mod export;
 pub mod follow;
 pub mod frames;
+pub mod h264;
 pub mod interp;
 pub mod media;
 pub mod model;
@@ -85,7 +86,7 @@ commands! {
     "File" "file.export.exportY4m" "Export Y4M Video…" "Writes the timeline as uncompressed Y4M";
     "File" "file.export.exportImageSequence" "Export Image Sequence…" "Writes one PNG or JPEG file for each frame";
     "File" "file.export.exportSpriteSheet" "Export Sprite Sheet…" "Writes all frames into one PNG file with JSON data";
-    "File" "file.export.exportVideo" "Export Video (ffmpeg)…" "Writes MP4, WebM or ProRes with the program ffmpeg";
+    "File" "file.export.exportVideo" "Export Video…" "Writes MP4 with H.264, or WebM or ProRes with the program ffmpeg";
     "File" "file.export.exportAudio" "Export Audio…" "Writes the mix of all sounds as a WAV file";
     "File" "file.import.animation" "Import Animation…" "Opens an animated GIF, APNG or WebP with one layer for each frame";
     "File" "file.import.imageSequence" "Import Image Sequence…" "Opens numbered pictures with one layer for each picture";
@@ -270,6 +271,7 @@ impl Area for Module {
             "file.export.exportVideo" => specs![
                 save(&["mp4", "webm", "mov"]),
                 ParamSpec::choice("format", "Format", export::VIDEO_FORMATS, 0),
+                ParamSpec::choice("encoder", "Encoder", export::ENCODERS, 0),
                 MAX_WIDTH,
                 SCALE,
                 ParamSpec::int("quality", "Quality", Unit::Percent, 1, 100, 80),
