@@ -1,25 +1,64 @@
 //! Preset files of other editors, OpenRaster, other image formats, metadata and web export.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use super::params::{ParamSpec, Params};
-use super::{Area, AreaState, SaveRequest};
+use super::{Area, AreaState, Chunk, SaveRequest};
 use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod assets;
 pub mod bytes;
 pub mod colors;
+pub mod fileinfo;
+pub mod gif;
+pub mod gradients;
 pub mod groups;
 pub mod kra;
+pub mod library;
+pub mod metadata;
 pub mod ora;
+pub mod patterns;
 pub mod png;
+pub mod presets;
 #[cfg(test)]
 mod samples;
+pub mod quantize;
 pub mod scale;
 pub mod swatches;
+pub mod web;
 pub mod xml;
 
-pub const COMMANDS: &[CommandSpec] = &[];
+const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
+
+const fn count(lists: &[&[CommandSpec]]) -> usize {
+    let (mut n, mut i) = (0, 0);
+    while i < lists.len() {
+        n += lists[i].len();
+        i += 1;
+    }
+    n
+}
+
+/// The commands of all modules of this area in one list.
+pub const COMMANDS: &[CommandSpec] = &{
+    const N: usize = count(LISTS);
+    let mut all = [const { CommandSpec { id: "", label: "", menu: "", shortcut: None, description: "" } }; N];
+    let (mut n, mut i) = (0, 0);
+    while i < LISTS.len() {
+        let mut k = 0;
+        while k < LISTS[i].len() {
+            let c = &LISTS[i][k];
+            all[n] = CommandSpec { id: c.id, label: c.label, menu: c.menu, shortcut: c.shortcut, description: c.description };
+            n += 1;
+            k += 1;
+        }
+        i += 1;
+    }
+    all
+};
 
 /// Messages about content that a file format cannot hold. Each message appears one time.
 #[derive(Clone, Debug, Default)]
@@ -40,15 +79,73 @@ impl Notes {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct State {
     /// Messages about the file that is open: content that the reader converted or skipped.
     pub open_notes: Vec<String>,
+    /// The preset library. It is an application setting.
+    pub library: Arc<library::Library>,
+    /// EXIF, XMP and IPTC data of the document.
+    pub metadata: Arc<metadata::Metadata>,
+    /// The slices of the document. `None` before the first slice command.
+    pub slices: Option<Arc<Vec<web::Slice>>>,
+    /// Up to four encoded variants for the comparison in the Save for Web dialog.
+    pub previews: Vec<Option<web::Preview>>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { open_notes: Vec::new(), library: library::Library::built_in(), metadata: Arc::default(), slices: None, previews: Vec::new() }
+    }
 }
 
 impl AreaState for State {
     fn on_document_replaced(&mut self, _doc: &Document) {
         self.open_notes.clear();
+        self.metadata = Arc::default();
+        self.slices = None;
+        self.previews.clear();
+    }
+
+    fn restore_from(&mut self, snapshot: &Self) {
+        self.open_notes = snapshot.open_notes.clone();
+        self.metadata = snapshot.metadata.clone();
+        self.slices = snapshot.slices.clone();
+    }
+
+    fn save_chunks(&self) -> Vec<Chunk> {
+        let mut out = Vec::new();
+        if let Some(data) = self.slices.as_ref().and_then(|s| serde_json::to_vec(s.as_ref()).ok()) {
+            out.push(Chunk::new("slices", data));
+        }
+        if !self.metadata.exif.is_empty() {
+            out.push(Chunk::new("exif", self.metadata.exif.to_bytes()));
+        }
+        if let Some(data) = self.metadata.xmp_bytes() {
+            out.push(Chunk::new("xmp", data));
+        }
+        if !self.metadata.iptc.is_empty() {
+            out.push(Chunk::new("iptc", metadata::write_iptc(&self.metadata.iptc)));
+        }
+        out
+    }
+
+    fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
+        if let Some(c) = chunks.iter().find(|c| c.name == "slices") {
+            let list: Vec<web::Slice> = serde_json::from_slice(&c.data).map_err(|e| format!("The slices of the project are damaged: {e}"))?;
+            self.slices = Some(Arc::new(list));
+        }
+        let mut m = metadata::Metadata::default();
+        for c in chunks {
+            match c.name.as_str() {
+                "exif" => m.exif = metadata::Exif::parse(&c.data).ok_or("The EXIF data of the project is damaged")?,
+                "xmp" => m.xmp = Some(xml::parse(&c.data)?),
+                "iptc" => m.iptc = metadata::read_iptc(&c.data),
+                _ => {}
+            }
+        }
+        self.metadata = Arc::new(m);
+        Ok(())
     }
 }
 
@@ -64,13 +161,27 @@ impl Area for Module {
     }
 
     fn overrides(&self) -> &'static [&'static str] {
-        &["file.export.exportOra"]
+        const {
+            &[
+                "file.export.exportOra",
+                "file.export.webSlices",
+                "presets.addSwatch",
+                "presets.applyGradient",
+                "presets.fillPattern",
+                "presets.exportAco",
+                "presets.exportPat",
+                "presets.exportGrd",
+            ]
+        }
     }
 
     fn params(&self, id: &str) -> &'static [ParamSpec] {
         match id {
             "file.export.exportOra" => const { &[ParamSpec::file("path", "OpenRaster file", &["ora"], true)] },
-            _ => &[],
+            _ if id.starts_with("presets.") => presets::params(id),
+            "file.fileInfo" | "file.metadata.remove" => fileinfo::params(id),
+            "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::params(id),
+            _ => web::params(id),
         }
     }
 
@@ -91,7 +202,10 @@ impl Area for Module {
                     "notes": out.notes,
                 }))
             }
-            _ => Err(format!("Unknown command: {id}")),
+            _ if id.starts_with("presets.") => presets::dispatch(session, id, params),
+            "file.fileInfo" | "file.metadata.remove" => fileinfo::dispatch(session, id, params),
+            "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::dispatch(session, id, params),
+            _ => web::dispatch(session, id, params).unwrap_or_else(|| Err(format!("Unknown command: {id}"))),
         }
     }
 
@@ -99,7 +213,16 @@ impl Area for Module {
         if ora::is_ora(name, bytes) {
             return Some(ora::import(bytes).map(|f| install(session, name, f)));
         }
-        None
+        let format = decoder_missing(bytes)?;
+        Some(Err(format!("{format} files need a decoder that this program does not have")))
+    }
+
+    fn after_open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) {
+        fileinfo::after_open(session, name, bytes);
+    }
+
+    fn after_encode(&self, session: &StudioSession, request: &SaveRequest, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+        fileinfo::after_encode(session, request, bytes)
     }
 
     fn save(&self, session: &StudioSession, request: &SaveRequest) -> Option<Result<Vec<u8>, String>> {
@@ -111,6 +234,21 @@ impl Area for Module {
     }
 }
 
+/// The name of a format that is known, but that no reader of this program can decode.
+fn decoder_missing(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(b"\0\0\0\x0CJXL \r\n\x87\n") {
+        return Some("JPEG XL");
+    }
+    if bytes.get(4..8)? != b"ftyp" {
+        return None;
+    }
+    match bytes.get(8..12)? {
+        b"avif" | b"avis" => Some("AVIF"),
+        b"heic" | b"heix" | b"hevc" | b"heim" | b"heis" | b"mif1" | b"msf1" => Some("HEIC"),
+        _ => None,
+    }
+}
+
 /// Makes the content of a file the document of the session.
 fn install(session: &mut StudioSession, name: &str, file: ora::Imported) {
     let depth = file.doc.depth;
@@ -118,7 +256,7 @@ fn install(session: &mut StudioSession, name: &str, file: ora::Imported) {
     session.bit_depth = depth;
     session.v5.deep.layers.extend(file.deep);
     if let Some(icc) = file.icc {
-        session.v5.color.document_profile = Some(std::sync::Arc::new(icc));
+        session.v5.color.document_profile = Some(Arc::new(icc));
     }
     session.v5.formats.open_notes = file.notes;
 }
