@@ -227,7 +227,7 @@ impl Source<'_> {
 /// pixel that still has the color of its old inks gets these inks again.
 #[derive(Clone)]
 pub(super) struct Former {
-    press: PressKey,
+    press: Option<PressKey>,
     space: Space,
     depth: BitDepth,
     /// The pixels that the inks gave in the new mode, as [`Source::rgba`] reads them.
@@ -237,7 +237,7 @@ pub(super) struct Former {
 
 impl Former {
     /// Puts the old inks into `fresh`, the new inks of the pixels `now`.
-    fn recall(&self, press: PressKey, from: &Conversion, now: &DeepBuffer, mut fresh: NativeBuffer) -> NativeBuffer {
+    fn recall(&self, press: Option<PressKey>, from: &Conversion, now: &DeepBuffer, mut fresh: NativeBuffer) -> NativeBuffer {
         let fits = self.press == press && self.space == from.space && self.depth == from.depth;
         let (old, n) = (&self.rgba, fresh.stride());
         if !fits || (old.w, old.h, old.rgba.len()) != (now.w, now.h, now.rgba.len()) || (fresh.w, fresh.h) != (now.w, now.h) {
@@ -291,7 +291,8 @@ fn convert(
         visit_colors(session, &mut |c| colors.push(*c));
     }
     let mut done = Vec::with_capacity(sources.len());
-    let press = Press::of(session).key();
+    // The first use of the press profile takes time, so other conversions do not read it.
+    let press = [space_of(session), target.space].contains(&Space::Cmyk).then(|| Press::of(session).key());
     let mut former = HashMap::new();
     {
         let (from, to) = (old.conversion(session), new.conversion(session));
