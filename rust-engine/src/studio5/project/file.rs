@@ -211,6 +211,7 @@ impl StudioSession {
             path.set_extension("rcraft");
         }
         let ext = extension(&path).unwrap_or_default();
+        studio5::automate::variables::leave_preview(self);
         let keeps_pixels = || export::stores_transparency(&ext) || self.doc.layers[0].pixels.data.iter().skip(3).step_by(4).all(|a| *a == 255);
         let complete = keeps_layers(&ext) || (self.is_flat_image() && keeps_pixels());
         let (written, bytes) = self.save_path(&path, params)?;

@@ -52,7 +52,7 @@ impl StudioSession {
             return Err("A preview is open. The document is saved after the preview ends.".into());
         }
         let path = self.own_recovery_path();
-        let (path, _) = self.autosave_to(&path)?;
+        let (path, _) = self.write_copy(&path)?;
         self.v5.project.recovery_file = Some(path.clone());
         Ok(path)
     }
@@ -89,6 +89,17 @@ impl StudioSession {
                 return path;
             }
         }
+    }
+
+    /// The copy has the document, and not the data set that a preview shows.
+    fn write_copy(&mut self, path: &Path) -> Result<(PathBuf, usize), String> {
+        if self.v5.automate.preview.is_none() {
+            return self.autosave_to(path);
+        }
+        self.without_change(|s| {
+            crate::studio5::automate::variables::end_preview(s);
+            s.autosave_to(path)
+        })
     }
 
     fn autosave_to(&self, path: &Path) -> Result<(PathBuf, usize), String> {

@@ -224,6 +224,7 @@ Not measured.
 - The size of the image of a layered output comes from `image.imageSize`, which makes each pixel layer
   as large as the document.
 - A step that saves a flat copy of a document with layers does not remove the mark for unsaved changes.
+- A save ends the preview of a data set. The file has the document and not the data set.
 - The project file keeps comps and variables only when the project writer calls `save_chunks` and
   `load_chunks`.
 - Undo restores comps and variables only when the session calls `restore_from`.
