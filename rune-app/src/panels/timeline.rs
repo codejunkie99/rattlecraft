@@ -5,11 +5,17 @@
 //! the result depends only on the distance to the start of the drag.
 //!
 //! Play moves the playhead with the clock of the framework ([`tick`]). A picture that takes longer than one frame is
-//! drawn later, but the playhead stays at the correct time.
+//! drawn later, but the playhead stays at the correct time. The framework has no sound output, so a program of the system
+//! plays the mixed sound as a temporary WAV file ([`SoundOutput`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use rattlecraft_engine::doc::{Layer, LayerKind};
@@ -22,7 +28,7 @@ use rattlecraft_engine::studio5::motion::model::{AnimFrame, Clip, FrameAnimation
 use rattlecraft_engine::studio5::motion::render::{At, render_frame, render_frames};
 use rattlecraft_engine::studio5::motion::style::StyleState;
 use rattlecraft_engine::studio5::motion::time::{FrameRate, MAX_TIME, SECOND, Ticks, from_seconds, to_seconds};
-use rattlecraft_engine::studio5::motion::{self, frames, state, video};
+use rattlecraft_engine::studio5::motion::{self, audio, frames, state, video};
 use rune::{Cursor, Drag, El, Icon, Key as KeyName, KeyEvent, LineCap, Phase, Pixels, Shape, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, icon, row, text};
 use rune_kit::TextInput;
 use serde_json::json;
@@ -31,6 +37,7 @@ use crate::app::AppState;
 use crate::geometry::Rect;
 use crate::layers;
 use crate::render::surface_pixels;
+use crate::tools::input::debug_text;
 use crate::ui::kit::{Button, Edit, Look, Ui, alpha, scroll};
 use crate::ui::number::Num;
 use crate::ui::tokens::*;
@@ -51,7 +58,8 @@ const TWEEN: &str = "tl-tween";
 const HELP: &str = "tl-help";
 /// Memory limit of the pictures for the playhead.
 const PICTURES_LIMIT: usize = 384 << 20;
-/// The longest time that one press of the play button draws frames.
+/// The longest sound of one pass of the playback. The complete mix is in memory while its file is written.
+const SOUND_LIMIT: Ticks = 600 * SECOND;
 
 const FRAME_W: f32 = 104.0;
 const FRAME_H: f32 = 80.0;
@@ -180,6 +188,9 @@ pub struct State {
     start_keys: Vec<KeyRef>,
     last_press: Option<(KeyRef, Instant)>,
     playing: Option<Playing>,
+    sound: Option<SoundOutput>,
+    /// The address of the pixels that this panel put on the stage. 0 means that it put nothing there.
+    shown: usize,
     pictures: RefCell<Pictures>,
     /// Waveforms by sound, offset, duration and brightness of the interface.
     waves: RefCell<HashMap<(u32, Ticks, Ticks, bool), Option<Pixels>>>,
@@ -201,6 +212,8 @@ impl Default for State {
             start_keys: Vec::new(),
             last_press: None,
             playing: None,
+            sound: None,
+            shown: 0,
             pictures: RefCell::default(),
             waves: RefCell::default(),
         }
@@ -211,6 +224,7 @@ impl Default for State {
 
 /// One change of the timeline as one undo step. The person sees an error.
 fn edit(st: &mut AppState, label: &str, f: impl FnOnce(&mut motion::State, &StudioSession) -> Result<(), String>) -> bool {
+    stop_play(st);
     st.commit_typing();
     let result = state::edit(st.session_mut(), label, f);
     st.touch();
@@ -224,6 +238,7 @@ fn edit(st: &mut AppState, label: &str, f: impl FnOnce(&mut motion::State, &Stud
 /// A change from a drag or a number field. All changes from `Begin` to `End` make one undo step.
 fn gesture(st: &mut AppState, label: &str, phase: Edit, f: impl FnOnce(&mut motion::State, &StudioSession) -> Result<(), String>) {
     if phase == Edit::Begin {
+        stop_play(st);
         let base = st.session().v5.motion.synced(st.session());
         st.panels.timeline.base = Some(base);
         st.edit(label, phase, false, |_| {});
@@ -346,9 +361,23 @@ fn moment(st: &AppState, t: Ticks) -> Option<Arc<Surface>> {
     if let Some(s) = p.get(t) {
         return Some(s);
     }
+    drop(p);
     let s = Arc::new(render_frame(st.session(), At::Time(t), 1.0).ok()?);
-    p.put(t, s.clone());
+    keep(st, t, s.clone());
     Some(s)
+}
+
+/// Keeps a picture for the next time that the playhead is there.
+fn keep(st: &AppState, t: Ticks, s: Arc<Surface>) {
+    let mut p = st.panels.timeline.pictures.borrow_mut();
+    if p.revision != st.revision {
+        p.clear();
+        p.revision = st.revision;
+    }
+    // A loop that is longer than the memory must not remove the pictures that the next pass needs first.
+    if !is_playing(st) || p.bytes + s.data.len() <= PICTURES_LIMIT {
+        p.put(t, s);
+    }
 }
 
 /// Moves the playhead during a drag, and shows the exact picture of the moment on the stage.
@@ -360,16 +389,30 @@ fn scrub(st: &mut AppState, t: Ticks) {
     let picture = match &st.session().v5.motion.timeline {
         Timeline::Video(v) => {
             let ready = st.panels.timeline.pictures.borrow().moments.contains_key(&v.current);
-            if ready || needs_drawing(v) { moment(st, v.current) } else { None }
+            if ready || needs_drawing(v) {
+                moment(st, v.current)
+            } else if is_playing(st) {
+                // The document alone is correct here. The picture stays for the next pass.
+                let s = Arc::new(st.session().composite_rgba());
+                keep(st, v.current, s.clone());
+                Some(s)
+            } else {
+                None
+            }
         }
         _ => None,
     };
-    st.override_view = picture.map(|s| s.clone_surface());
+    let picture = picture.map(|s| s.clone_surface());
+    st.panels.timeline.shown = picture.as_ref().map_or(0, |s| s.data.as_ptr() as usize);
+    st.override_view = picture;
 }
 
-/// The end of a movement of the playhead: the stage shows the document again.
+/// The end of a movement of the playhead: the stage shows the document again. A window that is open now can have its own
+/// picture on the stage. That one stays.
 fn rest(st: &mut AppState) {
-    if st.dialog.is_none() && st.override_view.take().is_some() {
+    let shown = std::mem::take(&mut st.panels.timeline.shown);
+    if shown != 0 && st.override_view.as_ref().is_some_and(|s| s.data.as_ptr() as usize == shown) {
+        st.override_view = None;
         let known = st.panels.timeline.pictures.borrow().revision == st.revision;
         st.touch();
         if known {
@@ -388,6 +431,7 @@ pub enum Jump {
 
 /// The buttons beside the play button.
 pub fn jump(st: &mut AppState, to: Jump) {
+    stop_play(st);
     let m = synced(st);
     match &m.timeline {
         Timeline::None => {}
@@ -427,13 +471,20 @@ struct Playing {
     started: Option<f64>,
     /// The distance of the playhead from the start of the played area at this time.
     from: Ticks,
+    /// The document and its state. The playback ends when a person edits it or selects another document.
+    document: (usize, u64),
+}
+
+/// The time that a frame of an animation is visible. A frame without a duration has 0.1 s, the same as in a browser.
+fn visible_time(f: &AnimFrame) -> Ticks {
+    if f.delay <= SECOND / 100 { SECOND / 10 } else { f.delay }
 }
 
 /// The played area: its start, its length and the number of repeats. 0 repeats means forever.
 fn played(m: &motion::State) -> Option<(Ticks, Ticks, u32)> {
     match &m.timeline {
         Timeline::Video(v) => Some((v.work.0, (v.work.1 - v.work.0).max(1), v.plays)),
-        Timeline::Frames(a) => Some((0, a.frames.iter().map(|f| f.delay).sum::<Ticks>().max(1), a.plays)),
+        Timeline::Frames(a) => Some((0, a.frames.iter().map(visible_time).sum::<Ticks>().max(1), a.plays)),
         Timeline::None => None,
     }
 }
@@ -447,26 +498,30 @@ pub fn toggle_play(st: &mut AppState) {
     if stop_play(st) {
         return;
     }
+    st.commit_typing();
     let m = synced(st);
-    let Some((start, length, _)) = played(&m) else { return };
+    let Some((start, length, repeats)) = played(&m) else { return };
     let from = match &m.timeline {
         Timeline::Video(v) => v.current - start,
-        Timeline::Frames(a) => a.frames.iter().take(a.active).map(|f| f.delay).sum(),
+        Timeline::Frames(a) => a.frames.iter().take(a.active).map(visible_time).sum(),
         Timeline::None => 0,
     };
     // At the last frame the playback starts again.
     let last = match &m.timeline {
         Timeline::Video(v) => length - frame_length(v),
-        Timeline::Frames(a) => length - a.frames.last().map_or(0, |f| f.delay),
+        Timeline::Frames(a) => length - a.frames.last().map_or(0, visible_time),
         Timeline::None => length,
     };
     let from = if (0..last).contains(&from) { from } else { 0 };
-    st.panels.timeline.playing = Some(Playing { started: None, from });
+    // Without a window (tests and scenes) nobody listens.
+    st.panels.timeline.sound = if st.headless { None } else { SoundOutput::new(&m, start + from, (start, start + length), repeats != 1) };
+    st.panels.timeline.playing = Some(Playing { started: None, from, document: (st.active, st.session().revision()) });
 }
 
 /// The result is false if nothing plays.
 pub fn stop_play(st: &mut AppState) -> bool {
     let playing = st.panels.timeline.playing.take().is_some();
+    st.panels.timeline.sound = None;
     if playing {
         rest(st);
     }
@@ -476,17 +531,26 @@ pub fn stop_play(st: &mut AppState) -> bool {
 /// One step of the playback. `now` is the clock of the framework in seconds. The result is the time to the next frame, or
 /// `None` if nothing plays.
 pub fn tick(st: &mut AppState, now: f64) -> Option<Duration> {
-    let Playing { started, from } = st.panels.timeline.playing?;
-    let busy = st.home || !st.timeline_open || st.dialog.is_some() || st.controls.typing.is_some();
+    let begin = Instant::now();
+    let Playing { started, from, document } = st.panels.timeline.playing?;
+    let away = st.home || !st.timeline_open || st.dialog.is_some() || document != (st.active, st.session().revision());
+    // A drag on the stage or on a slider, and a text that a person types, need a document that does not move.
+    let busy = away || st.controls.typing.is_some() || st.is_typing_text() || st.gesture_active();
     let m = synced(st);
     let Some((start, length, repeats)) = played(&m).filter(|_| !busy) else {
         stop_play(st);
         return None;
     };
+    if started.is_none() && !sound_is_ready(st) {
+        return Some(Duration::from_millis(15));
+    }
     let started = started.unwrap_or(now);
-    st.panels.timeline.playing = Some(Playing { started: Some(started), from });
+    st.panels.timeline.playing = Some(Playing { started: Some(started), from, document });
     let at = from + ((now - started).max(0.0) * SECOND as f64) as Ticks;
     let done = repeats != 0 && at / length >= repeats as Ticks;
+    if !done {
+        play_sound(st, at / length);
+    }
     let at = if done { length - 1 } else { at % length };
     let next = match &m.timeline {
         Timeline::Video(v) => {
@@ -500,10 +564,10 @@ pub fn tick(st: &mut AppState, now: f64) -> Option<Duration> {
         Timeline::Frames(a) => {
             let mut end = 0;
             let i = a.frames.iter().position(|f| {
-                end += f.delay;
+                end += visible_time(f);
                 at < end
             });
-            let i = i.unwrap_or(a.frames.len() - 1);
+            let i = i.unwrap_or(a.frames.len().saturating_sub(1));
             if i != a.active {
                 go_frame(st, i);
             }
@@ -515,7 +579,160 @@ pub fn tick(st: &mut AppState, now: f64) -> Option<Duration> {
         stop_play(st);
         return None;
     }
-    Some(Duration::from_secs_f64((next - at).max(1) as f64 / SECOND as f64))
+    // The time that the picture needed is a part of the frame. The limit keeps the window usable when pictures are slow.
+    let rest = to_seconds(next - at) - begin.elapsed().as_secs_f64();
+    Some(Duration::from_secs_f64(rest.clamp(0.004, 1.0)))
+}
+
+// ---- Sound of the playback ----
+
+/// The mixed sound of the played area in temporary files. The files disappear with this value.
+struct Mix {
+    /// From the playhead to the end of the area, for the first pass.
+    first: PathBuf,
+    /// The complete area, for the next passes.
+    again: PathBuf,
+}
+
+impl Drop for Mix {
+    fn drop(&mut self) {
+        for f in [&self.first, &self.again] {
+            // The two names can be the same file. Then the second call finds nothing.
+            let _ = std::fs::remove_file(f);
+        }
+    }
+}
+
+/// The sound of a playback that runs. The sound stops when this value disappears.
+struct SoundOutput {
+    /// Gives the files when they are ready. Long sounds take time, so a thread writes them.
+    wait: Option<Receiver<Result<Mix, String>>>,
+    mix: Option<Mix>,
+    player: Option<Child>,
+    /// The pass that the player has.
+    pass: Option<Ticks>,
+}
+
+impl Drop for SoundOutput {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl SoundOutput {
+    /// The result is `None` if the area has no sound that a person can hear.
+    fn new(m: &motion::State, at: Ticks, area: (Ticks, Ticks), more_passes: bool) -> Option<Self> {
+        if !m.audio.iter().any(|c| !c.mute && c.start < area.1 && c.start + c.duration > area.0) {
+            return None;
+        }
+        let m = m.clone();
+        let (send, wait) = channel();
+        std::thread::spawn(move || {
+            // Nobody takes the files if the playback stopped before they are ready. Then they disappear here.
+            let _ = send.send(mix_area(&m, at, area, more_passes));
+        });
+        Some(Self { wait: Some(wait), mix: None, player: None, pass: None })
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut p) = self.player.take() {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+    }
+}
+
+fn mix_area(m: &motion::State, at: Ticks, area: (Ticks, Ticks), more_passes: bool) -> Result<Mix, String> {
+    let first = write_sound(m, at, area.1)?;
+    let mut mix = Mix { again: first.clone(), first };
+    if more_passes && at != area.0 {
+        mix.again = write_sound(m, area.0, area.1)?;
+    }
+    Ok(mix)
+}
+
+fn write_sound(m: &motion::State, from: Ticks, to: Ticks) -> Result<PathBuf, String> {
+    const RATE: u32 = 48_000;
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let mut samples = audio::mix(m, from, to.min(from + SOUND_LIMIT), RATE)?;
+    audio::limit(&mut samples, 2, RATE, 0.989);
+    let bytes = audio::write_wav(&samples, RATE, 2, audio::Format::I16, true)?;
+    let file = std::env::temp_dir().join(format!("rattlecraft-sound-{}-{}.wav", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
+    // A new file only: a link with this name in the shared folder must not lead to another file.
+    let written = std::fs::File::create_new(&file).and_then(|mut f| {
+        f.write_all(&bytes).inspect_err(|_| {
+            let _ = std::fs::remove_file(&file);
+        })
+    });
+    written.map(|()| file).map_err(|e| format!("The sound cannot play, because its file could not be written: {e}"))
+}
+
+/// True when the playback can start: there is no sound, or its files are ready.
+fn sound_is_ready(st: &mut AppState) -> bool {
+    let Some(out) = &mut st.panels.timeline.sound else { return true };
+    let Some(wait) = &out.wait else { return true };
+    match wait.try_recv() {
+        Err(TryRecvError::Empty) => return false,
+        Ok(Ok(mix)) => (out.mix, out.wait) = (Some(mix), None),
+        // The pictures play without the sound.
+        Ok(Err(e)) => {
+            st.panels.timeline.sound = None;
+            st.error(e);
+        }
+        Err(TryRecvError::Disconnected) => st.panels.timeline.sound = None,
+    }
+    true
+}
+
+/// Starts the sound of a pass, if it does not play now.
+fn play_sound(st: &mut AppState, pass: Ticks) {
+    let Some(out) = &mut st.panels.timeline.sound else { return };
+    if out.pass == Some(pass) {
+        return;
+    }
+    out.stop();
+    out.pass = Some(pass);
+    let Some(mix) = &out.mix else { return };
+    out.player = start_player(if pass == 0 { &mix.first } else { &mix.again });
+    if out.player.is_none() {
+        st.panels.timeline.sound = None;
+        st.info("No program on this computer can play the sound. On Linux, install PipeWire, PulseAudio, the ALSA tools or ffmpeg.");
+    }
+}
+
+fn start_player(file: &Path) -> Option<Child> {
+    players(file).into_iter().find_map(|mut c| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok())
+}
+
+/// The programs that can play a WAV file. The first one that starts is used. `paplay` is before `pw-play`, because a system
+/// with PulseAudio can have a PipeWire that has no loudspeaker.
+#[cfg(windows)]
+fn players(file: &Path) -> Vec<Command> {
+    use std::os::windows::process::CommandExt;
+    // The path goes through the environment, so that its signs have no meaning for the script. The flag avoids a console.
+    let mut c = Command::new("powershell");
+    c.args(["-NoProfile", "-NonInteractive", "-Command", "(New-Object Media.SoundPlayer $env:RATTLECRAFT_SOUND).PlaySync()"]);
+    c.env("RATTLECRAFT_SOUND", file).creation_flags(0x0800_0000);
+    vec![c]
+}
+
+#[cfg(target_os = "macos")]
+fn players(file: &Path) -> Vec<Command> {
+    let mut c = Command::new("afplay");
+    c.arg(file);
+    vec![c]
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn players(file: &Path) -> Vec<Command> {
+    let list: [(&str, &[&str]); 4] = [("paplay", &[]), ("pw-play", &[]), ("aplay", &["-q"]), ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"])];
+    list.into_iter()
+        .map(|(program, args)| {
+            let mut c = Command::new(program);
+            c.args(args).arg(file);
+            c
+        })
+        .collect()
 }
 
 pub fn create(st: &mut AppState, frame_animation: bool) {
@@ -1068,6 +1285,7 @@ fn tick_label(rate: FrameRate, frame: i64) -> String {
 // ---- Drags ----
 
 fn grab(st: &mut AppState, what: What, per_px: f64) {
+    stop_play(st);
     st.commit_typing();
     st.controls.open_select = None;
     st.panels.timeline.grab = Some(Grab { what, moved: 0.0, live: false, per_px });
@@ -1326,7 +1544,7 @@ fn top_bar(ui: &Ui, m: &motion::State, area: Rect) -> El {
         .items_center()
         .child(button("tl-first", &FIRST, "First frame", false, |st| jump(st, Jump::First)))
         .child(button("tl-back", &icons::STEP_BACK, "Previous frame", false, |st| jump(st, Jump::Back)))
-        .child(button("tl-play", if playing { &icons::PAUSE } else { &icons::PLAY }, if playing { "Pause" } else { "Play" }, playing, toggle_play))
+        .child(button("tl-play", if playing { &icons::PAUSE } else { &icons::PLAY }, if playing { "Pause (Shift+Space)" } else { "Play (Shift+Space)" }, playing, toggle_play))
         .child(button("tl-forward", &icons::STEP_FORWARD, "Next frame", false, |st| jump(st, Jump::Forward)))
         .child(button("tl-last", &LAST, "Last frame", false, |st| jump(st, Jump::Last)))
         .child(button("tl-loop", &icons::LOOP, "Repeat forever", any && plays == 0, |st| {
@@ -2078,7 +2296,18 @@ fn frames_view(ui: &Ui, a: &FrameAnimation, area: Rect) -> El {
 /// The keys of the timeline. The key map asks this function before the general shortcuts.
 pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
     let busy = st.home || st.dialog.is_some() || st.controls.typing.is_some();
-    if !st.timeline_open || busy || ev.mods != rune::Mods::default() {
+    if !st.timeline_open || busy {
+        return false;
+    }
+    // Space alone belongs to the hand tool.
+    let m = &ev.mods;
+    // The framework can send this key as a text or with its name.
+    let space = matches!(&ev.key, KeyName::Text(t) if t == " ") || debug_text!(&ev.key).as_deref() == Some("Space");
+    if space && m.shift && !(m.alt || m.cmd || m.ctrl) {
+        toggle_play(st);
+        return true;
+    }
+    if ev.mods != rune::Mods::default() {
         return false;
     }
     // Without a selected keyframe the key belongs to the picture.
@@ -2436,6 +2665,71 @@ mod tests {
         for i in 0..=(seconds * 60.0) as usize {
             tick(st, i as f64 / 60.0);
         }
+    }
+
+    #[test]
+    fn an_edit_a_window_and_a_drag_stop_the_playback() {
+        let stops: [fn(&mut AppState); 5] = [
+            |s| {
+                s.cmd("layer.new.layer");
+            },
+            |s| s.timeline_open = false,
+            crate::dialogs::video::open,
+            |s| jump(s, Jump::Back),
+            |s| s.edit_layer("Opacity", Edit::Begin, false, |_| {}),
+        ];
+        for (i, stop) in stops.into_iter().enumerate() {
+            let mut st = AppState::new(true);
+            sample(&mut st);
+            play_for(&mut st, 0.2);
+            assert!(is_playing(&st) && st.override_view.is_some());
+            stop(&mut st);
+            assert!(tick(&mut st, 0.3).is_none() && !is_playing(&st), "{i}");
+            assert!(st.override_view.is_none(), "{i}: the stage must show the document");
+        }
+    }
+
+    #[test]
+    fn shift_and_space_play_and_stop() {
+        let mut st = AppState::new(true);
+        sample(&mut st);
+        let mut ev = KeyEvent { key: KeyName::Text(" ".into()), mods: Default::default() };
+        assert!(!key(&mut st, &ev), "space alone is the hand tool");
+        ev.mods.shift = true;
+        assert!(key(&mut st, &ev) && is_playing(&st));
+        assert!(key(&mut st, &ev) && !is_playing(&st));
+    }
+
+    #[test]
+    fn frames_without_a_duration_do_not_use_all_the_time_of_the_computer() {
+        let mut st = AppState::new(true);
+        sample_frames(&mut st);
+        for i in 0..6 {
+            [Edit::Begin, Edit::Change, Edit::End].into_iter().for_each(|p| set_delay(&mut st, i, 0.0, p));
+        }
+        go_frame(&mut st, 0);
+        toggle_play(&mut st);
+        assert!(tick(&mut st, 0.0).is_some_and(|d| d >= Duration::from_millis(4)));
+        tick(&mut st, 0.25);
+        assert_eq!(st.session().v5.motion.frames().map(|a| a.active), Ok(2));
+    }
+
+    #[test]
+    fn the_sound_of_the_playback_is_a_file_that_disappears() {
+        let mut st = AppState::new(true);
+        sample(&mut st);
+        sample_sound(&mut st);
+        let m = synced(&st);
+        let mix = mix_area(&m, SECOND, (0, 5 * SECOND), true).unwrap();
+        let (first, again) = (mix.first.clone(), mix.again.clone());
+        let length = |f: &Path| audio::read_wav("mix", &std::fs::read(f).unwrap()).unwrap().duration();
+        assert_eq!((length(&first), length(&again)), (4 * SECOND, 5 * SECOND));
+        drop(mix);
+        assert!(!first.exists() && !again.exists());
+        // A muted sound needs no player.
+        let mut muted = m.clone();
+        muted.audio.iter_mut().for_each(|c| c.mute = true);
+        assert!(SoundOutput::new(&muted, 0, (0, SECOND), false).is_none());
     }
 
     #[test]

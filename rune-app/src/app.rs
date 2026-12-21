@@ -134,6 +134,8 @@ pub struct AppState {
     /// Pointer position on the stage.
     pub hover: Option<[f32; 2]>,
     pub toasts: Vec<Toast>,
+    /// Work that runs beside the window.
+    pub jobs: crate::jobs::Jobs,
     pub recent: Vec<PathBuf>,
     /// Values from the Preferences window that have no other place.
     pub settings: crate::dialogs::preferences::Settings,
@@ -185,6 +187,7 @@ impl AppState {
             quick_mask: false,
             hover: None,
             toasts: Vec::new(),
+            jobs: Default::default(),
             recent: Vec::new(),
             settings: Default::default(),
             revision: 1,
@@ -534,7 +537,7 @@ impl AppState {
     /// Runs at the start of a frame. `now` is the clock of the framework in seconds. The result is true if the window must be
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let mut changed = false;
+        let mut changed = crate::jobs::poll(self, tx);
         if crate::panels::timeline::is_playing(self) {
             changed = true;
             if let Some(next) = crate::panels::timeline::tick(self, now) {
