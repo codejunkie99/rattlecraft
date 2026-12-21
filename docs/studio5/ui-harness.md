@@ -26,11 +26,14 @@ $B list
 $B render default --out out --scale 2
 $B render all --out out --size 1440x900 --scale 1
 $B tree default
+$B script steps.jsonl --out out --scene default --scale 2
+$B report all --json report.json
 ```
 
 `tree` prints one JSON object for each element: identifier, box, text, font, colors and events.
 The scenes come from `AppSpec::scenes`. `tools/ui-harness/README.md` shows how a test sends
-presses, drags and keys.
+presses, drags and keys. It also has the format of a script and the list of the checks in the
+layout report.
 
 ## Session state
 
@@ -69,6 +72,6 @@ pictures with 2880x1800 pixels in 103 s of real time and 56 s of processor time.
   Mono file in `assets/fonts`. The widths are equal.
 - The text input has no ring and no shadow.
 - `Cursor` and `ColorScheme` are recorded, but they do not change the picture.
-- There is no command for scripts and no layout report.
-- `render` writes no file and gives no error if the scene name is unknown.
+- `script` and `report`, the new option parser and their 10 tests were written while all builds were
+  stopped. They were not compiled and not run when this page was written.
 - There is no animation API, because the old user interface proves none. See `API.md`.
