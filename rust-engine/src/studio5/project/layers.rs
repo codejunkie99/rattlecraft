@@ -1,6 +1,8 @@
 //! Layer, mode, Smart Object, path and preset operations of the base session.
 
-use crate::color_modes::{SmartFilterEntry, SmartObjectData, bit_depth_label, color_mode_label, convert_surface_mode, surface_to_hdr};
+use serde_json::{Value, json};
+
+use crate::color_modes::{SmartFilterEntry, SmartObjectData};
 use crate::formats_pro::{fill_pattern_surface, render_gradient_preset, run_plugin};
 use crate::pro_tools::{TransformParams, apply_curves_luts, apply_free_transform, build_curves_lut};
 use crate::rt_core::algo::apply_adjustment_surface;
@@ -8,6 +10,7 @@ use crate::rt_core::color::{BitDepth, ColorMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind, ShapeKind, ShapeStyle};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
+use crate::studio5;
 use crate::studio5::edit::edit_active;
 use crate::studio_pro2::{ContentAwareParams, content_aware_fill};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
@@ -43,45 +46,39 @@ impl StudioSession {
         let idx = self.doc.add_layer(l);
         let id = self.doc.layers[idx].id;
         self.type_specs.insert(id, spec);
+        // The simple text above stays when the complete text engine cannot draw the layer.
+        let _ = studio5::typography::redraw(self, id);
         id
     }
 
     /// Draws a type layer again after a change of its text or format.
     pub fn rerasterize_type_layer(&mut self, layer_id: u32) {
-        let (Some(spec), Some(idx)) = (self.type_specs.get(&layer_id), self.doc.find_layer_index(layer_id)) else { return };
-        let mut surf = Surface::blank(self.doc.w, self.doc.h);
-        rasterize_type_layer(&mut surf, spec);
-        let l = &mut self.doc.layers[idx];
-        (l.pixels, l.has_pixels, l.kind) = (surf, true, LayerKind::Text);
-        l.name = spec.text.chars().take(24).collect::<String>().into_bytes();
+        let _ = studio5::typography::redraw(self, layer_id);
         self.touch();
     }
 
-    pub fn convert_mode(&mut self, mode: ColorMode) {
-        self.push_history(format!("Convert Mode: {}", color_mode_label(mode)));
-        self.color_mode = mode;
-        self.solo_channel = None;
-        self.channel_vis = [true; 4];
-        let mut palette = Vec::new();
-        for l in self.doc.layers.iter_mut().filter(|l| l.has_pixels) {
-            let p = convert_surface_mode(&mut l.pixels, mode);
-            if palette.is_empty() {
-                palette = p;
-            }
-        }
-        self.indexed_palette = palette;
+    /// Converts the document with the command of the menu Image > Mode.
+    pub fn convert_mode(&mut self, mode: ColorMode) -> Result<Value, String> {
+        let id = match mode {
+            ColorMode::Rgb => "image.mode.rgb",
+            ColorMode::Gray => "image.mode.grayscale",
+            ColorMode::Cmyk => "image.mode.cmyk",
+            ColorMode::Lab => "image.mode.lab",
+            ColorMode::Indexed => "image.mode.indexed",
+            ColorMode::Bitmap => "image.mode.bitmap",
+        };
+        self.dispatch(id, &json!({}))
     }
 
-    pub fn set_bit_depth(&mut self, depth: BitDepth) {
-        self.push_history(format!("Bit Depth: {} bit", bit_depth_label(depth)));
-        self.bit_depth = depth;
-        if depth == BitDepth::U8 {
-            self.hdr_buffers.clear();
-        } else {
-            for l in self.doc.layers.iter().filter(|l| l.has_pixels) {
-                self.hdr_buffers.insert(l.id, surface_to_hdr(&l.pixels));
-            }
-        }
+    /// Changes the bit depth with the command of the menu Image > Mode. Both floating-point
+    /// depths give 32 bits for each channel.
+    pub fn set_bit_depth(&mut self, depth: BitDepth) -> Result<Value, String> {
+        let id = match depth {
+            BitDepth::U8 => "image.mode.8BitsPerChannel",
+            BitDepth::U16 => "image.mode.16BitsPerChannel",
+            BitDepth::F16 | BitDepth::F32 => "image.mode.32BitsPerChannel",
+        };
+        self.dispatch(id, &json!({}))
     }
 
     pub fn convert_active_to_smart_object(&mut self) {

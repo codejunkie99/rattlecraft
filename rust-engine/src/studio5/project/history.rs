@@ -310,6 +310,7 @@ impl StudioSession {
         let state = states[target].clone();
         state.restore(self, Some(&live));
         self.after_move(state);
+        self.update_areas();
         self.rebuild_history_labels();
         self.enforce_history_limits();
         true
@@ -376,6 +377,7 @@ impl StudioSession {
         let (label, state) = (format!("Snapshot: {}", snapshot.name), snapshot.state.clone());
         self.push_history(label);
         state.restore(self, None);
+        self.update_areas();
         self.dirty = true;
         Ok(())
     }
@@ -443,6 +445,7 @@ impl StudioSession {
         let title = format!("{} copy", self.title);
         self.replace_document(Document::new(1, 1, Rgba8::transparent()), title, None);
         snapshot.restore(self, None);
+        self.update_areas();
         self.history_labels = vec!["New Document from State".into()];
         self.dirty = true;
         Ok(())
