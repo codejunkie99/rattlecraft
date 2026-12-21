@@ -129,7 +129,7 @@ pub struct Inst {
 
 impl Inst {
     pub fn bvh(&self) -> &Bvh {
-        once(&self.bvh, || self.mesh.bvh())
+        &**once(&self.bvh, || self.mesh.bvh())
     }
 
     #[inline(always)]
