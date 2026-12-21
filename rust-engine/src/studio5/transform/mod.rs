@@ -84,6 +84,7 @@ const METHOD: ParamSpec = ParamSpec::choice("method", "Resample", Method::NAMES,
 const LINEAR: ParamSpec = ParamSpec::bool("linearLight", "Mix colors as light", false);
 const TARGET: ParamSpec = ParamSpec::choice("target", "Transform", Target::NAMES, 0);
 const COPY: ParamSpec = ParamSpec::bool("copy", "Transform a copy", false);
+const LAYERS: ParamSpec = ParamSpec::text("layerIds", "Layer ids (empty = selected layers)", "");
 /// The new transform commands use the centre of the visible pixels.
 const REFERENCE: ParamSpec = ParamSpec::choice("reference", "Reference point", REFERENCES, 1);
 const FILL: ParamSpec = ParamSpec::choice("extension", "New area", &["transparent", "color"], 0);
@@ -112,13 +113,14 @@ const FREE: &[ParamSpec] = &[
     // The first name keeps the result of the base command.
     ParamSpec::choice("reference", "Reference point", REFERENCES, 0),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
-const SCALE: &[ParamSpec] = &[factor("scaleX", "Width factor"), factor("scaleY", "Height factor"), REFERENCE, TARGET, METHOD, COPY];
-const ROTATE: &[ParamSpec] = &[degrees("angle", "Angle", 360.0), REFERENCE, TARGET, METHOD, COPY];
+const SCALE: &[ParamSpec] = &[factor("scaleX", "Width factor"), factor("scaleY", "Height factor"), REFERENCE, TARGET, LAYERS, METHOD, COPY];
+const ROTATE: &[ParamSpec] = &[degrees("angle", "Angle", 360.0), REFERENCE, TARGET, LAYERS, METHOD, COPY];
 const SKEW: &[ParamSpec] =
-    &[degrees("horizontal", "Horizontal skew", 89.0), degrees("vertical", "Vertical skew", 89.0), REFERENCE, TARGET, METHOD, COPY];
+    &[degrees("horizontal", "Horizontal skew", 89.0), degrees("vertical", "Vertical skew", 89.0), REFERENCE, TARGET, LAYERS, METHOD, COPY];
 const DISTORT: &[ParamSpec] = &[
     px("topLeftX", "Top left X"),
     px("topLeftY", "Top left Y"),
@@ -129,6 +131,7 @@ const DISTORT: &[ParamSpec] = &[
     px("bottomLeftX", "Bottom left X"),
     px("bottomLeftY", "Bottom left Y"),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
@@ -136,10 +139,11 @@ const PERSPECTIVE: &[ParamSpec] = &[
     ParamSpec::float("horizontal", "Horizontal", Unit::Percent, -99.0, 99.0, 0.0),
     ParamSpec::float("vertical", "Vertical", Unit::Percent, -99.0, 99.0, 0.0),
     TARGET,
+    LAYERS,
     METHOD,
     COPY,
 ];
-const TURN_TARGET: &[ParamSpec] = &[REFERENCE, TARGET, COPY];
+const TURN_TARGET: &[ParamSpec] = &[REFERENCE, TARGET, LAYERS, COPY];
 const IMAGE_SIZE: &[ParamSpec] = &[
     ParamSpec::float("width", "Width (0 = automatic)", Unit::None, 0.0, 100_000.0, 0.0),
     ParamSpec::float("height", "Height (0 = automatic)", Unit::None, 0.0, 100_000.0, 0.0),
@@ -361,10 +365,13 @@ fn options(p: &Params) -> Result<Options, String> {
 fn request(p: &Params) -> Result<Request, String> {
     let name = p.str_or("target", "auto")?;
     let target = Target::parse(name).ok_or_else(|| format!("`target` must be one of: {}", Target::NAMES.join(", ")))?;
-    let layers = p.array("layers")?.unwrap_or(&[]).iter().map(|v| {
-        v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or_else(|| "`layers` must be a list of layer ids".to_string())
-    });
-    Ok(Request { target, layers: layers.collect::<Result<_, _>>()?, options: options(p)?, copy: p.bool("copy", false)? })
+    // `layers` is the name in the layer commands.
+    let ids = |key| super::layout::args::opt_ids(*p, key);
+    let layers = match ids("layerIds")? {
+        Some(list) => list,
+        None => ids("layers")?.unwrap_or_default(),
+    };
+    Ok(Request { target, layers, options: options(p)?, copy: p.bool("copy", false)? })
 }
 
 /// Reads four corners `[[x, y], ...]`: top left, top right, bottom right, bottom left.

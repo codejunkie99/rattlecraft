@@ -20,7 +20,7 @@ use crate::studio5::vector::geom::{Matrix, pt};
 use crate::studio5::vector::path::Path;
 use crate::studio5::{layout, smart, typography, vector};
 
-fn homography(m: &Mat3) -> Homography {
+pub(super) fn homography(m: &Mat3) -> Homography {
     let [a, b, c] = m.0;
     Homography([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]])
 }

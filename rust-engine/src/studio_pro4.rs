@@ -181,7 +181,11 @@ pub fn export_animated_gif_session(
                 }
             }
             let flat = crate::studio5::compositor::composite_doc(session, &d);
-            let scaled = if (scale - 1.0).abs() > 0.01 { flat.resample_bilinear(tw, th) } else { flat };
+            let scaled = if (scale - 1.0).abs() > 0.01 {
+                crate::studio5::transform::resample::resize_surface(&flat, tw, th, &Default::default())?
+            } else {
+                flat
+            };
             let mut img = RgbaImage::new(scaled.w, scaled.h);
             for y in 0..scaled.h {
                 for x in 0..scaled.w {
@@ -509,11 +513,12 @@ pub fn ai_auto_subject_mask(src: &Surface) -> Mask8 {
     m
 }
 
-/// 2× Edge-Directed Super-Resolution Upscale (bilinear + edge-aware unsharp refinement).
+/// 2× Edge-Directed Super-Resolution Upscale (high-quality resize + edge-aware unsharp refinement).
 pub fn ai_super_res_2x(src: &Surface) -> Surface {
     let nw = (src.w * 2).min(4096);
     let nh = (src.h * 2).min(4096);
-    let up = src.resample_bilinear(nw, nh);
+    let up = crate::studio5::transform::resample::resize_surface(src, nw, nh, &Default::default())
+        .unwrap_or_else(|_| src.resample_bilinear(nw, nh));
     let mut out = up.clone_surface();
     if nw >= 3 && nh >= 3 {
         for y in 1..(nh - 1) {
