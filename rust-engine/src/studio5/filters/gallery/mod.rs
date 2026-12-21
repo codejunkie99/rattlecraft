@@ -42,11 +42,14 @@ macro_rules! filters {
 
 mod artistic;
 mod distort;
+mod looks;
 mod sketch;
 pub mod stack;
 mod strokes;
+mod styles;
+mod textures;
 
-const LISTS: &[&[FilterSpec]] = &[artistic::LIST, strokes::LIST, distort::LIST, sketch::LIST];
+const LISTS: &[&[FilterSpec]] = &[artistic::LIST, strokes::LIST, distort::LIST, sketch::LIST, textures::LIST, looks::LIST, styles::LIST];
 
 const COUNT: usize = {
     let (mut n, mut i) = (0, 0);

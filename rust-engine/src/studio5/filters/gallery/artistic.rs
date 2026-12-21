@@ -3,7 +3,7 @@
 use super::brush::{Canvas, Layer, Tip};
 use super::buf::{Img, Plane, blur, contrast, lum, luma, mix, mix3, rgb, saturate, shrink, smear, smoothstep};
 use super::flow::{Flow, flow_dog, flow_of, ink, kuwahara, lic};
-use super::noise::{covered, displace, fbm, normal, smooth_noise, strokes, value};
+use super::noise::{covered, displace, fbm, normal, smooth_noise, strokes, uniform};
 use super::relief::{light, shade, texture};
 use super::segment::{classify, draw_areas, palette, simplify};
 use super::{FALLING, INVERT, RISING, SCALING, color, inks, level, light_param, px, texture_param};
@@ -107,15 +107,17 @@ fn cutout(s: &Img, v: &Values, _: &FilterContext) -> Out {
     let f = if s.w.min(s.h) < 200 { 1 } else { 2 };
     let small = shrink(s, f);
     let k = 1.0 / f as f32;
-    let flat = kuwahara(&small, &flow_of(&small, 2.0, RISING), (3.0 + simple * 0.7) * k * loose + 1.0, 0.3, 4);
-    // Two levels give a silhouette. Each further level adds two sheets of paper, because
-    // areas with the same tone can have different colors.
-    let colors = palette(&flat, 2 * levels - 2);
+    let flat = kuwahara(&small, &flow_of(&small, 2.0, RISING), (2.0 + simple * 0.6) * k * loose + 1.0, 0.3, 4);
+    // Strong colors keep areas with the same tone and a different hue apart.
+    let flat = flat.map(|p| rgb(saturate(p, 1.35), |c| c.clamp(0.0, 1.0)));
+    // Each level of the tone needs several sheets of paper, because areas with the same tone
+    // can have different colors.
+    let colors = palette(&flat, 4 * levels - 5);
     let mut labels = classify(&flat, &colors);
     for _ in 0..2 {
-        simplify(&mut labels, small.w, small.h, colors.len(), (1.0 + simple * 0.9) * k * loose + 0.4);
+        simplify(&mut labels, small.w, small.h, colors.len(), (0.5 + simple * 0.55) * k * loose + 0.4);
     }
-    Ok(draw_areas(&labels, small.w, small.h, &colors, f as f32, (0.8 + simple * 0.32) * loose, s.w, s.h))
+    Ok(draw_areas(&labels, small.w, small.h, &colors, f as f32, (0.5 + simple * 0.18) * loose, s.w, s.h))
 }
 
 fn dry_brush(s: &Img, v: &Values, cx: &FilterContext) -> Out {
@@ -230,8 +232,15 @@ fn paint_daubs(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let r = 1.2 + v.float("brushSize").max(0.0) * if wide { 0.75 } else { 0.45 };
     let sharp = v.float("sharpness") / 40.0;
     let flow = flow_of(s, 1.2 + r * 0.3, RISING);
-    let daubs = kuwahara(s, &flow, r, if wide { 1.0 } else { 0.5 }, 4);
-    let mut img = sharpen(&daubs, 0.8 + r * 0.30, 0.5 + sharp * 3.5 + if kind == 3 { 0.6 } else { 0.0 });
+    let mut c = Canvas::new(kuwahara(s, &flow, r * 0.8, if wide { 1.0 } else { 0.5 }, 4));
+    let size = 2.5 + r * if wide { 2.6 } else { 2.0 };
+    let dab = Layer { tip: Tip::Round, length: size * if wide { 1.9 } else { 1.35 }, width: size, spacing: 0.62, turn: 0.35, vary: 0.022, threshold: 0.0, opacity: 0.88 };
+    c.paint(s, &flow, &dab, cx.seed);
+    // Small dabs bring the details back.
+    c.paint(s, &flow, &Layer { length: size * 0.65, width: size * 0.45, threshold: 0.12, vary: 0.012, ..dab }, cx.seed ^ 1);
+    let shine = shade(&c.height, 0.9 + sharp * 2.2, light(3));
+    let daubs = c.img.zip(&shine, |p, l| rgb(p, |c| c + l * 0.34));
+    let mut img = sharpen(&daubs, 0.7 + r * 0.12, 0.3 + sharp * 3.0 + if kind == 3 { 0.8 } else { 0.0 });
     match kind {
         1 | 2 => {
             // Hairs of the brush leave light or dark traces along the daubs.
@@ -284,10 +293,12 @@ fn plastic_wrap(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         let g = (gx * gx + gy * gy).sqrt();
         g / (g + 0.045)
     });
-    let height = blur(&edge, 0.8 + smooth * 0.42);
-    let folds = smooth_noise(s.w, s.h, 5.0 + smooth * 1.6, cx.seed);
-    let lift = 7.0 + smooth * 2.2;
-    let height = height.zip(&folds, |h, f| h * lift + f * 0.9);
+    let height = blur(&edge, 1.2 + smooth * 0.55);
+    let folds = smooth_noise(s.w, s.h, 6.0 + smooth * 2.0, cx.seed);
+    // The tone of the image lifts the film too, so the light also follows round shapes.
+    let lift = 8.0 + smooth * 2.7;
+    let body = blur(&tone, 1.5 + smooth * 0.6);
+    let height = Plane::from_fn(s.w, s.h, |x, y| height.get(x, y) * lift + folds.get(x, y) * 1.1 + body.get(x, y) * (12.0 + smooth * 2.8));
     // Two lamps make the reflections. Both stand low, so only slopes send light to the eye.
     let lamps = [([-0.52f32, -0.60, 0.608], 26.0, 1.0), ([0.62, 0.36, 0.697], 60.0, 0.55)];
     Ok(Img::from_fn(s.w, s.h, |x, y| {
@@ -302,7 +313,7 @@ fn plastic_wrap(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         for (l, sharp, k) in lamps {
             shine += (rx * l[0] + ry * l[1] + rz * l[2]).max(0.0).powf(sharp) * k;
         }
-        let shine = (shine * power * 1.25).min(1.0);
+        let shine = (shine * power * 1.45).min(0.96);
         // A steep film sends less light through.
         let dim = 1.0 - 0.38 * power * (1.0 - nz);
         rgb(p, |c| { let c = c * dim; c + (1.0 - c) * shine })
@@ -315,7 +326,7 @@ fn poster_edges(s: &Img, v: &Values, _: &FilterContext) -> Out {
     let steps = 3.0 + v.float("posterization").max(0.0) * 1.6;
     let flow = flow_of(s, 2.2, RISING);
     let flat = kuwahara(s, &flow, 3.2, 0.8, 4);
-    let lines = outlines(&luma(s), &flow, 0.55 + thick * 0.22, 5.0 + strong * 22.0, 0.04 + strong * 0.22);
+    let lines = outlines(&luma(s), &flow, 0.6 + thick * 0.28, 14.0 + strong * 24.0, 0.16 + strong * 0.20);
     Ok(flat.zip(&lines, |p, i| {
         let k = 1.0 - (i * 1.15).min(1.0);
         rgb(saturate(soft_steps(p, steps, 9.0), 1.15), |c| c.max(0.0) * k)
@@ -326,11 +337,12 @@ fn rough_pastels(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let length = v.float("strokeLength").max(0.0);
     let detail = v.float("strokeDetail") / 20.0;
     let t = texture(s.w, s.h, v, cx)?;
-    let relief = shade(&t.height, 0.4 + v.float("relief") * 0.09, t.light);
+    let relief = shade(&blur(&t.height, 0.5), 0.3 + v.float("relief") * 0.055, t.light);
     let base = smear(s, RISING, 1.5 + length * 0.6, 0.6);
     let marks = strokes(s.w, s.h, RISING, 10.0 + length * 1.5, 3.2 - 2.0 * detail, cx.seed);
     let wild = strokes(s.w, s.h, RISING, 24.0 + length * 2.0, 5.0, cx.seed ^ 3);
     let amount = 0.12 + 0.34 * detail;
+    let depth = v.float("relief") * 0.018;
     let marks = marks.zip(&wild, |a, b| a * 0.65 + b * 0.35 - 0.5);
     Ok(Img::from_fn(s.w, s.h, |x, y| {
         let p = base.get(x, y);
@@ -338,14 +350,10 @@ fn rough_pastels(s: &Img, v: &Values, cx: &FilterContext) -> Out {
         // Bright chalk is thick and hides the texture. Dark chalk is thin.
         let thin = 1.0 - 0.75 * smoothstep(0.25, 0.85, l);
         // Thin chalk stays on the high parts of the texture only.
-        let gap = (0.55 - t.height.get(x, y)).max(0.0) * thin * v_relief(v) * 0.5;
+        let gap = (0.60 - t.height.get(x, y)).max(0.0) * thin * depth;
         let k = marks.get(x, y) * amount * 2.0;
         rgb(saturate(p, 1.15), |c| c * (1.0 + k * 0.9) + k * 0.10 + relief.get(x, y) * thin * 0.75 - gap * c)
     }))
-}
-
-fn v_relief(v: &Values) -> f32 {
-    v.float("relief") / 50.0
 }
 
 fn smudge_stick(s: &Img, v: &Values, cx: &FilterContext) -> Out {
@@ -378,7 +386,7 @@ fn p_div(p: [f32; 4]) -> [f32; 4] {
 }
 
 fn sponge(s: &Img, v: &Values, cx: &FilterContext) -> Out {
-    let size = 2.2 + v.float("brushSize").max(0.0) * 1.25;
+    let size = 1.6 + v.float("brushSize").max(0.0) * 1.0;
     let definition = v.float("definition") / 25.0;
     let soft = 0.10 + v.float("smoothness") * 0.055;
     let flow = flow_of(s, 1.5 + size * 0.4, RISING);
@@ -386,15 +394,15 @@ fn sponge(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let big = smooth_noise(s.w, s.h, size * 1.15, cx.seed);
     let small = smooth_noise(s.w, s.h, size * 0.42, cx.seed ^ 9);
     let print = big.zip(&small, |a, b| {
-        // The sponge touches the paper with ridges. The holes between them stay open.
-        let n = a * 0.72 + b * 0.62;
-        1.0 - smoothstep(-soft, soft, n.abs() - 0.42)
+        // The sponge touches the paper with islands. Small pores inside them stay open.
+        let island = smoothstep(-soft, soft, a * 0.85 + b * 0.35 - 0.10);
+        island * (1.0 - 0.75 * smoothstep(0.9, 1.3 + soft, b - a * 0.25))
     });
     let shift = smooth_noise(s.w, s.h, size * 2.6, cx.seed ^ 21);
     Ok(Img::from_fn(s.w, s.h, |x, y| {
         let p = flat.get(x, y);
         let m = print.get(x, y);
-        let k = definition * (0.55 + 0.12 * shift.get(x, y));
+        let k = definition * (0.60 + 0.17 * shift.get(x, y));
         let dark = rgb(saturate(p, 1.12), |c| c * (1.0 - 0.80 * k));
         let pale = rgb(p, |c| c + (1.0 - c) * 0.34 * k);
         mix3(pale, dark, m)
@@ -405,19 +413,22 @@ fn underpainting(s: &Img, v: &Values, cx: &FilterContext) -> Out {
     let width = 3.0 + v.float("brushSize").max(0.0) * 0.75;
     let cover = v.float("textureCoverage") / 40.0;
     let t = texture(s.w, s.h, v, cx)?;
-    let relief = shade(&t.height, 0.3 + v.float("relief") * 0.12, t.light);
+    let relief = shade(&blur(&t.height, 0.6), 0.3 + v.float("relief") * 0.10, t.light);
+    let patch = smooth_noise(s.w, s.h, 3.0 + width * 0.8, cx.seed ^ 15);
     let flow = flow_of(s, 2.0 + width * 0.3, RISING);
     // The first painting: large soft strokes.
     let mut c = Canvas::new(blur(s, width * 0.8));
     let base = Layer { tip: Tip::Bristle, length: width * 3.6, width: width * 1.8, spacing: 0.6, turn: 0.3, vary: 0.02, threshold: 0.0, opacity: 0.8 };
     c.paint(s, &flow, &base, cx.seed);
-    let under = blur(&c.img, width * 0.22);
+    let shine = shade(&c.height, 0.9, light(3));
+    let under = blur(&c.img, width * 0.10).zip(&shine, |p, l| rgb(p, |c| c + l * 0.22));
     // The final image stays on the high parts of the texture. More coverage shows more of the
     // first painting.
     let top = kuwahara(s, &flow, 1.5 + width * 0.35, 0.8, 4);
     Ok(Img::from_fn(s.w, s.h, |x, y| {
-        let h = t.height.get(x, y) + 0.25 * (value(x as f32 * 0.05, y as f32 * 0.05, cx.seed) - 0.5);
-        let m = smoothstep(cover * 1.1 - 0.22, cover * 1.1 + 0.12, h) * (1.0 - 0.35 * cover);
+        // The final paint covers irregular patches. Inside a patch the texture breaks it a little.
+        let h = uniform(patch.get(x, y)) * 0.8 + t.height.get(x, y) * 0.2;
+        let m = smoothstep(cover * 1.1 - 0.16, cover * 1.1 + 0.16, h) * (1.0 - 0.25 * cover);
         let p = mix3(under.get(x, y), top.get(x, y), m);
         rgb(p, |c| c + relief.get(x, y) * (0.35 + 0.65 * cover) * 0.9 * (0.45 + 0.55 * c))
     }))
