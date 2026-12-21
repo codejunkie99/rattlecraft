@@ -1,10 +1,12 @@
 //! The window that writes the timeline to a file: a video, an animated picture, single pictures or the sound.
 //!
 //! The commands of the engine do the work. The window collects their parameters and shows how large the result is. The
-//! export runs on the thread of the interface, because the framework gives no other way to report the end of the work.
+//! export runs as a job ([`crate::jobs`]) with a copy of the document, so a person can continue to work. The status bar
+//! shows the progress and the Cancel button.
 
 use std::path::{Path, PathBuf};
 
+use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion;
 use rattlecraft_engine::studio5::motion::model::Timeline;
 use rattlecraft_engine::studio5::motion::time::{FrameRate, to_seconds};
@@ -14,6 +16,7 @@ use serde_json::{Value, json};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
+use crate::jobs::{self, Progress};
 use crate::ui::kit::{Button, Ui};
 use crate::ui::number::Num;
 use crate::ui::tokens::*;
@@ -23,7 +26,7 @@ const H: f32 = 420.0;
 /// The column with the controls.
 const FIELD_X: f32 = 128.0;
 const FIELD_W: f32 = W - FIELD_X;
-/// An export with more frames than this asks for time, so the window says it before.
+/// An export with more frames than this needs some time, so the window says it before.
 const MANY_FRAMES: i64 = 600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,7 +317,7 @@ impl Dialog for Video {
             let (head, color) = if self.replace.is_some() { ("The file exists", t.text) } else { ("The export was not successful", t.danger) };
             out = out.child(col().key("video-error").gap(4.0).child(ui.text(head, TY_MED, color)).child(ui.paragraph(e.clone(), W)));
         } else if is_picture && frames > MANY_FRAMES {
-            out = out.child(ui.paragraph("This export can take some minutes. The window does not react until it is complete.", W));
+            out = out.child(ui.paragraph("This export can take some minutes. You can continue to work. The status bar shows the progress.", W));
         }
         out
     }
@@ -340,25 +343,31 @@ impl Dialog for Video {
             self.replace = Some(old);
             return false;
         }
-        let result = st.session_mut().dispatch(self.format.command(), &self.params(&path));
-        st.touch();
-        match result {
-            Ok(reply) => {
-                let text = |key: &str| reply.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-                st.info(if self.format == Format::Sequence {
-                    format!("Saved {} files, from {} to {}", reply["files"], text("first"), text("last"))
-                } else {
-                    format!("Saved {}", text("path"))
-                });
-                true
-            }
+        let session = match jobs::copy(st.session()) {
+            Ok(s) => s,
             Err(e) => {
                 self.error = Some(e);
                 self.replace = None;
-                false
+                return false;
             }
-        }
+        };
+        let label = format!("Export {}", path.file_name().unwrap_or_default().to_string_lossy());
+        let (format, params) = (self.format, self.params(&path));
+        jobs::start(st, label, move |p| export(session, format, params, p));
+        true
     }
+}
+
+/// Writes the file. This function runs in the thread of the job. The result is the message for the person.
+fn export(mut session: StudioSession, format: Format, params: Value, progress: &Progress) -> Result<String, String> {
+    progress.step(0, 0);
+    let reply = session.dispatch(format.command(), &params)?;
+    let text = |key: &str| reply.get(key).and_then(Value::as_str).unwrap_or_default();
+    Ok(if format == Format::Sequence {
+        format!("Saved {} files, from {} to {}", reply["files"], text("first"), text("last"))
+    } else {
+        format!("Saved {}", text("path"))
+    })
 }
 
 /// The end of the last sound. The file with sound has at least the length of the timeline.
@@ -473,7 +482,9 @@ mod tests {
         let (frames, _) = st.dialog_ref::<Video>().unwrap().amount(&m);
         let steps = st.session().past.len();
         st.confirm_dialog();
-        assert!(st.dialog.is_none(), "the export was not successful: {:?}", st.dialog_ref::<Video>().and_then(|d| d.error.clone()));
+        assert!(st.dialog.is_none());
+        let message = st.toasts.last().map(|t| t.text.clone()).unwrap_or_default();
+        assert!(message.starts_with("Saved") && message.ends_with("small.png"), "{message}");
         assert_eq!(st.session().past.len(), steps, "an export is not a change of the document");
 
         let bytes = std::fs::read(dir.join("small.png")).unwrap();
@@ -506,14 +517,38 @@ mod tests {
     }
 
     #[test]
-    fn an_error_stays_in_the_window() {
+    fn an_error_of_the_export_is_a_message() {
         let mut st = AppState::new(true);
         sample(&mut st);
         open(&mut st);
         change(&mut st, |d| (d.format, d.scale) = (Format::Apng, 5.0));
         with_file(&mut st, Path::new("/proc/no such folder/a.png"));
         st.confirm_dialog();
-        assert!(st.dialog_ref::<Video>().is_some_and(|d| d.error.is_some()));
+        assert!(st.dialog.is_none());
+        assert!(st.toasts.last().is_some_and(|t| t.kind == crate::app::ToastKind::Error));
+    }
+
+    #[test]
+    fn the_export_in_a_thread_writes_the_document_of_its_start() {
+        let dir = folder("thread");
+        let mut st = AppState::new(true);
+        sample(&mut st);
+        open(&mut st);
+        change(&mut st, |d| (d.format, d.scale, d.fps, d.own_rate, d.whole) = (Format::Apng, 5.0, 2.0, true, true));
+        with_file(&mut st, &dir.join("a.png"));
+        st.headless = false;
+        st.confirm_dialog();
+        // The person continues to work. The job has its own copy.
+        st.session_mut().doc.layers.clear();
+        let begin = std::time::Instant::now();
+        while jobs::poll(&mut st, &mut Tx::default()) {
+            assert!(begin.elapsed().as_secs() < 60, "the export does not end");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (pictures, _) = read_animation(&std::fs::read(dir.join("a.png")).unwrap()).unwrap();
+        assert_eq!(pictures.len(), 10);
+        assert!(pictures[0].0.data.iter().any(|b| *b != 0));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
