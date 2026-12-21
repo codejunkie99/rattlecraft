@@ -5,10 +5,11 @@ use std::cell::RefCell;
 use rattlecraft_engine::color::ColorMode;
 use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::session::StudioSession;
-use rune::{Color, El, Icon, Pixels, col, el, row, text};
+use rune::{Color, El, Icon, Mods, Pixels, Tx, col, el, row, text};
 use serde_json::json;
 
 use super::W;
+use super::layers::{command, way};
 use crate::app::AppState;
 use crate::commands;
 use crate::render;
@@ -133,6 +134,37 @@ fn toggle_visible(st: &mut AppState, i: usize) {
     st.touch();
 }
 
+/// Shows a channel together with the others that are shown, or hides it again. One channel always stays.
+fn toggle_shown(st: &mut AppState, i: usize) {
+    st.panels.channels.alpha = None;
+    let s = st.session_mut();
+    let count = names(s.color_mode).len().min(4);
+    if let Some(c) = s.solo_channel.take() {
+        s.channel_vis = std::array::from_fn(|k| k == c);
+    }
+    if i < count {
+        s.channel_vis[i] ^= true;
+        if !s.channel_vis[..count].contains(&true) {
+            s.channel_vis[i] = true;
+        }
+    }
+    if !s.channel_vis[..count].contains(&false) {
+        s.channel_vis = [true; 4];
+    }
+    st.touch();
+}
+
+/// A press on the row of a color channel. The command key loads the channel as a selection, and Shift shows several channels.
+fn press_channel(st: &mut AppState, i: usize, mods: Mods) {
+    if command(mods) {
+        load_channel(st, Some(i), way(mods));
+    } else if mods.shift {
+        toggle_shown(st, i);
+    } else {
+        solo(st, i);
+    }
+}
+
 /// Shows one channel alone. A second press shows all channels again.
 fn solo(st: &mut AppState, i: usize) {
     st.panels.channels.alpha = None;
@@ -153,17 +185,33 @@ fn load_selection(st: &mut AppState) {
         st.run("select.loadFromAlpha", json!({"index": i}));
         return;
     }
+    let solo = st.session().solo_channel;
+    load_channel(st, solo, "new");
+}
+
+/// Makes a selection from a color channel, or from the brightness for None. `way` tells how it changes the old selection.
+fn load_channel(st: &mut AppState, channel: Option<usize>, way: &'static str) {
     let mode = st.session().color_mode;
     let solo = st.session().solo_channel;
     // The view shows a solo channel as gray, so the selection needs the picture with all channels.
     let vis = std::mem::replace(&mut st.session_mut().channel_vis, [true; 4]);
     st.session_mut().solo_channel = None;
     st.touch();
-    let mask = channel_mask(&st.flat(), mode, solo);
+    let mut mask = channel_mask(&st.flat(), mode, channel);
     let s = st.session_mut();
     (s.solo_channel, s.channel_vis) = (solo, vis);
     st.edit_once("Load Channel", |s| {
         if (mask.w, mask.h) == (s.doc.w, s.doc.h) {
+            // Without a selection, all of the picture is the old value.
+            let old = |i: usize| if s.doc.has_selection { s.doc.selection.data.get(i).copied().unwrap_or(0) } else { 255 };
+            for (i, n) in mask.data.iter_mut().enumerate() {
+                *n = match way {
+                    "add" if s.doc.has_selection => old(i).max(*n),
+                    "subtract" => old(i).min(255 - *n),
+                    "intersect" => old(i).min(*n),
+                    _ => *n,
+                };
+            }
             s.doc.selection = mask;
             s.doc.has_selection = true;
         }
@@ -211,13 +259,20 @@ pub fn view(ui: &Ui) -> El {
 
     let all = s.solo_channel.is_none() && s.channel_vis == [true; 4];
     let eye = eye(ui, "ch-eye-all".into(), all, "all channels").on_press(show_all);
-    rows = rows.child(channel_row(ui, "ch-composite", eye, pictures.first(), mode_name(s.color_mode), s.solo_channel.is_none() && alpha.is_none()).on_press(show_all));
+    rows = rows.child(channel_row(ui, "ch-composite", eye, pictures.first(), mode_name(s.color_mode), all && alpha.is_none()).on_press(|st: &mut AppState, tx: &mut Tx| {
+        if command(tx.mods()) {
+            return load_channel(st, None, way(tx.mods()));
+        }
+        show_all(st);
+    }));
     if list.len() > 1 {
         for (i, name) in list.iter().enumerate() {
             let shown = s.solo_channel.map_or(s.channel_vis.get(i).copied().unwrap_or(true), |c| c == i);
             let eye = self::eye(ui, format!("ch-eye-{i}"), shown, "channel").on_press(move |st: &mut AppState| toggle_visible(st, i));
-            let r = channel_row(ui, &format!("ch-solo-{i}"), eye, pictures.get(i + 1), name, s.solo_channel == Some(i) && alpha.is_none());
-            rows = rows.child(r.help("Show only this channel. Press again to show all.").on_press(move |st: &mut AppState| solo(st, i)));
+            // Some channels, but not all of them, are a choice too.
+            let on = s.solo_channel == Some(i) || (s.solo_channel.is_none() && !all && s.channel_vis.get(i) == Some(&true));
+            let r = channel_row(ui, &format!("ch-solo-{i}"), eye, pictures.get(i + 1), name, on && alpha.is_none());
+            rows = rows.child(r.help("Show only this channel. Press again to show all.").on_press(move |st: &mut AppState, tx: &mut Tx| press_channel(st, i, tx.mods())));
         }
     }
     rows = rows.child(el().w(W).h(9.0).child(el().absolute(0.0, 4.0).size(W, 1.0).fill(ui.t.line)));
@@ -228,7 +283,11 @@ pub fn view(ui: &Ui) -> El {
     for (i, a) in s.alpha_channels.iter().enumerate() {
         let sign = row().size(24.0, 24.0).center().child(ui.icon(&icons::MASK, 14.0, ui.t.text3));
         let r = channel_row(ui, &format!("ch-alpha-{i}"), sign, Some(&mask_thumb(&a.mask)), &a.name, alpha == Some(i));
-        rows = rows.child(r.on_press(move |st: &mut AppState| {
+        rows = rows.child(r.on_press(move |st: &mut AppState, tx: &mut Tx| {
+            if command(tx.mods()) {
+                st.run("select.loadFromAlpha", json!({"index": i, "mode": way(tx.mods())}));
+                return;
+            }
             let c = &mut st.panels.channels.alpha;
             *c = if *c == Some(i) { None } else { Some(i) };
         }));
@@ -304,6 +363,35 @@ pub fn scenes() -> Vec<Scene> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_command_key_loads_a_channel_and_shift_shows_several() {
+        let mut st = AppState::new(true);
+        st.show_lower(crate::panels::Lower::Channels);
+        let mut rt = rune::Runtime::new(st, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let mut press = |key: &str, mods: Mods| {
+            let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the window has no element {key}"));
+            rt.set_mods(mods);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(0.0);
+            let s = rt.state.session();
+            let sum: u64 = if s.doc.has_selection { s.doc.selection.data.iter().map(|v| *v as u64).sum() } else { 0 };
+            (sum, s.solo_channel, s.channel_vis)
+        };
+        let none = Mods::default();
+        let (red, solo, _) = press("ch-solo-0", Mods { ctrl: true, ..none });
+        assert!(red > 0 && solo.is_none(), "the channel becomes a selection, and the view does not change");
+        let (more, ..) = press("ch-solo-2", Mods { ctrl: true, shift: true, ..none });
+        assert!(more > red, "Shift adds the second channel");
+        let (less, ..) = press("ch-solo-2", Mods { ctrl: true, alt: true, ..none });
+        assert!(less < more, "Alt takes a channel away");
+        assert_eq!(press("ch-solo-0", none).1, Some(0));
+        let (_, solo, shown) = press("ch-solo-2", Mods { shift: true, ..none });
+        assert_eq!((solo, &shown[..3]), (None, &[true, false, true][..]));
+        assert_eq!(press("ch-solo-1", Mods { shift: true, ..none }).2, [true; 4]);
+    }
 
     #[test]
     fn a_solo_channel_and_the_composite() {

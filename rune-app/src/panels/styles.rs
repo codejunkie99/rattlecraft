@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
-use rattlecraft_engine::studio5::compositor::{commands::PRESETS, composite_output};
+use rattlecraft_engine::studio5::compositor::{commands::PRESETS, composite_output, style::LayerStyle};
 use rune::{El, Pixels, SurfaceFit, Tx, col, el, row, text};
 use serde_json::{Value, json};
 
@@ -96,26 +96,39 @@ fn rename(st: &mut AppState, i: usize) {
     });
 }
 
-/// Reads a style file. The file is a list of objects with `name` and `style`.
+/// One entry of a list of styles. The engine type checks the values before the panel keeps them.
+fn entry(v: &Value) -> Result<(String, Value), String> {
+    let (Some(name), Some(style)) = (v.get("name").and_then(Value::as_str), v.get("style")) else {
+        return Err("a style needs the fields `name` and `style`".into());
+    };
+    serde_json::from_value::<LayerStyle>(style.clone()).map_err(|e| format!("the style “{name}” is not valid: {e}"))?;
+    Ok((name.to_string(), style.clone()))
+}
+
+impl State {
+    /// The styles of the person, for the settings and for a file: a list of objects with `name` and `style`.
+    pub fn to_json(&self) -> Value {
+        self.own.iter().map(|(name, style)| json!({"name": name, "style": style})).collect()
+    }
+
+    /// Reads the styles from the settings. An entry that is not valid does not stop the others.
+    pub fn load(&mut self, v: &Value) {
+        self.own = v.as_array().into_iter().flatten().filter_map(|v| entry(v).ok()).collect();
+        self.chosen = None;
+    }
+}
+
+/// Reads a style file. A wrong entry stops the import.
 fn read(st: &mut AppState, text: &str) -> Result<usize, String> {
     let list: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("the file is not a style file: {e}"))?;
-    let mut new = Vec::new();
-    for v in list {
-        let (Some(name), Some(style)) = (v.get("name").and_then(Value::as_str), v.get("style")) else {
-            return Err("a style needs the fields `name` and `style`".into());
-        };
-        // The engine type checks the values before the panel keeps them.
-        serde_json::from_value::<rattlecraft_engine::studio5::compositor::style::LayerStyle>(style.clone()).map_err(|e| format!("the style “{name}” is not valid: {e}"))?;
-        new.push((name.to_string(), style.clone()));
-    }
+    let new = list.iter().map(entry).collect::<Result<Vec<_>, _>>()?;
     let n = new.len();
     st.panels.styles.own.extend(new);
     Ok(n)
 }
 
 fn write(st: &AppState) -> Result<String, String> {
-    let list: Vec<Value> = st.panels.styles.own.iter().map(|(name, style)| json!({"name": name, "style": style})).collect();
-    serde_json::to_string_pretty(&list).map_err(|e| e.to_string())
+    serde_json::to_string_pretty(&st.panels.styles.to_json()).map_err(|e| e.to_string())
 }
 
 fn import_file(st: &mut AppState, path: PathBuf) {
@@ -155,9 +168,10 @@ pub fn header(ui: &Ui) -> Option<El> {
                 st.flush(tx);
             }))
             .child(if any {
-                export.on_press(|st: &mut AppState| {
+                export.on_press(|st: &mut AppState, tx: &mut Tx| {
                     st.commit_typing();
-                    crate::dialogs::path::ask(st, Box::new(export_file));
+                    crate::dialogs::path::ask_new(st, "styles", "Styles", "json", Box::new(export_file));
+                    st.flush(tx);
                 })
             } else {
                 export
@@ -273,6 +287,12 @@ mod tests {
         assert_eq!(st.panels.styles.own.len(), 1);
         assert!(read(&mut st, "[{\"name\": \"x\"}]").is_err());
         assert!(read(&mut st, "no list").is_err());
+        // The settings keep the styles, and a wrong entry does not remove the others.
+        let mut kept = st.panels.styles.to_json();
+        kept.as_array_mut().expect("a list").push(json!({"name": 1}));
+        let mut new = State::default();
+        new.load(&kept);
+        assert_eq!(new.own, st.panels.styles.own);
     }
 
     #[test]

@@ -342,9 +342,10 @@ pub fn header(ui: &Ui) -> Option<El> {
                 st.pick_file(super::library::import_file);
                 st.flush(tx);
             }))
-            .child(ui.icon_btn_sm("brush-export", &icons::EXPORT, "Export all brushes to an ABR file", Look::Idle).on_press(|st: &mut AppState| {
+            .child(ui.icon_btn_sm("brush-export", &icons::EXPORT, "Export all brushes to an ABR file", Look::Idle).on_press(|st: &mut AppState, tx: &mut Tx| {
                 st.commit_typing();
-                crate::dialogs::path::ask(st, Box::new(export));
+                crate::dialogs::path::ask_new(st, "brushes", "Brushes", "abr", Box::new(export));
+                st.flush(tx);
             })),
     )
 }
