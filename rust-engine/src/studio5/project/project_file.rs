@@ -37,6 +37,8 @@ const VECTOR_MASK: &str = "vectorMask/";
 const SMART_OBJECT: &str = "smartObject/";
 const HDR: &str = "hdr/";
 const AREA: &str = "v5/";
+/// Only automatic copies have this block. See [`super::recovery`].
+pub(super) const RECOVERY: &str = "recovery";
 
 fn to_json<T: Serialize>(name: &str, v: &T) -> Result<Chunk, String> {
     Ok(Chunk::new(name, serde_json::to_vec(v).map_err(|e| format!("Cannot store {name}: {e}"))?))
@@ -194,6 +196,7 @@ pub fn open(s: &mut StudioSession, name: &str, bytes: &[u8]) -> Result<(), Strin
     let order = chunks.iter().map(|c| c.name.clone()).collect();
     let mut b = Blocks { map: chunks.into_iter().map(|c| (c.name, c.data)).collect(), order, warnings };
     b.map.remove(META);
+    b.map.remove(RECOVERY);
 
     if let Some(data) = b.map.remove(MORE_LAYERS) {
         let count = data.get(..4).and_then(|b| b.try_into().ok()).map_or(0, u32::from_le_bytes);

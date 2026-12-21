@@ -11,11 +11,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::project_file;
+use super::project_file::{self, RECOVERY};
 use crate::session::StudioSession;
 use crate::studio5::Chunk;
 
-const BLOCK: &str = "recovery";
 const PREFIX: &str = "rattlecraft-recovery-";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -57,7 +56,9 @@ impl StudioSession {
             Some(p) => p.clone(),
             None => self.new_recovery_path(),
         };
-        self.autosave_to(&path).map(|(p, _)| p)
+        let (path, _) = self.autosave_to(&path)?;
+        self.v5.project.recovery_file = Some(path.clone());
+        Ok(path)
     }
 
     fn new_recovery_path(&self) -> PathBuf {
@@ -74,16 +75,15 @@ impl StudioSession {
         }
     }
 
-    fn autosave_to(&mut self, path: &Path) -> Result<(PathBuf, usize), String> {
+    fn autosave_to(&self, path: &Path) -> Result<(PathBuf, usize), String> {
         let info = Info {
             title: self.title.clone(),
             path: self.path.as_ref().map(|p| p.display().to_string()),
             saved_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
         };
         let block = serde_json::to_vec(&info).map_err(|e| format!("Cannot write the recovery data: {e}"))?;
-        let bytes = project_file::encode(self, vec![Chunk::new(BLOCK, block)])?;
+        let bytes = project_file::encode(self, vec![Chunk::new(RECOVERY, block)])?;
         let written = self.io.write(path, &bytes)?;
-        self.v5.project.recovery_file = Some(written.clone());
         Ok((written, bytes.len()))
     }
 
@@ -95,7 +95,7 @@ impl StudioSession {
             .read_dir(self.recovery_directory())
             .unwrap_or_default()
             .into_iter()
-            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(".rcraft")))
+            .filter(|p| is_recovery_name(p))
             .filter_map(|file| {
                 let info = read_info(&self.io.read(&file).ok()?)?;
                 let own = self.v5.project.recovery_file.as_ref().is_some_and(|p| p.file_name() == file.file_name());
@@ -115,7 +115,8 @@ impl StudioSession {
             project_file::open(s, &info.title, &bytes)?;
             s.path = info.path.as_ref().map(PathBuf::from);
             s.history_labels = vec![format!("Recover {}", info.title)];
-            s.v5.project.recovery_file = Some(file.to_path_buf());
+            // The next save deletes only a file with the name of an automatic copy.
+            s.v5.project.recovery_file = is_recovery_name(file).then(|| file.to_path_buf());
             s.dirty = true;
             Ok(())
         })
@@ -135,8 +136,12 @@ impl StudioSession {
     }
 }
 
+fn is_recovery_name(file: &Path) -> bool {
+    file.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(".rcraft"))
+}
+
 fn read_info(bytes: &[u8]) -> Option<Info> {
-    serde_json::from_slice(&project_file::read_block(bytes, BLOCK).ok()??).ok()
+    serde_json::from_slice(&project_file::read_block(bytes, RECOVERY).ok()??).ok()
 }
 
 /// Deletes the recovery file of the document after a normal save.
@@ -156,7 +161,9 @@ pub fn autosave(s: &mut StudioSession, params: &Value) -> Result<Value, String> 
                 Some(p) => p.clone(),
                 None => s.new_recovery_path(),
             };
-            s.autosave_to(&p)?
+            let written = s.autosave_to(&p)?;
+            s.v5.project.recovery_file = Some(written.0.clone());
+            written
         }
     };
     Ok(json!({"ok": true, "path": path.display().to_string(), "bytes": bytes}))

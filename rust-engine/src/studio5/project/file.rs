@@ -208,7 +208,8 @@ impl StudioSession {
             path.set_extension("rcraft");
         }
         let ext = extension(&path).unwrap_or_default();
-        let complete = keeps_layers(&ext) || self.is_flat_image();
+        let keeps_pixels = || export::stores_transparency(&ext) || self.doc.layers[0].pixels.data.iter().skip(3).step_by(4).all(|a| *a == 255);
+        let complete = keeps_layers(&ext) || (self.is_flat_image() && keeps_pixels());
         let (written, bytes) = self.save_path(&path, params)?;
         let mut result = json!({"ok": true, "path": written.display().to_string(), "bytes": bytes, "format": canonical(&ext), "complete": complete});
         if complete {
@@ -219,7 +220,7 @@ impl StudioSession {
             self.mark_clean();
             recovery::delete_own(self);
         } else {
-            result["warning"] = json!(format!("A .{ext} file does not keep the layers, so this file is a copy. Save the document as .rcraft to keep all data."));
+            result["warning"] = json!(format!("A .{ext} file does not keep all data of the document, so this file is a copy. Save the document as .rcraft to keep all data."));
         }
         Ok(result)
     }
