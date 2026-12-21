@@ -73,8 +73,10 @@ fn opens_window(id: &str) -> bool {
     matches!(id, "select.selectAndMask" | "ai.colorize")
 }
 
-/// Functions that work only with a model of this task. The program has no such model at the start, so the person loads a file.
-const NEEDS_MODEL: &[(&str, &str)] = &[("neural.denoise", "denoise"), ("neural.jpegCleanup", "jpegCleanup"), ("neural.segment", "segmentation"), ("neural.superRes4x", "superResolution")];
+/// Functions that work only with a model of this task. The program has its own model only for a larger size. The person loads
+/// the other models from files.
+const NEEDS_MODEL: &[(&str, &str)] =
+    &[("neural.denoise", "denoise"), ("neural.jpegCleanup", "jpegCleanup"), ("neural.segment", "segmentation"), ("neural.superRes4x", "superResolution")];
 
 /// The task of the model that a function needs and that is not loaded.
 fn missing_model(s: &AppState, id: &str) -> Option<&'static str> {

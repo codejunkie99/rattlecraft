@@ -94,7 +94,7 @@ adds one layer with the new border pixels.
 - "Correct with strokes" sends strokes to `ai.refineObject`. The button Subtract of the options bar
   removes a part. The user interface framework does not give the Shift and Alt keys for a drag.
 - "Remove tool" in the options of the Spot Healing Brush sends a stroke to `ai.removeStroke`.
-- Filter > Colorize opens a window for `ai.colorize`. A press on the picture sets a color hint.
+- Filter > Local AI > Colorize opens a window for `ai.colorize`. A press on the picture sets a color hint.
 - The AI panel shows all functions. For a function without its neural model, the panel gives the
   task of the model and a button that opens the file dialog.
 
