@@ -217,6 +217,7 @@ Separate models in NumPy calculate the same formulas without the engine:
 |---|---|
 | Forward warp, 200 px way, 80 px brush, density 100: smallest distance between the sources of two neighbors | -3.21 px without the limit, 0.0087 px with the limit |
 | The same brush with a 40 px way, in two dimensions: smallest area of a pixel in the source | 0.049 (positive, no fold) |
+| Twirl by 90 degrees, 160 px brush, density 100: error at 85 percent of the radius | 0.005 px, the same with and without the limit |
 | 5 x 5 patches from each of the 15 styles, box 100 x 60 px, bend 40, horizontal distortion 10 | Largest error 0.105 px |
 | Face settings at -100 and 100, in 9 combinations: smallest area of a pixel in the source | 0.20 (positive, no fold) |
 
