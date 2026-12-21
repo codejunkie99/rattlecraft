@@ -148,6 +148,8 @@ pub struct AppState {
     pub render: RefCell<Render>,
     /// A picture that replaces the composite on the stage, for example the mask view of a workspace.
     pub override_view: Option<Surface>,
+    /// The fast preview while a person moves a slider.
+    pub quick: crate::preview::Quick,
     open_edit: Option<OpenEdit>,
 
     pending_file: Option<FileRequest>,
@@ -198,6 +200,7 @@ impl AppState {
             revision: 1,
             render: RefCell::default(),
             override_view: None,
+            quick: Default::default(),
             open_edit: None,
             pending_file: None,
             clipboard_request: None,
@@ -576,6 +579,7 @@ impl AppState {
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = crate::jobs::poll(self, tx);
+        self.quick_poll(tx);
         if platform::IN_BROWSER {
             changed |= self.exchange_files();
         }

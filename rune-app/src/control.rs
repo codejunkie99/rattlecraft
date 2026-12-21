@@ -292,7 +292,7 @@ mod tests {
         let (base, io) = folder("active");
         let mut st = AppState::new(true);
         st.add_doc(StudioSession::new_blank("test", 32, 16, Rgba8::white()));
-        let (before, steps) = (st.session().composite_rgba(), st.session().past.len());
+        let (before, steps) = (st.session().composite_rgba().data, st.session().past.len());
         let out = talk(
             &mut st,
             &io,
@@ -302,7 +302,7 @@ mod tests {
         assert_eq!((&out[1]["event"], &out[1]["id"]), (&json!("changed"), &json!(1)));
         let ok: Vec<&Value> = answers(&out).iter().map(|a| &a["ok"]).collect();
         assert_eq!(ok, [&json!(true), &json!(false), &json!(false)]);
-        assert_ne!(st.session().composite_rgba(), before);
+        assert_ne!(st.session().composite_rgba().data, before);
         assert_eq!(st.session().past.len(), steps + 1);
         // The person can still use all files.
         assert_eq!(st.session().io, IoPolicy::unrestricted());

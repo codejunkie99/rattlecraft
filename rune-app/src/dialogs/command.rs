@@ -107,11 +107,22 @@ fn refresh(st: &mut AppState, id: &str, values: &Shared, phase: Edit) {
         }
         let next = v.params();
         if v.shown.as_ref() == Some(&next) {
+            drop(v);
+            // The end of a movement has the value of its last step. The fast preview needs its exact picture now.
+            if phase == Edit::End {
+                st.quick_exact();
+            }
             return;
         }
         next
     };
     let start = Instant::now();
+    // Without a window, tests and scenes get the exact result at once.
+    if !st.headless && st.quick_preview(id, &next, phase == Edit::End) {
+        let mut v = values.borrow_mut();
+        (v.cost, v.at, v.shown, v.error) = (start.elapsed(), Some(Instant::now()), Some(next), None);
+        return;
+    }
     let result = st.preview(id, &next);
     let mut v = values.borrow_mut();
     v.cost = start.elapsed();

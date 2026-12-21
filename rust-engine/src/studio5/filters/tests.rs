@@ -452,6 +452,59 @@ fn a_preview_of_deep_pixels_starts_at_the_right_position() {
     }
 }
 
+/// The mean difference between the fast picture of a part and the complete result in the same size.
+fn quick_difference(mut s: StudioSession, id: &str, params: &Value, step: u32, part: Rect) -> f64 {
+    use crate::studio5::project::history::StateRef;
+    assert!(quick::is_quick(&s, id, params), "{id}");
+    let copy = s.session_from_state(StateRef::Step(s.past.len())).unwrap();
+    let (small, at) = quick::Quick::new(copy, step).unwrap().picture(&s, id, params, part).unwrap();
+    assert!(at.x <= part.x && at.y <= part.y && at.x + at.w >= part.x + part.w && at.y + at.h >= part.y + part.h);
+    s.dispatch(id, params).unwrap();
+    let full = s.composite_rgba();
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in 0..small.h {
+        for x in 0..small.w {
+            let (mut mean, mut n) = ([0f64; 4], 0.0);
+            for (px, py) in (0..step * step).map(|i| (at.x + x * step + i % step, at.y + y * step + i / step)) {
+                if px < full.w && py < full.h {
+                    let p = full.get_pixel(px, py);
+                    mean.iter_mut().zip([p.r, p.g, p.b, p.a]).for_each(|(m, v)| *m += v as f64);
+                    n += 1.0;
+                }
+            }
+            let p = small.get_pixel(x, y);
+            for (m, v) in mean.iter().zip([p.r, p.g, p.b, p.a]) {
+                sum += (m / n - v as f64).abs();
+                count += 1.0;
+            }
+        }
+    }
+    sum / count
+}
+
+#[test]
+fn a_fast_picture_is_near_the_complete_result() {
+    use crate::studio5::adjust::model::Adjustment;
+    let mut levels = Adjustment::new("levels").unwrap();
+    if let Adjustment::Levels(l) = &mut levels {
+        (l.channels[0].input_black, l.channels[0].gamma, l.channels[0].input_white) = (12, 1.3, 240);
+    }
+    let levels = json!({"model": levels.to_json(), "direct": true});
+    for (id, params) in [(GAUSS, json!({"radius": 8})), ("image.adjustments.levels", levels)] {
+        for step in [1, 2, 4] {
+            // The layer has its own position, blend mode, opacity and mask, and a selection limits the command.
+            let mut s = session(240, 160, 200, 140, 12, 8);
+            select(&mut s, 40, 20, 150, 100, 255);
+            let l = &mut s.doc.layers[1];
+            (l.blend, l.opacity, l.has_mask) = (BlendMode::Multiply, 180, true);
+            l.mask = Mask8::new(240, 160, 255);
+            (0..160 * 240).for_each(|i| l.mask.set(i % 240, i / 240, (i % 240) as u8));
+            let d = quick_difference(s, id, &params, step, Rect { x: 16, y: 12, w: 176, h: 120 });
+            assert!(d < 2.0, "{id}, 1:{step}: {d}");
+        }
+    }
+}
+
 #[test]
 fn the_gallery_command_opens_the_window_or_applies_a_list() {
     let mut s = session(48, 36, 48, 36, 0, 0);

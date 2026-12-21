@@ -207,7 +207,7 @@ impl AppState {
                 r.shown = Some(session.revision());
             }
             let follows = match (&mut old, part) {
-                (Some((rev, flat)), Some(p)) if same && self.follow_stroke(*rev, flat, p) => Some(p),
+                (Some((rev, flat)), Some(p)) if same => self.follow_stroke(*rev, flat, p).then_some(p),
                 _ => None,
             };
             let flat = match (old, follows) {

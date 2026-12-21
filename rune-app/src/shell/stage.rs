@@ -90,6 +90,9 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         }
         stage = stage.child(art.key("canvas-artboard"));
     }
+    if let Some(art) = s.quick_tiles(&xf, size).and_then(|q| picture(&q, Some(&grid), &xf, size)) {
+        stage = stage.child(art.key("quick-preview"));
+    }
     if let Some(split) = s.view.compare
         && let Some(art) = s.tiles_before().and_then(|b| picture(&b, Some(&grid), &xf, size))
     {

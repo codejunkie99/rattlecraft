@@ -15,6 +15,7 @@ use registry::{FilterSpec, ParamSpec};
 
 pub mod core;
 pub mod gallery;
+pub mod quick;
 pub mod registry;
 pub mod runner;
 
