@@ -85,10 +85,20 @@ When the active layer is a smart object, these commands add a smart filter and d
 - all filters of the registry (core, gallery, looks) and `filter.last`,
 - `filter.filterGallery` with `entries`,
 - `image.adjustments.*` and `image.autoTone`,
-- `filter.cameraRaw` with settings. Without settings, the command only opens the dialog.
+- `filter.cameraRaw` with settings. Without settings, the command only opens the dialog,
+- `filter.lensCorrection` with settings, `filter.liquify`, `filter.faceLiquify`,
+- `filter.deep.*` and `filter.shaderPluginRun`.
 
 The result is the description of the smart object, with `smartFilter` (the id) and `index`. `ignored` has the
-options that have no effect on a smart object: `edgeMode`, `extendBounds`, `filterMask`, `filterMaskInvert`.
+options that have no effect on a smart object: `edgeMode`, `extendBounds`, `filterMask`, `filterMaskInvert`,
+`saveMesh`, `saveAs`.
+
+Displace, Lens Blur, Match Color (`sourceLayer`) and the Filter Gallery (`textureLayer`) can read a second image
+from the document. The filter reads this image each time the engine draws the object. When the layer or the
+channel does not exist any more, the filter uses its last copy. The project file contains the copy.
+
+The points of Liquify have document coordinates. They follow a move of the object, but not a scale or a rotation.
+Camera Raw and Lens Correction keep a copy of the lens profile.
 
 With `target` = mask, selection or alpha, a filter changes the mask or the selection as on other layers. A filter
 for one channel or for the transparency gives an error.
@@ -155,14 +165,15 @@ Not measured.
 
 ## Limits
 
-- The pixels of a smart object have 8 bits per channel, also in a document with 16 or 32 bits.
+- The pixels of a smart object have 8 bits per channel, also in a document with 16 or 32 bits. These steps use
+  8 bits: the content image (`SourceImage`), the result of the transform (`Placed::draw`), the input and output
+  of each filter (`FilterStack::run`), and the pixels of the layer (`Plan::apply`, which removes the deep pixels).
+  The transform itself calculates in floating point. An embedded document keeps its own depth.
 - Smart objects can contain other smart objects up to a depth of 10.
 - One object can have up to 100 filters.
-- A filter that needs a second image from the document (another layer, a mask, a channel) gives an error. The
-  filter gallery can read a texture from a file (`texturePath`), but not from a layer.
-- Camera Raw as a smart filter does not accept a lens profile.
-- Lens Correction, Liquify, the `filter.deep.*` commands and the shader filters are not connected. Use
-  `layer.smartObjects.addFilter` with their id.
+- Liquify cannot move color over the edge of the object.
+- A shader that reads other layers as textures gives an error. The texture "composite" is the object itself.
+- The Blur Gallery and Liquify windows change pixels directly, so they refuse a smart object.
 - Convert to Layers does not keep smart filters. With a transform that is not a move by whole pixels, text and
   shapes become pixels. The result `notes` reports both.
 - The conversion of an adjustment layer changes the look where the layers below are partly transparent.

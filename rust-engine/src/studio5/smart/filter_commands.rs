@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::commands::{change, info, smart_target, target};
-use super::filters::{FilterMask, FilterStack, MAX_FILTERS, SmartFilter, available, params_of};
+use super::filters::{FilterMask, FilterStack, LENS_DATA, MAX_FILTERS, SmartFilter, available, params_of};
 use super::geom::PixelRect;
 use super::legacy::DEFAULT_PARAM;
 use super::render::doc_rect;
@@ -64,7 +64,37 @@ fn read_filter(s: &StudioSession, p: &Params) -> Result<SmartFilter, String> {
     f.seed = p.u32("seed", 1, 0..=u32::MAX)?;
     f.foreground = s.foreground;
     f.background = s.background;
+    if let Some(v) = f.values.as_object_mut() {
+        // A smart filter runs again and again, so it must not write a file.
+        WRITES.iter().for_each(|k| drop(v.remove(*k)));
+    }
+    keep_lens_profile(s, &mut f)?;
     Ok(f)
+}
+
+/// Options of filter commands that store something. They have no effect in a smart filter.
+const WRITES: [&str; 2] = ["saveMesh", "saveAs"];
+
+/// Copies the lens profile into the filter, because another session does not have it.
+fn keep_lens_profile(s: &StudioSession, f: &mut SmartFilter) -> Result<(), String> {
+    let key = match f.id.as_str() {
+        "filter.cameraRaw" => "lensProfile",
+        "filter.lensCorrection" => "profile",
+        _ => return Ok(()),
+    };
+    let name = f.values.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    if name.is_empty() {
+        if let Some(v) = f.values.as_object_mut() {
+            v.remove(LENS_DATA);
+        }
+        return Ok(());
+    }
+    match s.v5.photo.lens_profiles.iter().find(|p| p.name == name) {
+        Some(p) => f.values[LENS_DATA] = json!(p),
+        None if f.values[LENS_DATA]["name"] == name.as_str() => {}
+        None => return Err(format!("Unknown lens profile `{name}`")),
+    }
+    Ok(())
 }
 
 fn selection_mask(s: &StudioSession, state: &State, layer: u32) -> Result<Option<FilterMask>, String> {
@@ -107,8 +137,10 @@ fn added(s: &StudioSession, layer: u32, index: usize) -> Result<Value, String> {
     Ok(v)
 }
 
-fn insert(s: &mut StudioSession, p: &Params, layer: u32, f: SmartFilter) -> Result<usize, String> {
-    let stack = &s.v5.smart.object(layer)?.filters;
+fn insert(s: &mut StudioSession, p: &Params, layer: u32, mut f: SmartFilter) -> Result<usize, String> {
+    let o = s.v5.smart.object(layer)?;
+    f.attach(&o.quad);
+    let stack = &o.filters;
     let n = stack.filters.len();
     if n >= MAX_FILTERS {
         return Err(format!("A smart object can have up to {MAX_FILTERS} filters"));
@@ -167,6 +199,7 @@ pub fn dispatch(s: &mut StudioSession, name: &str, p: &Params) -> Result<Value, 
                     f.values[k.as_str()] = v.clone();
                 }
             }
+            keep_lens_profile(s, &mut f)?;
             f.blend = blend_of(p, f.blend)?;
             f.opacity = p.f32("opacity", f.opacity, 0.0..=100.0)?;
             f.enabled = p.bool("enabled", f.enabled)?;
@@ -408,7 +441,7 @@ pub fn apply_as_smart_filter(session: &mut StudioSession, id: &str, params: &Val
     if option("target").is_some_and(|t| t != "auto" && t != "layer") {
         return None;
     }
-    let ignored: Vec<&str> = ["edgeMode", "extendBounds", "filterMask", "filterMaskInvert"].into_iter().filter(|k| option(k).is_some()).collect();
+    let ignored: Vec<&str> = ["edgeMode", "extendBounds", "filterMask", "filterMaskInvert", WRITES[0], WRITES[1]].into_iter().filter(|k| option(k).is_some()).collect();
     let mut p = json!({"filter": id, "values": if params.is_object() { params.clone() } else { json!({}) }});
     if let Some(seed) = option("seed") {
         p["seed"] = seed.clone();

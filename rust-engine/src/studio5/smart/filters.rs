@@ -10,15 +10,21 @@
 //! An id without code stays in the list and has no effect. Thus a file from another program or
 //! from a newer version keeps its data.
 
+use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
-use super::geom::{Homography, PixelRect, Quad};
+use super::geom::{Homography, PixelRect, Quad, rect_quad};
+use super::hash::surface_key;
 use super::legacy::{self, LegacyFilter};
+use super::render::embed;
+use super::resample::Raster;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::{BlendMode, Rgba8, blend_rgb, coord_hash_u8};
+use crate::rt_core::doc::Layer;
+use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{StudioSession, command_catalog};
 use crate::studio5::adjust::PixelAdjustment;
@@ -26,6 +32,7 @@ use crate::studio5::edit::mix;
 use crate::studio5::filters::registry::{FilterContext, FilterSpec, MapRequest, Reach};
 use crate::studio5::params::{ParamKind, ParamSpec, Unit};
 use crate::studio5::photo::develop;
+use crate::studio5::photo::lens::LensProfile;
 
 /// Largest number of filters on one smart object.
 pub const MAX_FILTERS: usize = 100;
@@ -50,6 +57,60 @@ pub struct SmartFilter {
     /// The filter as another file format describes it, for a filter that this engine does not
     /// have. For PSD this is a descriptor.
     pub native: Option<Arc<Vec<u8>>>,
+    /// The last known copy of the image that the filter reads from the document.
+    pub image: Option<SecondImage>,
+}
+
+/// An image of the document that a filter reads in addition to its input, for example the map
+/// of Displace.
+#[derive(Clone, Debug)]
+pub struct SecondImage {
+    pub pixels: Arc<Surface>,
+    /// Hash of the pixels.
+    pub key: u64,
+    /// The image covers the document, like a mask. If false, the image has its own origin.
+    pub in_document: bool,
+}
+
+impl PartialEq for SecondImage {
+    fn eq(&self, other: &Self) -> bool {
+        (self.key, self.in_document) == (other.key, other.in_document)
+    }
+}
+
+/// The place in the document from which a filter reads its second image.
+#[derive(Clone, Copy)]
+enum Wanted {
+    /// A layer id, or 0 for the next pixel layer below.
+    Layer(u32),
+    LayerMask,
+    Alpha(u32),
+}
+
+/// Commands that read another layer, with the parameter that has the id of the layer.
+const LAYER_KEYS: &[(&str, &str)] = &[("image.adjustments.matchColor", "sourceLayer"), ("filter.filterGallery", "textureLayer")];
+
+/// Commands with points or an origin in document coordinates.
+const IN_DOCUMENT: &[&str] = &["filter.liquify", "filter.faceLiquify", "filter.shaderPluginRun"];
+
+/// The key of the values for the corner of the object at the time when the user added the filter.
+const ORIGIN: &str = "objectOrigin";
+/// The key of the values for a copy of the lens profile.
+pub const LENS_DATA: &str = "lensProfileData";
+
+/// The top left corner of the area of an object, in whole pixels.
+fn corner(quad: &Quad) -> [i32; 2] {
+    let low = |i: usize| quad.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min).floor() as i32;
+    [low(0), low(1)]
+}
+
+/// A mask as an opaque gray image.
+fn gray(m: &Mask8) -> Surface {
+    let mut s = Surface::blank(m.w, m.h);
+    for (p, v) in s.data.chunks_exact_mut(4).zip(&m.data) {
+        p.copy_from_slice(&[*v, *v, *v, 255]);
+    }
+    s
 }
 
 impl SmartFilter {
@@ -65,7 +126,73 @@ impl SmartFilter {
             background: Rgba8::white(),
             seed: 1,
             native: None,
+            image: None,
         }
+    }
+
+    /// Remembers the place of the object, so that points in document coordinates move with it.
+    pub fn attach(&mut self, quad: &Quad) {
+        if IN_DOCUMENT.contains(&self.id.as_str()) {
+            self.values[ORIGIN] = json!(corner(quad));
+        }
+    }
+
+    fn wanted(&self) -> Option<Wanted> {
+        match code(&self.id)? {
+            Code::Registry(spec) => match (spec.traits().map)(&spec.values(&self.values).ok()?) {
+                MapRequest::Layer(id) => Some(Wanted::Layer(id)),
+                MapRequest::LayerMask => Some(Wanted::LayerMask),
+                MapRequest::AlphaChannel(i) => Some(Wanted::Alpha(i)),
+                MapRequest::None | MapRequest::Selection | MapRequest::Transparency => None,
+            },
+            Code::Command => {
+                let key = LAYER_KEYS.iter().find(|k| k.0 == self.id)?.1;
+                let id = u32::try_from(self.values.get(key)?.as_u64()?).ok()?;
+                (id > 0).then_some(Wanted::Layer(id))
+            }
+            Code::Legacy(_) => None,
+        }
+    }
+
+    /// Reads the second image from the document. `layer` is the smart object. When the source
+    /// does not exist any more, the filter keeps the last known copy.
+    pub fn refresh(&mut self, session: &StudioSession, layer: u32) {
+        let doc = &session.doc;
+        let (found, in_document) = match self.wanted() {
+            None => {
+                self.image = None;
+                return;
+            }
+            Some(Wanted::Layer(id)) => {
+                let own = doc.layers.iter().position(|l| l.id == layer).unwrap_or(0);
+                let found = if id > 0 {
+                    doc.layers.iter().find(|l| l.id == id && l.id != layer && l.has_pixels)
+                } else {
+                    doc.layers[..own].iter().rev().find(|l| l.has_pixels)
+                };
+                (found.map(|l| Cow::Borrowed(&l.pixels)), false)
+            }
+            Some(Wanted::LayerMask) => {
+                let mask = doc.layers.iter().find(|l| l.id == layer && l.has_mask).map(|l| gray(&l.mask));
+                (Some(Cow::Owned(mask.unwrap_or_else(|| gray(&Mask8::new(doc.w, doc.h, 255))))), true)
+            }
+            Some(Wanted::Alpha(i)) => (session.alpha_channels.get(i as usize).map(|c| Cow::Owned(gray(&c.mask))), true),
+        };
+        let Some(pixels) = found else { return };
+        let key = surface_key(&pixels);
+        if self.image.as_ref().is_none_or(|i| (i.key, i.in_document) != (key, in_document)) {
+            self.image = Some(SecondImage { pixels: Arc::new(pixels.clone_surface()), key, in_document });
+        }
+    }
+
+    /// The second image for the area of the input.
+    fn second_image(&self, area: PixelRect) -> Option<Cow<'_, Surface>> {
+        let i = self.image.as_ref()?;
+        if !i.in_document {
+            return Some(Cow::Borrowed(&*i.pixels));
+        }
+        let all = Raster { pixels: i.pixels.clone_surface(), x: 0, y: 0 };
+        Some(Cow::Owned(embed(all, area).pixels))
     }
 
     /// True when this engine has the code for the filter.
@@ -74,7 +201,7 @@ impl SmartFilter {
     }
 
     /// Runs the filter without its blend options. The result has the size of the input.
-    pub fn apply(&self, input: &Surface, io: &IoPolicy) -> Result<Surface, String> {
+    pub fn apply(&self, input: &Surface, stage: &Stage) -> Result<Surface, String> {
         let out = match code(&self.id) {
             None => return Err(format!("There is no smart filter with the id `{}`", self.id)),
             Some(Code::Registry(spec)) => {
@@ -82,17 +209,21 @@ impl SmartFilter {
                 let map = match (spec.traits().map)(&values) {
                     // Without a selection, a filter uses the complete image.
                     MapRequest::None | MapRequest::Selection => None,
-                    MapRequest::Transparency => Some(transparency(input)),
-                    _ => return Err(format!("{} needs a second image from the document. A smart filter does not have one.", self.label)),
+                    MapRequest::Transparency => Some(Cow::Owned(transparency(input))),
+                    MapRequest::Layer(id) if id > 0 && self.image.is_none() => {
+                        return Err(format!("There is no pixel layer with the id {id} for {}", self.label));
+                    }
+                    MapRequest::Layer(_) | MapRequest::LayerMask | MapRequest::AlphaChannel(_) => self.second_image(stage.area),
                 };
-                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, map: map.as_ref(), ..Default::default() };
+                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, map: map.as_deref(), ..Default::default() };
                 (spec.run)(input, &values, &ctx)?
             }
             Some(Code::Legacy(f)) => f.run(input, &self.values)?,
-            Some(Code::Command) if self.id == CAMERA_RAW => camera_raw(input, &self.values)?,
-            Some(Code::Command) => match self.adjustment(io) {
+            // Without a lens profile, Camera Raw needs no document.
+            Some(Code::Command) if self.id == CAMERA_RAW && self.values.get(LENS_DATA).is_none() => develop::apply_json(input, &self.values)?,
+            Some(Code::Command) => match self.adjustment(stage) {
                 Some(a) => adjust_pixels(&*a, input),
-                None => self.run_command(input, io)?,
+                None => self.run_command(input, stage)?,
             },
         };
         if (out.w, out.h) != (input.w, input.h) || out.data.len() != input.data.len() {
@@ -117,15 +248,47 @@ impl SmartFilter {
         s
     }
 
-    fn run_command(&self, input: &Surface, io: &IoPolicy) -> Result<Surface, String> {
-        let mut s = self.scratch(input.clone_surface(), io);
-        let result = s.dispatch(&self.id, &self.values)?;
+    fn run_command(&self, input: &Surface, stage: &Stage) -> Result<Surface, String> {
+        let mut s = self.scratch(input.clone_surface(), stage.io);
+        let mut values = self.values.clone();
+        let mut at = (0, 0);
+        let in_document = IN_DOCUMENT.contains(&self.id.as_str());
+        if in_document {
+            // The filter keeps its place on the object after a move of the object.
+            let now = corner(stage.quad);
+            let then: [i32; 2] = self.values.get(ORIGIN).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(now);
+            let place = |area: i32, i: usize| area.saturating_sub(now[i]).saturating_add(then[i]);
+            at = (place(stage.area.x, 0), place(stage.area.y, 1));
+            let side = |start: i32, len: u32| (start as i64 + len as i64).clamp(1, MAX_DIM as i64) as u32;
+            (s.doc.w, s.doc.h) = (side(at.0, input.w), side(at.1, input.h));
+            if let Some(l) = s.doc.layers.first_mut() {
+                (l.offset_x, l.offset_y) = at;
+            }
+        }
+        let canvas = (s.doc.w, s.doc.h);
+        if let Some(p) = values.get(LENS_DATA).and_then(|v| serde_json::from_value::<LensProfile>(v.clone()).ok()) {
+            s.v5.photo.lens_profiles.push(p);
+        }
+        let mut second = None;
+        if let (Some((_, key)), Some(image)) = (LAYER_KEYS.iter().find(|k| k.0 == self.id), &self.image) {
+            let id = s.doc.layers.first().map_or(0, |l| l.id) + 1;
+            let mut l = Layer::new_raster(id, b"Source", 1, 1, Rgba8::transparent());
+            l.pixels = image.pixels.clone_surface();
+            s.doc.layers.push(l);
+            s.doc.next_layer_id = s.doc.next_layer_id.max(id + 1);
+            values[*key] = json!(id);
+            second = Some(id);
+        }
+        let result = s.dispatch(&self.id, &values)?;
         if let Some(name) = result.get("ui_action") {
             return Err(format!("{} opens a dialog ({name}), so it cannot be a smart filter", self.label));
         }
+        s.doc.layers.retain(|l| second != Some(l.id));
         match s.doc.layers.as_mut_slice() {
-            [l] if l.has_pixels && s.doc.w == input.w && s.doc.h == input.h && l.offset_x == 0 && l.offset_y == 0 => {
-                Ok(std::mem::replace(&mut l.pixels, Surface::blank(1, 1)))
+            [l] if l.has_pixels && (s.doc.w, s.doc.h) == canvas && (in_document || (l.offset_x, l.offset_y) == at) => {
+                let r = Raster { pixels: std::mem::replace(&mut l.pixels, Surface::blank(1, 1)), x: l.offset_x, y: l.offset_y };
+                // A command in document coordinates can make the layer larger.
+                Ok(if in_document { embed(r, PixelRect::new(at.0, at.1, input.w, input.h)).pixels } else { r.pixels })
             }
             _ => Err(format!("{} changes more than the pixels of one layer, so it cannot be a smart filter", self.label)),
         }
@@ -134,14 +297,14 @@ impl SmartFilter {
     /// The adjustment of an adjustment layer with the same name and the same values. It works
     /// in floating point and in parallel. A small test image proves that both commands read
     /// the values in the same way.
-    fn adjustment(&self, io: &IoPolicy) -> Option<Arc<dyn PixelAdjustment>> {
+    fn adjustment(&self, stage: &Stage) -> Option<Arc<dyn PixelAdjustment>> {
         let name = self.id.strip_prefix("image.adjustments.")?;
-        let mut s = self.scratch(Surface::blank(1, 1), io);
+        let mut s = self.scratch(Surface::blank(1, 1), stage.io);
         s.dispatch(&format!("layer.newAdjustmentLayer.{name}"), &self.values).ok()?;
         let layer = s.doc.layers.get(s.active_layer_idx())?.id;
         let adjustment = s.v5.adjust.adjustment_for(layer)?;
         let colors = color_grid();
-        let expected = self.run_command(&colors, io).ok()?;
+        let expected = self.run_command(&colors, stage).ok()?;
         let got = adjust_pixels(&*adjustment, &colors);
         let same = expected.data.len() == got.data.len() && expected.data.iter().zip(&got.data).all(|(a, b)| a.abs_diff(*b) <= 1);
         same.then_some(adjustment)
@@ -220,14 +383,6 @@ fn transparency(s: &Surface) -> Surface {
 
 const CAMERA_RAW: &str = "filter.cameraRaw";
 
-/// The lens profiles belong to the session, so a smart filter cannot find them.
-fn camera_raw(input: &Surface, settings: &Value) -> Result<Surface, String> {
-    if settings.get("lensProfile").and_then(Value::as_str).is_some_and(|name| !name.is_empty()) {
-        return Err("Camera Raw as a smart filter cannot use a lens profile".into());
-    }
-    develop::apply_json(input, settings)
-}
-
 fn is_pixel_command(id: &str) -> bool {
     // `filter.last` stands for another filter.
     (id.starts_with("filter.") && id != "filter.last") || id.starts_with("image.adjustments.") || id == "image.autoTone"
@@ -263,6 +418,8 @@ pub fn available() -> &'static [Value] {
             .map(|c| (c.id, if c.id.starts_with("image.") { "Adjustments" } else { "Filter" }));
         let old = legacy::FILTERS.iter().map(|f| (f.id, "Version 4"));
         let io = IoPolicy::unrestricted();
+        let quad = rect_quad(0.0, 0.0, 27.0, 27.0);
+        let stage = Stage { area: PixelRect::new(0, 0, 27, 27), quad: &quad, io: &io };
         registry
             .chain(commands)
             .chain(old)
@@ -270,7 +427,7 @@ pub fn available() -> &'static [Value] {
                 let f = SmartFilter::new(id, json!({}));
                 let params: Value = params_of(id).iter().map(|p| (p.key.to_string(), p.json_schema())).collect();
                 let mut v = json!({"id": id, "label": f.label, "category": category, "params": params});
-                match f.apply(&color_grid(), &io) {
+                match f.apply(&color_grid(), &stage) {
                     Ok(_) => {}
                     Err(e) if e.contains("cannot be a smart filter") => return None,
                     // The filter needs a value that has no default.
@@ -456,7 +613,7 @@ impl FilterStack {
         let mut current: Option<Surface> = None;
         for (i, f) in self.active() {
             let input = current.as_ref().unwrap_or(base);
-            match f.apply(input, stage.io) {
+            match f.apply(input, stage) {
                 Ok(out) => current = Some(blend(input, out, f.blend, f.opacity)),
                 Err(e) if strict == Some(i) => return Err(e),
                 Err(e) => warnings.push(format!("Filter {}: {e}", i + 1)),

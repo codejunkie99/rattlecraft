@@ -14,8 +14,9 @@ use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use serde_json::{Value, json};
 
-use super::filters::{FilterMask, FilterStack, MAX_FILTERS, SmartFilter};
+use super::filters::{FilterMask, FilterStack, MAX_FILTERS, SecondImage, SmartFilter};
 use super::geom::{Quad, WarpMesh, check_quad};
+use super::hash::surface_key;
 use super::render::Rendered;
 use super::resample::{Sampling, SourceImage};
 use super::source::{Link, LinkStatus, SmartSource, SourceData};
@@ -125,6 +126,9 @@ fn object_json(layer: u32, o: &SmartObject, blobs: &mut Blobs) -> Value {
                 "id": f.id, "label": f.label, "values": f.values, "enabled": f.enabled, "blend": blend::name(f.blend),
                 "opacity": f.opacity, "seed": f.seed, "foreground": color(f.foreground), "background": color(f.background),
                 "native": f.native.as_ref().map(|n| blobs.add(n.to_vec())),
+                "image": f.image.as_ref().map(|i| json!({
+                    "blob": blobs.add(pack(i.pixels.w, i.pixels.h, &i.pixels.data)), "inDocument": i.in_document,
+                })),
             })
         })
         .collect();
@@ -272,6 +276,17 @@ impl Reader<'_> {
         let list = v["filters"].as_array().filter(|a| a.len() <= MAX_FILTERS)?;
         let mut filters = Vec::with_capacity(list.len());
         for f in list {
+            let mut image = None;
+            if f["image"].is_object() {
+                match unpack(self.blob(&f["image"]["blob"])?, 4) {
+                    Ok((w, h, data)) => {
+                        let mut s = Surface::blank(1, 1);
+                        (s.w, s.h, s.data) = (w, h, data);
+                        image = Some(SecondImage { key: surface_key(&s), pixels: Arc::new(s), in_document: f["image"]["inDocument"].as_bool()? });
+                    }
+                    Err(e) => return Some(Err(e)),
+                }
+            }
             filters.push(SmartFilter {
                 id: f["id"].as_str()?.into(),
                 label: f["label"].as_str()?.into(),
@@ -283,6 +298,7 @@ impl Reader<'_> {
                 foreground: rgba(&f["foreground"])?,
                 background: rgba(&f["background"])?,
                 native: if f["native"].is_null() { None } else { Some(Arc::new(self.blob(&f["native"])?.to_vec())) },
+                image,
             });
         }
         let mut mask = None;

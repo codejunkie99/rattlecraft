@@ -134,7 +134,12 @@ impl Area for Module {
         match id {
             "filter.shaderPluginRun" => {
                 let code = code(session, &p)?;
-                let result = run::run_text(session, &code, &p, "Shader Plugin VM")?;
+                let mut complete = if params.is_object() { params.clone() } else { json!({}) };
+                complete["code"] = json!(code);
+                let result = match super::smart::apply_as_smart_filter(session, id, &complete) {
+                    Some(result) => result?,
+                    None => run::run_text(session, &code, &p, "Shader Plugin VM")?,
+                };
                 session.shader_code = code;
                 Ok(result)
             }

@@ -104,6 +104,9 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        if id.starts_with("filter.") && let Some(result) = super::smart::apply_as_smart_filter(session, id, params) {
+            return result;
+        }
         match id {
             "filter.liquify" => liquify_session::command(session, params),
             "filter.faceLiquify" => face::command(session, params),

@@ -171,6 +171,7 @@ pub fn enabled(st: &AppState, id: &str) -> bool {
         "layer.layerStyle.paste" => s.copied_style.is_some(),
         "paths.delete" | "paths.toggleClosed" | "paths.stroke" | "paths.fill" | "paths.makeSelection" | "layer.vectorMask.fromPath" | "type.onPath" => !s.paths.is_empty(),
         "file.revert" => s.path.is_some(),
+        "layer.smartObjects.commitContents" | "layer.smartObjects.cancelContents" => s.v5.smart.edit.is_some(),
         _ if id.starts_with("select.modify") => selection,
         _ => true,
     }
@@ -208,6 +209,10 @@ pub fn run(st: &mut AppState, id: &str, params: Value) -> bool {
     if st.session().past.len() != steps && matches!(id, "image.crop" | "image.trim") {
         st.tab_mut().view.fit = Fit::Open;
     }
+    // These commands show another document.
+    if matches!(id, "layer.smartObjects.editContents" | "layer.smartObjects.commitContents" | "layer.smartObjects.cancelContents") {
+        st.tab_mut().view.fit = Fit::Open;
+    }
     st.autosave_if_due();
     true
 }
@@ -218,6 +223,8 @@ fn run_view(st: &mut AppState, id: &str) -> bool {
         "file.open" | "file.openRaw" => st.pick_file(|st, p| {
             st.open_file(p);
         }),
+        // The contents of a smart object go back into their document.
+        "file.save" if st.session().v5.smart.edit.is_some() => return st.cmd("layer.smartObjects.commitContents"),
         "file.save" => dialogs::path::save(st),
         "edit.colorPicker" => dialogs::color_picker::open(st, dialogs::color_picker::Target::Foreground),
         "edit.clear" if !st.session().doc.has_selection && st.active_layer().is_some_and(|l| !l.has_pixels) => return st.cmd("layer.delete.layer"),
