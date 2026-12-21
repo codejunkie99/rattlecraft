@@ -4,10 +4,10 @@
 //! dialog or after each step, and continue later. Three limits end each playback: the number
 //! of steps, the depth of actions that play actions, and the number of passes of a loop.
 //!
-//! [`execute`] puts a playback into the history: one undo step or many, and the complete
-//! original document after an error.
+//! The history of the session makes one undo step for an action and returns to the original
+//! document after an error.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
@@ -16,6 +16,7 @@ use super::model::{Action, ID_PLAY, Library, Step, StepKind, StepPath, Steps, st
 use super::scope::{SessionScope, resolve};
 use crate::pro_tools::{BezierNode, VectorPath};
 use crate::session::StudioSession;
+use crate::studio5::project::history::{HistoryEntry, StateRef};
 
 pub const DEFAULT_MAX_STEPS: u32 = 10_000;
 pub const MAX_MAX_STEPS: u32 = 1_000_000;
@@ -545,247 +546,116 @@ fn push_note(list: &mut Vec<Note>, note: Note) {
     }
 }
 
-/// The parts of the session that belong to the document and are not in each undo step.
-struct DocumentState {
-    path: Option<std::path::PathBuf>,
-    title: String,
-    foreground: crate::rt_core::color::Rgba8,
-    background: crate::rt_core::color::Rgba8,
-    restore: Box<dyn FnOnce(&mut StudioSession)>,
+/// The largest number of undo steps of one action with `undoSteps: "each"`. The first commands of
+/// a longer action become one step.
+const MAX_EACH: usize = 50;
+
+/// The name of a command in the history: the menu label without the dots.
+fn command_label(id: &str) -> String {
+    let label = crate::session::command_catalog().iter().find(|c| c.id == id).map_or(id, |c| c.label);
+    label.trim_end_matches('…').trim_end_matches("...").to_string()
 }
 
-macro_rules! capture {
-    ($session:expr, $($field:ident),+ $(,)?) => {{
-        $(let $field = $session.$field.clone();)+
-        move |s: &mut StudioSession| { $(s.$field = $field;)+ }
-    }};
+/// A copy of the current state as a history entry. `jump_to_history` can go to this state.
+fn state_entry(session: &StudioSession, label: String) -> Option<HistoryEntry> {
+    let mut copy = session.session_from_state(StateRef::Step(session.past.len())).ok()?;
+    copy.push_history(label);
+    copy.past.pop()
 }
 
-impl DocumentState {
-    fn capture(s: &StudioSession) -> Self {
-        let fields = capture!(
-            s, color_mode, bit_depth, hdr_ev_stops, hdr_aces, hdr_buffers, indexed_palette, channel_vis, solo_channel, smart_objects, paths,
-            active_path_idx, variables, data_sets, active_data_set, curves_pts, ext_styles, vector_masks, alpha_channels, web_slices,
-            proof_profile, gamut_warning, timeline, scene_3d,
-        );
-        let snapshot = s.art_history_snap.clone_surface();
-        let v5 = s.v5.clone();
-        Self {
-            path: s.path.clone(),
-            title: s.title.clone(),
-            foreground: s.foreground,
-            background: s.background,
-            restore: Box::new(move |s| {
-                fields(s);
-                s.art_history_snap = snapshot;
-                s.v5.restore_from(&v5);
-            }),
-        }
+/// Keeps the changes of the running command without an undo step, for a preview. The lists for
+/// undo and redo stay.
+pub(super) fn keep_without_step(session: &mut StudioSession) {
+    let Some(entry) = state_entry(session, String::new()) else { return };
+    let (labels, dirty) = (session.history_labels.clone(), session.dirty);
+    let future = std::mem::replace(&mut session.future, vec![entry]);
+    // After this call, the running command starts from the current state.
+    if session.jump_to_history(session.past.len() + 1) {
+        session.past.pop();
     }
-
-    fn restore(self, s: &mut StudioSession) {
-        s.path = self.path;
-        s.title = self.title;
-        s.foreground = self.foreground;
-        s.background = self.background;
-        (self.restore)(s);
-    }
+    session.future = future;
+    session.history_labels = labels;
+    session.dirty = dirty;
 }
 
-/// The number of undo steps that the session keeps.
-static HISTORY_LIMIT: LazyLock<usize> = LazyLock::new(|| {
-    let mut s = StudioSession::new_blank("", 1, 1, crate::rt_core::color::Rgba8::transparent());
-    for _ in 0..300 {
-        s.push_history("");
-    }
-    s.past.len().max(1)
-});
-
-/// Runs a playback and writes its result into the history.
-///
-/// The steps run with an empty history. At the end, the function adds one entry, or the entries
-/// of all steps, to the old history. With `OnError::Undo` an error gives `Err`, and the session
-/// is the same as before. A file that a step wrote stays.
+/// Runs a playback outside a command, for example in a batch. The result is one undo step. With
+/// `OnError::Undo` an error gives `Err`, and the session is the same as before. A file that a
+/// step wrote stays.
 pub fn execute(session: &mut StudioSession, playback: &mut Playback) -> Result<Outcome, String> {
+    let label = playback.action.clone();
+    session.transaction(&label, |s| run_steps(s, playback))
+}
+
+/// Runs a playback inside a command. The session makes one undo step for a command and for all
+/// commands inside it, and a command that fails changes nothing. So this function only gives the
+/// step its name. With `undoSteps: "each"` it writes the state after each command into the history.
+pub(super) fn run_steps(session: &mut StudioSession, playback: &mut Playback) -> Result<Outcome, String> {
     if session.v5.automate.depth >= MAX_SESSION_DEPTH {
         return Err(format!("Batches in actions are more than {MAX_SESSION_DEPTH} levels deep"));
     }
     let label = playback.action.clone();
+    let each = !playback.options.one_undo_step;
     let recording = std::mem::replace(&mut session.recording, false);
-    let backup = (playback.options.on_error == OnError::Undo).then(|| DocumentState::capture(session));
-
-    let old_dirty = session.dirty;
-    let mut old = OldHistory {
-        past: std::mem::take(&mut session.past),
-        labels: std::mem::take(&mut session.history_labels),
-        future: std::mem::take(&mut session.future),
-    };
-    // This entry is the state before the action.
-    session.push_history(label.clone());
-    let mut entry = session.past.pop();
-    session.history_labels = vec![label.clone()];
-    // After a new document, the first entry is still necessary for an error.
-    let mut first_entry = None;
-    let mut new_document: Option<String> = None;
-    let mut generation = session.v5.automate.generation;
-    let mut dirty = old_dirty;
+    let mut dirty = session.dirty;
     let mut changed = false;
+    let mut generation = session.v5.automate.generation;
+    let mut states: Vec<HistoryEntry> = Vec::new();
     session.dirty = false;
     session.v5.automate.depth += 1;
-
-    let one = playback.options.one_undo_step;
     let result = playback.run(session, &mut |s, id| {
         if s.v5.automate.generation != generation {
+            // The step opened another document. The new document has its own history.
             generation = s.v5.automate.generation;
-            new_document = Some(s.history_labels.first().cloned().unwrap_or_else(|| label.clone()));
             changed = false;
             dirty = s.dirty;
-            // The new document has its own history. It starts with the state after this step.
-            let own_past = std::mem::take(&mut s.past);
-            let own_labels = std::mem::take(&mut s.history_labels);
-            s.push_history(label.clone());
-            let before = std::mem::replace(&mut entry, s.past.pop());
-            if first_entry.is_none() {
-                first_entry = before;
+            states.clear();
+        } else if s.dirty {
+            dirty = true;
+            if !changed {
+                s.push_history(label.clone());
+                changed = true;
             }
-            s.past = own_past;
-            s.history_labels = own_labels;
-        } else {
-            changed |= s.dirty || !s.past.is_empty();
-            // A save command makes the document clean. All other commands can only make it dirty.
-            dirty = if id.starts_with("file.save") { s.dirty } else { dirty || s.dirty };
+            if each {
+                if states.len() >= MAX_EACH {
+                    states.remove(0);
+                }
+                states.extend(state_entry(s, command_label(id)));
+            }
+        } else if id.starts_with("file.save") {
+            // A save command makes the document clean.
+            dirty = false;
         }
         s.dirty = false;
-        if one {
-            // A command such as Fade reads the last entry, so one entry stays.
-            let extra = s.past.len().saturating_sub(1);
-            s.past.drain(..extra);
-        }
     });
-
     session.recording = recording;
     session.v5.automate.depth = session.v5.automate.depth.saturating_sub(1);
     let outcome = match result {
-        Err(note) if playback.options.on_error == OnError::Undo => {
-            session.past = first_entry.or(entry).into_iter().collect();
-            session.undo();
-            if let Some(b) = backup {
-                b.restore(session);
-            }
-            session.past = old.past;
-            session.history_labels = old.labels;
-            session.future = old.future;
-            session.dirty = old_dirty;
-            return Err(note.error(&playback.action));
-        }
+        // The session returns to the state before the command.
+        Err(note) if playback.options.on_error == OnError::Undo => return Err(note.error(&playback.action)),
         Err(note) => Outcome::Failed(note),
         Ok(outcome) => outcome,
     };
-    session.dirty = dirty;
-    if let Some(label) = new_document {
-        // The entries of the old document do not belong to the new one.
-        old = OldHistory { past: Vec::new(), labels: vec![label], future: Vec::new() };
-    }
-    if changed {
-        old.labels.truncate(old.past.len() + 1);
-        if one {
-            if let Some(e) = entry {
-                old.past.push(e);
-                old.labels.push(label);
-            }
-        } else {
-            let first = session.history_labels.len().saturating_sub(session.past.len());
-            old.labels.extend(session.history_labels.drain(..).skip(first));
-            old.past.append(&mut session.past);
-        }
-        old.future.clear();
-        while old.past.len() > *HISTORY_LIMIT {
-            old.past.remove(0);
-            if old.labels.len() > 1 {
-                old.labels.remove(1);
-            }
-        }
-    }
-    session.past = old.past;
-    session.history_labels = old.labels;
-    session.future = old.future;
-    Ok(outcome)
-}
-
-/// What happens with the changes of [`run_apart`].
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum After {
-    Keep,
-    Forget,
-}
-
-/// Runs `f` with an empty history and puts the result into one undo step, or forgets it.
-fn run_apart<T>(session: &mut StudioSession, label: &str, after: After, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
-    let backup = DocumentState::capture(session);
-    let recording = std::mem::replace(&mut session.recording, false);
-    let generation = session.v5.automate.generation;
-    let old_dirty = session.dirty;
-    let old = OldHistory {
-        past: std::mem::take(&mut session.past),
-        labels: std::mem::take(&mut session.history_labels),
-        future: std::mem::take(&mut session.future),
-    };
-    session.push_history(label);
-    let entry = session.past.pop();
-    session.history_labels = vec![label.to_string()];
-    session.dirty = false;
-    let result = f(session);
-    session.recording = recording;
-    let changed = session.dirty || !session.past.is_empty();
-    if result.is_ok() && after == After::Keep && session.v5.automate.generation != generation {
-        // `f` opened another document. The old history does not belong to it.
-        return result;
-    }
-    if result.is_ok() && after == After::Keep && changed {
-        session.past = old.past;
-        session.history_labels = old.labels;
-        session.history_labels.truncate(session.past.len() + 1);
-        session.past.extend(entry);
-        session.history_labels.push(label.to_string());
-        while session.past.len() > *HISTORY_LIMIT {
-            session.past.remove(0);
-            if session.history_labels.len() > 1 {
-                session.history_labels.remove(1);
-            }
-        }
-        session.future.clear();
-        session.dirty = true;
-        return result;
-    }
-    if result.is_err() || after == After::Forget {
-        session.past = entry.into_iter().collect();
+    if !states.is_empty() {
+        // Go back to the state before the action, then forward through the state after each command.
+        let steps = states.len();
         session.undo();
-        backup.restore(session);
+        states.reverse();
+        session.future = states;
+        session.jump_to_history(session.past.len() + steps);
     }
-    session.past = old.past;
-    session.history_labels = old.labels;
-    session.future = old.future;
-    session.dirty = old_dirty;
-    result
+    session.dirty = dirty;
+    Ok(outcome)
 }
 
 /// Runs several commands as one undo step. After an error, the session is the same as before.
 /// When `f` changes nothing, the history does not get an entry.
 pub fn transaction<T>(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
-    run_apart(session, label, After::Keep, f)
+    session.transaction(label, f)
 }
 
 /// Runs `f` and then returns to the document before it, for example to write a smaller copy.
 pub fn without_change<T>(session: &mut StudioSession, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
-    run_apart(session, "Temporary", After::Forget, f)
-}
-
-/// The history lists of the session before the action. The entry type is generic, so this file
-/// does not depend on the contents of an undo step.
-struct OldHistory<E> {
-    past: Vec<E>,
-    labels: Vec<String>,
-    future: Vec<E>,
+    session.without_change(f)
 }
 
 /// The result of a playback for the caller.

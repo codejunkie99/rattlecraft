@@ -168,6 +168,30 @@ fn export_copy_changes_only_the_file() {
 }
 
 #[test]
+fn a_copy_inside_an_action_keeps_the_steps_before_it() {
+    let dir = TempDir::new("copy_in_action");
+    let mut s = sample(40, 20, 3);
+    confined(&mut s, &dir);
+    let old = s.composite_output();
+    let steps = json!([
+        {"id": "image.adjustments.invert", "params": {"direct": true}},
+        {"id": "file.automate.exportCopy", "params": {"width": 20, "format": "png"}},
+        {"id": "file.automate.exportCopy", "params": {"format": "png"}},
+    ]);
+    run(&mut s, "actions.new", json!({"name": "Invert and Export", "steps": steps}));
+    let past = s.past.len();
+    run(&mut s, "actions.play", json!({}));
+    let inverted: Vec<u8> = old.data.chunks_exact(4).flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], p[3]]).collect();
+    assert!(largest_difference(&s.composite_output(), &old) > 0, "the first step is still there");
+    let copy = open(&dir.path("sample_2.png")).composite_output();
+    assert_eq!(copy.data.len(), inverted.len());
+    assert!(copy.data == s.composite_output().data, "the copy has the result of the step before it");
+    assert_eq!((s.past.len(), s.history_labels.last().map(String::as_str)), (past + 1, Some("Invert and Export")));
+    s.undo();
+    assert!(s.composite_output().data == old.data);
+}
+
+#[test]
 fn sizes_and_modes() {
     let mut s = sample(200, 100, 1);
     let r = run(&mut s, "file.scripts.fitImage", json!({"width": 50, "height": 50}));
@@ -310,14 +334,14 @@ fn data_sets_from_a_table_fill_a_template() {
     assert_eq!(c["problems"], json!(2), "{c}");
     assert!(c.to_string().contains("Row 4, column 2") && c.to_string().contains("missing.png"), "{c}");
 
-    let old = print(&s);
+    let (old, steps) = (print(&s), s.past.len());
     run(&mut s, "image.variables.preview", json!({"index": 0}));
     assert_eq!(s.type_specs[&text].text, "Änne");
     run(&mut s, "image.variables.endPreview", json!({}));
     assert_eq!(print(&s), old, "a preview leaves nothing");
 
     run(&mut s, "image.variables.applyDataSet", json!({"index": 0}));
-    assert_eq!((s.type_specs[&text].text.as_str(), s.past.len()), ("Änne", 1));
+    assert_eq!((s.type_specs[&text].text.as_str(), s.past.len()), ("Änne", steps + 1));
     let b = s.doc.layers[1].pixels.opaque_bounds();
     assert_eq!((b.x, b.y, b.w, b.h), (20, 10, 20, 20), "the picture is inside the box and in its center");
     // The second picture uses the first box, not the smaller box of the first picture.

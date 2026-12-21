@@ -12,7 +12,7 @@ use super::model::{
     MAX_STEPS, Step, StepPath, check_name, color_index, count_steps, library_from_json, library_to_array, list_at, list_at_mut, nesting, rows,
     step_at, steps_json,
 };
-use super::player::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, execute, find_action, report};
+use super::player::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, run_steps, find_action, report};
 use super::scope::{NAMES, SessionScope};
 use super::text_param;
 use crate::studio5::params::Params;
@@ -313,7 +313,7 @@ fn play(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
 
 fn run(s: &mut StudioSession, mut playback: Playback, speed: Speed) -> Result<Value, String> {
     s.v5.automate.paused = None;
-    let outcome = execute(s, &mut playback)?;
+    let outcome = run_steps(s, &mut playback)?;
     let mut out = report(&playback, &outcome);
     if let Outcome::Paused(_) = &outcome {
         out["paused"]["delayMs"] = json!(if playback.options.single_step { speed.delay_ms() } else { 0 });
