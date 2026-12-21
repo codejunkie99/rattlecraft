@@ -454,7 +454,7 @@ fn corners(p: &Params) -> Result<Option<Quad>, String> {
 }
 
 /// Fills the area outside of the old canvas on the lowest layer.
-fn extend(session: &mut StudioSession, m: &Mat3, old: (u32, u32), color: Rgba8) {
+fn extend(session: &mut StudioSession, m: &Mat3, old: (u32, u32), color: Rgba8) -> Result<(), String> {
     let (w, h) = (session.doc.w, session.doc.h);
     let quad = m.apply_quad(&rect_quad(0.0, 0.0, old.0 as f64, old.1 as f64)).map(|p| (p.0 as f32, p.1 as f32));
     let inside = crate::studio5::outline::fill_polygons(&[quad.to_vec()], w, h, crate::studio5::outline::FillRule::NonZero);
@@ -465,37 +465,42 @@ fn extend(session: &mut StudioSession, m: &Mat3, old: (u32, u32), color: Rgba8) 
         session.doc.active_layer += 1;
     }
     let l = &session.doc.layers[0];
-    let deep = session.v5.deep.layers.get(&l.id).cloned();
+    // A layer with only 8-bit values has no stored float pixels, but the soft border needs them.
+    let deep = super::deep::resolve(session, l.id).or_else(|| session.v5.deep.layers.get(&l.id).cloned());
     let mut out = crate::rt_core::raster::Surface::blank(w, h);
     let mut fine = deep.as_ref().map(|_| vec![0.0f32; w as usize * h as usize * 4]);
-    let c = [color.r, color.g, color.b];
+    let rgb = [color.r, color.g, color.b];
+    let c = rgb.map(|v| v as f32 / 255.0);
+    // The float pixels of a 32-bit document are light, so they need the color as light.
+    let transfer = super::deep::pixels::Transfer::of(super::deep::depth_of(session));
+    let fine_c = rgb.map(|v| super::deep::pixels::from8(v, transfer));
     for (i, o) in out.data.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((i % w as usize) as i64 - l.offset_x as i64, (i / w as usize) as i64 - l.offset_y as i64);
         let p = if x < 0 || y < 0 { Rgba8::transparent() } else { l.pixels.get_pixel(x as u32, y as u32) };
         // The two parts do not overlap, so their coverages add up.
         let new = 1.0 - inside.data[i] as f32 / 255.0;
-        let mix = |p: [f32; 4]| {
+        let mix = |p: [f32; 4], c: [f32; 3]| {
             let t = (p[3] + new).min(1.0);
-            let k = |j: usize| if t > 0.0 { (p[j] * p[3] + c[j] as f32 / 255.0 * new) / (p[3] + new) } else { 0.0 };
+            let k = |j: usize| if t > 0.0 { (p[j] * p[3] + c[j] * new) / (p[3] + new) } else { 0.0 };
             [k(0), k(1), k(2), t]
         };
-        for (o, v) in o.iter_mut().zip(mix([p.r, p.g, p.b, p.a].map(|v| v as f32 / 255.0))) {
+        for (o, v) in o.iter_mut().zip(mix([p.r, p.g, p.b, p.a].map(|v| v as f32 / 255.0), c)) {
             *o = (v * 255.0 + 0.5) as u8;
         }
         if let (Some(d), Some(f)) = (&deep, &mut fine) {
             let k = (y * d.w as i64 + x) * 4;
             let ok = x >= 0 && y >= 0 && (x as u32) < d.w && (y as u32) < d.h && k as usize + 4 <= d.rgba.len();
             let q = if ok { std::array::from_fn(|j| d.rgba[k as usize + j]) } else { [0.0; 4] };
-            f[i * 4..i * 4 + 4].copy_from_slice(&mix(q));
+            f[i * 4..i * 4 + 4].copy_from_slice(&mix(q, fine_c));
         }
     }
     let l = &mut session.doc.layers[0];
     (l.pixels, l.offset_x, l.offset_y) = (out, 0, 0);
     let id = l.id;
-    if let Some(f) = fine {
-        session.v5.deep.layers.insert(id, super::deep::DeepBuffer { w, h, rgba: std::sync::Arc::new(f) });
-    }
+    session.v5.deep.layers.remove(&id);
     session.hdr_buffers.remove(&id);
+    let Some(f) = fine else { return Ok(()) };
+    super::deep::store(session, id, super::deep::DeepBuffer { w, h, rgba: std::sync::Arc::new(f) })
 }
 
 fn extension(p: &Params) -> Result<Option<Rgba8>, String> {
@@ -586,7 +591,7 @@ fn canvas_size(session: &mut StudioSession, p: &Params) -> Result<Value, String>
     let matrix = Mat3::translate(off.x as f64, off.y as f64);
     change_document(session, "Canvas Size", &DocumentChange::new(matrix, w, h))?;
     if let Some(c) = fill {
-        extend(session, &matrix, (ow, oh), c);
+        extend(session, &matrix, (ow, oh), c)?;
     }
     let mut v = size_json(session);
     v["offset"] = json!([off.x, off.y]);
@@ -828,7 +833,7 @@ impl Area for Module {
                 let old = (session.doc.w, session.doc.h);
                 let v = crop::turn(session, "Rotate Canvas", deg, cut, o)?;
                 if let Some(c) = fill.filter(|_| !cut) {
-                    extend(session, &turn_matrix(old.0, old.1, deg, true).0, old, c);
+                    extend(session, &turn_matrix(old.0, old.1, deg, true).0, old, c)?;
                 }
                 Ok(v)
             }

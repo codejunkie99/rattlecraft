@@ -20,6 +20,9 @@ use crate::text_engine::TypeLayerSpec;
 
 const RED: Rgba8 = Rgba8 { r: 220, g: 30, b: 40, a: 255 };
 
+/// The distance of the float pixels in [`full`] from the 8-bit level.
+const BETWEEN: f32 = 0.3 / 255.0;
+
 fn block(w: u32, h: u32, r: (u32, u32, u32, u32), v: u8) -> Mask8 {
     let mut m = Mask8::new(w, h, 0);
     for y in r.1..r.3 {
@@ -43,7 +46,9 @@ fn full() -> StudioSession {
     let id = s.doc.add_layer(l);
     let id = s.doc.layers[id].id;
     (s.bit_depth, s.doc.depth) = (BitDepth::U16, BitDepth::U16);
-    let deep = DeepBuffer::from_surface(&s.doc.layers[1].pixels);
+    // The colors are between two 8-bit levels, so the layer must keep its float pixels.
+    let mut deep = DeepBuffer::from_surface(&s.doc.layers[1].pixels);
+    std::sync::Arc::make_mut(&mut deep.rgba).chunks_exact_mut(4).for_each(|p| p[..3].iter_mut().for_each(|v| *v += BETWEEN));
     crate::studio5::deep::store(&mut s, id, deep).unwrap();
     s.hdr_buffers.insert(id, vec![0.5; 20 * 10 * 4]);
     s.vector_masks.insert(id, block(100, 60, (20, 10, 40, 20), 255));
@@ -90,6 +95,8 @@ fn check(s: &StudioSession, size: (u32, u32), b: (i32, i32, i32, i32), what: &st
     assert_eq!(l.pixels.get_pixel(w / 2, h / 2), RED, "{what}: color");
     let d = &s.v5.deep.layers[&l.id];
     assert_eq!((d.w, d.h, d.rgba.len()), (w, h, (w * h * 4) as usize), "{what}: deep pixels");
+    let fine = d.rgba[((h / 2 * w + w / 2) * 4) as usize];
+    assert!((fine - (RED.r as f32 / 255.0 + BETWEEN)).abs() < 1e-4, "{what}: the deep pixels lost precision, {fine}");
     assert_eq!(s.hdr_buffers[&l.id].len(), (w * h * 4) as usize, "{what}: hdr pixels");
     let masks = [
         ("layer mask", &l.mask, 255),
@@ -163,6 +170,38 @@ fn four_quarter_turns_of_the_document_give_the_same_bytes() {
         assert!(a.pixels.data == b.pixels.data && a.mask.data == b.mask.data);
     }
     assert_eq!(before.selection.data, s.doc.selection.data);
+}
+
+#[test]
+fn an_interpolation_in_a_16_bit_document_makes_values_between_the_8_bit_levels() {
+    let ramp = || {
+        let mut s = StudioSession::new_blank("r", 8, 8, Rgba8::white());
+        for (x, y) in (0..8).flat_map(|y| (0..8).map(move |x| (x, y))) {
+            s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(x as u8, 0, 0, 255));
+        }
+        (s.bit_depth, s.doc.depth) = (BitDepth::U16, BitDepth::U16);
+        s
+    };
+    // The values of the red channel that are not on an 8-bit level.
+    let between = |s: &StudioSession| {
+        let d = &s.v5.deep.layers[&s.doc.layers[0].id];
+        assert_eq!((d.w, d.h), (s.doc.layers[0].pixels.w, s.doc.layers[0].pixels.h));
+        d.rgba.chunks(4).filter(|p| (p[0] * 255.0 - (p[0] * 255.0).round()).abs() > 0.05).count()
+    };
+    let mut s = ramp();
+    assert!(s.v5.deep.layers.is_empty());
+    run(&mut s, "image.imageSize", json!({"width": 80, "height": 80, "method": "bilinear"}));
+    assert_eq!(s.doc.layers[0].pixels.w, 80);
+    assert!(between(&s) > 80 * 50, "{}", between(&s));
+    let mut s = ramp();
+    s.doc.has_selection = true;
+    s.doc.selection = block(8, 8, (0, 0, 8, 8), 255);
+    run(&mut s, "edit.freeTransform", json!({"scaleX": 4, "method": "bilinear"}));
+    assert!(between(&s) > 0);
+    // An exact move makes no new values.
+    let mut s = ramp();
+    run(&mut s, "image.imageRotation.90CW", json!({}));
+    assert!(s.v5.deep.layers.is_empty());
 }
 
 #[test]
