@@ -102,6 +102,13 @@ pub fn magic_wand(img: &Surface, x: u32, y: u32, o: Wand) -> Mask8 {
     }
 }
 
+/// The mask of a region with hard pixel edges. The edge pixels get partial values from the
+/// colors of the image.
+pub fn soft_edges(img: &Surface, on: &[bool]) -> Mask8 {
+    let class: Vec<u8> = on.iter().map(|&v| if v { SELECTED } else { OTHER }).collect();
+    anti_alias(img, &class, None)
+}
+
 /// Gives the pixels at the edge of a region the part of the pixel that belongs to the region.
 ///
 /// An edge pixel of an image is a mix of the two colors at its sides. The function reads these
