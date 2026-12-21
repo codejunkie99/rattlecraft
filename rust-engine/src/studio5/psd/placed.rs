@@ -153,11 +153,8 @@ const BOARDS: [&[u8; 4]; 3] = [b"artb", b"artd", b"abdd"];
 pub fn read_board(rec: &LayerRecord, l: &Layer) -> Option<Artboard> {
     let (d, _) = Descriptor::parse_versioned(BOARDS.into_iter().find_map(|k| rec.blocks.block(k))?).ok()?;
     let r = d.descriptor("artboardRect")?;
-    let side = |k: &str| r.number(k).filter(|v| v.abs() < 1e6).map(|v| v.round() as i32);
-    let (x, y, right, bottom) = (side("Left")?, side("Top ")?, side("Rght")?, side("Btom")?);
-    if right <= x || bottom <= y {
-        return None;
-    }
+    let side = |k: &str| r.number(k).filter(|v| v.abs() < 1e6).map(|v| v.round() as i64);
+    let rect = IRect::from_edges(side("Left")?, side("Top ")?, side("Rght")?, side("Btom")?).filter(|r| r.area() > 0)?;
     let part = |k: &str| d.descriptor("Clr ").and_then(|c| c.number(k)).unwrap_or(255.0).clamp(0.0, 255.0).round() as u8;
     let background = match d.number("artboardBackgroundType").unwrap_or(1.0) as i32 {
         2 => Background::Black,
@@ -165,7 +162,6 @@ pub fn read_board(rec: &LayerRecord, l: &Layer) -> Option<Artboard> {
         4 => Background::Custom([part("Rd  "), part("Grn "), part("Bl  "), 255]),
         _ => Background::White,
     };
-    let rect = IRect { x, y, w: right - x, h: bottom - y };
     let preset = d.text("artboardPresetName").unwrap_or("").trim_end_matches('\0').to_string();
     Some(Artboard { layer_id: l.id, rect, anchor: (l.offset_x, l.offset_y), background, preset })
 }
@@ -184,14 +180,14 @@ pub fn write_board(rec: &mut LayerRecord, a: Option<&Artboard>, wide: bool) {
     };
     let old = BOARDS.into_iter().find_map(|k| Some((k, Descriptor::parse_versioned(rec.blocks.block(k)?).ok()?.0)));
     let (key, mut d) = old.unwrap_or_else(|| (b"artb", Descriptor::new("artboard").with("guideIndeces", Item::List(Vec::new()))));
-    let side = |v: i32| Item::Double(v as f64);
+    let side = |v: i64| Item::Double(v as f64);
     let r = Descriptor::new("classFloatRect")
-        .with("Top ", side(a.rect.y))
-        .with("Left", side(a.rect.x))
-        .with("Btom", side(a.rect.y.saturating_add(a.rect.h)))
-        .with("Rght", side(a.rect.x.saturating_add(a.rect.w)));
+        .with("Top ", side(a.rect.top()))
+        .with("Left", side(a.rect.left()))
+        .with("Btom", side(a.rect.bottom()))
+        .with("Rght", side(a.rect.right()));
     let c = a.background.color();
-    let color = Descriptor::new("RGBC").with("Rd  ", side(c.r as i32)).with("Grn ", side(c.g as i32)).with("Bl  ", side(c.b as i32));
+    let color = Descriptor::new("RGBC").with("Rd  ", side(i64::from(c.r))).with("Grn ", side(i64::from(c.g))).with("Bl  ", side(i64::from(c.b)));
     let kind = match a.background {
         Background::White => 1,
         Background::Black => 2,
