@@ -43,6 +43,8 @@ impl Art {
 pub struct Placed {
     /// Index in the list of images.
     pub image: usize,
+    /// Size of the complete image in pixels.
+    pub full: (u32, u32),
     /// The pixels to draw.
     pub src: PxRect,
     /// The box of these pixels on the page, after the rotation.
@@ -310,7 +312,7 @@ pub fn single(setup: &PageSetup, art: &Art, info: Info) -> Result<Layout, String
     if setup.has_marks() && !sheet.contains(trim.outset(marks.extents(trim.w)).grow(-3.0)) {
         warnings.push("The margins are too small for all marks. A part of the marks is cut off".into());
     }
-    let placed = Placed { image: 0, src: art.full(), dst, clip, turns: 0 };
+    let placed = Placed { image: 0, full: (art.w, art.h), src: art.full(), dst, clip, turns: 0 };
     let mut shapes: Vec<Shape> = border(setup, placed.visible()).into_iter().collect();
     shapes.extend(marks.draw(trim));
     let paper_area = if paper.is_some() && setup.page_box == PageBox::Sheet { sheet } else { bleed };
@@ -381,7 +383,7 @@ pub fn tiles(setup: &PageSetup, art: &Art, info: Info) -> Result<Layout, String>
             let (x0, y0) = (col as f64 * g.step.0, row as f64 * g.step.1);
             let trim = Rect::new(live.x, live.y, live.w.min(g.w - x0), live.h.min(g.h - y0));
             let dst = Rect::new(live.x - x0, live.y - y0, g.w, g.h);
-            let placed = Placed { image: 0, src: art.full(), dst, clip: trim, turns: 0 };
+            let placed = Placed { image: 0, full: (art.w, art.h), src: art.full(), dst, clip: trim, turns: 0 };
             let name = tile_name(row, col);
             let place = format!("{name} (row {} of {}, column {} of {})", row + 1, g.rows, col + 1, g.cols);
             let label = if info.text.label.is_empty() { place } else { format!("{} — {place}", info.text.label) };
@@ -501,7 +503,7 @@ pub fn place_in_cell(image: usize, art: &Art, cell: Rect, fit: CellFit) -> Place
     let s = if fit.fill { sx.max(sy) } else { sx.min(sy) };
     let (cx, cy) = cell.center();
     let dst = Rect::new(cx - w * s / 2.0, cy - h * s / 2.0, w * s, h * s);
-    Placed { image, src: art.full(), dst, clip: cell, turns: turned as u8 }
+    Placed { image, full: (art.w, art.h), src: art.full(), dst, clip: cell, turns: turned as u8 }
 }
 
 /// Copies of one size in a picture package.
@@ -960,6 +962,7 @@ mod tests {
         for turns in 0..4 {
             let p = Placed {
                 image: 0,
+                full: (100, 100),
                 src: PxRect::new(10, 20, 30, 40),
                 dst: Rect::new(100.0, 200.0, 60.0, 90.0),
                 clip: Rect::new(0.0, 0.0, 500.0, 500.0),
@@ -978,7 +981,7 @@ mod tests {
             }
         }
         // One clockwise turn moves the top left corner to the top right corner.
-        let p = Placed { image: 0, src: PxRect::new(0, 0, 4, 2), dst: Rect::new(0.0, 0.0, 2.0, 4.0), clip: Rect::default(), turns: 1 };
+        let p = Placed { image: 0, full: (4, 2), src: PxRect::new(0, 0, 4, 2), dst: Rect::new(0.0, 0.0, 2.0, 4.0), clip: Rect::default(), turns: 1 };
         assert_eq!(p.map(0.0, 0.0), (2.0, 0.0));
         assert_eq!(p.visible_src(), None);
     }
@@ -987,6 +990,7 @@ mod tests {
     fn visible_pixels_follow_the_clip_area() {
         let p = Placed {
             image: 0,
+            full: (100, 100),
             src: PxRect::new(0, 0, 100, 100),
             dst: Rect::new(0.0, 0.0, 100.0, 100.0),
             clip: Rect::new(10.0, 20.5, 30.0, 10.0),

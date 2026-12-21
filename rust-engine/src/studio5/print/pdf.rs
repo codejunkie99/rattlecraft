@@ -881,7 +881,7 @@ pub mod tests {
     }
 
     fn placed(art: (u32, u32), dst: Rect) -> Placed {
-        Placed { image: 0, src: PxRect::new(0, 0, art.0, art.1), dst, clip: dst, turns: 0 }
+        Placed { image: 0, full: art, src: PxRect::new(0, 0, art.0, art.1), dst, clip: dst, turns: 0 }
     }
 
     #[test]
