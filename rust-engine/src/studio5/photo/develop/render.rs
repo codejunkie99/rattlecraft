@@ -305,7 +305,7 @@ fn build_maps(f: &Frame, texture: bool, scale: f32) -> Maps {
     });
     let r = ((f.w().max(f.h()) as f32 * 0.015).round() as usize).max(2);
     let (base, texture) = rayon::join(
-        || guided_self(&lum, r, 0.3, (r / 6).clamp(1, 8)),
+        || guided_self(&lum, r, 0.6, (r / 6).clamp(1, 8)),
         || {
             texture.then(|| {
                 let (a, b) = rayon::join(|| gaussian(&lum, (0.7 * scale).max(0.3)), || gaussian(&lum, (3.6 * scale).max(0.8)));
@@ -524,7 +524,7 @@ impl<'a> Look<'a> {
             // The limit keeps strong edges free of light lines.
             let soft = detail / (1.0 + 0.5 * detail.abs());
             let k = c[i].clamp(-1.0, 1.0);
-            d[i] += k * soft * mid * if k > 0.0 { 0.85 } else { 0.6 };
+            d[i] += k * soft * mid * if k > 0.0 { 1.1 } else { 0.8 };
         }
         if let Some(tex) = &m.texture {
             for (i, v) in tex.row(y)[x0..x0 + n].iter().enumerate() {

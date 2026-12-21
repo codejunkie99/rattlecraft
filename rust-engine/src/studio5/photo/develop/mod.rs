@@ -12,6 +12,8 @@ pub mod optics;
 pub mod params;
 pub mod presets;
 pub mod render;
+#[cfg(test)]
+mod tests;
 pub mod tone;
 
 use serde_json::Value;
