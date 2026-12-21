@@ -111,7 +111,6 @@ impl Surface {
         Area { x0: 0, y0: 0, x1: self.width as i32, y1: self.height as i32 }
     }
 
-    #[cfg(test)]
     pub fn pixel(&self, x: usize, y: usize) -> [u8; 3] {
         let i = (y * self.width + x) * 4;
         [self.data[i], self.data[i + 1], self.data[i + 2]]

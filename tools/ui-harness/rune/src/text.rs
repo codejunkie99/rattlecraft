@@ -130,8 +130,9 @@ impl TextLayout {
     /// Distance from the top of a line to its baseline in device pixels.
     ///
     /// The ascent and the descent are rounded first, and the rest of the line height is divided
-    /// between top and bottom. This rule gives the baseline of all 260 texts that were compared
-    /// with the screenshots of the real framework.
+    /// between top and bottom. This rule gives the pixel row of 253 of the 261 texts that were
+    /// compared with the screenshots of the real framework. The other eight differ by one pixel:
+    /// six are a single "+", which the real framework moves to the pixel grid.
     pub fn baseline(&self, scale: f32) -> f32 {
         let (up, down) = ((self.ascent * scale).round(), (self.descent * scale).round());
         up + ((self.line_height * scale - up - down) * 0.5).floor()
