@@ -185,6 +185,7 @@ mod tests {
         // Basic midtones never select more than 25 %. The next levels are wider.
         assert_eq!(tones(&m, 2, 1).data, [0, 64, 0]);
         assert_eq!(tones(&m, 2, 2).data, [0, 143, 0]);
-        assert_eq!(tones(&m, 2, 3).data, [0, 196, 0]);
+        // (1 - 0.50196³)(1 - 0.49804³) x 255 = 195.23
+        assert_eq!(tones(&m, 2, 3).data, [0, 195, 0]);
     }
 }

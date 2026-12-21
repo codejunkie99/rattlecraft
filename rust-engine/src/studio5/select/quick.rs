@@ -148,6 +148,9 @@ pub fn finish(s: &mut StudioSession) -> Result<Value, String> {
 const BORDER: f32 = 9.0;
 /// The largest effect of the colors on one working pixel.
 const COLOR_LIMIT: f32 = 6.0;
+/// The effect on one working pixel that has the same color inside and outside of the brush. It
+/// is positive, so the stroke grows until the distance has a larger effect.
+const GROWTH: f32 = 0.3;
 /// Capacity units for a cost of 1.
 const UNITS: f32 = 16.0;
 
@@ -232,8 +235,9 @@ impl Stroke {
         let rest: Vec<usize> = (0..n).filter(|&r| !seed[r] && free(r)).collect();
         let stride = rest.len().div_ceil(3000).max(1);
         let other: Vec<_> = rest.iter().step_by(stride).map(|&r| sample(r, map.regions[r].size)).collect();
-        // A brush with few pixels does not show the complete range of the colors.
-        let (inner, outer) = (Mixture::fit(&brush, 4, 3.5), Mixture::fit(&other, 6, 3.0));
+        // A brush with few pixels does not show the complete range of the colors, so the smallest
+        // spread is large. It is the same for both: in an even area, both densities are equal.
+        let (inner, outer) = (Mixture::fit(&brush, 4, 3.5), Mixture::fit(&other, 6, 3.5));
         let color: Vec<f32> = map
             .regions
             .par_iter()
@@ -267,7 +271,7 @@ impl Stroke {
             } else {
                 // Near the brush the distance has no effect, so a dab grows also in an even area.
                 let far = 1.5 * (way[r] / reach - 0.25).max(0.0);
-                map.regions[r].size as f32 * (color[r] - far).max(-2.0 * COLOR_LIMIT) * UNITS
+                map.regions[r].size as f32 * (color[r] + GROWTH - far).max(-2.0 * COLOR_LIMIT) * UNITS
             };
             g.terminal(node[r] as usize, v.max(0.0) as i32, (-v).max(0.0) as i32);
         }
@@ -440,9 +444,20 @@ pub fn cut_band(img: &Surface, rough: &[bool], reach: f32) -> Vec<bool> {
                 (Some(a), Some(b)) => {
                     // The spread of the colors on both sides scales the difference.
                     let (da, db) = (distance2(c, a.0) / a.1, distance2(c, b.0) / b.1);
-                    ((db - da) * 0.5).clamp(-8.0, 8.0)
+                    // Without a difference between the sides there is no edge to find. Then the
+                    // border stays, because a minimum cut always prefers a shorter border.
+                    let even = 8.0 * (1.0 - distance2(a.0, b.0) / (a.1 + b.1)).max(0.0);
+                    ((db - da) * 0.5).clamp(-8.0, 8.0) + if rough[i] { even } else { -even }
                 }
-                _ => 0.0,
+                // One side is too small to show its color, for example after a click with a small
+                // brush. The value is large enough to keep a region of a few pixels.
+                _ => {
+                    if rough[i] {
+                        20.0
+                    } else {
+                        -20.0
+                    }
+                }
             }
         })
         .collect();
