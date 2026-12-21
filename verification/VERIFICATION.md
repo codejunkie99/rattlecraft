@@ -2,9 +2,8 @@
 
 **No proof was checked for this version.** The program `antt` is not available in the environment
 where this version was made. The files `StudioV5*.antt`, `StudioV5.antt` and `Complete.antt` are
-new.
-`antt` has never checked them. The comments at the top of `All.antt` and `Lib.antt` are changed. The
-statements and proofs in the first nine files are not changed.
+new. `antt` has never checked them. The comments at the top of `All.antt` and `Lib.antt` are
+changed. The statements and proofs in the first nine files are not changed.
 
 Other checks ran. A program in this repository read all files, tested each statement with numbers
 and compared the definitions with the engine. These tests are not proofs. The page
@@ -77,11 +76,10 @@ rm -rf "$TMP"
 
 The first command must report no error for all 20 files. The three `antt-core` runs must report
 `passed`. After this, change the first section of this page, and remove the line "Not checked by
-antt
-in this environment" from the new files.
+antt in this environment" from the new files.
 
-If `antt` rejects a new proof, the statement can still be true. The tests with numbers
-support the statement, not the proof steps.
+If `antt` rejects a new proof, the statement can still be true. The tests with numbers support the
+statement, not the proof steps.
 
 This command runs without `antt`. It is not a proof check.
 
@@ -92,17 +90,17 @@ python3 -I tools/check_proofs.py
 ## What the theorems do not show
 
 - The theorems are about formulas with natural numbers. They are not about the compiled program.
-- There is no mechanical connection between an `.antt` file and the engine source. A person wrote
-  the formulas again in AnTT. `rust-engine/tests/verification_formulas.rs` compares values of 23
+- There is no mechanical connection between an `.antt` file and the engine source. The formulas are
+  written a second time in AnTT. `rust-engine/tests/verification_formulas.rs` compares values of 23
   definitions with the engine.
 - `tools/rattle_to_rust.py` makes the Rust files in `rust-engine/src/rt_core/` from the Rattle files
   in `crates/`. It removes the `ensures` and `requires` lines. The Stage-0 program is built with
   `--unproved`. So no tool checks these contracts.
-- `StudioV2.antt` and `StudioV3.antt` describe Rust code that people wrote by hand
-  (`studio_pro3.rs`, `studio_pro4.rs`). This code does not come from Rattle.
+- `StudioV2.antt` and `StudioV3.antt` describe the Rust code in `studio_pro3.rs` and
+  `studio_pro4.rs`. This code does not come from Rattle.
 - A subtraction in AnTT stops at 0. A subtraction of `u32` values in Rust stops the program or
-  continues with a large number. A theorem with a subtraction can hide this difference.
-  The new files have separate theorems for this.
+  continues with a large number. A theorem with a subtraction can hide this difference. The new
+  files have separate theorems for this.
 - Nothing here covers calculations with `f32` or `f64` values.
 
 ## Audit of the first 100 theorems
@@ -111,10 +109,10 @@ Each theorem is true in all number tests. The table shows what each one states a
 with the engine. The groups are:
 
 - *content* (59): the statement has a formula of the engine and gives information about it.
-- *no content* (22): the statement follows from the form of the expression, for example
-  `min x 255 <= 255`. It gives no information about the engine.
-- *too strong* (15): the name, or the earlier version of this page, claimed more than the
-  statement or the code gives.
+- *no content* (22): the statement follows from the form of the expression, for example `min x 255
+  <= 255`. It gives no information about the engine.
+- *too strong* (15): the name, or the earlier version of this page, claimed more than the statement
+  or the code gives.
 - *duplicate* (4): the same statement as a different theorem.
 
 ### [`Geom.antt`](src/Geom.antt) (11 theorems)
@@ -274,4 +272,4 @@ The earlier version of this page had these claims. They were too strong or not c
 | "Blend algebra" | 8 of the 34 blend modes have a theorem. |
 | "Machine-checked" for solarize as its own inverse | `solarize_above_involution` has no threshold. Solarize is not its own inverse. |
 | Super resolution gives 4 times the area | Only for sides up to 2048. The engine limits each side to 4096. |
-| Engine and user interface use the same Rattle source 1:1 | Only `rt_core` comes from Rattle. The other modules are written by hand. |
+| Engine and user interface use the same Rattle source 1:1 | Only `rt_core` comes from Rattle. The other modules do not. |

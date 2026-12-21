@@ -3,14 +3,13 @@
 ## Purpose
 
 The directory `verification/` has theorems in the proof language AnTT. The checker `antt` belongs to
-a different source tree. It is not available in the environment where this version was made.
-**So no proof was checked. The new files are not checked by antt in this environment.** The page
+a different source tree. It is not available in the environment where this version was made. **So no
+proof was checked. The new files are not checked by antt in this environment.** The page
 [`verification/VERIFICATION.md`](../../verification/VERIFICATION.md) has the list of the files, the
 audit of the first 100 theorems and the commands for `antt`.
 
 Studio v5 adds 136 theorems in seven files. They are about whole-number formulas of the engine and
-of
-the file formats. This page describes the tests that ran in place of the checker:
+of the file formats. This page describes the tests that ran in place of the checker:
 
 - a program that reads the AnTT files and tests each statement with numbers:
   `tools/check_proofs.py`;
@@ -71,8 +70,8 @@ give the same formula a second time, in the syntax of Python expressions:
 - `;` separates hypotheses. `=>` starts the conclusion. The next line starts with `--@   ` when a
   statement needs more than one line.
 - `/` rounds down. `a - b` is an error if `b` is larger than `a`. A copy must write `monus(a, b)`
-  where the statement needs the result 0. So the copy shows each place where a `u32` subtraction
-  in Rust can go below zero.
+  where the statement needs the result 0. So the copy shows each place where a `u32` subtraction in
+  Rust can go below zero.
 - `engine` names the public Rust functions. Each function must exist, and the Rust test must name
   the theorem. A `?` means that the function is in a different branch.
 
@@ -99,19 +98,17 @@ All results are for the files of this version.
    50, each with the correct kind of message. It also removed one random word or symbol from a file
    200 times and rejected all 200 files.
 3. **Steps.** The program calculated the statement of each intermediate step and compared it with
-   the text. It derived 307 `omega` steps and 7 of 17 `grind` steps again with its own
-   arithmetic, from only the facts that the step names. The new files have no `grind` step. Ten
-   `grind` steps of the first files are not derived. Only the numbers test them.
+   the text. It derived 307 `omega` steps and 7 of 17 `grind` steps again with its own arithmetic,
+   from only the facts that the step names. The new files have no `grind` step. Ten `grind` steps of
+   the first files are not derived. Only the numbers test them.
 4. **Numbers.** Each theorem was tested with all small numbers (up to 30,000 samples), with a grid
-   of
-   the constants in the statement plus and minus 1 (up to 15,000 samples), and with 3,000 random
+   of the constants in the statement plus and minus 1 (up to 15,000 samples), and with 3,000 random
    samples that satisfy the hypotheses. The random numbers have up to 40 bits before the program
    changes them to satisfy a hypothesis. The 236 theorems had 7,338,103 samples. In 5,445,520 of
    them all hypotheses were true. No statement was false.
 5. **Copies.** The 136 new theorems and 28 definitions agree with their copies for each sample.
 6. **Library lemmas.** The files use nine lemmas of the AnTT library. Their types come from their
-   use
-   in the first files. The numbers show that these types are true statements.
+   use in the first files. The numbers show that these types are true statements.
 7. **Changed statements.** The program made 1,461 small changes in the statements of the new
    theorems, for example a different number or `<` in place of `≤`. The checks detected 1,295 of
    them. For the other 166, no sample made the changed statement false. For example, `4294967294 <
@@ -121,12 +118,10 @@ All results are for the files of this version.
 ### The Rust test
 
 `rust-engine/tests/verification_formulas.rs` has 20 tests. All passed in a test build of this
-branch. A
-test build stops at an integer overflow and at an unsigned result below zero. After this run, the
-session part of `undo_stacks_keep_the_newest_states_in_order` changed. The new form reads the states
-with undo and redo, because another branch changes the type of the history list. The new form was
-not
-compiled and did not run in this branch.
+branch. A test build stops at an integer overflow and at an unsigned result below zero. After this
+run, the session part of `undo_stacks_keep_the_newest_states_in_order` changed. The new form reads
+the states with undo and redo, because another branch changes the type of the history list. The new
+form was not compiled and did not run in this branch.
 
 - `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values.
   They belong to 23 definitions.
@@ -134,21 +129,19 @@ compiled and did not run in this branch.
   document sizes are in exactly one tile; all intersections of small intervals; 200,000 random color
   mixes and 32,768 critical ones; 33 blend modes for all pairs of values, and Soft Light for the
   pairs outside of the defect below; `HistoryStack` with the limits 4, 5 and 9, and the session with
-  its own limit; 300 random history
-  jumps; 300 changes of a layer list; all path lists with up to six components from `a`, `..` and
-  `.`; sizes of BMP, PNG, PackBits rows and ZIP files; ZIP comments up to 65,535 bytes.
+  its own limit; 300 random history jumps; 300 changes of a layer list; all path lists with up to
+  six components from `a`, `..` and `.`; sizes of BMP, PNG, PackBits rows and ZIP files; ZIP
+  comments up to 65,535 bytes.
 
 ### Functions of other branches
 
 Thirteen engine names have the mark `?`, because the code is in other branches. Four definitions for
 the timecode are in `links.txt` with this mark. The Rust test leaves them out (list `WAITING`).
-After
-the merge, `check_proofs.py` lists each of these functions that exists. Then do these steps:
+After the merge, `check_proofs.py` lists each of these functions that exists. Then do these steps:
 
 1. Connect the four timecode definitions in the Rust test, as below. Remove them from `WAITING`.
 2. Remove the `?` marks from `links.txt` and from the AnTT files, and name the theorems in the
-   comment
-   above a test. `check_proofs.py` reports each theorem that no test names.
+   comment above a test. `check_proofs.py` reports each theorem that no test names.
 
 ```rust
 use rattlecraft_engine::studio5::motion::time::FrameRate;
@@ -213,9 +206,9 @@ not change them.
 | `studio_pro4::ai_super_res_2x` | The function limits each side to 4096. A width of 3000 gives 4096 and not 6000, and the height still doubles. |
 | `studio_pro4::ai_generative_expand` | A width of 5000 becomes 4096. The image gets smaller. |
 
-The correct order for Soft Light in `crates/color/src/lib.rt` is
-`((16 * x * x + 4 * 255 * 255 - 12 * 255 * x) / 255) * x / 255`. The theorems
-`soft_light_dark_stays_above_zero` and `soft_light_dark_fits_u8` are about this formula.
+The correct order for Soft Light in `crates/color/src/lib.rt` is `((16 * x * x + 4 * 255 * 255 - 12
+* 255 * x) / 255) * x / 255`. The theorems `soft_light_dark_stays_above_zero` and
+`soft_light_dark_fits_u8` are about this formula.
 
 ## Performance
 
@@ -238,9 +231,8 @@ Measured on the shared machine of this version, one run each, while other progra
   layout of the print area uses `f64` values with a tolerance of 0.001.
 - There is no mechanical connection between AnTT and Rust. The Rust test compares values.
 - The theorems about the shader budget, WAV, APNG, IPP, poster pages and the project container use
-  the
-  published formats or a general rule. No engine code for them was in this checkout, so no Rust test
-  connects them.
+  the published formats or a general rule. No engine code for them was in this checkout, so no Rust
+  test connects them.
 - The complete test suite of the engine did not run in this branch.
 - `antt-project.json` has no list of source files. A new file needs only a `pub mod` line in
   `verification/src/Lib.antt`.
@@ -254,8 +246,7 @@ Measured on the shared machine of this version, one run each, while other progra
 ### Proposed Rattle functions
 
 These pure functions would connect the proofs and the engine better. Each one is now a formula
-inside
-a larger function, or it is in Rust code that a person wrote.
+inside a larger function, or it is in Rust code that does not come from Rattle.
 
 | Function in Rattle | Definition in AnTT | Use |
 | --- | --- | --- |
@@ -278,8 +269,7 @@ a larger function, or it is in Rust code that a person wrote.
    check all files and the three values.
 3. Correct the proof steps that `antt` rejects. Run `python3 -I tools/check_proofs.py` again.
 4. Remove the line "Not checked by antt in this environment" from the files that pass, and record
-   the
-   output of the run in `VERIFICATION.md`.
+   the output of the run in `VERIFICATION.md`.
 
 ## Tests of each new theorem
 
