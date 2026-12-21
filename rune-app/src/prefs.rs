@@ -145,6 +145,21 @@ mod tests {
     }
 
     #[test]
+    fn tool_options_and_actions_survive_a_round_trip() {
+        let mut a = AppState::new(true);
+        a.tools.paint.tolerance = 77.0;
+        a.tools.paint.pressure_size ^= true;
+        a.tools.move_.auto_select ^= true;
+        let saved = to_json(&a);
+        let mut b = AppState::new(true);
+        assert_ne!(to_json(&b)["tools"], saved["tools"]);
+        from_json(&mut b, &saved);
+        assert_eq!(to_json(&b)["tools"], saved["tools"]);
+        assert_eq!(to_json(&b)["automate"], saved["automate"]);
+        assert!(b.toasts.is_empty());
+    }
+
+    #[test]
     fn a_damaged_file_changes_nothing_and_a_long_list_becomes_shorter() {
         let mut st = AppState::new(true);
         let before = to_json(&st);
