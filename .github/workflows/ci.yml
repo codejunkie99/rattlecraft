@@ -5,46 +5,144 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.97.0"
+
+# Each job checks out this repository in the folder rattlecraft. Rune is next to it in the
+# folder rune-upstream, because rune-app/Cargo.toml uses the path ../../rune-upstream.
+defaults:
+  run:
+    shell: bash
+    working-directory: rattlecraft
+
 jobs:
+  repository:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      - name: No personal paths
+        run: |
+          if git grep -n -I '/[h]ome/' -- .; then
+            echo "error: use a relative path or a variable" >&2
+            exit 1
+          fi
+      - name: Crate lists
+        run: python3 tools/check_crates.py
+      - name: Generated files in rt_core
+        run: python3 tools/rattle_to_rust.py --check
+      - name: Shell scripts
+        run: for f in tools/*.sh; do bash -n "$f"; done
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
+          rustup default "$RUST_VERSION"
+      - name: Format of the MCP server, the CLI and their tests
+        run: |
+          rustfmt --edition 2024 --check rust-engine/src/mcp.rs \
+            rust-engine/src/bin/rattlecraft_cli.rs rust-engine/tests/*.rs
+
   engine:
-    name: Rust Engine & MCP (${{ matrix.os }})
+    name: Engine, CLI and MCP (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      RUSTFLAGS: -D warnings
     steps:
+      # The tests compare files, so Windows must not change the line ends.
+      - name: Keep line ends
+        working-directory: .
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --manifest-path rust-engine/Cargo.toml
-      - run: cargo build --release --manifest-path rust-engine/Cargo.toml
-      - name: Verify MCP end-to-end (POSIX)
-        if: runner.os != 'Windows'
-        run: python3 tests/test_mcp.py
+        with:
+          path: rattlecraft
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rattlecraft/rust-engine/target
+          key: engine-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('rattlecraft/rust-engine/Cargo.lock') }}
+      - name: Build with warnings as errors
+        run: cargo build --locked --all-targets --manifest-path rust-engine/Cargo.toml
+      - name: Test
+        run: cargo test --locked --manifest-path rust-engine/Cargo.toml
+      - name: Release build
+        run: cargo build --release --locked --manifest-path rust-engine/Cargo.toml
+      - name: MCP server from a different language
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python tests/test_mcp.py
+          else
+            python3 tests/test_mcp.py
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattlecraft-cli-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            rattlecraft/rust-engine/target/release/rattlecraft-cli
+            rattlecraft/rust-engine/target/release/rattlecraft-cli.exe
+          if-no-files-found: error
 
+  # This job needs the repository variable RUNE_REF with a revision of Rune: a commit or a
+  # tag. A branch name also works, but then a change in Rune can break this job.
   ui:
     name: Rune GPU UI (${{ matrix.os }})
+    if: vars.RUNE_REF != ''
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+    env:
+      RUNE_REF: ${{ vars.RUNE_REF }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
       - uses: actions/checkout@v4
         with:
           repository: anomalyco/rune
-          path: ../rune-upstream
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux Vulkan/X11 dev deps
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev
-      - name: Repoint rune path deps for portable CI checkout
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+      - name: Install Rust
+        working-directory: .
         run: |
-          python3 -c '
-          p="rune-app/Cargo.toml"
-          s=open(p).read().replace("/home/antigravity/rune-upstream", "../../rune-upstream")
-          open(p,"w").write(s)
-          '
-      - run: cargo build --release --manifest-path rune-app/Cargo.toml
-      - run: cargo test --release --manifest-path rune-app/Cargo.toml
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rattlecraft/rune-app/target
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+      - name: Build
+        run: cargo build --release --manifest-path rune-app/Cargo.toml
+      - name: Test
+        run: cargo test --release --manifest-path rune-app/Cargo.toml
