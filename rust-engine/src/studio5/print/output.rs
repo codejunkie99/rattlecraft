@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::super::deep::DeepBuffer;
+use super::super::deep::{self, DeepBuffer, NativeBuffer};
 use super::icc;
 use super::layout::{self, Arrangement, Art, CellFit, ContactOptions, Info, Layout, Page, SheetItem};
 use super::marks::{Bars, PageText};
@@ -322,9 +322,36 @@ fn spot_plane(spot: &Spot, area: PxRect, size: (u32, u32)) -> Vec<u8> {
     s.data.iter().step_by(4).copied().collect()
 }
 
+/// The inks of a CMYK document. A plate then has the exact values of the document, because no conversion from RGB is
+/// necessary. The result is `None` for another color mode, and for a paper with a color.
+fn own_inks(session: &StudioSession, paper: Option<[u8; 3]>) -> Result<Option<NativeBuffer>, String> {
+    if deep::space_of(session) != deep::Space::Cmyk || paper.is_some_and(|p| p != [255; 3]) {
+        return Ok(None);
+    }
+    deep::flat_native(session)
+}
+
+/// Cyan, magenta, yellow and black of a part of the document. On paper, a transparent pixel has less ink.
+fn part_of_inks(n: &NativeBuffer, area: PxRect, on_paper: bool) -> Option<Vec<u8>> {
+    if area.x + area.w > n.w || area.y + area.h > n.h {
+        return None;
+    }
+    let planes: [Vec<u8>; 5] = std::array::from_fn(|c| n.plane_u8(c));
+    let mut out = Vec::with_capacity(area.w as usize * area.h as usize * 4);
+    for y in area.y..area.y + area.h {
+        for x in area.x..area.x + area.w {
+            let i = y as usize * n.w as usize + x as usize;
+            let a = if on_paper { planes[4][i] as u32 } else { 255 };
+            out.extend((0..4).map(|c| ((planes[c][i] as u32 * a + 127) / 255) as u8));
+        }
+    }
+    Some(out)
+}
+
 /// The pixels of one area as inks: cyan, magenta, yellow, black and the spot inks.
 /// `paper` is the color behind transparent pixels. Without it, the colors ignore the opacity.
-fn ink_pixels(session: &StudioSession, s: &Surface, paper: Option<[u8; 3]>, planes: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+/// `own` has the four process inks if the document has them.
+fn ink_pixels(session: &StudioSession, s: &Surface, paper: Option<[u8; 3]>, own: Option<Vec<u8>>, planes: &[Vec<u8>]) -> Result<Vec<u8>, String> {
     let on = |f: &dyn Fn(&[u8]) -> [u8; 3]| {
         let mut out = s.clone_surface();
         out.data.chunks_exact_mut(4).for_each(|p| {
@@ -333,10 +360,11 @@ fn ink_pixels(session: &StudioSession, s: &Surface, paper: Option<[u8; 3]>, plan
         });
         out
     };
-    let cmyk = match paper {
-        Some([255, 255, 255]) => to_press_cmyk(session, s)?,
-        Some(under) => to_press_cmyk(session, &on(&|p| over8(p, under)))?,
-        None => to_press_cmyk(session, &on(&|p| [p[0], p[1], p[2]]))?,
+    let cmyk = match (own, paper) {
+        (Some(own), _) => own,
+        (None, Some([255, 255, 255])) => to_press_cmyk(session, s)?,
+        (None, Some(under)) => to_press_cmyk(session, &on(&|p| over8(p, under)))?,
+        (None, None) => to_press_cmyk(session, &on(&|p| [p[0], p[1], p[2]]))?,
     };
     if cmyk.len() != s.w as usize * s.h as usize * 4 {
         return Err("The color conversion for the press gave a wrong number of pixels".into());
@@ -368,7 +396,9 @@ pub fn ink_image(session: &StudioSession, r: &Request) -> Result<InkImage, Strin
     let flat = session.composite_output();
     let s = if (area.w, area.h) == (flat.w, flat.h) { flat } else { crop_surface(&flat, area) };
     let planes: Vec<Vec<u8>> = spots.iter().map(|p| spot_plane(p, area, (area.w, area.h))).collect();
-    let data = ink_pixels(session, &s, Some(r.setup.background), &planes)?;
+    let paper = Some(r.setup.background);
+    let own = own_inks(session, paper)?.and_then(|n| part_of_inks(&n, area, true));
+    let data = ink_pixels(session, &s, paper, own, &planes)?;
     let inks = Ink::process().into_iter().chain(spots.into_iter().map(|s| s.ink)).collect();
     Ok(InkImage { w: s.w, h: s.h, inks, data })
 }
@@ -397,6 +427,7 @@ pub fn pdf(session: &StudioSession, r: &Request, created: Option<DateTime>) -> R
         Pixels::Eight(s) => (s.w, s.h),
         Pixels::Deep(d) => (d.w, d.h),
     };
+    let native = if color == ColorChoice::Cmyk { own_inks(session, paper)? } else { None };
     let mut parts: Vec<(Pixels, Option<Vec<u8>>)> = Vec::with_capacity(areas.len());
     for (i, area) in areas.iter().enumerate() {
         let a = area.rect;
@@ -426,7 +457,9 @@ pub fn pdf(session: &StudioSession, r: &Request, created: Option<DateTime>) -> R
         let inks = match (&px, color) {
             (Pixels::Eight(s), ColorChoice::Cmyk) => {
                 let planes: Vec<Vec<u8>> = spots.iter().map(|p| spot_plane(p, a, size)).collect();
-                Some(ink_pixels(session, s, paper, &planes)?)
+                // A smaller image needs a new calculation of its pixels.
+                let own = native.as_ref().filter(|_| limited.is_none()).and_then(|n| part_of_inks(n, a, paper.is_some()));
+                Some(ink_pixels(session, s, paper, own, &planes)?)
             }
             _ => None,
         };
