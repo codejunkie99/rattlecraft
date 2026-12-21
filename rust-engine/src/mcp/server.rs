@@ -420,10 +420,10 @@ fn hello(shared: &Shared, version: Version) -> Value {
     })
 }
 
-struct Worker<'a> {
+struct Worker<'a, 'w> {
     session: &'a mut StudioSession,
     /// The open window that runs the tools instead of the session.
-    window: Option<&'a mut dyn Remote>,
+    window: Option<&'a mut (dyn Remote + 'w)>,
     shared: &'a Arc<Shared>,
     /// The addresses of the resources that the client watches.
     subscriptions: BTreeSet<String>,
@@ -431,7 +431,7 @@ struct Worker<'a> {
     seen: u64,
 }
 
-impl Worker<'_> {
+impl Worker<'_, '_> {
     fn run(&mut self, job: Job) {
         match job {
             Job::Single(call) => {

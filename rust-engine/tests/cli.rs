@@ -511,7 +511,7 @@ while read -r line; do
   case "$line" in
     *window_list_tabs*) echo "{\"event\":\"changed\",\"id\":$id}"
       echo "{\"id\":$id,\"ok\":true,\"result\":{\"tabs\":[\"open\"]}}" ;;
-    *get_preview*) sleep 3 ;;
+    *get_preview*) sleep 1.4 ;;
     *undo*) exit 3 ;;
     *) echo "{\"id\":$id,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"The window says no\"}}" ;;
   esac
