@@ -249,6 +249,11 @@ impl SmartFilter {
     }
 
     fn run_command(&self, input: &Surface, stage: &Stage) -> Result<Surface, String> {
+        if self.image.is_none()
+            && let Some(Wanted::Layer(id)) = self.wanted()
+        {
+            return Err(format!("There is no pixel layer with the id {id} for {}", self.label));
+        }
         let mut s = self.scratch(input.clone_surface(), stage.io);
         let mut values = self.values.clone();
         let mut at = (0, 0);

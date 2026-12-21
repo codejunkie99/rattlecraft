@@ -171,7 +171,8 @@ Not measured.
   The transform itself calculates in floating point. An embedded document keeps its own depth.
 - Smart objects can contain other smart objects up to a depth of 10.
 - One object can have up to 100 filters.
-- Liquify cannot move color over the edge of the object.
+- Liquify cannot move color over the edge of the object. It cannot read the selection, the layer mask or the last
+  mesh of the document.
 - A shader that reads other layers as textures gives an error. The texture "composite" is the object itself.
 - The Blur Gallery and Liquify windows change pixels directly, so they refuse a smart object.
 - Convert to Layers does not keep smart filters. With a transform that is not a move by whole pixels, text and

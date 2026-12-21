@@ -441,7 +441,8 @@ pub fn apply_as_smart_filter(session: &mut StudioSession, id: &str, params: &Val
     if option("target").is_some_and(|t| t != "auto" && t != "layer") {
         return None;
     }
-    let ignored: Vec<&str> = ["edgeMode", "extendBounds", "filterMask", "filterMaskInvert", WRITES[0], WRITES[1]].into_iter().filter(|k| option(k).is_some()).collect();
+    let mut ignored: Vec<&str> = ["edgeMode", "extendBounds", "filterMask", "filterMaskInvert"].into_iter().filter(|k| option(k).is_some()).collect();
+    ignored.extend(WRITES.into_iter().filter(|k| params.get(*k).is_some_and(|v| !v.is_null())));
     let mut p = json!({"filter": id, "values": if params.is_object() { params.clone() } else { json!({}) }});
     if let Some(seed) = option("seed") {
         p["seed"] = seed.clone();
