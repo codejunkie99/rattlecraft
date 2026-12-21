@@ -2,7 +2,7 @@
 name = "rattlecraft-app"
 version = "0.1.0"
 edition = "2024"
-description = "RattleCraft — Full-fledged native GPU photo editor built with anomalyco/rune (Rune by OpenCode) over our formally verified Anthropic Rattle core"
+description = "RattleCraft: the desktop window of the image editor, built with the Rune framework"
 license = "Apache-2.0"
 
 [[bin]]
