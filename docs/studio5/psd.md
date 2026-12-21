@@ -67,7 +67,9 @@ These checks did not run: all tests in `adjust.rs` and `document_tests.rs`, the 
 
 The test `psd::corpus` reads the folder in `RATTLECRAFT_PSD_CORPUS` with all its folders. It opens and saves each file and compares the bytes. It also does one change and one undo, and it compares the picture with the merged image of the file. `RATTLECRAFT_PSD_REPORT` is the path of the JSON report. Without the first variable, the test does nothing.
 
-This test did not run. A separate script read the structure of 77 files with the rules of this reader. The files are from the packages `psd` 0.3.5 (crates.io) and `pytoshop` 1.2.1 (PyPI). In 67 files, the metadata names Adobe Photoshop (CS3 to CC 2019, 21.1) or Photoshop Elements as the creator. The files are not in the repository. No PSB file is in this set.
+This test did not run. A separate script read the structure of 77 files with the rules of this reader. The files are from the packages `psd` 0.3.5 (crates.io) and `pytoshop` 1.2.1 (PyPI). In 67 files, the metadata names Adobe Photoshop (CS3 to CC 2019, 21.1) or Photoshop Elements as the creator. The files are not in the repository. The structure of all 77 files agrees with the rules of the reader.
+
+The set has RGB files with 8, 16 and 32 bits and gray files with 8 and 16 bits. It has no PSB file, no file in another color mode and no adjustment layer. So these parts have no check with a real file.
 
 ## Performance
 

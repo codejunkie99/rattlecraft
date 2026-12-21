@@ -470,7 +470,8 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         None => (-2, info.rect, info.default_color, info.flags),
     };
     if info.present
-        && (real.is_some() || mask_flags & flags::FROM_VECTOR == 0)
+        // The mask of a path is not necessary when the file has the path.
+        && (real.is_some() || mask_flags & flags::FROM_VECTOR == 0 || vector_block(rec).is_none())
         && let Some(c) = rec.channel(channel)
     {
         let m = if rect.is_empty() {
