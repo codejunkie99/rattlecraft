@@ -549,6 +549,8 @@ fn push_note(list: &mut Vec<Note>, note: Note) {
 /// The largest number of undo steps of one action with `undoSteps: "each"`. The first commands of
 /// a longer action become one step.
 const MAX_EACH: usize = 50;
+/// The memory for these steps. A large document gets fewer steps.
+const EACH_BYTES: usize = 512 << 20;
 
 /// The name of a command in the history: the menu label without the dots.
 fn command_label(id: &str) -> String {
@@ -566,6 +568,10 @@ fn state_entry(session: &StudioSession, label: String) -> Option<HistoryEntry> {
 /// Keeps the changes of the running command without an undo step, for a preview. The lists for
 /// undo and redo stay.
 pub(super) fn keep_without_step(session: &mut StudioSession) {
+    if session.v5.automate.depth > 0 {
+        // The undo step of the action also contains the steps before the preview.
+        return;
+    }
     let Some(entry) = state_entry(session, String::new()) else { return };
     let (labels, dirty) = (session.history_labels.clone(), session.dirty);
     let future = std::mem::replace(&mut session.future, vec![entry]);
@@ -597,7 +603,6 @@ pub(super) fn run_steps(session: &mut StudioSession, playback: &mut Playback) ->
     let each = !playback.options.one_undo_step;
     let recording = std::mem::replace(&mut session.recording, false);
     let mut dirty = session.dirty;
-    let mut changed = false;
     let mut generation = session.v5.automate.generation;
     let mut states: Vec<HistoryEntry> = Vec::new();
     session.dirty = false;
@@ -606,19 +611,20 @@ pub(super) fn run_steps(session: &mut StudioSession, playback: &mut Playback) ->
         if s.v5.automate.generation != generation {
             // The step opened another document. The new document has its own history.
             generation = s.v5.automate.generation;
-            changed = false;
             dirty = s.dirty;
+            states.clear();
+        } else if id.starts_with("history.") || matches!(id, "edit.undo" | "edit.redo" | "edit.toggleLastState") {
+            // The step went to another state, so the list does not lead to the current state.
+            dirty |= s.dirty;
             states.clear();
         } else if s.dirty {
             dirty = true;
-            if !changed {
-                s.push_history(label.clone());
-                changed = true;
-            }
+            s.push_history(label.clone());
             if each {
-                if states.len() >= MAX_EACH {
-                    states.remove(0);
-                }
+                let bytes: usize = s.doc.layers.iter().map(|l| l.pixels.data.len() + l.mask.data.len()).sum();
+                let limit = (EACH_BYTES / bytes.max(1)).clamp(1, MAX_EACH);
+                let extra = (states.len() + 1).saturating_sub(limit);
+                states.drain(..extra);
                 states.extend(state_entry(s, command_label(id)));
             }
         } else if id.starts_with("file.save") {
