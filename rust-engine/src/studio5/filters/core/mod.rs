@@ -13,6 +13,7 @@ mod kernel;
 mod lens;
 mod morph;
 mod noise;
+mod optics;
 mod other;
 mod pixelate;
 mod radial;
@@ -31,7 +32,19 @@ pub struct CoreFilter {
 }
 
 /// The categories in menu order.
-const LISTS: &[&[CoreFilter]] = &[blur::LIST, surface::LIST, distort::LIST, noise::LIST, pixelate::LIST, render::LIST, sharpen::LIST, stylize::LIST, other::LIST, lens::LIST];
+const LISTS: &[&[CoreFilter]] = &[
+    blur::LIST,
+    surface::LIST,
+    optics::LIST,
+    distort::LIST,
+    noise::LIST,
+    pixelate::LIST,
+    render::LIST,
+    sharpen::LIST,
+    stylize::LIST,
+    other::LIST,
+    lens::LIST,
+];
 
 const COUNT: usize = {
     let (mut n, mut i) = (0, 0);

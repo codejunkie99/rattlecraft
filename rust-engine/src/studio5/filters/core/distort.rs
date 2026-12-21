@@ -7,7 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use serde_json::Value;
 
-use super::super::registry::{Alias, FilterContext, FilterSpec, MapRequest, ParamSpec, Reach, Scope, Traits, Unit, Values};
+use super::super::registry::{Alias, FilterContext, FilterSpec, MapRequest, ParamSpec, Scope, Traits, Unit, Values};
 use super::CoreFilter;
 use super::img::{Edge, Img, warp};
 use super::random::unit;
