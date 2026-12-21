@@ -223,7 +223,7 @@ pub fn read(data: &[u8]) -> Result<Plugin, String> {
         return Err(format!("The package has more than {} MB", MAX_PACKAGE >> 20));
     }
     check_directory(data)?;
-    let entries = zip::read(data)?;
+    let entries = zip::read_all_limited(data, MAX_UNPACKED)?;
     let mut names: Vec<String> = entries.iter().map(|e| e.name.to_lowercase()).collect();
     names.sort();
     // Some file systems do not see a difference between `A.txt` and `a.txt`.
