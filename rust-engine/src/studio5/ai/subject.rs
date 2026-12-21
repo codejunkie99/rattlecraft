@@ -94,7 +94,8 @@ pub fn saliency(model: &ImageModel) -> Saliency {
             sum / weight
         })
         .collect();
-    let top = contrast.iter().fold(0.0f32, |a, b| a.max(*b)).max(CLEAR_CONTRAST);
+    // In a noisy image all neighbors differ, so an object must differ more.
+    let top = contrast.iter().fold(0.0f32, |a, b| a.max(*b)).max(CLEAR_CONTRAST).max(8.0 * model.usual_step());
     contrast.iter_mut().for_each(|c| *c /= top);
     let limit = otsu(&contrast);
     let focus = focus_cue(model, &is_border);
@@ -201,8 +202,8 @@ pub fn skin(c: [u8; 3]) -> f32 {
         return 0.0;
     }
     // An ellipse around the mean chroma of skin. Its long axis follows the red direction.
-    let (dx, dy) = (cb - 109.0, cr - 152.0);
-    let (u, v) = ((dx * 0.8 - dy * 0.6) / 17.0, (dx * 0.6 + dy * 0.8) / 9.0);
+    let (dx, dy) = (cb - 96.0, cr - 156.0);
+    let (u, v) = ((dx * 0.845 - dy * 0.535) / 16.0, (dx * 0.535 + dy * 0.845) / 8.0);
     let d = (u * u + v * v).sqrt();
     (1.6 - d).clamp(0.0, 1.0)
 }
@@ -278,9 +279,11 @@ pub fn find(model: &Arc<ImageModel>, max: usize, step: &Step) -> Result<Vec<Cand
     step.set(0.3)?;
     let mut drafts: Vec<Draft> = Vec::new();
     let mut value = sal.value.clone();
+    // The factor from the values of this round to the original map.
+    let mut scale = 1.0f32;
     // Each round removes the last result from the map, so other objects can come to the front.
     for _ in 0..3 {
-        let new = drafts_of(model, &sal, &value);
+        let new = drafts_of(model, &sal, &value, scale);
         let Some(best) = new.iter().max_by(|a, b| a.score.total_cmp(&b.score)) else { break };
         for i in 0..value.len() {
             if best.label[i] {
@@ -294,6 +297,7 @@ pub fn find(model: &Arc<ImageModel>, max: usize, step: &Step) -> Result<Vec<Cand
             break;
         }
         value.iter_mut().for_each(|v| *v /= high);
+        scale *= high;
         step.set(0.5)?;
     }
     if let Some(d) = central_draft(model) {
@@ -326,7 +330,7 @@ pub fn find(model: &Arc<ImageModel>, max: usize, step: &Step) -> Result<Vec<Cand
 }
 
 /// Cuts objects from a saliency map with several limits, and from each connected part of it.
-fn drafts_of(model: &Arc<ImageModel>, sal: &Saliency, value: &[f32]) -> Vec<Draft> {
+fn drafts_of(model: &Arc<ImageModel>, sal: &Saliency, value: &[f32], scale: f32) -> Vec<Draft> {
     let sp = model.superpixels();
     let n = sp.len();
     let limit = otsu(value).clamp(0.15, 0.7);
@@ -356,7 +360,7 @@ fn drafts_of(model: &Arc<ImageModel>, sal: &Saliency, value: &[f32]) -> Vec<Draf
                 .collect();
             let mut label = start;
             cut_labels(model, &mut label, &bias, &known, 6);
-            let score = score(model, sal, value, &label);
+            let score = score(model, sal, value, scale, &label);
             Draft { label, bias, score }
         })
         .collect()
@@ -431,7 +435,7 @@ fn components(model: &ImageModel, set: &[bool]) -> Vec<(Vec<bool>, f32)> {
 
 /// Rates an object: contrast of the saliency, visible border, size, position and contact with the
 /// image border.
-fn score(model: &ImageModel, sal: &Saliency, value: &[f32], label: &[bool]) -> f32 {
+fn score(model: &ImageModel, sal: &Saliency, value: &[f32], scale: f32, label: &[bool]) -> f32 {
     let sp = model.superpixels();
     let total = (sp.w * sp.h) as f32;
     let (mut area, mut inside, mut outside, mut edge, mut all_edge, mut back) = (0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0);
@@ -458,7 +462,7 @@ fn score(model: &ImageModel, sal: &Saliency, value: &[f32], label: &[bool]) -> f
         t * t * (3.0 - 2.0 * t)
     };
     let size = ramp(0.0008, 0.02, part) * (1.0 - ramp(0.6, 0.97, part));
-    let contrast = (inside / area - outside / (total - area).max(1.0)).max(0.0);
+    let contrast = scale * (inside / area - outside / (total - area).max(1.0)).max(0.0);
     let captured = inside / (inside + outside).max(1e-6);
     let off = [(center[0] / area - sp.w as f32 * 0.5) / sp.w as f32, (center[1] / area - sp.h as f32 * 0.5) / sp.h as f32];
     let middle = (-(off[0] * off[0] + off[1] * off[1]) / (2.0 * 0.32 * 0.32)).exp();
