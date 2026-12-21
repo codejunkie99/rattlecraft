@@ -42,6 +42,8 @@ pub struct Quick {
     over: Option<(u64, [u32; 4], Tiles)>,
     /// The values that wait for the exact picture.
     waits: Option<(Instant, String, Value)>,
+    /// The newest values, with the revision of the stage and the active layer that all pictures here belong to.
+    last: Option<(u64, usize, String, Value)>,
     /// A job calculates an exact picture.
     busy: bool,
     /// The stage shows the exact picture of a job.
@@ -63,6 +65,7 @@ impl AppState {
     /// Shows the values of a slider without a change of the document. `last` is true at the end of the movement. The result
     /// is false if this is not possible for the command. Then [`AppState::preview`] must do the work.
     pub fn quick_preview(&mut self, id: &str, params: &Value, last: bool) -> bool {
+        self.quick_follow();
         if self.quick.failed || !quick::is_quick(self.session(), id, params) {
             return false;
         }
@@ -109,10 +112,26 @@ impl AppState {
                 None => {}
             }
         }
+        self.quick.last = Some((self.revision, self.session().active_layer_idx(), id.to_string(), params.clone()));
         if last {
             self.quick_exact();
         }
         true
+    }
+
+    /// The panels and Undo work while the window of the command is open. After a change that did not come from the
+    /// preview, the old pictures go away, and the newest values get a new exact picture.
+    fn quick_follow(&mut self) {
+        let revision = self.revision;
+        let Some((_, layer, id, params)) = self.quick.last.take_if(|l| l.0 != revision) else { return };
+        self.quick_stop();
+        // A command ends the preview of the session. Another active layer does not, but OK uses the layer of the start.
+        if !self.preview_active() || self.session().active_layer_idx() != layer {
+            self.session_mut().begin_preview();
+        }
+        self.touch();
+        self.quick.waits = Some((Instant::now(), id.clone(), params.clone()));
+        self.quick.last = Some((self.revision, self.session().active_layer_idx(), id, params));
     }
 
     /// Calculates the exact picture of the newest values beside the window.
@@ -140,6 +159,9 @@ impl AppState {
                     st.override_view = Some(s);
                     (st.quick.exact, st.quick.over) = (true, None);
                     st.touch();
+                    if let Some(l) = &mut st.quick.last {
+                        l.0 = st.revision;
+                    }
                 }
                 Err(e) => {
                     // The command cannot give the fast picture, for example because the layer is locked. The normal preview
@@ -156,6 +178,7 @@ impl AppState {
     /// Starts the exact picture when a slider does not move any more. The start of each frame calls this function. The
     /// result is true if the work started.
     pub fn quick_poll(&mut self, tx: &mut Tx) -> bool {
+        self.quick_follow();
         let Some((at, ..)) = &self.quick.waits else { return false };
         let rest = PAUSE.saturating_sub(at.elapsed());
         if rest.is_zero() && !self.quick.busy {
@@ -338,6 +361,39 @@ mod tests {
             assert!(st.flat().data == shown, "OK must not change the colors on the stage, command: {command}");
             assert!(st.session().composite_output().data != shown, "the soft proof is visible, command: {command}");
         }
+    }
+
+    #[test]
+    fn the_preview_follows_a_change_of_the_view_and_of_the_document() {
+        let params = json!({ "radius": 2 });
+        let exact = |st: &AppState| {
+            let mut copy = jobs::copy(st.session()).unwrap();
+            same_view(&mut copy, st.session());
+            copy.dispatch(GAUSS, &params).unwrap();
+            copy.composite_rgba().data
+        };
+        let mut st = AppState::new(true);
+        st.add_doc(below(Rgba8::new(0, 0, 255, 128)));
+        st.headless = false;
+        assert!(st.quick_preview(GAUSS, &params, true));
+        wait(&mut st);
+        let mut shown = st.flat().data.clone();
+        // The Channels panel, then the Layers panel. The window of the command stays open.
+        for step in 0..2 {
+            if step == 0 {
+                st.session_mut().solo_channel = Some(0);
+                st.touch();
+            } else {
+                st.edit_once("Hide", |s| s.doc.layers[1].flags.visible = false);
+            }
+            jobs::poll(&mut st, &mut Tx::default());
+            wait(&mut st);
+            assert!(st.override_view.is_some() && st.flat().data != shown, "step {step}: the stage shows the change");
+            shown = st.flat().data.clone();
+            assert!(shown == exact(&st), "step {step}: the stage shows what OK makes");
+        }
+        // Without a change, a frame starts no work.
+        assert!(!jobs::poll(&mut st, &mut Tx::default()) && st.quick.waits.is_none());
     }
 
     #[test]
