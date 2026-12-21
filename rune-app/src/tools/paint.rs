@@ -1,13 +1,16 @@
 //! Tools that paint with a tip: brush, pencil, eraser, blur, sharpen, smudge, dodge, burn, sponge and the history brushes.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use rattlecraft_engine::doc::Layer;
 use rattlecraft_engine::paint::{BrushMode, BrushParams};
+use rattlecraft_engine::raster::Mask8;
 use rattlecraft_engine::studio_pro3::{SymmetryMode, symmetry_points};
 use rattlecraft_engine::studio_pro4::PressureCurve;
 use rattlecraft_engine::tools_ext::RetouchMode;
-use rune::{El, Shape};
+use rayon::prelude::*;
+use rune::{El, Pixels, Shape};
 
 use super::{StageInput, Tool, handles};
 use crate::app::AppState;
@@ -51,6 +54,8 @@ pub struct State {
     pub contiguous: bool,
     pub desaturate: bool,
     stroke: Option<Stroke>,
+    /// The red picture of the quick mask, with the document and the revision that it belongs to.
+    mask_picture: RefCell<Option<((usize, u64), Pixels)>>,
 }
 
 impl Default for State {
@@ -64,6 +69,7 @@ impl Default for State {
             contiguous: true,
             desaturate: false,
             stroke: None,
+            mask_picture: RefCell::default(),
         }
     }
 }
@@ -88,6 +94,83 @@ struct Stroke {
     /// The position of the tip. With smoothing it is behind the pointer.
     tip: [f32; 2],
     seed: u64,
+    /// The place of the last dab, and the length of the line from there to the tip.
+    dab: [f32; 2],
+    rest: f32,
+    /// The pressure at the tip, 0 to 1.
+    press: f32,
+    /// The stroke changes the selection and not the layer.
+    mask: bool,
+}
+
+/// The distance between two dabs as a part of the diameter.
+const SPACING: f32 = 0.12;
+
+/// The places of the dabs on a line, as a part of its length. The distance between two dabs is always `step`, so the
+/// stroke does not depend on the number of events. `rest` is the distance from the last dab to the start of the line.
+fn dabs(len: f32, step: f32, rest: &mut f32) -> Vec<f32> {
+    let mut at = step - *rest;
+    let mut out = Vec::new();
+    while at <= len {
+        out.push((at / len.max(1e-6)).clamp(0.0, 1.0));
+        at += step;
+    }
+    *rest = len - (at - step);
+    out
+}
+
+/// One dab on the selection. `strength` is 0 to 1. The edge is soft outside the hard core.
+fn mask_dab(m: &mut Mask8, p: [f32; 2], radius: f32, hardness: f32, strength: f32, add: bool) {
+    let r = radius.max(0.5);
+    let core = r * hardness.clamp(0.0, 1.0);
+    let range = |c: f32, size: u32| ((c - r).floor() as i32).max(0)..((c + r).ceil() as i32 + 1).min(size as i32);
+    let goal = if add { 255.0 } else { 0.0 };
+    for y in range(p[1], m.h) {
+        for x in range(p[0], m.w) {
+            let d = distance([x as f32 + 0.5, y as f32 + 0.5], p);
+            let k = if d <= core { 1.0 } else { ((r - d) / (r - core).max(1.0)).clamp(0.0, 1.0) };
+            if k > 0.0 {
+                let old = m.get(x as u32, y as u32) as f32;
+                m.set(x as u32, y as u32, (old + (goal - old) * k * strength).round() as u8);
+            }
+        }
+    }
+}
+
+/// The longest side of the quick mask picture. The stage scales it to the size of the document.
+const MASK_SIDE: u32 = 2048;
+
+/// In quick mask mode: a red picture of the complete document, half transparent where nothing is selected. The stage puts
+/// it above the canvas. The picture is calculated one time for each change of the document.
+pub fn quick_mask_picture(st: &AppState) -> Option<Pixels> {
+    if !st.quick_mask {
+        return None;
+    }
+    let key = (st.active, st.revision);
+    let cache = &st.tools.paint.mask_picture;
+    if let Some((k, px)) = &*cache.borrow()
+        && *k == key
+    {
+        return Some(px.clone());
+    }
+    let doc = &st.session().doc;
+    let (w, h) = (doc.w.max(1), doc.h.max(1));
+    let shrink = w.max(h).div_ceil(MASK_SIDE).max(1);
+    let (pw, ph) = (w.div_ceil(shrink), h.div_ceil(shrink));
+    let selected = |x: u32, y: u32| if doc.has_selection { doc.selection.get(x.min(w - 1), y.min(h - 1)) as u32 } else { 0 };
+    let mut rgba = vec![0u8; pw as usize * ph as usize * 4];
+    rgba.par_chunks_exact_mut(pw as usize * 4).enumerate().for_each(|(y, line)| {
+        for (x, p) in line.chunks_exact_mut(4).enumerate() {
+            // The mean of four samples is enough for a picture that is smaller than the document.
+            let (x0, y0) = (x as u32 * shrink, y as u32 * shrink);
+            let half = shrink / 2;
+            let sum = selected(x0, y0) + selected(x0 + half, y0) + selected(x0, y0 + half) + selected(x0 + half, y0 + half);
+            p.copy_from_slice(&[255, 0, 0, ((255 * 4 - sum) * 128 / (255 * 4)) as u8]);
+        }
+    });
+    let px = Pixels::from_rgba(pw, ph, rgba);
+    *cache.borrow_mut() = Some((key, px.clone()));
+    Some(px)
 }
 
 /// The reason why a layer cannot be painted, for the person.
@@ -136,33 +219,85 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         return;
     }
     if e.down() {
-        if !begin(st, tool.name()) {
+        // In quick mask mode these tools paint the selection, so the layer can be locked or have no pixels.
+        let mask = st.quick_mask && matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser);
+        if mask {
+            let [w, h] = st.doc_size();
+            let s = st.session_mut();
+            s.push_history("Quick Mask");
+            if !s.doc.has_selection {
+                s.doc.selection = Mask8::new(w, h, 0);
+                s.doc.has_selection = true;
+            }
+        } else if !begin(st, tool.name()) {
             return;
         }
         let seed = st.revision;
-        st.tools.paint.stroke = Some(Stroke { tip: e.doc, seed });
+        let press = pressure(st, e, e.doc, e.doc);
+        st.tools.paint.stroke = Some(Stroke { tip: e.doc, seed, dab: e.doc, rest: 0.0, press, mask });
     }
-    let Some(stroke) = st.tools.paint.stroke.as_ref() else { return };
+    let Some(mut stroke) = st.tools.paint.stroke.take() else { return };
     if e.cancelled {
-        st.tools.paint.stroke = None;
         abort(st);
         return;
     }
-    let (from, seed) = (stroke.tip, stroke.seed);
+    let from = stroke.tip;
     // The tip moves a part of the way to the pointer. At the end of the stroke it reaches the pointer.
     let k = if e.down() || e.up() { 1.0 } else { 1.0 - st.tools.paint.smoothing / 100.0 * 0.92 };
     let to = [from[0] + (e.doc[0] - from[0]) * k, from[1] + (e.doc[1] - from[1]) * k];
-    segment(st, tool, from, to, e, seed);
-    st.tools.paint.stroke = (!e.up()).then_some(Stroke { tip: to, seed: seed.wrapping_add(1) });
+    let (old, new) = (stroke.press, pressure(st, e, from, to));
+    if e.down() {
+        dab(st, tool, &mut stroke, e.doc, new);
+    } else {
+        let o = &st.tools.paint;
+        let size = o.tip(tool).size * if o.pressure_size { ((old + new) * 0.5).max(0.05) } else { 1.0 };
+        for t in dabs(distance(from, to), (size * SPACING).max(1.0), &mut stroke.rest) {
+            let p = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+            dab(st, tool, &mut stroke, p, old + (new - old) * t);
+        }
+    }
+    (stroke.tip, stroke.press) = (to, new);
+    if e.up() {
+        if stroke.mask {
+            let doc = &mut st.session_mut().doc;
+            doc.has_selection = doc.selection.data.iter().any(|v| *v > 0);
+            st.session_mut().dirty = true;
+        }
+    } else {
+        st.tools.paint.stroke = Some(stroke);
+    }
     st.touch();
 }
 
+/// The pressure of the pen. Without a pen, the speed of the pointer gives a value if the pressure curve is on.
+fn pressure(st: &AppState, e: &StageInput, from: [f32; 2], to: [f32; 2]) -> f32 {
+    let curve = st.session().pressure_curve;
+    let by_speed = || if curve == PressureCurve::Off { 1.0 } else { curve.factor_from_velocity(distance(from, to) * e.xf.zoom) };
+    e.pen.pressure.unwrap_or_else(by_speed).clamp(0.0, 1.0)
+}
+
+/// Paints one dab on the layer or on the selection.
+fn dab(st: &mut AppState, tool: Tool, stroke: &mut Stroke, p: [f32; 2], press: f32) {
+    if stroke.mask {
+        let o = &st.tools.paint;
+        let tip = o.tip(tool);
+        let radius = tip.size * 0.5 * if o.pressure_size { press.max(0.05) } else { 1.0 };
+        let strength = tip.opacity * tip.flow / 1e4 * if o.pressure_opacity { press } else { 1.0 };
+        let hardness = if tool == Tool::Pencil { 1.0 } else { tip.hardness / 100.0 };
+        mask_dab(&mut st.session_mut().doc.selection, p, radius, hardness, strength, tool != Tool::Eraser);
+    } else {
+        // A brush needs only the place of the dab. A smudge also needs the way from the dab before it.
+        let from = if matches!(tool, Tool::Brush | Tool::Pencil | Tool::Eraser | Tool::BackgroundEraser | Tool::Dodge | Tool::Burn) { p } else { stroke.dab };
+        segment(st, tool, from, p, press, stroke.seed);
+    }
+    stroke.dab = p;
+    stroke.seed = stroke.seed.wrapping_add(1);
+}
+
 /// Paints one part of a stroke, and its copies if symmetry is on.
-fn segment(st: &mut AppState, tool: Tool, from: [f32; 2], to: [f32; 2], e: &StageInput, seed: u64) {
+fn segment(st: &mut AppState, tool: Tool, from: [f32; 2], to: [f32; 2], press: f32, seed: u64) {
     let o = &st.tools.paint;
     let tip = o.tip(tool);
-    let speed_factor = st.session().pressure_curve.factor_from_velocity(distance(from, to) * e.xf.zoom);
-    let press = e.pen.pressure.unwrap_or(if st.session().pressure_curve == PressureCurve::Off { 1.0 } else { speed_factor });
     let size = tip.size * if o.pressure_size { press.max(0.05) } else { 1.0 };
     let opacity = tip.opacity / 100.0 * if o.pressure_opacity { press } else { 1.0 };
     let desaturate = o.desaturate;
@@ -283,7 +418,8 @@ pub fn tip_outline(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
     handles::clear_line(shape, &handles::circle(at, r, (r.sqrt() * 8.0).clamp(20.0, 120.0) as usize), true)
 }
 
-pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
+/// The axes of the symmetry. The stage draws the outline of the tip.
+pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     let [w, h] = ui.s.doc_size();
     let (w, h) = (w as f32, h as f32);
     let axes: &[[[f32; 2]; 2]] = match ui.s.session().symmetry_mode {
@@ -295,7 +431,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     for a in axes {
         shape = handles::frame(shape, &a.map(|p| xf.to_stage(p)), false);
     }
-    if tool.has_tip() { tip_outline(ui, tool, xf, shape) } else { shape }
+    shape
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
@@ -365,5 +501,33 @@ mod tests {
         s.session_mut().doc.layers[0].flags.locked_all = true;
         assert!(!begin(&mut s, "Brush"));
         assert_eq!(s.toasts.len(), 1);
+    }
+
+    #[test]
+    fn the_distance_between_dabs_does_not_depend_on_the_events() {
+        let places = |parts: &[f32]| {
+            let (mut rest, mut start, mut all) = (0.0, 0.0, Vec::new());
+            for len in parts {
+                all.extend(dabs(*len, 3.0, &mut rest).into_iter().map(|t| start + t * len));
+                start += len;
+            }
+            all
+        };
+        let (one, many) = (places(&[30.0]), places(&[1.0, 0.5, 7.5, 0.0, 11.0, 10.0]));
+        assert_eq!((one.len(), many.len()), (10, 10));
+        assert!(one.iter().zip(&many).all(|(a, b)| (a - b).abs() < 1e-3), "{one:?} {many:?}");
+    }
+
+    #[test]
+    fn a_soft_dab_changes_the_selection_only_in_its_circle() {
+        let mut m = Mask8::new(40, 40, 0);
+        mask_dab(&mut m, [20.0, 20.0], 10.0, 0.5, 1.0, true);
+        assert_eq!((m.get(20, 20), m.get(20, 5), m.get(0, 0)), (255, 0, 0));
+        assert!((1..255).contains(&m.get(27, 20)));
+        mask_dab(&mut m, [20.0, 20.0], 10.0, 1.0, 1.0, false);
+        assert_eq!(m.data.iter().map(|v| *v as u32).sum::<u32>(), 0);
+        // A dab outside the document changes nothing.
+        mask_dab(&mut m, [-50.0, 900.0], 10.0, 1.0, 1.0, true);
+        assert!(m.data.iter().all(|v| *v == 0));
     }
 }

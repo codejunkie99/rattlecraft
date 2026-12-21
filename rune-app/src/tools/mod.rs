@@ -98,7 +98,7 @@ macro_rules! families {
             match tool.group() { $($(Group::$group)|+ => $module::options(ui, tool, bar),)+ }
         }
 
-        pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
+        fn family_overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
             match tool.group() { $($(Group::$group)|+ => $module::overlay(ui, tool, xf, shape),)+ }
         }
 
@@ -132,6 +132,11 @@ families! {
     shape: Shape,
     scene: Scene,
     navigate: Hand | Zoom,
+}
+
+/// The lines and handles of the active tool, and the guide that comes from a ruler.
+pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
+    navigate::guide_overlay(ui, xf, family_overlay(ui, tool, xf, shape))
 }
 
 impl ToolState {
@@ -214,4 +219,215 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         st.autosave_if_due();
     }
     st.flush(tx);
+}
+
+/// Runs the active tool along positions of the document: press at the first one, release at the last one. Scenes and tests
+/// use it, because only the framework can make a drag event.
+pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
+    let (Some(&start), Some(&end)) = (points.first(), points.last()) else { return };
+    let (tool, xf) = (st.tools.tool, st.xform());
+    let start_at = xf.to_stage(start);
+    let mut g = Gesture { tool, start, start_at, last: start, moved: false };
+    st.tools.gesture = Some(g);
+    let moves = points.iter().skip(1).map(|p| (Phase::Move, *p));
+    for (phase, doc) in std::iter::once((Phase::Down, start)).chain(moves).chain([(Phase::Up, end)]) {
+        // A tool that refuses the drag clears the gesture.
+        if st.tools.gesture.is_none() {
+            break;
+        }
+        let at = xf.to_stage(doc);
+        g.moved |= crate::geometry::distance(at, start_at) > 3.0;
+        let e = StageInput { doc, at, last: g.last, start, start_at, phase, moved: g.moved, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+        g.last = doc;
+        input_for(st, tool, &e);
+    }
+    st.tools.gesture = None;
+    st.touch();
+}
+
+/// The states of the tools for screenshots.
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    use serde_json::json;
+
+    fn select(s: &mut AppState) {
+        s.apply("select.ellipse", &json!({"x": 200, "y": 120, "w": 360, "h": 240}));
+    }
+    vec![
+        ("tool_quick_mask", |s| {
+            select(s);
+            s.set_tool(Tool::Brush);
+            s.toggle_quick_mask();
+            s.tools.paint.set_tip(Tool::Brush, |t| t.size = 60.0);
+            simulate(s, &[[180.0, 380.0], [300.0, 420.0], [420.0, 380.0]]);
+            s.hover = Some(s.xform().to_stage([420.0, 380.0]));
+        }),
+        ("tool_marching_ants", |s| {
+            s.set_tool(Tool::EllipseMarquee);
+            select(s);
+        }),
+        ("tool_type", |s| {
+            s.set_tool(Tool::Type);
+            s.show_panel(crate::panels::Panel::Character);
+            simulate(s, &[[120.0, 160.0]]);
+            for (key, shift) in [("Open light", false), ("a", false)] {
+                let mods = rune::Mods { ctrl: key == "a", shift, ..Default::default() };
+                type_::key(s, &rune::KeyEvent { key: rune::Key::Text(key.into()), mods });
+            }
+        }),
+        ("tool_pen", |s| {
+            s.set_tool(Tool::Pen);
+            for drag in [[[160.0, 320.0], [220.0, 220.0]], [[360.0, 200.0], [440.0, 200.0]], [[560.0, 340.0], [600.0, 440.0]]] {
+                simulate(s, &drag);
+            }
+        }),
+        ("tool_crop", |s| {
+            s.set_tool(Tool::Crop);
+            let [w, h] = s.doc_size().map(|v| v as f32);
+            simulate(s, &[[w, h], [w * 0.75, h * 0.8]]);
+        }),
+        ("tool_guides", |s| {
+            s.view.rulers = true;
+            s.set_tool(Tool::Move);
+            s.apply("view.addGuideH", &json!({"pos": 160}));
+            s.apply("view.addGuideV", &json!({"pos": 240}));
+            s.apply("view.addGuideV", &json!({"pos": 480}));
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::doc::LayerFlags;
+    use rattlecraft_engine::session::StudioSession;
+
+    /// A white document with a red square from (100, 80) to (200, 160).
+    fn state(tool: Tool) -> AppState {
+        let mut s = AppState::new(true);
+        s.add_doc(StudioSession::new_blank("T", 320, 240, Rgba8::white()));
+        s.view.snap = false;
+        let session = s.session_mut();
+        session.foreground = Rgba8::new(0, 60, 0, 255);
+        let l = &mut session.doc.layers[0];
+        l.flags = LayerFlags::default_flags();
+        for y in 80..160 {
+            for x in 100..200 {
+                l.pixels.set_pixel(x, y, Rgba8::new(200, 40, 40, 255));
+            }
+        }
+        s.set_tool(tool);
+        s.touch();
+        s
+    }
+
+    fn pixels(s: &AppState) -> Vec<u8> {
+        s.flat().data.clone()
+    }
+
+    fn selected(s: &AppState) -> usize {
+        let d = &s.session().doc;
+        if d.has_selection { d.selection.data.iter().filter(|v| **v > 127).count() } else { 0 }
+    }
+
+    #[test]
+    fn a_drag_with_a_painting_tool_changes_pixels_and_undo_brings_them_back() {
+        use Tool::*;
+        for tool in [Brush, Pencil, Eraser, Blur, Smudge, Dodge, Burn, Sponge, Gradient, Rectangle] {
+            let mut s = state(tool);
+            let before = pixels(&s);
+            simulate(&mut s, &[[90.0, 100.0], [120.0, 110.0], [170.0, 120.0]]);
+            assert!(pixels(&s) != before, "{tool:?} changes the picture");
+            s.cmd("edit.undo");
+            assert!(pixels(&s) == before, "undo of {tool:?}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_is_one_undo_step() {
+        let mut s = state(Tool::Brush);
+        let steps = s.session().past.len();
+        let points: Vec<_> = (0..60).map(|i| [20.0 + i as f32 * 4.0, 50.0]).collect();
+        simulate(&mut s, &points);
+        assert_eq!(s.session().past.len(), steps + 1);
+    }
+
+    #[test]
+    fn a_drag_with_a_selection_tool_changes_the_selection() {
+        for tool in [Tool::RectMarquee, Tool::EllipseMarquee, Tool::Lasso] {
+            let mut s = state(tool);
+            simulate(&mut s, &[[50.0, 50.0], [150.0, 60.0], [160.0, 150.0]]);
+            assert!(selected(&s) > 500, "{tool:?}: {}", selected(&s));
+            s.cmd("edit.undo");
+            assert_eq!(selected(&s), 0, "undo of {tool:?}");
+        }
+        let mut s = state(Tool::MagicWand);
+        simulate(&mut s, &[[150.0, 120.0]]);
+        assert_eq!(selected(&s), 100 * 80);
+    }
+
+    #[test]
+    fn the_move_tool_moves_the_layer() {
+        let mut s = state(Tool::Move);
+        let before = pixels(&s);
+        simulate(&mut s, &[[150.0, 120.0], [170.0, 130.0]]);
+        assert_eq!(crate::layers::position(&s.session().doc.layers[0]), [20, 10]);
+        s.cmd("edit.undo");
+        assert!(pixels(&s) == before);
+    }
+
+    #[test]
+    fn quick_mask_paints_the_selection_and_not_the_layer() {
+        let mut s = state(Tool::Eraser);
+        // A locked layer is no problem, because the pixels do not change.
+        s.session_mut().doc.layers[0].flags.locked_all = true;
+        let before = s.session().doc.layers[0].pixels.data.clone();
+        assert!(paint::quick_mask_picture(&s).is_none());
+        // Without a selection, the mode starts with everything selected.
+        s.toggle_quick_mask();
+        assert!(paint::quick_mask_picture(&s).is_some());
+        let all = selected(&s);
+        let line = [[60.0, 60.0], [120.0, 60.0], [200.0, 60.0]];
+        simulate(&mut s, &line);
+        let erased = selected(&s);
+        assert!(erased + 1000 < all, "{erased} of {all}");
+        s.set_tool(Tool::Brush);
+        simulate(&mut s, &line[1..]);
+        assert!(selected(&s) > erased);
+        s.cmd("edit.undo");
+        assert_eq!(selected(&s), erased);
+        s.cmd("edit.undo");
+        assert_eq!(selected(&s), all);
+        assert!(s.session().doc.layers[0].pixels.data == before);
+    }
+
+    #[test]
+    fn a_layer_that_cannot_be_painted_gives_one_message() {
+        let mut s = state(Tool::Brush);
+        s.session_mut().doc.layers[0].flags.locked_all = true;
+        let (steps, before) = (s.session().past.len(), s.toasts.len());
+        simulate(&mut s, &[[50.0, 50.0], [90.0, 90.0], [120.0, 90.0]]);
+        assert_eq!((s.session().past.len(), s.toasts.len()), (steps, before + 1));
+    }
+
+    #[test]
+    fn no_tool_panics_on_a_document_with_one_pixel_or_without_layers() {
+        for layers in [true, false] {
+            for (_, tools) in GROUPS {
+                for tool in *tools {
+                    let mut s = AppState::new(true);
+                    s.add_doc(StudioSession::new_blank("1", 1, 1, Rgba8::white()));
+                    if !layers {
+                        s.session_mut().doc.layers.clear();
+                    }
+                    s.touch();
+                    s.set_tool(*tool);
+                    simulate(&mut s, &[[0.5, 0.5]]);
+                    simulate(&mut s, &[[-20.0, -20.0], [0.5, 0.5], [40.0, 30.0]]);
+                    confirm(&mut s);
+                    cancel(&mut s);
+                }
+            }
+        }
+    }
 }
