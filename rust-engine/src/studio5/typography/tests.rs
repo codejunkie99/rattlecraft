@@ -103,6 +103,17 @@ fn justified_lines_fill_the_box() {
 }
 
 #[test]
+fn hyphens_show_at_breaks_inside_words() {
+    let mut m = boxed("understanding", 30.0, 130.0, Align::Left);
+    m.paragraphs[0].hyphenate = true;
+    let l = layout(&m, &library());
+    assert_eq!(l.lines[0].end, 5, "under-standing");
+    let hyphen = l.glyphs.iter().filter(|g| g.line == 0).last().unwrap();
+    assert_eq!(Some(hyphen.id), inter().font.map.glyph('\u{2010}').or(inter().font.map.glyph('-')));
+    assert!((hyphen.x + hyphen.advance - l.lines[0].right).abs() < 0.01 && l.lines[0].right <= 130.0);
+}
+
+#[test]
 fn hanging_punctuation_goes_outside_the_box() {
     let mut m = boxed("\u{201C}Hanging\u{201D}", 40.0, 600.0, Align::Left);
     let edge = |m: &TextModel| layout(m, &library()).lines[0].edges.clone();
@@ -344,7 +355,7 @@ fn every_command_works_on_a_type_layer() {
 fn match_font_finds_the_font_of_the_letters() {
     let mut s = session();
     for (family, style) in [("JetBrains Mono", "Regular"), ("Inter", "SemiBold")] {
-        run(&mut s, "file.new", json!({"w": 600, "h": 200}));
+        run(&mut s, "file.new", json!({"width": 600, "height": 200, "bg": "white"}));
         s.v5.typography.no_system_fonts = true;
         run(&mut s, "type.new", json!({"text": "Rattle", "x": 40, "y": 40, "size": 90, "family": family, "style": style, "color": "#000000"}));
         run(&mut s, "select.all", json!({}));

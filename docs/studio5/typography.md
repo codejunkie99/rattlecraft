@@ -10,6 +10,7 @@ change of style, a warp or a transform. The code is in `rust-engine/src/studio5/
 | `unicode.rs`, `unicode_tables.rs`, `unicode_tables.pl` | Character properties, grapheme clusters, words, normalization. The Perl script makes the tables |
 | `bidi.rs` | Text in two directions (UAX 9) |
 | `linebreak.rs` | Line breaks (UAX 14) with rules for Japanese |
+| `hyphen.rs` | Break points in English words, with a short list of patterns |
 | `reader.rs`, `fonts.rs` | Font files, font library, search for a font, fallback fonts |
 | `otl.rs`, `shape.rs` | OpenType layout (`GSUB`, `GPOS`, `GDEF`, `kern`) and shaping |
 | `model.rs` | The content of a type layer: text, style ranges, paragraph styles, box, transform, warp |
@@ -57,7 +58,8 @@ example `{"liga": 0, "ss01": 1}`), `axes` (for example `{"wght": 650}`). The old
 Paragraph style keys: `align` (`left`, `center`, `right`, `justifyLeft`, `justifyCenter`,
 `justifyRight`, `justifyAll`), `indentLeft`, `indentRight`, `indentFirst`, `spaceBefore`,
 `spaceAfter`, `autoLeading` (percent, 120), `direction` (`auto`, `ltr`, `rtl`), `composer`
-(`everyLine`, `singleLine`), `kinsoku` (`none`, `weak`, `strict`), `hanging`, `tabs`.
+(`everyLine`, `singleLine`), `kinsoku` (`none`, `weak`, `strict`), `hanging` (false),
+`hyphenate` (false, for text with an English `language`), `tabs`.
 
 A command that changes text adds one undo step. With `continueEdit`, more edits of the same layer
 stay in the step of the first edit.
@@ -110,9 +112,11 @@ words in a release build: `cargo test --release ten_thousand_words -- --ignored 
 
 ## Limits
 
-- Not available: hyphenation, optical kerning, vertical text, text in a shape, limits for the space
+- Not available: optical kerning, vertical text, text in a shape, limits for the space
   between words and letters, tabs other than left tabs, a separate anti-aliasing for a range, color
-  glyphs such as emoji, web fonts. A line break at a soft hyphen does not show a hyphen.
+  glyphs such as emoji, web fonts.
+- Hyphenation is for English only. The list of patterns is short, so it finds fewer break points than
+  a dictionary and can give a wrong one.
 - Text on a path has a start position and a side. It has no end position and only one orientation.
 - The warp curves are not equal to the curves of Photoshop.
 - `type.matchFont` does not recognize letters. The caller gives the text.

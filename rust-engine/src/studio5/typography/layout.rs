@@ -7,6 +7,7 @@ use rayon::prelude::*;
 
 use super::bidi::{self, Direction};
 use super::fonts::{FontInstance, Library, Resolved};
+use super::hyphen;
 use super::linebreak::{Break, Kinsoku, line_breaks};
 use super::model::{Align, Caps, CharStyle, Composer, Kerning, KinsokuRule, ParagraphStyle, Position, TextDirection, TextModel};
 use super::shape::{self, Flow, Input, NO_GLYPH, ShapedGlyph};
@@ -89,6 +90,8 @@ struct Paragraph {
     breaks: Vec<Break>,
     /// Width of each character. The first character of a cluster has the complete width.
     widths: Vec<f32>,
+    /// Width of the hyphen that a break before each character shows, or 0.
+    hyphens: Vec<f32>,
 }
 
 struct Context<'a> {
@@ -182,7 +185,7 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
         KinsokuRule::Weak => Kinsoku::Weak,
         KinsokuRule::Strict => Kinsoku::Strict,
     };
-    let breaks = line_breaks(text, kinsoku);
+    let mut breaks = line_breaks(text, kinsoku);
     // Common characters take the script before them, or the first script of the paragraph.
     let first = text.iter().map(|&c| unicode::script(c)).find(|s| s.is_real()).unwrap_or(Script::LATIN);
     let mut last = first;
@@ -271,7 +274,47 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
         }
         add_tracking(cx, start, piece, &clusters, &mut widths);
     }
-    (Paragraph { start, levels, base, pieces, breaks, widths }, missing)
+    let hyphens = hyphen_widths(cx, start, text, style, base, &pieces, &mut breaks);
+    (Paragraph { start, levels, base, pieces, breaks, widths, hyphens }, missing)
+}
+
+/// Adds the break points inside words, and finds the width of the hyphen at each of them.
+fn hyphen_widths(cx: &Context, start: usize, text: &[char], style: &ParagraphStyle, base: u8, pieces: &[Piece], breaks: &mut [Break]) -> Vec<f32> {
+    let mut widths = vec![0.0f32; text.len()];
+    if base & 1 == 1 {
+        return widths;
+    }
+    let mut points: Vec<usize> = (1..text.len()).filter(|&i| text[i - 1] == '\u{AD}' && breaks[i] == Break::Allowed).collect();
+    let mut i = 0;
+    while style.hyphenate && i < text.len() {
+        let end = (i..text.len()).find(|&k| !text[k].is_alphabetic()).unwrap_or(text.len());
+        if end > i && cx.styles[cx.spans[start + i] as usize].language.starts_with("en") {
+            points.extend(hyphen::break_points(&text[i..end]).into_iter().map(|p| i + p));
+        }
+        i = end.max(i + 1);
+    }
+    // Many points are in the same piece.
+    let mut known: Option<(usize, Option<(u16, f32)>)> = None;
+    for i in points {
+        let k = pieces.partition_point(|p| p.end < i);
+        let found = match known {
+            Some((piece, found)) if piece == k => found,
+            _ => pieces.get(k).filter(|p| p.level & 1 == 0).and_then(hyphen_of),
+        };
+        known = Some((k, found));
+        if let Some((_, width)) = found {
+            breaks[i] = Break::Allowed;
+            widths[i] = width;
+        }
+    }
+    widths
+}
+
+/// The hyphen in the font of a piece: glyph and width in pixels.
+fn hyphen_of(piece: &Piece) -> Option<(u16, f32)> {
+    let map = &piece.font.font.map;
+    let id = map.glyph('\u{2010}').or_else(|| map.glyph('-'))?;
+    Some((id, piece.font.advance(id) * piece.scale.0))
 }
 
 /// Extra space after a character, in pixels.
@@ -388,7 +431,7 @@ fn greedy_breaks(p: &Paragraph, text: &[char], style: &ParagraphStyle, start: us
                 full = true;
                 break;
             }
-            if i < end && p.breaks[i] == Break::Allowed {
+            if i < end && p.breaks[i] == Break::Allowed && (p.hyphens[i] == 0.0 || x + p.hyphens[i] <= limit + 0.01) {
                 good = Some(i);
             }
             if i < end && !unicode::is_mark(text[i]) && p.widths[i] > 0.0 {
@@ -428,9 +471,15 @@ fn best_breaks(p: &Paragraph, text: &[char], sums: &[f64], start: usize, end: us
                 k += 1;
                 continue;
             }
-            // The last line has no penalty for its free space.
-            let ratio = if j + 1 == points.len() { 0.0 } else { f64::from((limit - used) / limit) };
-            let total = best[k].0 + (1.0 + 100.0 * ratio.powi(3)).powi(2);
+            let hyphen = if points[j] < end { p.hyphens[points[j]] } else { 0.0 };
+            if used + hyphen > limit + 0.01 {
+                k += 1;
+                continue;
+            }
+            // The last line has no penalty for its free space. A hyphen has a fixed penalty.
+            let ratio = if j + 1 == points.len() { 0.0 } else { f64::from((limit - used - hyphen) / limit) };
+            let penalty = if hyphen > 0.0 { 50.0 } else { 0.0 };
+            let total = best[k].0 + (1.0 + 100.0 * ratio.powi(3) + penalty).powi(2);
             if total < best[j].0 {
                 best[j] = (total, k);
             }
@@ -563,7 +612,10 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
         x += widths[i];
     }
     let indent = if start == 0 { style.indent_first } else { 0.0 };
-    let natural: f32 = widths[..content - start].iter().sum();
+    // A break inside a word shows a hyphen at the end of the line.
+    let hyphen = if p.hyphens.get(end).is_some_and(|&w| w > 0.0) { parts.last().and_then(|x| Some((x.piece, hyphen_of(x.piece)?))) } else { None };
+    let hyphen_width = hyphen.map_or(0.0, |h| h.1.1);
+    let natural: f32 = widths[..content - start].iter().sum::<f32>() + hyphen_width;
     let (left, room) = match model.width {
         Some(w) => {
             let (a, b) = if line.right_to_left { (style.indent_left, style.indent_right + indent) } else { (style.indent_left + indent, style.indent_right) };
@@ -598,7 +650,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
     } else if style.align == Align::JustifyAll {
         align = if line.right_to_left { Align::Right } else { Align::Left };
     }
-    let visible: f32 = widths[..content - start].iter().sum();
+    let visible: f32 = widths[..content - start].iter().sum::<f32>() + hyphen_width;
     let total: f32 = widths.iter().sum();
     let mut pen = match align {
         Align::Center => left + (room - visible) / 2.0,
@@ -663,6 +715,21 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
             }
             pen += width;
         }
+    }
+    if let Some((piece, (id, width))) = hyphen {
+        out.glyphs.push(Placed {
+            font: piece.font.clone(),
+            id,
+            x: pen,
+            y: line.baseline - piece.shift,
+            scale: piece.scale,
+            advance: width,
+            left: pen,
+            lead: true,
+            cluster: p.start + end - 1,
+            span: cx.spans[p.start + end - 1] as usize,
+            line: index,
+        });
     }
     out.lines.push(line);
 }

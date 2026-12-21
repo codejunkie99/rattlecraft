@@ -196,6 +196,8 @@ pub struct ParagraphStyle {
     pub kinsoku: KinsokuRule,
     /// Put quotation marks, full stops, commas and hyphens at the edges outside the text box.
     pub hanging: bool,
+    /// Divide English words at the end of a line.
+    pub hyphenate: bool,
     /// Positions of left tab stops. After the last one, stops repeat each 36 pixels.
     pub tabs: Vec<f32>,
 }
@@ -214,6 +216,7 @@ impl Default for ParagraphStyle {
             composer: Composer::EveryLine,
             kinsoku: KinsokuRule::Strict,
             hanging: false,
+            hyphenate: false,
             tabs: Vec::new(),
         }
     }

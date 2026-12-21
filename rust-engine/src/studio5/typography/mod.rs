@@ -22,6 +22,7 @@ use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 
 pub mod bidi;
 pub mod fonts;
+pub mod hyphen;
 pub mod layout;
 pub mod linebreak;
 pub mod model;
@@ -93,6 +94,7 @@ static SET_STYLE: &[ParamSpec] = &[
     ParamSpec::bool("strikethrough", "Strikethrough", false),
     ParamSpec::choice("align", "Alignment", ALIGNS, 0),
     ParamSpec::bool("hanging", "Hanging punctuation", false),
+    ParamSpec::bool("hyphenate", "Hyphenate English words", false),
     ParamSpec::choice("antiAlias", "Anti-aliasing", AA, 4),
 ];
 static FIND: &[ParamSpec] = &[
@@ -142,8 +144,8 @@ const CHAR_KEYS: [&str; 19] = [
     "family", "style", "size", "leading", "tracking", "kerning", "manualKerning", "scaleX", "scaleY", "baselineShift", "fauxBold", "fauxItalic",
     "caps", "position", "underline", "strikethrough", "language", "features", "axes",
 ];
-const PARAGRAPH_KEYS: [&str; 12] = [
-    "align", "hanging", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "autoLeading", "direction", "composer", "kinsoku", "tabs",
+const PARAGRAPH_KEYS: [&str; 13] = [
+    "align", "hanging", "hyphenate", "indentLeft", "indentRight", "indentFirst", "spaceBefore", "spaceAfter", "autoLeading", "direction", "composer", "kinsoku", "tabs",
 ];
 
 // ---------------------------------------------------------------------------------------------
