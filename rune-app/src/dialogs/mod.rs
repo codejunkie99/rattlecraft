@@ -39,6 +39,7 @@ pub mod sizes;
 pub mod transform;
 pub mod video;
 pub mod warp;
+pub mod workspace;
 
 /// Where the shell puts a dialog. The sizes are the sizes of the content.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,5 +160,12 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
     vec![
         command::scenes(),
         sizes::scenes(),
+        camera_raw::scenes(),
+        select_mask::scenes(),
+        liquify::scenes(),
+        filter_gallery::scenes(),
+        content_fill::scenes(),
+        warp::scenes(),
+        blur_gallery::scenes(),
     ]
 }
