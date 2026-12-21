@@ -124,7 +124,7 @@ For the project file, the area supplies the chunks `timeline` (compressed JSON),
 ## Checks
 
 - The modules `time`, `interp`, `style`, `model`, `eval`, `transform`, `textwarp`, `media` and `codec/png`: 53 unit tests passed.
-- The other modules and the tests in `tests.rs` are written, but they are not compiled and did not run when this page was written.
+- The other modules and the tests in `tests.rs` are written, but these tests did not run when this page was written.
 - No check with ffprobe, Pillow or the Python module `wave` was made.
 
 ## Performance

@@ -28,6 +28,7 @@ tests ran and their results. The pages of the areas can be older than this repor
 The [index of the areas](docs/studio5/README.md) has one page for each area, with its commands,
 parameters, file formats and limits. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) shows how the
 parts work together. [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) describes the window.
+[`docs/PARITY.md`](docs/PARITY.md) compares the functions with the public statements about PhotoCraft.
 
 ## Build and run
 
@@ -80,10 +81,10 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
 
 ## Limits
 
-- **Window:** Rune was not available for this version. The window compiled only with the test
-  double. A successful build with the double does not show that the window compiles with Rune.
-- **Proofs:** No proof was checked for this version. The 100 theorems of the earlier version have a
-  recorded result from that time. The program `antt` never checked the 136 new theorems.
+- **Window:** The window compiles with the source of Rune, and also with the test double. The pictures
+  and the tests of the window use the test double.
+- **Proofs:** There are 236 theorems. No proof was checked for this version. 100 theorems of the
+  earlier version have a recorded result from that time. The program `antt` never checked the other 136.
   [`verification/VERIFICATION.md`](verification/VERIFICATION.md) has the details and the commands.
 - **Systems:** The work ran on Linux x86-64. Nobody tested macOS or Windows.
   [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines tests for the three systems. This

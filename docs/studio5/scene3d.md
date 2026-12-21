@@ -6,9 +6,8 @@ A 3D layer is a pixel layer that shows a 3D scene. The scene has objects, materi
 camera, an environment and a ground plane. The scene stays editable. Each change renders the
 scene again and writes the result with alpha into the pixels of the layer.
 
-**State of this page:** the geometry, the materials, the environment, the scene and the renderer
-were compiled. The commands, the import, the export, the presets, the project data and their tests
-were written, but not compiled, when this page was written. See "Checks".
+**State of this page:** only the unit tests of the geometry ran when this page was written. See
+"Checks".
 
 ## Commands
 
@@ -91,9 +90,7 @@ Limits: 12,000,000 vertices and triangles, 20,000 objects, 10,000 materials, 4,0
 ## Checks
 
 - Geometry (math, triangulation, BVH, mesh, shapes, extrusion): 37 unit tests passed.
-- `cargo check` of the library passed with the materials, the environment, the scene and the renderer.
-  After that check, six settings that had no function were removed from `scene.rs`.
-- Not compiled and not run: `commands.rs`, `import.rs`, `export.rs`, `presets.rs`, `project.rs`, `mod.rs`
+- The tests of these files did not run: `commands.rs`, `import.rs`, `export.rs`, `presets.rs`, `project.rs`, `mod.rs`
   and `tests.rs`.
 - Not run: the unit tests in `texture.rs`, `material.rs`, `brdf.rs`, `env.rs` and `scene.rs`.
 - Not done: a look at rendered images, and a check of GLB and OBJ files with a separate program.

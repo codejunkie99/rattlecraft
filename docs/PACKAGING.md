@@ -23,8 +23,8 @@ git clone https://github.com/anomalyco/rune.git ../rune-upstream
 cargo build --release --manifest-path rune-app/Cargo.toml
 ```
 
-The result is `rune-app/target/release/RattleCraft`. Rune was not available for this version, so
-this build did not run. The CI workflow installs these packages on Ubuntu before the build:
+The result is `rune-app/target/release/RattleCraft`. The program compiles with the source of
+Rune. No release package was made for this version. The CI workflow installs these packages on Ubuntu before the build:
 `libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev`.
 
 ### Application for macOS

@@ -370,7 +370,10 @@ fn control_answers_each_line() {
         json!({"id": 2, "command": "save_document", "params": {"path": out}}).to_string(),
         json!({"id": 3, "command": "get_preview", "params": {"maxSize": 16}}).to_string(),
     ];
-    let text = ok(cli_with_input(&["control", &input], &requests.join("\n")));
+    let root = base.path().display().to_string();
+    let roots = ["--read-root", &root, "--write-root", &root];
+    let words = [&["control", &input][..], &roots[..]].concat();
+    let text = ok(cli_with_input(&words, &requests.join("\n")));
     let lines: Vec<Value> = text.lines().map(json_of).collect();
     assert_eq!(lines[0]["event"], "ready");
     assert_eq!(lines[0]["document"]["width"], 40);
@@ -398,4 +401,95 @@ fn control_answers_each_line() {
             .starts_with("iVBORw0KGgo")
     );
     assert_eq!(load(&out), inverted(&source));
+}
+
+#[test]
+fn control_has_the_file_limits_of_the_server() {
+    let (base, input, _) = start("control-roots");
+    let none: &[&str] = &[];
+    for roots in [none, &["--read-root", "."], &["--write-root", "."]] {
+        fails(with(&["control"], roots), 2);
+    }
+    let (read, write) = (base.folder("read"), base.folder("write"));
+    let roots = [
+        "--automation-read-root",
+        &read,
+        "--automation-write-root",
+        &write,
+    ];
+    let line = |id: i32, command: &str, path: &str| {
+        json!({"id": id, "command": command, "params": {"path": path}}).to_string()
+    };
+    let (outside, inside) = (base.at("outside.png"), base.at("write/inside.png"));
+    let requests = [
+        line(1, "open_document", &input),
+        line(2, "save_document", &outside),
+        line(3, "save_document", &inside),
+    ];
+    let text = ok(cli_with_input(
+        &[&["control"][..], &roots[..]].concat(),
+        &requests.join("\n"),
+    ));
+    let answers: Vec<bool> = text
+        .lines()
+        .map(json_of)
+        .filter_map(|l| l["ok"].as_bool())
+        .collect();
+    assert_eq!(answers, [false, false, true]);
+    assert!(!Path::new(&outside).exists());
+    // Without an input file, the document has the default size.
+    assert_eq!(load(&inside).dimensions(), (1280, 720));
+}
+
+#[test]
+fn commands_without_an_input_picture_work() {
+    let base = Folder::new("no-input");
+    // A new document.
+    let out = base.at("new.png");
+    let size = r#"{"width": 64, "height": 48}"#;
+    ok(cli(&[
+        "run",
+        "new_document",
+        "--params",
+        size,
+        "--out",
+        &out,
+    ]));
+    assert_eq!(load(&out).dimensions(), (64, 48));
+    // A droplet: make it, and use it on a file.
+    let input = base.at("in.png");
+    let source = picture(20, 10);
+    source.save(&input).unwrap();
+    let droplet = base.at("invert.droplet.json");
+    let make = json!({"path": droplet, "steps": [{"id": INVERT}]}).to_string();
+    ok(cli(&[
+        "run",
+        "file.automate.createDroplet",
+        "--params",
+        &make,
+    ]));
+    assert!(Path::new(&droplet).exists());
+    let folder = base.folder("droplet");
+    let run = json!({"path": droplet, "files": [input], "output": folder}).to_string();
+    ok(cli(&["run", "file.automate.runDroplet", "--params", &run]));
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    // Actions and a plug-in package.
+    ok(cli(&["run", "actions.list", "--json"]));
+    let package = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../examples/plugins/paper.rcplugin"
+    );
+    let install = json!({"path": package}).to_string();
+    let words = [
+        "run",
+        "plugin.install",
+        "--params",
+        &install,
+        "plugin.list",
+        "--json",
+    ];
+    assert!(ok(cli(&words)).contains("\"count\""));
+    // The list of commands with their parameters.
+    let list = json_of(&ok(cli(&["commands", "--json"])));
+    assert!(list.to_string().contains("\"inputSchema\""));
 }

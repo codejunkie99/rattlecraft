@@ -4,6 +4,7 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::atomic::AtomicBool;
 
+use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::mcp::lines::{Line, LineReader};
 use rattlecraft_engine::mcp::tools::{self, Content, Context};
 use rattlecraft_engine::mcp::{ServerOptions, document, preview};
@@ -14,7 +15,8 @@ use super::args::{Args, CliResult, OUTPUT, error, usage};
 use super::chain;
 
 pub fn run(args: &Args) -> CliResult {
-    let io = args.policy()?;
+    let (read, write) = args.required_roots("control")?;
+    let io = IoPolicy::confined(&read, &write).map_err(usage)?;
     let limit = args.number("max-message-bytes", 1024, 1 << 30)?;
     let limit = limit.map_or(ServerOptions::default().max_message_bytes, |n| n as usize);
     let mut session = match args.words()[..] {

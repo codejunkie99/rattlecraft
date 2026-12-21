@@ -121,7 +121,7 @@ All results are for the files of this version.
 branch. A test build stops at an integer overflow and at an unsigned result below zero. After this
 run, the session part of `undo_stacks_keep_the_newest_states_in_order` changed. The new form reads
 the states with undo and redo, because another branch changes the type of the history list. The new
-form was not compiled and did not run in this branch.
+form did not run in this branch.
 
 - `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values.
   They belong to 23 definitions.

@@ -136,9 +136,15 @@ The program skips files that are not images. With --pattern such a file is an er
     Topic {
         name: "control",
         summary: "Read JSON requests from stdin and write JSON answers to stdout",
-        usage: "control [<in>]",
+        usage: "control [<in>] --read-root <dir> --write-root <dir>",
         details: "
+      --read-root <dir>        The program reads files only in this folder
+      --write-root <dir>       The program writes files only in this folder
       --max-message-bytes <n>  Longest request (default 4194304)
+
+Both folders must exist and must be absolute paths, as for `mcp`. The names
+--automation-read-root and --automation-write-root have the same effect. Without <in>, the
+document is empty and has 1280x720 pixels.
 
 Request:  {\"id\": 1, \"command\": \"image.adjustments.invert\", \"params\": {}}
 Answer:   {\"id\": 1, \"ok\": true, \"result\": {...}}
@@ -146,7 +152,7 @@ Answer:   {\"id\": 1, \"ok\": true, \"result\": {...}}
 Events:   {\"event\": \"ready\" | \"changed\" | \"progress\", ...}
 The program stops at the end of stdin.",
         save: false,
-        roots: true,
+        roots: false,
     },
     Topic {
         name: "mcp",

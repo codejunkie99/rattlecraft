@@ -176,6 +176,22 @@ impl Args {
             _ => Err(usage("give --read-root and --write-root together")),
         }
     }
+
+    /// The read folder and the write folder of `mcp` and `control`. These subcommands take their
+    /// requests from another program, so they do not start without the two folders.
+    pub fn required_roots(&self, command: &str) -> CliResult<(PathBuf, PathBuf)> {
+        let root = |old: &str, new: &str| -> CliResult<PathBuf> {
+            match (self.one(old)?, self.one(new)?) {
+                (Some(path), None) | (None, Some(path)) => Ok(path.into()),
+                (Some(_), Some(_)) => Err(usage(format!("give --{old} or --{new}, not both"))),
+                (None, None) => Err(usage(format!("{command} refuses to start without --{old}"))),
+            }
+        };
+        Ok((
+            root("automation-read-root", "read-root")?,
+            root("automation-write-root", "write-root")?,
+        ))
+    }
 }
 
 fn absolute(path: &str) -> CliResult<PathBuf> {
@@ -183,6 +199,13 @@ fn absolute(path: &str) -> CliResult<PathBuf> {
 }
 
 pub const ROOTS: Known = &[("read-root", true), ("write-root", true)];
+
+/// The options of the subcommands that take their requests from another program.
+pub const SERVER: Known = &[
+    ("automation-read-root", true),
+    ("automation-write-root", true),
+    ("max-message-bytes", true),
+];
 
 #[cfg(test)]
 mod tests {

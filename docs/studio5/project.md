@@ -157,7 +157,7 @@ JPEG, BMP, PPM and PDF have no transparency. The export puts the image on the ma
 
 ## Checks
 
-The first version of this area compiled in the common build of all areas. The connection to the other areas is newer and has no build yet. There are no test results yet. The project has these tests:
+There are no test results yet. The project has these tests:
 
 | Test module | Content |
 |---|---|

@@ -4,7 +4,7 @@
 
 This area opens and saves Adobe Photoshop files (PSD and PSB). The writer keeps the bytes of each part that the user did not change.
 
-**Status:** The file model and the conversions of colors, paths, gradients, patterns and effects are compiled and tested. The adjustments, the import, the export and the commands are not compiled and not tested. The builds were stopped before their first compile.
+**Status:** The file model and the conversions of colors, paths, gradients, patterns and effects are tested. The tests of the adjustments, the import, the export and the commands did not run when this page was written.
 
 ## Commands
 
