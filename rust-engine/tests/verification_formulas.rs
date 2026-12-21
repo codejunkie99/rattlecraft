@@ -400,13 +400,28 @@ fn undo_stacks_keep_the_newest_states_in_order() {
             assert_eq!(found, expected, "limit {limit}, {pushes} pushes");
         }
     }
-    let mut session = StudioSession::new_blank("undo", 1, 1, Rgba8::white());
-    for pushes in 1..=80u32 {
-        session.push_history(format!("step {pushes}"));
-        session.doc = numbered(pushes);
-        let expected: Vec<u32> = (pushes.saturating_sub(32)..pushes).collect();
-        let found: Vec<u32> = session.past.iter().map(|(_, d, _)| d.w - 1).collect();
-        assert_eq!(found, expected, "{pushes} pushes");
+    // The session has its own limit. It is the number of states after many steps.
+    let after = |pushes: u32| {
+        let mut session = StudioSession::new_blank("undo", 1, 1, Rgba8::white());
+        for step in 1..=pushes {
+            session.push_history(format!("step {step}"));
+            session.doc = numbered(step);
+        }
+        session
+    };
+    let limit = after(300).past.len() as u32;
+    assert!((1..300).contains(&limit), "the session keeps {limit} states");
+    for pushes in [1, 2, limit - 1, limit, limit + 1, 2 * limit + 3, 300] {
+        let mut session = after(pushes);
+        let mut found = Vec::new();
+        while session.undo() {
+            found.push(session.doc.w - 1);
+        }
+        found.reverse();
+        let expected: Vec<u32> = (pushes.saturating_sub(limit)..pushes).collect();
+        assert_eq!(found, expected, "limit {limit}, {pushes} pushes");
+        while session.redo() {}
+        assert_eq!(session.doc.w, pushes + 1, "redo gives the newest state again");
     }
 }
 

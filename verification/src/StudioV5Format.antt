@@ -40,34 +40,35 @@ abbrev pub zip_size : ℕ → ℕ → ℕ → ℕ
 zip_size n names bodies = 76 * n + 2 * names + bodies + 22
 
 -- The length field of a WAV file with `size` bytes of samples. An odd length gets one more byte.
---@ def riff_size(size) = 36 + size + size % 2
-abbrev pub riff_size : ℕ → ℕ
-riff_size size = 36 + (size + (size % 2))
+-- `head` is 36 for a format chunk with 16 bytes, and 38 for a format chunk with 18 bytes.
+--@ def riff_size(head, size) = head + size + size % 2
+abbrev pub riff_size : ℕ → ℕ → ℕ
+riff_size head size = head + (size + (size % 2))
 
 -- 1. A chunk has `k` bytes of header and checksum, and `n` bytes of data. If this check is true, the
 -- chunk ends inside the file. The check cannot overflow, because it only subtracts.
 --@ forall len pos n k: pos <= len; k <= len - pos; n <= monus(monus(len, pos), k) => pos + (k + n) <= len
---@ engine ?studio5::project
+--@ engine ?studio5::project::container::read_trailer
 pub chunk_ends_inside : (len pos n k : ℕ) → pos ≤ len → k ≤ len - pos → n ≤ (len - pos) - k →
   pos + (k + n) ≤ len
 chunk_ends_inside len pos n k h1 h2 h3 = omega (h1, h2, h3)
 
 -- 2. The check accepts each chunk that ends inside the file.
 --@ forall len pos n k: pos + (k + n) <= len => k <= len - pos and n <= len - pos - k
---@ engine ?studio5::project
+--@ engine ?studio5::project::container::read_trailer
 pub chunk_check_is_exact : (len pos n k : ℕ) → pos + (k + n) ≤ len →
   (k ≤ len - pos) × (n ≤ (len - pos) - k)
 chunk_check_is_exact len pos n k h = (omega h, omega h)
 
 -- 3. The next chunk starts after this chunk, so the loop ends.
 --@ forall pos n k: 0 < k => pos < pos + (k + n)
---@ engine ?studio5::project
+--@ engine ?studio5::project::container::read_trailer
 pub chunk_walk_advances : (pos n k : ℕ) → 0 < k → pos < pos + (k + n)
 chunk_walk_advances pos n k h = omega h
 
 -- 4. A file with `len` bytes has at most `len / k` chunks.
 --@ forall len k count: 0 < k; count * k <= len => count <= len / k
---@ engine ?studio5::project
+--@ engine ?studio5::project::container::read_trailer
 pub chunk_count_limit : (len k count : ℕ) → 0 < k → count * k ≤ len → count ≤ len / k
 chunk_count_limit len k count hk h = div_lower len count k hk h
 
@@ -173,26 +174,26 @@ psb_needs_u64 = omega
 
 -- 20. WAV samples: the number of frames times the block size gives the number of frames again.
 --@ forall frames block: 0 < block => block * frames / block == frames
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::audio::write_wav
 pub wav_frames_round_trip : (frames block : ℕ) → 0 < block → (block * frames) / block ≡ frames
 wav_frames_round_trip frames block h = mul-div_cancel_left frames h
 
 -- 21. The data of a WAV file with an added byte has an even length.
 --@ forall size: (size + size % 2) % 2 == 0
---@ engine ?studio5::motion
+--@ engine ?studio5::motion::audio::write_wav
 pub wav_padding_is_even : (size : ℕ) → (size + (size % 2)) % 2 ≡ 0
 wav_padding_is_even size = omega
 
--- 22. The size field of a WAV file is large enough for 4294967258 bytes of samples.
---@ forall size: size <= 4294967258 => riff_size(size) <= 4294967295
---@ engine ?studio5::motion
-pub wav_size_fits_u32 : (size : ℕ) → size ≤ 4294967258 → riff_size size ≤ 4294967295
-wav_size_fits_u32 size h = omega h
+-- 22. The size field of a WAV file is large enough for 4294967256 bytes of samples.
+--@ forall head size: head <= 38; size <= 4294967256 => riff_size(head, size) <= 4294967295
+--@ engine ?studio5::motion::audio::write_wav
+pub wav_size_fits_u32 : (head size : ℕ) → head ≤ 38 → size ≤ 4294967256 → riff_size head size ≤ 4294967295
+wav_size_fits_u32 head size h1 h2 = omega (h1, h2)
 
--- 23. One more byte does not fit.
---@ forall : 4294967295 < riff_size(4294967259)
---@ engine ?studio5::motion
-pub wav_limit_is_exact : 4294967295 < riff_size 4294967259
+-- 23. One more byte does not fit, because its padding needs space too.
+--@ forall : 4294967295 < riff_size(38, 4294967257)
+--@ engine ?studio5::motion::audio::write_wav
+pub wav_limit_is_exact : 4294967295 < riff_size 38 4294967257
 wav_limit_is_exact = omega
 
 -- 24. One more file with a name of `l` bytes and `b` bytes of data adds a local record and a
@@ -222,13 +223,13 @@ zip_end_is_inside len pos h = omega h
 -- the reader checks the name and then the value, the attribute ends inside the message.
 --@ forall len pos n v: pos <= len; 3 + n <= len - pos; 2 + v <= monus(monus(len, pos), 3 + n) =>
 --@   pos + (5 + n + v) <= len
---@ engine ?studio5::print
+--@ engine ?studio5::print::ipp::Message::decode
 pub ipp_attribute_ends_inside : (len pos n v : ℕ) →
   pos ≤ len → 3 + n ≤ len - pos → 2 + v ≤ (len - pos) - (3 + n) → pos + (5 + n + v) ≤ len
 ipp_attribute_ends_inside len pos n v h1 h2 h3 = omega (h1, h2, h3)
 
 -- 28. The next attribute starts after this one, so the loop ends.
 --@ forall pos n v: pos < pos + (5 + n + v)
---@ engine ?studio5::print
+--@ engine ?studio5::print::ipp::Message::decode
 pub ipp_walk_advances : (pos n v : ℕ) → pos < pos + (5 + n + v)
 ipp_walk_advances pos n v = omega

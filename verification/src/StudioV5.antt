@@ -216,8 +216,8 @@ pub record StudioV5ProofSuite : Type 0 where
   pub v5_psb_needs_u64 : 4294967295 < 300000 * 300000
   pub v5_wav_frames_round_trip : (frames block : ℕ) → 0 < block → (block * frames) / block ≡ frames
   pub v5_wav_padding_is_even : (size : ℕ) → (size + (size % 2)) % 2 ≡ 0
-  pub v5_wav_size_fits_u32 : (size : ℕ) → size ≤ 4294967258 → riff_size size ≤ 4294967295
-  pub v5_wav_limit_is_exact : 4294967295 < riff_size 4294967259
+  pub v5_wav_size_fits_u32 : (head size : ℕ) → head ≤ 38 → size ≤ 4294967256 → riff_size head size ≤ 4294967295
+  pub v5_wav_limit_is_exact : 4294967295 < riff_size 38 4294967257
   pub v5_zip_file_adds : (n names bodies l b : ℕ) →
     zip_size (n + 1) (names + l) (bodies + b) ≡ zip_size n names bodies + (30 + l + b) + (46 + l)
   pub v5_zip_end_is_found : (len c : ℕ) → c ≤ 65535 → 22 + c ≤ len →
