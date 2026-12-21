@@ -1,13 +1,15 @@
 //! The 3D tool: turns, moves and paints the objects of the active 3D layer on the stage.
 //!
 //! While the pointer moves, a small picture is visible. The command runs at the end of the drag, so a drag is one undo step.
+//! With a modifier key, a drag always changes the view: Alt turns it, Shift moves it, Command or Control changes the distance.
 
-use rune::{El, LineCap, Shape};
+use rattlecraft_engine::studio5::scene3d::commands as engine;
+use rune::{Color, El, LineCap, Mods, Shape};
 use serde_json::{Value, json};
 
 use super::{StageInput, Tool, handles};
 use crate::app::AppState;
-use crate::geometry::ViewXform;
+use crate::geometry::{ViewXform, distance, distance_to_segment};
 use crate::panels::{Panel, scene};
 use crate::ui::tokens::rgba;
 use crate::ui::{Bar, Button, Edit, Look, Num, Ui, icons};
@@ -20,27 +22,96 @@ pub enum Mode {
     Zoom,
     Move,
     Paint,
+    /// The next press makes the surface below the pointer sharp. The panel starts this mode.
+    Focus,
 }
 
 impl Mode {
     const ALL: [Mode; 5] = [Mode::Turn, Mode::Pan, Mode::Zoom, Mode::Move, Mode::Paint];
+
+    /// The modifier keys change the view with all modes.
+    fn with(self, m: Mods) -> Mode {
+        if m.alt {
+            Mode::Turn
+        } else if m.shift {
+            Mode::Pan
+        } else if m.cmd || m.ctrl {
+            Mode::Zoom
+        } else {
+            self
+        }
+    }
+}
+
+/// What the lines at the selected object change.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Handle {
+    #[default]
+    Move,
+    Rotate,
+    Scale,
+}
+
+impl Handle {
+    const ALL: [Handle; 3] = [Handle::Move, Handle::Rotate, Handle::Scale];
+
+    /// The names of the values in the command for an object.
+    fn keys(self) -> [&'static str; 3] {
+        match self {
+            Handle::Move => ["x", "y", "z"],
+            Handle::Rotate => ["rotateX", "rotateY", "rotateZ"],
+            Handle::Scale => ["scaleX", "scaleY", "scaleZ"],
+        }
+    }
 }
 
 #[derive(Default)]
 pub struct State {
     pub mode: Mode,
+    pub handle: Handle,
     drag: Option<Gesture>,
 }
 
 struct Gesture {
+    mode: Mode,
+    handle: Handle,
     /// The camera and the selected object at the start.
     eye: Eye,
-    node: Option<(u32, [f32; 3])>,
+    node: Option<Node>,
+    /// The line that the pointer holds: 0 is X, 1 is Y, 2 is Z.
+    axis: Option<usize>,
     stroke: Option<scene::Stroke>,
+}
+
+/// The place of an object.
+#[derive(Clone, Copy, Debug)]
+struct Node {
+    id: u32,
+    at: [f32; 3],
+    turn: [f32; 3],
+    /// Percent.
+    scale: [f32; 3],
+    /// The object is in no group, so its axes are the axes of the scene.
+    free: bool,
+}
+
+impl Node {
+    fn new(n: &Value) -> Node {
+        Node {
+            id: n["id"].as_u64().unwrap_or(0) as u32,
+            at: scene::vec3(&n["position"]),
+            turn: scene::vec3(&n["rotation"]),
+            scale: scene::vec3(&n["scale"]).map(|v| v * 100.0),
+            free: n["parent"].is_null(),
+        }
+    }
 }
 
 /// Degrees for each logical pixel of a drag.
 const SPEED: f32 = 0.4;
+/// The length of the lines at an object, and the distance at which the pointer holds a line, in logical pixels.
+const REACH: f32 = 72.0;
+const TOLERANCE: f32 = 8.0;
 
 /// The camera of the active 3D layer. It finds the place of a point in the document.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,12 +178,85 @@ impl Eye {
         Some([self.offset[0] + self.size[0] * 0.5 + dot(d, self.right) * k, self.offset[1] + self.size[1] * 0.5 - dot(d, self.up) * k])
     }
 
+    /// The distance of a point from the camera along the direction of the view.
+    pub fn depth(&self, at: [f32; 3]) -> f32 {
+        (self.distance - dot(sub(at, self.target), self.back)).max(1e-3)
+    }
+
+    /// The size in the scene of one pixel of the document, at the depth of a point.
+    fn pixel(&self, at: [f32; 3]) -> f32 {
+        let depth = if self.flat { self.distance } else { self.depth(at) };
+        depth * self.tan * 2.0 / self.size[1]
+    }
+
     /// The movement in the scene for a movement in the document, at the depth of a point.
     fn movement(&self, at: [f32; 3], d: [f32; 2]) -> [f32; 3] {
-        let depth = if self.flat { self.distance } else { (self.distance - dot(sub(at, self.target), self.back)).max(1e-3) };
-        let k = depth * self.tan * 2.0 / self.size[1];
+        let k = self.pixel(at);
         [0, 1, 2].map(|i| (self.right[i] * d[0] - self.up[i] * d[1]) * k)
     }
+
+    /// The length in the scene of the lines at an object.
+    fn reach(&self, at: [f32; 3], xf: &ViewXform) -> f32 {
+        let zoom = distance(xf.to_stage([0.0, 0.0]), xf.to_stage([1.0, 0.0])).max(1e-6);
+        self.pixel(at) * REACH / zoom
+    }
+
+    /// The line of an axis on the stage, from the object to the end.
+    fn axis(&self, at: [f32; 3], i: usize, xf: &ViewXform) -> Option<[[f32; 2]; 2]> {
+        let mut end = at;
+        end[i] += self.reach(at, xf);
+        Some([xf.to_stage(self.project(at)?), xf.to_stage(self.project(end)?)])
+    }
+
+    /// The circle around an axis on the stage.
+    fn ring(&self, at: [f32; 3], i: usize, xf: &ViewXform) -> Vec<[f32; 2]> {
+        let (r, a, b) = (self.reach(at, xf), (i + 1) % 3, (i + 2) % 3);
+        let point = |k: i32| {
+            let (sin, cos) = (k as f32 * std::f32::consts::TAU / 48.0).sin_cos();
+            let mut p = at;
+            p[a] += cos * r;
+            p[b] += sin * r;
+            Some(xf.to_stage(self.project(p)?))
+        };
+        (0..=48).filter_map(point).collect()
+    }
+}
+
+/// The line at an object that is below the pointer.
+fn caught(eye: &Eye, n: &Node, handle: Handle, at: [f32; 2], xf: &ViewXform) -> Option<usize> {
+    let near = |line: &[[f32; 2]]| line.windows(2).map(|w| distance_to_segment(at, w[0], w[1])).fold(f32::INFINITY, f32::min);
+    let far = [0, 1, 2].map(|i| {
+        if handle == Handle::Rotate {
+            return near(&eye.ring(n.at, i, xf));
+        }
+        match eye.axis(n.at, i, xf) {
+            // All lines start in the middle, so the middle belongs to no line. A line to the camera has no direction.
+            Some([a, b]) if distance(at, a) > TOLERANCE && distance(a, b) > TOLERANCE => near(&[a, b]),
+            _ => f32::INFINITY,
+        }
+    });
+    (0..3).filter(|i| far[*i] <= TOLERANCE).min_by(|a, b| far[*a].total_cmp(&far[*b]))
+}
+
+/// The change of an object along one axis. The values of the other axes stay.
+fn along(g: &Gesture, n: &Node, i: usize, e: &StageInput) -> Option<Value> {
+    let [from, to] = g.eye.axis(n.at, i, &e.xf)?;
+    let (v, d) = ([to[0] - from[0], to[1] - from[1]], [e.at[0] - e.start_at[0], e.at[1] - e.start_at[1]]);
+    // The part of the line that the pointer moved.
+    let part = (d[0] * v[0] + d[1] * v[1]) / (v[0] * v[0] + v[1] * v[1]).max(1.0);
+    let value = match g.handle {
+        Handle::Move => n.at[i] + part * g.eye.reach(n.at, &e.xf),
+        Handle::Scale => (n.scale[i] * (1.0 + part).max(0.01)).clamp(-10_000.0, 10_000.0),
+        Handle::Rotate => {
+            let angle = |p: [f32; 2]| (p[1] - from[1]).atan2(p[0] - from[0]).to_degrees();
+            // The angle on the stage goes to the right. An axis to the person turns to the left.
+            let turn = if g.eye.back[i] >= 0.0 { angle(e.start_at) - angle(e.at) } else { angle(e.at) - angle(e.start_at) };
+            (n.turn[i] + turn + 180.0).rem_euclid(360.0) - 180.0
+        }
+    };
+    let mut p = json!({"node": n.id});
+    p[g.handle.keys()[i]] = json!(value);
+    Some(p)
 }
 
 /// The command for a drag.
@@ -126,16 +270,29 @@ fn command(mode: Mode, g: &Gesture, e: &StageInput) -> Option<(&'static str, Val
         Mode::Pan => Some(("scene3d.pan", json!({"x": percent(doc[0]), "y": percent(doc[1])}))),
         Mode::Zoom => Some(("scene3d.dolly", json!({"distance": ((d[1] * 0.006).exp() * 100.0).clamp(1.0, 10_000.0)}))),
         Mode::Move => {
-            let (id, at) = g.node?;
-            let m = g.eye.movement(at, doc);
-            Some(("scene3d.setNode", json!({"node": id, "x": at[0] + m[0], "y": at[1] + m[1], "z": at[2] + m[2]})))
+            let n = g.node?;
+            if let Some(i) = g.axis {
+                return Some(("scene3d.setNode", along(g, &n, i, e)?));
+            }
+            // A drag beside the lines moves the object with the pointer, turns it, or changes its size.
+            let p = match g.handle {
+                Handle::Move => {
+                    let m = g.eye.movement(n.at, doc);
+                    json!({"node": n.id, "x": n.at[0] + m[0], "y": n.at[1] + m[1], "z": n.at[2] + m[2]})
+                }
+                Handle::Rotate => json!({"node": n.id, "rotateY": (n.turn[1] + d[0] * SPEED + 180.0).rem_euclid(360.0) - 180.0}),
+                Handle::Scale => {
+                    let v = n.scale.map(|v| (v * (-d[1] * 0.006).exp()).clamp(-10_000.0, 10_000.0));
+                    json!({"node": n.id, "scaleX": v[0], "scaleY": v[1], "scaleZ": v[2]})
+                }
+            };
+            Some(("scene3d.setNode", p))
         }
-        Mode::Paint => None,
+        Mode::Paint | Mode::Focus => None,
     }
 }
 
 pub fn input(st: &mut AppState, _tool: Tool, e: &StageInput) {
-    let mode = st.tools.scene.mode;
     if e.down() {
         st.tools.scene.drag = None;
         let (Some(info), Some(eye)) = (scene::info(st), Eye::new(st)) else {
@@ -143,12 +300,14 @@ pub fn input(st: &mut AppState, _tool: Tool, e: &StageInput) {
             st.info("Select a 3D layer, or add a shape in the 3D panel.");
             return;
         };
-        let node = scene::selected(st, &info).map(|n| (n["id"].as_u64().unwrap_or(0) as u32, scene::vec3(&n["position"])));
-        let mut g = Gesture { eye, node, stroke: None };
+        let (mode, handle) = (st.tools.scene.mode.with(e.pen.mods), st.tools.scene.handle);
+        let node = scene::selected(st, &info).map(Node::new);
+        let axis = node.filter(|n| mode == Mode::Move && n.free).and_then(|n| caught(&eye, &n, handle, e.at, &e.xf));
+        let mut g = Gesture { mode, handle, eye, node, axis, stroke: None };
         if mode == Mode::Paint {
-            g.stroke = scene::stroke(st);
+            g.stroke = scene::stroke(st, e.pen.eraser);
             if let Some(s) = &mut g.stroke {
-                s.to(st, e.doc);
+                s.to(st, e.doc, e.pen.pressure.unwrap_or(1.0));
             }
         }
         st.tools.scene.drag = Some(g);
@@ -160,12 +319,20 @@ pub fn input(st: &mut AppState, _tool: Tool, e: &StageInput) {
         return;
     }
     if let Some(s) = &mut g.stroke {
-        s.to(st, e.doc);
-    } else if !e.moved {
+        // The pen has no pressure when it leaves the surface.
+        let pressure = if e.up() { e.pen.pressure.filter(|p| *p > 0.0) } else { e.pen.pressure };
+        if !e.up() || pressure.is_some() || e.pen.pressure.is_none() {
+            s.to(st, e.doc, pressure.unwrap_or(1.0));
+        }
+    } else if g.mode == Mode::Focus {
         if e.up() {
+            focus(st, &g.eye, e.doc);
+        }
+    } else if !e.moved {
+        if e.up() && g.axis.is_none() {
             pick(st, e.doc);
         }
-    } else if let Some((id, p)) = command(mode, &g, e) {
+    } else if let Some((id, p)) = command(g.mode, &g, e) {
         scene::live(st, id, &p, if e.up() { Edit::End } else { Edit::Change });
     }
     if !e.up() {
@@ -181,6 +348,20 @@ fn stop(st: &mut AppState, g: Gesture) {
         None => {
             scene::live_cancel(st);
         }
+    }
+}
+
+/// Makes the surface below the pointer sharp, and goes back to the view.
+fn focus(st: &mut AppState, eye: &Eye, at: [f32; 2]) {
+    let Some(layer) = st.active_layer_id() else { return };
+    match engine::pick(st.session(), layer, at[0], at[1]) {
+        Ok(Some(hit)) => {
+            let depth = eye.depth([hit.point.x, hit.point.y, hit.point.z]);
+            st.apply("scene3d.setCamera", &json!({"focusDistance": depth}));
+            st.tools.scene.mode = Mode::Turn;
+        }
+        Ok(None) => st.info("No object is below the pointer."),
+        Err(e) => st.error(e),
     }
 }
 
@@ -228,28 +409,39 @@ pub fn options(ui: &Ui, _tool: Tool, bar: Bar) -> El {
             let bar = number(bar, "Distance", "scene3d.setCamera", json!({}), "distance", scene::num(&c["distance"]), [0.01, 1000.0], "");
             number(bar, "Field of view", "scene3d.setCamera", json!({}), "fov", scene::num(&c["fov"]), [5.0, 120.0], "°")
         }
-        Mode::Move => match scene::selected(s, &info) {
+        Mode::Move => match scene::selected(s, &info).map(Node::new) {
             Some(n) => {
-                let p = scene::vec3(&n["position"]);
-                let axes: [(&str, &'static str); 3] = [("X", "x"), ("Y", "y"), ("Z", "z")];
-                axes.iter().enumerate().fold(bar, |bar, (i, (name, key))| number(bar, name, "scene3d.setNode", json!({"node": n["id"]}), *key, p[i], [-1000.0, 1000.0], ""))
+                let handle = s.tools.scene.handle;
+                let kinds = [(&icons::MOVE, "Move the object"), (&icons::RESET, "Turn the object"), (&icons::FULLSCREEN, "Change the size of the object")];
+                let bar = bar.icons("scene-handle", &kinds, handle as usize, |st, i| st.tools.scene.handle = Handle::ALL[i.min(2)]);
+                let (v, limit, unit) = match handle {
+                    Handle::Move => (n.at, 1000.0, ""),
+                    Handle::Rotate => (n.turn, 360.0, "°"),
+                    Handle::Scale => (n.scale, 10_000.0, "%"),
+                };
+                let base = json!({"node": n.id});
+                let names = ["X", "Y", "Z"];
+                (0..3).fold(bar, |bar, i| number(bar, names[i], "scene3d.setNode", base.clone(), handle.keys()[i], v[i], [-limit, limit], unit))
             }
             None => bar.note("The scene has no object."),
         },
         Mode::Paint => {
             let p = &s.panels.scene.paint;
-            let c = p.color;
+            let names = scene::CHANNELS.map(|c| c.0);
+            let size = Num::new(p.brush, 1.0, 1000.0, "px").step(1.0, 0).curve(2.0);
             let bar = bar
-                .num("scene-tool-brush", "Size", Num::new(p.brush, 1.0, 500.0, "px").step(1.0, 0).curve(2.0), "500 px", |st, v, _| st.panels.scene.paint.brush = v)
+                .note(names[p.channel.min(5)])
+                .num("scene-tool-brush", "Size", size, "1000 px", |st, v, _| st.panels.scene.paint.brush = v)
+                .num("scene-tool-hardness", "Hardness", Num::percent(p.hardness * 100.0), "100%", |st, v, _| st.panels.scene.paint.hardness = v / 100.0)
                 .num("scene-tool-opacity", "Opacity", Num::percent(p.opacity * 100.0), "100%", |st, v, _| st.panels.scene.paint.opacity = v / 100.0);
-            if p.channel == 0 {
-                bar.color("scene-tool-color", "Brush color", crate::ui::tokens::rgb(c.r, c.g, c.b), move |st| {
-                    crate::dialogs::color_picker::pick(st, "Brush color", c, |st, c, _| st.panels.scene.paint.color = c);
-                })
+            if p.has_color() {
+                let c = s.session().foreground;
+                bar.color("scene-tool-color", "Foreground color", crate::ui::tokens::rgb(c.r, c.g, c.b), scene::pick_color)
             } else {
-                bar
+                bar.num("scene-tool-level", "Value", Num::percent(p.level * 100.0), "100%", |st, v, _| st.panels.scene.paint.level = v / 100.0)
             }
         }
+        Mode::Focus => bar.note("Press the point that must be sharp."),
     };
     bar.sep()
         .button("scene-frame-tool", "Show all", Button::Secondary, Look::Idle, |st| {
@@ -276,7 +468,51 @@ pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape 
             }
         }
     }
+    let node = scene::selected(s, &info).map(Node::new).filter(|n| n.free && s.tools.scene.mode == Mode::Move);
+    if let Some(n) = node {
+        let held = s.tools.scene.drag.as_ref().and_then(|g| g.axis);
+        shape = lines(shape, &eye, &n, s.tools.scene.handle, held, xf);
+    }
     axes(shape, &eye, [46.0, s.stage_size()[1] - 46.0])
+}
+
+/// The colors of the axes: X is red, Y is green, Z is blue.
+fn colors() -> [Color; 3] {
+    [rgba(232, 92, 78, 1.0), rgba(104, 186, 98, 1.0), rgba(86, 142, 236, 1.0)]
+}
+
+/// The lines at the selected object. A drag along a line changes only this axis.
+fn lines(mut shape: Shape, eye: &Eye, n: &Node, handle: Handle, held: Option<usize>, xf: &ViewXform) -> Shape {
+    let shadow = rgba(0, 0, 0, 0.35);
+    for (i, color) in colors().into_iter().enumerate() {
+        let w = if held == Some(i) { 3.5 } else { 2.0 };
+        if handle == Handle::Rotate {
+            for p in eye.ring(n.at, i, xf).windows(2) {
+                shape = shape.line(p[0], p[1], w + 2.0, LineCap::Butt, shadow).line(p[0], p[1], w, LineCap::Butt, color);
+            }
+            continue;
+        }
+        let Some([a, b]) = eye.axis(n.at, i, xf) else { continue };
+        let length = distance(a, b);
+        // A line to the camera is only a point.
+        if length <= TOLERANCE {
+            continue;
+        }
+        let d = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+        let end = [b[0] + d[0] * 5.0, b[1] + d[1] * 5.0];
+        shape = shape.line(a, end, w + 2.0, LineCap::Butt, shadow).line(a, b, w, LineCap::Butt, color);
+        if handle == Handle::Scale {
+            let start = [b[0] - d[0] * 5.0, b[1] - d[1] * 5.0];
+            shape = shape.line(start, end, 10.0, LineCap::Butt, color);
+        } else {
+            // The point of an arrow, from three short lines.
+            for (k, width) in [(-7.0, 9.0), (-3.0, 6.0), (1.0, 3.0)] {
+                let at = |v: f32| [b[0] + d[0] * v, b[1] + d[1] * v];
+                shape = shape.line(at(k), at(k + 4.0), width, LineCap::Butt, color);
+            }
+        }
+    }
+    shape
 }
 
 /// The directions of the scene: X is red, Y (up) is green, Z is blue.
@@ -287,7 +523,7 @@ fn axes(mut shape: Shape, eye: &Eye, c: [f32; 2]) -> Shape {
         &[[-2.5, -3.5, 0.0, 0.0], [2.5, -3.5, 0.0, 0.0], [0.0, 0.0, 0.0, 3.5]],
         &[[-2.5, -3.5, 2.5, -3.5], [2.5, -3.5, -2.5, 3.5], [-2.5, 3.5, 2.5, 3.5]],
     ];
-    let colors = [rgba(232, 92, 78, 1.0), rgba(104, 186, 98, 1.0), rgba(86, 142, 236, 1.0)];
+    let colors = colors();
     let mut order = [0usize, 1, 2];
     // The axis that points away from the camera is behind the others.
     order.sort_by(|a, b| eye.back[*a].total_cmp(&eye.back[*b]));
@@ -320,6 +556,9 @@ pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rune::Phase;
+    use rune::time::Instant;
+
     use super::*;
 
     fn eye(flat: bool) -> Eye {
@@ -363,6 +602,82 @@ mod tests {
         for i in 0..8 {
             let p = e.project([b[i & 1][0], b[(i >> 1) & 1][1], b[(i >> 2) & 1][2]]).unwrap();
             assert!(p[0] > 0.0 && p[1] > 0.0 && p[0] < w && p[1] < h, "{p:?}");
+        }
+    }
+
+    /// One drag of the 3D tool between two points of the stage.
+    fn drag(s: &mut AppState, from: [f32; 2], to: [f32; 2], mods: Mods) {
+        let xf = s.xform();
+        let pen = crate::tools::input::Pen { mods, ..Default::default() };
+        for (at, phase) in [(from, Phase::Down), (to, Phase::Move), (to, Phase::Up)] {
+            let e = StageInput {
+                doc: xf.to_doc(at),
+                at,
+                last: xf.to_doc(from),
+                start: xf.to_doc(from),
+                start_at: from,
+                phase,
+                moved: phase != Phase::Down,
+                cancelled: false,
+                pen,
+                time: Instant::now(),
+                xf,
+            };
+            input(s, Tool::Scene, &e);
+        }
+    }
+
+    fn camera(s: &AppState) -> [f32; 3] {
+        let i = scene::info(s).unwrap();
+        ["yaw", "distance", "target"].map(|k| if k == "target" { scene::vec3(&i["camera"][k])[0] } else { scene::num(&i["camera"][k]) })
+    }
+
+    #[test]
+    fn the_modifier_keys_change_the_view_with_each_mode() {
+        if !scene::available() {
+            return;
+        }
+        for mode in Mode::ALL {
+            for (n, mods) in [Mods { alt: true, ..Default::default() }, Mods { ctrl: true, ..Default::default() }, Mods { shift: true, ..Default::default() }].into_iter().enumerate() {
+                let mut s = AppState::new(true);
+                scene::example(&mut s);
+                s.tools.scene.mode = mode;
+                let (steps, before) = (s.session().past.len(), camera(&s));
+                drag(&mut s, [300.0, 300.0], [340.0, 330.0], mods);
+                let after = camera(&s);
+                let changed = [0, 1, 2].map(|i| (after[i] - before[i]).abs() > 1e-4);
+                assert_eq!(changed, [n == 0, n == 1, n == 2], "{mode:?}");
+                assert_eq!(s.session().past.len(), steps + 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_drag_along_a_line_changes_only_its_axis() {
+        if !scene::available() {
+            return;
+        }
+        for handle in Handle::ALL {
+            for i in 0..3 {
+                let mut s = AppState::new(true);
+                scene::example(&mut s);
+                (s.tools.scene.mode, s.tools.scene.handle) = (Mode::Move, handle);
+                let node = |s: &AppState| Node::new(scene::selected(s, &scene::info(s).unwrap()).unwrap());
+                let (eye, xf, old) = (Eye::new(&s).unwrap(), s.xform(), node(&s));
+                let line = if handle == Handle::Rotate { eye.ring(old.at, i, &xf) } else { eye.axis(old.at, i, &xf).unwrap().to_vec() };
+                // A place that belongs only to this line.
+                let mut points = line.windows(2).flat_map(|w| [0.3, 0.6, 0.9].map(|k| [w[0][0] + (w[1][0] - w[0][0]) * k, w[0][1] + (w[1][1] - w[0][1]) * k]));
+                let Some(from) = points.find(|p| caught(&eye, &old, handle, *p, &xf) == Some(i)) else { continue };
+                let center = xf.to_stage(eye.project(old.at).unwrap());
+                let to = if handle == Handle::Rotate { [from[0] + (from[1] - center[1]) * 0.3, from[1] - (from[0] - center[0]) * 0.3] } else { [from[0] * 1.5 - center[0] * 0.5, from[1] * 1.5 - center[1] * 0.5] };
+                drag(&mut s, from, to, Mods::default());
+                let new = node(&s);
+                for (kind, a, b) in [(Handle::Move, old.at, new.at), (Handle::Rotate, old.turn, new.turn), (Handle::Scale, old.scale, new.scale)] {
+                    for k in 0..3 {
+                        assert_eq!((a[k] - b[k]).abs() > 1e-3, kind == handle && k == i, "{handle:?} {i}: {kind:?} {k}, {a:?} {b:?}");
+                    }
+                }
+            }
         }
     }
 }

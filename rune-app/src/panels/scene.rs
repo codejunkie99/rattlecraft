@@ -13,11 +13,14 @@ use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::Layer;
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::scene3d::commands as engine;
+use rattlecraft_engine::studio5::scene3d::paint::{self, Brush};
+use rattlecraft_engine::studio5::scene3d::unwrap;
 use rune::{Drag, El, LineCap, Phase, Pixels, Shape, Tx, canvas, col, el, row, text};
 use serde_json::{Value, json};
 
 use super::W;
-use super::ai::{Control, Kind, specs, words};
+use super::ai::{Control, Kind, specs, text_field, words};
 use crate::app::AppState;
 use crate::commands;
 use crate::dialogs::color_picker;
@@ -29,9 +32,10 @@ use crate::ui::{Button, Edit, Look, Num, Ui, icons, measure};
 const TABS: [&str; 4] = ["Scene", "Material", "Light", "Paint"];
 /// The longer side of the picture that is rendered while a control moves.
 const LIVE_SIDE: u32 = 420;
-/// The channels that a person can paint, with the name of the map and the color of a new texture.
-const CHANNELS: [(&str, &str); 4] = [("Color", "baseColor"), ("Rough", "roughness"), ("Metal", "metallic"), ("Bump", "bump")];
-const TEXTURE_SIZES: [u32; 3] = [512, 1024, 2048];
+/// The channels that a person can paint, with the name of the map in the engine.
+pub const CHANNELS: [(&str, &str); 6] =
+    [("Color", "baseColor"), ("Roughness", "roughness"), ("Metal", "metallic"), ("Height", "height"), ("Emission", "emissive"), ("Opacity", "opacity")];
+const TEXTURE_SIZES: [u32; 4] = [512, 1024, 2048, 4096];
 
 #[derive(Default)]
 pub struct State {
@@ -48,20 +52,51 @@ pub struct State {
 }
 
 pub struct Paint {
+    /// The place in [`CHANNELS`].
     pub channel: usize,
+    /// The place in [`TEXTURE_SIZES`].
     size: usize,
-    /// Diameter in pixels of the texture.
+    /// Diameter in pixels of the document.
     pub brush: f32,
-    /// 0 to 1.
+    /// These values go from 0 to 1.
+    pub hardness: f32,
     pub opacity: f32,
-    pub color: Rgba8,
-    /// The value for channels without a color, 0 to 1.
+    pub flow: f32,
+    /// The value for channels without a color.
     pub level: f32,
+    /// Shows the material below the paint again.
+    erase: bool,
+    /// Paint does not go to other objects.
+    only: bool,
+    /// The settings for new texture positions.
+    method: usize,
+    angle: f32,
+    margin: f32,
 }
 
 impl Default for Paint {
     fn default() -> Self {
-        Paint { channel: 0, size: 1, brush: 60.0, opacity: 1.0, color: Rgba8::new(214, 84, 42, 255), level: 0.2 }
+        Paint {
+            channel: 0,
+            size: 1,
+            brush: 60.0,
+            hardness: 0.5,
+            opacity: 1.0,
+            flow: 1.0,
+            level: 0.2,
+            erase: false,
+            only: false,
+            method: 0,
+            angle: 50.0,
+            margin: 1.0,
+        }
+    }
+}
+
+impl Paint {
+    /// The channel has a color. The other channels have one value.
+    pub fn has_color(&self) -> bool {
+        matches!(CHANNELS.get(self.channel), Some((_, "baseColor" | "emissive")))
     }
 }
 
@@ -287,10 +322,15 @@ fn show_live(st: &mut AppState, id: &str, params: &Value) {
 
 /// Shows the 3D layer of a small session in place of the pixels of the layer.
 fn show_picture(st: &mut AppState, layer: u32, m: &StudioSession, info: Rc<Value>, started: Instant) {
-    let Some(from) = m.doc.find_layer_index(layer) else { return };
+    if let Some(from) = m.doc.find_layer_index(layer) {
+        show_surface(st, layer, &m.doc.layers[from].pixels, info, started);
+    }
+}
+
+fn show_surface(st: &mut AppState, layer: u32, picture: &Surface, info: Rc<Value>, started: Instant) {
     let doc = &mut st.session_mut().doc;
     let Some(to) = doc.find_layer_index(layer) else { return };
-    let big = enlarge(&m.doc.layers[from].pixels, &doc.layers[to].pixels);
+    let big = enlarge(picture, &doc.layers[to].pixels);
     let old = std::mem::replace(&mut doc.layers[to].pixels, big);
     let now = Instant::now();
     match &mut st.panels.scene.live {
@@ -593,7 +633,7 @@ fn scene_tab(ui: &Ui, info: &Value) -> El {
     let all = nodes(info);
     let now = selected(ui.s, info);
     let mut list = col().w(W);
-    for n in tree(all) {
+    for n in tree(all).into_iter().filter(|n| !is(n, "camera")) {
         list = list.child(node_row(ui, all, n, now.is_some_and(|s| id_of(s) == id_of(n))));
     }
     let mut out = col().w(W).gap(8.0).child(list);
@@ -624,10 +664,11 @@ fn scene_tab(ui: &Ui, info: &Value) -> El {
             .child(triple(ui, "Rotation", &base, ["rotateX", "rotateY", "rotateZ"], vec3(&n["rotation"]), 360.0, "°", 0))
             .child(triple(ui, "Scale", &base, ["scaleX", "scaleY", "scaleZ"], scale, 10_000.0, "%", 0));
     }
-    out.child(ui.gap(4.0)).child(camera(ui, &info["camera"])).child(ui.gap(4.0)).child(quality(ui, info))
+    out.child(ui.gap(4.0)).child(camera(ui, info)).child(cameras(ui, info)).child(ui.gap(4.0)).child(quality(ui, info))
 }
 
-fn camera(ui: &Ui, c: &Value) -> El {
+fn camera(ui: &Ui, info: &Value) -> El {
+    let c = &info["camera"];
     let (yaw, pitch) = (num(&c["yaw"]), num(&c["pitch"]));
     let flat = c["projection"] == "orthographic";
     let current = VIEWS.iter().position(|v| (v.1 - yaw).abs() < 0.5 && (v.2 - pitch).abs() < 0.5).unwrap_or(usize::MAX);
@@ -642,11 +683,57 @@ fn camera(ui: &Ui, c: &Value) -> El {
         .child(slider(ui, "Tilt", "scene3d.setCamera", &base, "pitch", pitch, Range(-90.0, 90.0, "°", 1.0, 0), 18.0));
     if !flat {
         out = out.child(slider(ui, "Field of view", "scene3d.setCamera", &base, "fov", num(&c["fov"]), Range(5.0, 120.0, "°", 1.0, 0), 35.0));
+        let aperture = num(&c["aperture"]);
+        out = out.child(slider(ui, "Aperture", "scene3d.setCamera", &base, "aperture", aperture, Range(0.0, 50.0, "%", 0.5, 1), 0.0));
+        if aperture > 0.0 {
+            let target = num(&c["distance"]);
+            // 0 means the distance of the target.
+            let focus = Some(num(&c["focus"])).filter(|f| *f > 0.0).unwrap_or(target);
+            let samples = Num::new(num(&info["settings"]["lensSamples"]), 4.0, 256.0, "").step(1.0, 0);
+            out = out
+                .child(slider(ui, "Focus distance", "scene3d.setCamera", &base, "focusDistance", focus, Range(0.01, (target * 4.0).max(focus), "", 0.01, 2), target))
+                .child(ui.slider("scene-lens", "Lens samples", samples, 32.0, W, |st, v, e| {
+                    live(st, "scene3d.renderSettings", &json!({"lensSamples": v.round() as u32}), e);
+                }))
+                .child(ui.btn("scene-focus", "Focus on a point…", Button::Secondary).on_press(|st: &mut AppState| {
+                    st.set_tool(Tool::Scene);
+                    st.tools.scene.mode = crate::tools::scene::Mode::Focus;
+                    st.info("Press the point that must be sharp.");
+                }));
+        }
     }
     out.child(ui.switch_row("scene-flat", "No perspective", flat, |st, on| {
         once(st, "scene3d.setCamera", &json!({}), "projection", json!(if on { "orthographic" } else { "perspective" }));
     }))
     .child(ui.btn("scene-frame", "Show all objects", Button::Secondary).on_press(|st: &mut AppState| drop(st.apply("scene3d.frame", &json!({})))))
+}
+
+/// The views that a person saved.
+fn cameras(ui: &Ui, info: &Value) -> El {
+    let save = ui.btn("scene-camera-save", "Save this view", Button::Secondary).on_press(|st: &mut AppState| drop(st.apply("scene3d.saveCamera", &json!({}))));
+    let mut out = col().w(W).gap(8.0).child(row().child(save));
+    for n in nodes(info).iter().filter(|n| is(n, "camera")) {
+        let id = id_of(n);
+        let name = n["name"].as_str().unwrap_or("Camera");
+        let field = text_field(ui, &format!("scene-camera-{id}"), name, W - 24.0 - 16.0 - Ui::btn_w("Use"), move |st, v| {
+            if !v.trim().is_empty() {
+                st.apply("scene3d.renameCamera", &json!({"camera": id, "name": v.trim()}));
+            }
+        });
+        let go = ui.btn(format!("scene-camera-use-{id}"), "Use", Button::Secondary);
+        let delete = ui.icon_btn_sm(format!("scene-camera-delete-{id}"), &icons::TRASH, "Delete this view", Look::Idle);
+        out = out.child(
+            row()
+                .w(W)
+                .h(28.0)
+                .gap(8.0)
+                .items_center()
+                .child(field)
+                .child(go.on_press(move |st: &mut AppState| drop(st.apply("scene3d.useCamera", &json!({"camera": id})))))
+                .child(delete.on_press(move |st: &mut AppState| drop(st.apply("scene3d.deleteCamera", &json!({"camera": id}))))),
+        );
+    }
+    out
 }
 
 fn quality(ui: &Ui, info: &Value) -> El {
@@ -972,228 +1059,151 @@ fn ground(ui: &Ui, g: &Value) -> El {
 
 // ---- Paint ----
 
-/// The document layer that is the texture of the object for the channel.
-pub fn paint_layer(info: &Value, node: &Value, channel: usize) -> Option<u32> {
-    let m = material_of(info, node)?;
-    let name = CHANNELS.get(channel)?.1;
-    let index = options("scene3d.setTexture", "map").iter().position(|o| o == name)?;
-    let map = if m["maps"][name].is_null() { &m["maps"][index] } else { &m["maps"][name] };
-    texture_layers(&json!({"materials": map})).first().copied()
+/// The brush of the engine with the settings of the panel and the foreground color.
+fn brush(s: &AppState) -> Brush {
+    let p = &s.panels.scene.paint;
+    let c = s.session().foreground;
+    let map = CHANNELS.get(p.channel).and_then(|c| paint::map_slot(c.1));
+    Brush {
+        size: p.brush,
+        hardness: p.hardness,
+        opacity: p.opacity,
+        flow: p.flow,
+        map: map.unwrap_or(Brush::default().map),
+        color: [c.r, c.g, c.b],
+        value: p.level,
+        erase: p.erase,
+        texture_size: TEXTURE_SIZES[p.size.min(3)],
+    }
 }
 
-/// Adds a hidden layer as the texture of the selected object, in one undo step.
-pub fn new_texture(st: &mut AppState) -> bool {
-    let (Some(layer), Some(info)) = (st.active_layer_id(), info(st)) else { return false };
-    let Some(node) = selected(st, &info).filter(|n| is(n, "mesh")).cloned() else {
-        st.error("Select an object with a surface. A group has no texture.");
-        return false;
-    };
-    if !node["uv"].as_bool().unwrap_or(false) {
-        st.error("This model has no texture positions (UV). Export it with UV from the 3D program, or paint on a shape.");
-        return false;
-    }
-    let p = &st.panels.scene.paint;
-    let (title, map) = CHANNELS[p.channel.min(3)];
-    let side = TEXTURE_SIZES[p.size.min(2)];
-    let material = material_of(&info, &node).cloned().unwrap_or(Value::Null);
-    let gray = |v: f32| Rgba8::new((v * 255.0) as u8, (v * 255.0) as u8, (v * 255.0) as u8, 255);
-    let fill = match map {
-        "baseColor" => color_of(&material["baseColor"]),
-        "bump" => gray(0.5),
-        key => gray(num(&material[key]).clamp(0.0, 1.0)),
-    };
-    let name = format!("{} {}", node["name"].as_str().unwrap_or("Object"), title.to_lowercase());
-    let mut texture = Layer::new_raster(0, name.as_bytes(), side, side, fill);
-    texture.has_pixels = true;
-    texture.flags.visible = false;
-    let s = st.session();
-    let id = s.doc.layers.iter().map(|l| l.id).max().unwrap_or(0).max(s.doc.next_layer_id) + 1;
-    texture.id = id;
-    let mut used = texture_layers(&info);
-    used.push(id);
-    let Some(mut m) = small(s, layer, u32::MAX, &used) else { return false };
-    m.doc.layers.insert(0, texture.clone());
-    if let Err(e) = m.dispatch("scene3d.setTexture", &json!({"layer": layer, "node": id_of(&node), "map": map, "source": id})) {
-        st.error(e);
-        return false;
-    }
-    let picture = m.doc.find_layer_index(layer).map(|i| m.doc.layers[i].pixels.clone());
-    st.edit_once("New 3D Texture", |s| {
-        let at = s.doc.find_layer_index(layer).unwrap_or(0);
-        s.doc.layers.insert(at, texture);
-        s.doc.next_layer_id = s.doc.next_layer_id.max(id + 1);
-        s.v5.scene3d = m.v5.scene3d.clone();
-        if let (Some(p), Some(i)) = (picture, s.doc.find_layer_index(layer)) {
-            s.doc.layers[i].pixels = p;
-        }
-        s.dirty = true;
-    });
-    // The 3D layer moved up by one place, and it stays the active layer.
-    if let Some(i) = st.session().doc.find_layer_index(layer) {
-        st.select_layer(i);
-    }
-    true
-}
-
-/// A stroke on the texture of the selected object.
+/// A stroke on the objects of the active 3D layer. The engine makes a texture and its positions if an object has none.
 pub struct Stroke {
     layer: u32,
-    texture: u32,
-    node: u32,
-    /// The texture with the stroke.
-    pixels: Surface,
-    /// How much of the stroke is on each pixel, so that a stroke does not become stronger over itself.
-    cover: Vec<u8>,
-    before: Surface,
-    last: Option<[f32; 2]>,
-    changed: bool,
+    node: Option<u32>,
+    brush: Brush,
+    /// Position in the document and pressure.
+    points: Vec<[f32; 3]>,
 }
 
-/// Starts a stroke. Makes the texture first if the object has none.
-pub fn stroke(st: &mut AppState) -> Option<Stroke> {
+/// Starts a stroke. `eraser` is true for the other end of a pen.
+pub fn stroke(st: &mut AppState, eraser: bool) -> Option<Stroke> {
     let layer = st.active_layer_id()?;
-    let find = |st: &AppState| {
-        let info = info(st)?;
-        let node = selected(st, &info)?;
-        Some((paint_layer(&info, node, st.panels.scene.paint.channel), id_of(node)))
-    };
-    let (mut texture, node) = find(st)?;
-    if texture.is_none() {
-        if !new_texture(st) {
-            return None;
-        }
-        texture = find(st)?.0;
-    }
-    let texture = texture?;
-    let doc = &st.session().doc;
-    let pixels = doc.layers.get(doc.find_layer_index(texture)?)?.pixels.clone();
-    let cover = vec![0; pixels.w as usize * pixels.h as usize];
-    Some(Stroke { layer, texture, node, before: pixels.clone(), pixels, cover, last: None, changed: false })
+    let info = info(st)?;
+    let node = selected(st, &info).filter(|n| st.panels.scene.paint.only && is(n, "mesh")).map(id_of);
+    let mut brush = brush(st);
+    brush.erase |= eraser;
+    Some(Stroke { layer, node, brush, points: Vec::new() })
 }
 
 impl Stroke {
-    /// Paints to a position of the document. The stroke continues on the texture only while it stays near on the texture:
-    /// at a seam it starts again.
-    pub fn to(&mut self, st: &mut AppState, at: [f32; 2]) {
-        let hit = st.session_mut().dispatch("scene3d.pick", &json!({"layer": self.layer, "x": at[0], "y": at[1]}));
-        let Some(uv) = hit.ok().filter(|h| h["node"].as_u64() == Some(self.node as u64) && h["uv"].is_array()) else {
-            self.last = None;
+    pub fn to(&mut self, st: &mut AppState, at: [f32; 2], pressure: f32) {
+        let p = [at[0], at[1], pressure.clamp(0.0, 1.0)];
+        if self.points.last() == Some(&p) || self.points.len() >= paint::MAX_POINTS {
             return;
-        };
-        let (w, h) = (self.pixels.w as f32, self.pixels.h as f32);
-        let to = [num(&uv["uv"][0]).rem_euclid(1.0) * w, num(&uv["uv"][1]).rem_euclid(1.0) * h];
-        let p = &st.panels.scene.paint;
-        let (r, opacity) = (p.brush * 0.5, p.opacity);
-        let c = if p.channel == 0 { [p.color.r, p.color.g, p.color.b] } else { [(p.level * 255.0) as u8; 3] };
-        let from = self.last.filter(|l| (l[0] - to[0]).hypot(l[1] - to[1]) < w * 0.25).unwrap_or(to);
-        let steps = ((from[0] - to[0]).hypot(from[1] - to[1]) / (r * 0.25).max(1.0)).ceil().max(1.0) as usize;
-        for i in 1..=steps {
-            let k = i as f32 / steps as f32;
-            self.dab([from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k], r.max(0.5), opacity, c);
         }
-        self.last = Some(to);
-        self.changed = true;
-        self.show(st);
-    }
-
-    fn dab(&mut self, c: [f32; 2], r: f32, opacity: f32, color: [u8; 3]) {
-        let (w, h) = (self.pixels.w as i32, self.pixels.h as i32);
-        for y in (c[1] - r).floor() as i32..=(c[1] + r).ceil() as i32 {
-            for x in (c[0] - r).floor() as i32..=(c[0] + r).ceil() as i32 {
-                let d = (x as f32 + 0.5 - c[0]).hypot(y as f32 + 0.5 - c[1]) / r;
-                // A soft edge on the outer half.
-                let a = ((1.0 - d) * 2.0).clamp(0.0, 1.0);
-                let a = (a * a * (3.0 - 2.0 * a) * opacity * 255.0).round() as u8;
-                let i = y.rem_euclid(h) as usize * w as usize + x.rem_euclid(w) as usize;
-                if a <= self.cover[i] {
-                    continue;
-                }
-                self.cover[i] = a;
-                for (k, v) in color.iter().enumerate() {
-                    let old = self.before.data[i * 4 + k] as u32;
-                    self.pixels.data[i * 4 + k] = ((old * (255 - a as u32) + *v as u32 * a as u32 + 127) / 255) as u8;
-                }
-                self.pixels.data[i * 4 + 3] = self.before.data[i * 4 + 3].max(a);
-            }
-        }
-    }
-
-    fn rendered(&self, st: &AppState, side: u32) -> Option<StudioSession> {
-        let info = info(st)?;
-        let mut m = small(st.session(), self.layer, side, &texture_layers(&info))?;
-        let i = m.doc.find_layer_index(self.texture)?;
-        m.doc.layers[i].pixels = self.pixels.clone();
-        m.dispatch("scene3d.refresh", &json!({"layer": self.layer})).ok()?;
-        Some(m)
-    }
-
-    fn show(&self, st: &mut AppState) {
+        self.points.push(p);
+        // A slow scene shows fewer pictures, so that the pointer does not wait.
         if st.panels.scene.live.as_ref().is_some_and(|l| l.took > Duration::from_millis(80) && l.at.elapsed() < l.took * 2) {
             return;
         }
         let started = Instant::now();
-        if let (Some(m), Some(info)) = (self.rendered(st, LIVE_SIDE), info(st)) {
-            show_picture(st, self.layer, &m, info, started);
+        // An error gets its message at the end of the stroke.
+        let picture = engine::paint_preview(st.session(), self.layer, self.node, &self.brush, &self.points, LIVE_SIDE);
+        if let (Ok(picture), Some(info)) = (picture, info(st)) {
+            show_surface(st, self.layer, &picture, info, started);
         }
     }
 
     /// Ends the stroke. `keep` is false if the person stopped it.
     pub fn finish(self, st: &mut AppState, keep: bool) {
         live_cancel(st);
-        if !keep || !self.changed {
+        if !keep || self.points.is_empty() {
             return;
         }
-        let Some(m) = self.rendered(st, u32::MAX) else { return };
-        let picture = m.doc.find_layer_index(self.layer).map(|i| m.doc.layers[i].pixels.clone());
-        st.edit_once("Paint on 3D Object", |s| {
-            if let Some(i) = s.doc.find_layer_index(self.texture) {
-                s.doc.layers[i].pixels = self.pixels;
-            }
-            if let (Some(p), Some(i)) = (picture, s.doc.find_layer_index(self.layer)) {
-                s.doc.layers[i].pixels = p;
-            }
-            s.dirty = true;
-        });
+        let result = engine::paint_stroke(st.session_mut(), self.layer, self.node, &self.brush, &self.points);
+        st.touch();
+        match result {
+            Ok(v) if v["texels"] == 0 => st.info("The brush did not touch an object."),
+            Ok(_) => {}
+            Err(e) => st.error(e),
+        }
     }
+}
+
+/// Makes new texture positions for the selected object.
+fn unwrap_object(st: &mut AppState) {
+    let node = info(st).and_then(|i| selected(st, &i).map(id_of));
+    let p = &st.panels.scene.paint;
+    let method = unwrap::METHODS[p.method.min(unwrap::METHODS.len() - 1)];
+    let (angle, margin) = (p.angle, p.margin);
+    if let Some(node) = node {
+        st.apply("scene3d.unwrap", &json!({"node": node, "method": method, "angle": angle, "margin": margin}));
+    }
+}
+
+/// Asks for the foreground color. All paint tools use it.
+pub fn pick_color(st: &mut AppState) {
+    let now = st.session().foreground;
+    color_picker::pick(st, "Foreground color", now, |st, c, _| st.session_mut().foreground = c);
 }
 
 fn paint_tab(ui: &Ui, info: &Value) -> El {
     let Some(n) = selected(ui.s, info).filter(|n| is(n, "mesh")) else { return no_object(ui) };
     let p = &ui.s.panels.scene.paint;
-    let names = CHANNELS.map(|c| c.0);
-    let has = paint_layer(info, n, p.channel).is_some();
+    let names = CHANNELS.map(|c| c.0.to_string());
     let on = ui.s.tools.scene.mode == crate::tools::scene::Mode::Paint;
+    let start = ui.btn("scene-paint", if on { "Paint on the object with the 3D tool" } else { "Paint on the object" }, Button::Primary).on_press(|st: &mut AppState| {
+        st.set_tool(Tool::Scene);
+        st.tools.scene.mode = crate::tools::scene::Mode::Paint;
+    });
     let mut out = col()
         .w(W)
         .gap(8.0)
+        .child(start)
+        .child(ui.gap(4.0))
         .child(ui.label2("Channel"))
-        .child(ui.segmented("scene-channel", &names, p.channel.min(3), W, |st, i| st.panels.scene.paint.channel = i))
-        .child(ui.slider("scene-brush", "Brush size", Num::new(p.brush, 1.0, 500.0, "px").step(1.0, 0).curve(2.0), 60.0, W, |st, v, _| st.panels.scene.paint.brush = v))
-        .child(ui.slider("scene-brush-opacity", "Opacity", Num::percent(p.opacity * 100.0), 100.0, W, |st, v, _| st.panels.scene.paint.opacity = v / 100.0));
-    if p.channel == 0 {
-        let now = p.color;
-        let press = move |st: &mut AppState| color_picker::pick(st, "Brush color", now, |st, c, _| st.panels.scene.paint.color = c);
-        let sw = ui.swatch("scene-brush-color", rgb(now.r, now.g, now.b), 20.0).role("button").help("Change the brush color").hit().on_press(press);
-        out = out.child(row().w(W).h(28.0).items_center().justify_between().child(ui.label2("Brush color")).child(sw));
+        .child(ui.select_inline("scene-channel", &names, Some(p.channel), W, |st, i| st.panels.scene.paint.channel = i));
+    if p.has_color() {
+        let c = ui.s.session().foreground;
+        let sw = ui.swatch("scene-brush-color", rgb(c.r, c.g, c.b), 20.0).role("button").help("Change the foreground color").hit().on_press(pick_color);
+        out = out.child(row().w(W).h(28.0).items_center().justify_between().child(ui.label2("Foreground color")).child(sw));
     } else {
         out = out.child(ui.slider("scene-level", "Value", Num::percent(p.level * 100.0), 20.0, W, |st, v, _| st.panels.scene.paint.level = v / 100.0));
     }
-    out = out.child(ui.gap(4.0)).child(ui.section("Texture"));
-    if has {
-        out = out.child(ui.paragraph("The texture is a hidden layer below the 3D layer. You can also edit it with all other tools.", W));
+    let size = Num::new(p.brush, 1.0, 1000.0, "px").step(1.0, 0).curve(2.0);
+    out = out
+        .child(ui.slider("scene-brush", "Brush size", size, 60.0, W, |st, v, _| st.panels.scene.paint.brush = v))
+        .child(ui.slider("scene-hardness", "Hardness", Num::percent(p.hardness * 100.0), 50.0, W, |st, v, _| st.panels.scene.paint.hardness = v / 100.0))
+        .child(ui.slider("scene-opacity", "Opacity", Num::percent(p.opacity * 100.0), 100.0, W, |st, v, _| st.panels.scene.paint.opacity = v / 100.0))
+        .child(ui.slider("scene-flow", "Flow", Num::percent(p.flow * 100.0), 100.0, W, |st, v, _| st.panels.scene.paint.flow = v / 100.0))
+        .child(ui.switch_row("scene-erase", "Erase the paint", p.erase, |st, on| st.panels.scene.paint.erase = on))
+        .child(ui.switch_row("scene-only", "Only the selected object", p.only, |st, on| st.panels.scene.paint.only = on));
+    let sizes = TEXTURE_SIZES.map(|s| s.to_string());
+    let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
+    let methods: Vec<String> = unwrap::METHODS.iter().map(|m| words(m)).collect();
+    let help = if n["uv"].as_bool().unwrap_or(false) {
+        "Each point of the object has a place on the texture. New positions can remove a stretched texture."
     } else {
-        let sizes = TEXTURE_SIZES.map(|s| s.to_string());
-        let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
-        out = out
-            .child(ui.segmented("scene-texture-size", &sizes, p.size.min(2), W, |st, i| st.panels.scene.paint.size = i))
-            .child(ui.btn("scene-texture", "Create texture", Button::Secondary).on_press(|st: &mut AppState| {
-                new_texture(st);
-            }));
+        "This object has no positions for a texture. The first stroke makes them."
+    };
+    out = out
+        .child(ui.gap(4.0))
+        .child(ui.section("Texture"))
+        .child(ui.label2("Size of a new texture"))
+        .child(ui.segmented("scene-texture-size", &sizes, p.size.min(3), W, |st, i| st.panels.scene.paint.size = i))
+        .child(ui.paragraph(help, W))
+        .child(ui.select_inline("scene-unwrap", &methods, Some(p.method), W, |st, i| st.panels.scene.paint.method = i));
+    // Only these methods cut the surface into parts.
+    if p.method == 0 {
+        let angle = Num::new(p.angle, 1.0, 85.0, "°").step(1.0, 0);
+        out = out.child(ui.slider("scene-unwrap-angle", "Largest angle in a part", angle, 50.0, W, |st, v, _| st.panels.scene.paint.angle = v));
     }
-    out.child(ui.gap(4.0)).child(ui.btn_look("scene-paint", if on { "Paint on the object with the 3D tool" } else { "Paint on the object" }, Button::Primary, Look::Idle).on_press(|st: &mut AppState| {
-        st.set_tool(Tool::Scene);
-        st.tools.scene.mode = crate::tools::scene::Mode::Paint;
-    }))
+    if p.method < 2 {
+        let margin = Num::new(p.margin, 0.0, 10.0, "%").step(0.1, 1);
+        out = out.child(ui.slider("scene-unwrap-margin", "Space around a part", margin, 1.0, W, |st, v, _| st.panels.scene.paint.margin = v));
+    }
+    out.child(row().child(ui.btn("scene-unwrap-run", "Make new positions", Button::Secondary).on_press(unwrap_object)))
 }
 
 // ---- Scenes and tests ----
@@ -1223,13 +1233,20 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
         ("3d-paint", |s| {
             tab(s, 3);
             s.tools.scene.mode = crate::tools::scene::Mode::Paint;
-            if let Some(mut stroke) = stroke(s) {
+            s.session_mut().foreground = Rgba8::new(214, 84, 42, 255);
+            if let Some(mut stroke) = stroke(s, false) {
                 let [w, h] = s.doc_size().map(|v| v as f32);
                 for i in 0..12 {
-                    stroke.to(s, [w * (0.6 + 0.02 * i as f32), h * (0.45 + 0.01 * i as f32)]);
+                    stroke.to(s, [w * (0.6 + 0.02 * i as f32), h * (0.45 + 0.01 * i as f32)], 1.0);
                 }
                 stroke.finish(s, true);
             }
+        }),
+        ("3d-handles", |s| {
+            tab(s, 0);
+            s.tools.scene.mode = crate::tools::scene::Mode::Move;
+            s.apply("scene3d.saveCamera", &json!({"name": "Front view"}));
+            s.apply("scene3d.setCamera", &json!({"aperture": 8.0}));
         }),
         ("3d-empty", |s| {
             s.panel = Some(super::Panel::Scene);
@@ -1277,32 +1294,57 @@ mod tests {
         assert_ne!(num(&info(&s).unwrap()["camera"]["yaw"]), 80.0);
     }
 
+    /// The middle of the selected object in the document.
+    fn middle(s: &AppState) -> [f32; 2] {
+        let b = bounds(s, s.panels.scene.node.unwrap()).unwrap();
+        let center = [0, 1, 2].map(|i| (b[0][i] + b[1][i]) * 0.5);
+        crate::tools::scene::Eye::new(s).unwrap().project(center).unwrap()
+    }
+
     #[test]
-    fn a_stroke_on_the_object_changes_only_its_texture() {
+    fn a_stroke_on_the_object_shows_a_picture_and_makes_one_undo_step() {
+        if !available() {
+            return;
+        }
+        for channel in 0..CHANNELS.len() {
+            let mut s = state();
+            s.session_mut().foreground = Rgba8::new(255, 0, 0, 255);
+            s.panels.scene.paint.channel = channel;
+            s.panels.scene.paint.level = 0.9;
+            let layer = s.active_layer_id().unwrap();
+            let pixels = |s: &AppState| s.session().doc.layers[s.session().doc.find_layer_index(layer).unwrap()].pixels.data.clone();
+            let (count, before, at) = (steps(&s), pixels(&s), middle(&s));
+            let mut line = stroke(&mut s, false).unwrap();
+            line.to(&mut s, at, 1.0);
+            line.to(&mut s, [at[0] + 12.0, at[1]], 0.6);
+            assert_eq!(steps(&s), count, "{channel}");
+            line.finish(&mut s, false);
+            assert_eq!((steps(&s), pixels(&s) == before), (count, true), "a stopped stroke changes nothing, {channel}");
+
+            let mut line = stroke(&mut s, false).unwrap();
+            line.to(&mut s, at, 1.0);
+            line.finish(&mut s, true);
+            assert_eq!(steps(&s), count + 1, "{channel}");
+            assert_ne!(pixels(&s), before, "{channel}");
+            s.cmd("edit.undo");
+            assert_eq!(pixels(&s), before, "{channel}");
+        }
+    }
+
+    #[test]
+    fn saved_cameras_and_new_texture_positions_are_commands() {
         if !available() {
             return;
         }
         let mut s = state();
-        assert!(new_texture(&mut s));
         let count = steps(&s);
-        let id = {
-            let info = info(&s).unwrap();
-            paint_layer(&info, selected(&s, &info).unwrap(), 0).unwrap()
-        };
-        let texture = |s: &AppState| s.session().doc.layers[s.session().doc.find_layer_index(id).unwrap()].pixels.data.clone();
-        let before = texture(&s);
-        let node = s.panels.scene.node.unwrap();
-        // The middle of the box of the sphere is on the sphere.
-        let b = bounds(&s, node).unwrap();
-        let center = [0, 1, 2].map(|i| (b[0][i] + b[1][i]) * 0.5);
-        let at = crate::tools::scene::Eye::new(&s).unwrap().project(center).unwrap();
-        let mut stroke = stroke(&mut s).unwrap();
-        stroke.to(&mut s, at);
-        stroke.finish(&mut s, true);
-        assert_ne!(texture(&s), before);
-        assert_eq!(steps(&s), count + 1);
-        s.cmd("edit.undo");
-        assert_eq!(texture(&s), before);
+        s.apply("scene3d.saveCamera", &json!({"name": "A"})).unwrap();
+        s.apply("scene3d.setCamera", &json!({"yaw": 77.0})).unwrap();
+        s.apply("scene3d.useCamera", &json!({})).unwrap();
+        assert_ne!(num(&info(&s).unwrap()["camera"]["yaw"]), 77.0);
+        assert_eq!(nodes(&info(&s).unwrap()).iter().filter(|n| is(n, "camera")).count(), 1);
+        unwrap_object(&mut s);
+        assert_eq!(steps(&s), count + 4);
     }
 
     #[test]
