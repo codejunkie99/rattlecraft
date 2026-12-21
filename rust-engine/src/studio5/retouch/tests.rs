@@ -1,0 +1,453 @@
+//! Tests of the complete tools through commands and strokes.
+
+use serde_json::{Value, json};
+
+use super::canvas::{BYTE, Bounds, layer_bounds};
+use super::*;
+use crate::rt_core::color::Rgba8;
+use crate::rt_core::doc::Layer;
+use crate::rt_core::raster::{Mask8, Surface};
+
+pub fn session(w: u32, h: u32, bg: Rgba8) -> StudioSession {
+    let mut s = StudioSession::new_blank("Prüfung", w, h, bg);
+    s.dirty = false;
+    s
+}
+
+/// A picture without repetition: each pixel has its own color.
+pub fn fill_unique(s: &mut Surface) {
+    for y in 0..s.h {
+        for x in 0..s.w {
+            let h = noise::hash(x, y, 9);
+            s.set_pixel(x, y, Rgba8::new((x * 3 % 256) as u8, (y * 5 % 256) as u8, h as u8, 255));
+        }
+    }
+}
+
+pub fn picture(w: u32, h: u32) -> StudioSession {
+    let mut s = session(w, h, Rgba8::white());
+    fill_unique(&mut s.doc.layers[0].pixels);
+    s
+}
+
+pub fn px(s: &StudioSession, layer: usize, x: i32, y: i32) -> Rgba8 {
+    let l = &s.doc.layers[layer];
+    let (u, v) = (x - l.offset_x, y - l.offset_y);
+    if u < 0 || v < 0 { Rgba8::transparent() } else { l.pixels.get_pixel(u as u32, v as u32) }
+}
+
+pub fn run(s: &mut StudioSession, id: &str, p: Value) -> Value {
+    s.dispatch(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+/// The parts of the session that a failed command must not change.
+pub fn fingerprint(s: &StudioSession) -> (Vec<(u32, i32, i32, Vec<u8>, Vec<u8>)>, usize, bool) {
+    let layers = s.doc.layers.iter().map(|l| (l.id, l.offset_x, l.offset_y, l.pixels.data.clone(), l.mask.data.clone())).collect();
+    (layers, s.past.len(), s.dirty)
+}
+
+const HARD: &str = r#"{"size": 9, "hardness": 100}"#;
+
+fn with(base: &str, more: Value) -> Value {
+    let mut v: Value = serde_json::from_str(base).unwrap();
+    stroke::merge(&mut v, more);
+    v
+}
+
+#[test]
+fn clone_copies_exact_pixels_with_an_offset() {
+    let mut s = picture(80, 60);
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let r = run(&mut s, "retouch.cloneStamp", with(HARD, json!({"points": [[50.5, 30.5], [60.5, 30.5]], "source": [20.5, 15.5]})));
+    assert!(r["changedPixels"].as_u64().unwrap() > 120);
+    for (x, y) in [(50, 30), (53, 28), (60, 33), (58, 30)] {
+        assert_eq!(px(&s, 0, x, y), old.get_pixel(x as u32 - 30, y as u32 - 15), "{x} {y}");
+    }
+    assert_eq!(px(&s, 0, 40, 30), old.get_pixel(40, 30));
+    assert!(s.undo());
+    assert_eq!(s.doc.layers[0].pixels.data, old.data);
+}
+
+#[test]
+fn clone_with_rotation_scale_and_flip_reads_the_known_pixels() {
+    let mut s = picture(120, 100);
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let go = |s: &mut StudioSession, more: Value| {
+        s.doc.layers[0].pixels = old.clone_surface();
+        let base = json!({"points": [[80.5, 50.5]], "source": [30.5, 40.5], "size": 21, "hardness": 100, "slot": 2, "aligned": false, "reset": true});
+        let mut p = base;
+        stroke::merge(&mut p, more);
+        run(s, "retouch.cloneStamp", p);
+    };
+    // A clockwise turn by 90 degrees: the source pixel to the right goes below.
+    go(&mut s, json!({"rotation": 90}));
+    for (dx, dy) in [(0, 0), (3, 0), (0, 4), (-5, 2), (6, -6)] {
+        let want = old.get_pixel((30 + dx) as u32, (40 + dy) as u32);
+        assert_eq!(px(&s, 0, 80 - dy, 50 + dx), want, "{dx} {dy}");
+    }
+    go(&mut s, json!({"flipHorizontal": true}));
+    assert_eq!(px(&s, 0, 84, 47), old.get_pixel(26, 37));
+    go(&mut s, json!({"flipVertical": true, "rotation": 180}));
+    // A vertical flip and a half turn are a horizontal flip.
+    assert_eq!(px(&s, 0, 84, 47), old.get_pixel(26, 37));
+    // At 300 %, each source pixel covers 3 x 3 pixels, and the center shows the exact color.
+    go(&mut s, json!({"scaleX": 300, "scaleY": 300}));
+    for (dx, dy) in [(0, 0), (1, 0), (-2, 1), (2, -2)] {
+        assert_eq!(px(&s, 0, 80 + 3 * dx, 50 + 3 * dy), old.get_pixel((30 + dx) as u32, (40 + dy) as u32), "{dx} {dy}");
+    }
+}
+
+#[test]
+fn a_reduced_clone_shows_the_mean_of_the_source_pixels() {
+    let mut s = session(120, 100, Rgba8::white());
+    for y in 0..100 {
+        for x in 0..60 {
+            let v = if (x + y) % 2 == 0 { 0 } else { 200 };
+            s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(v, v, v, 255));
+        }
+    }
+    run(&mut s, "retouch.cloneStamp", json!({"points": [[90, 50]], "source": [30, 50], "size": 8, "hardness": 100, "scaleX": 25, "scaleY": 25}));
+    assert!((px(&s, 0, 90, 50).r as i32 - 100).abs() <= 1, "{:?}", px(&s, 0, 90, 50));
+}
+
+#[test]
+fn aligned_strokes_keep_the_offset_and_other_strokes_start_again() {
+    for (aligned, want) in [(true, (30, 20)), (false, (20, 15))] {
+        let mut s = picture(90, 60);
+        let old = s.doc.layers[0].pixels.clone_surface();
+        let p = |x: f64, y: f64| json!({"points": [[x, y]], "source": [20.5, 15.5], "size": 5, "hardness": 100, "aligned": aligned});
+        run(&mut s, "retouch.cloneStamp", p(60.5, 30.5));
+        run(&mut s, "retouch.cloneStamp", p(70.5, 35.5));
+        assert_eq!(px(&s, 0, 70, 35), old.get_pixel(want.0, want.1));
+    }
+}
+
+#[test]
+fn clone_reads_other_layers_and_images() {
+    let mut s = picture(60, 40);
+    let bottom = s.doc.layers[0].id;
+    s.doc.add_layer(Layer::new_raster(0, b"top", 60, 40, Rgba8::transparent()));
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let brush = json!({"points": [[40.5, 20.5]], "source": [10.5, 10.5], "size": 5, "hardness": 100, "aligned": false});
+    let go = |s: &mut StudioSession, more: Value| {
+        let mut p = brush.clone();
+        stroke::merge(&mut p, more);
+        run(s, "retouch.cloneStamp", p)
+    };
+    assert_eq!(go(&mut s, json!({}))["changedPixels"], 0, "the current layer is empty");
+    assert_eq!(s.past.len(), 0);
+    go(&mut s, json!({"sample": "allLayers"}));
+    assert_eq!(px(&s, 1, 40, 20), old.get_pixel(10, 10));
+    s.undo();
+    go(&mut s, json!({"sourceLayer": bottom}));
+    assert_eq!(px(&s, 1, 41, 20), old.get_pixel(11, 10));
+    let e = s.dispatch("retouch.cloneStamp", &json!({"points": [[1, 1]], "source": [1, 1], "sourceLayer": 99})).unwrap_err();
+    assert!(e.contains("99"), "{e}");
+}
+
+#[test]
+fn the_overlay_shows_the_pixels_that_the_next_stroke_paints() {
+    let mut s = picture(60, 40);
+    let old = s.doc.layers[0].pixels.clone_surface();
+    run(&mut s, "retouch.setCloneSource", json!({"source": [10.5, 12.5], "slot": 3, "overlayOpacity": 100}));
+    assert_eq!(s.v5.retouch.active_source, 2);
+    let o = clone_overlay(&mut s, (40.5, 20.5), Bounds::new(35, 15, 46, 26), true, canvas::SampleFrom::Current).unwrap();
+    assert_eq!((o.w, o.h), (11, 11));
+    assert_eq!(o.get_pixel(5, 5), old.get_pixel(10, 12));
+    run(&mut s, "retouch.setCloneSource", json!({"slot": 3, "showOverlay": false}));
+    assert!(clone_overlay(&mut s, (40.5, 20.5), Bounds::new(35, 15, 46, 26), true, canvas::SampleFrom::Current).is_none());
+}
+
+#[test]
+fn opacity_is_the_limit_of_one_stroke_and_flow_adds_up() {
+    let paint = |extra: Value| {
+        let mut s = session(60, 40, Rgba8::black());
+        s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(0, 0, 20, 40), Rgba8::white());
+        let mut p = json!({"source": [8, 20], "size": 9, "hardness": 100, "aligned": false, "spacing": 5});
+        stroke::merge(&mut p, extra);
+        run(&mut s, "retouch.cloneStamp", p);
+        px(&s, 0, 40, 20).r
+    };
+    let over_and_over = json!([[38, 20], [42, 20], [38, 20], [42, 20], [38, 20]]);
+    assert_eq!(paint(json!({"points": over_and_over, "opacity": 50})), 128);
+    let once = paint(json!({"points": [[40.5, 20.5]], "flow": 10}));
+    let more = paint(json!({"points": over_and_over, "flow": 10}));
+    assert!((once as i32 - 26).abs() <= 1 && more > 200, "{once} {more}");
+}
+
+#[test]
+fn the_number_of_steps_does_not_change_a_stroke() {
+    let path = [[5.0, 8.0], [47.0, 30.0], [60.5, 11.25], [71.0, 52.0]];
+    let mut whole = picture(90, 60);
+    let settings = json!({"source": [12, 40], "size": 13, "hardness": 20, "flow": 40, "opacity": 80, "spacing": 10});
+    run(&mut whole, "retouch.cloneStamp", with(&settings.to_string(), json!({"points": path})));
+    let mut split = picture(90, 60);
+    let mut stroke = Stroke::begin(&mut split, "retouch.cloneStamp", &settings).unwrap();
+    for w in path.windows(2) {
+        // Points on the line between two points of the path.
+        for i in 0..=8 {
+            let t = i as f64 / 8.0;
+            stroke.add(&mut split, Sample::new(w[0][0] + (w[1][0] - w[0][0]) * t, w[0][1] + (w[1][1] - w[0][1]) * t)).unwrap();
+        }
+    }
+    assert_eq!(split.past.len(), 0, "the undo step comes at the end");
+    stroke.finish(&mut split).unwrap();
+    assert_eq!(whole.doc.layers[0].pixels.data, split.doc.layers[0].pixels.data);
+    assert_eq!((split.past.len(), whole.past.len()), (1, 1));
+}
+
+#[test]
+fn each_step_returns_the_changed_rectangle() {
+    let mut s = picture(90, 60);
+    let mut t = Stroke::begin(&mut s, "retouch.cloneStamp", &json!({"source": [70, 40], "size": 10, "hardness": 100})).unwrap();
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let r = t.add(&mut s, Sample::new(20.0, 20.0)).unwrap().unwrap();
+    for y in 0..60 {
+        for x in 0..90 {
+            let inside = x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+            assert!(inside || s.doc.layers[0].pixels.get_pixel(x, y) == old.get_pixel(x, y));
+        }
+    }
+    assert!(r.w <= 12 && r.h <= 12, "{r:?}");
+    assert_eq!(t.add(&mut s, Sample::new(20.5, 20.0)).unwrap(), None, "no new tip position");
+    t.cancel(&mut s);
+    assert_eq!(s.doc.layers[0].pixels.data, old.data);
+    assert!(s.past.is_empty() && !s.dirty);
+}
+
+#[test]
+fn history_brush_paints_the_kept_pixels_back() {
+    let mut s = picture(50, 40);
+    let old = s.doc.layers[0].pixels.clone_surface();
+    run(&mut s, "retouch.setHistorySource", json!({}));
+    s.doc.layers[0].pixels.fill_all(Rgba8::black());
+    run(&mut s, "retouch.historyBrush", with(HARD, json!({"points": [[25, 20]]})));
+    assert_eq!(px(&s, 0, 25, 20), old.get_pixel(25, 20));
+    assert_eq!(px(&s, 0, 35, 20), Rgba8::black());
+}
+
+#[test]
+fn pattern_stamp_repeats_the_pattern_from_the_document_corner() {
+    let mut s = session(200, 150, Rgba8::white());
+    let p = s.patterns[1].clone();
+    let at = |x: u32, y: u32| {
+        let i = ((y % p.h * p.w + x % p.w) * 4) as usize;
+        Rgba8::new(p.pixels[i], p.pixels[i + 1], p.pixels[i + 2], 255)
+    };
+    let solid = p.pixels.chunks(4).all(|c| c[3] == 255);
+    let r = run(&mut s, "retouch.patternStamp", json!({"points": [[100, 75]], "size": 60, "hardness": 100, "patternName": "Diagonal Stripes"}));
+    assert_eq!(r["pattern"], "Diagonal Stripes");
+    if solid {
+        for (x, y) in [(100, 75), (90, 60), (111, 80)] {
+            assert_eq!(px(&s, 0, x as i32, y as i32), at(x, y));
+        }
+    }
+    let r = run(&mut s, "retouch.patternStamp", json!({"points": [[30, 30], [60, 30]], "impressionist": true, "patternScale": 50}));
+    assert!(r["changedPixels"].as_u64().unwrap() > 0);
+    let e = s.dispatch("retouch.patternStamp", &json!({"points": [[1, 1]], "patternName": "nö"})).unwrap_err();
+    assert!(e.contains("nö") && e.contains("Carbon Weave"), "{e}");
+}
+
+/// Parameters that make each stroke tool change the test picture.
+pub fn tool_params(id: &str) -> Value {
+    match id {
+        "retouch.cloneStamp" => json!({"source": [15, 12]}),
+        _ => json!({}),
+    }
+}
+
+fn stroke_ids() -> impl Iterator<Item = &'static str> {
+    ENTRIES.iter().filter(|e| matches!(e.run, Run::Stroke(_))).map(|e| e.id)
+}
+
+fn tool_session() -> StudioSession {
+    let mut s = picture(80, 60);
+    run(&mut s, "retouch.setHistorySource", json!({}));
+    let old = s.doc.layers[0].pixels.clone_surface();
+    for y in 0..60 {
+        for x in 0..80 {
+            let c = old.get_pixel(79 - x, 59 - y);
+            s.doc.layers[0].pixels.set_pixel(x, y, c);
+        }
+    }
+    s
+}
+
+fn drawn(id: &str) -> Value {
+    with(&tool_params(id).to_string(), json!({"points": [[30, 30], [45, 34]], "size": 16}))
+}
+
+#[test]
+fn every_tool_changes_pixels_with_one_undo_step() {
+    for id in stroke_ids() {
+        let mut s = tool_session();
+        let old = fingerprint(&s);
+        let r = run(&mut s, id, drawn(id));
+        assert!(r["changedPixels"].as_u64().unwrap() > 0, "{id}: {r}");
+        assert_eq!(s.past.len(), 1, "{id}");
+        assert!(s.dirty);
+        assert!(s.undo());
+        assert_eq!(fingerprint(&s).0, old.0, "{id}");
+    }
+}
+
+#[test]
+fn every_tool_obeys_the_selection() {
+    for id in stroke_ids() {
+        let mut s = tool_session();
+        s.doc.has_selection = true;
+        s.doc.selection = Mask8::new(80, 60, 0);
+        for y in 0..60 {
+            for x in 0..38 {
+                s.doc.selection.set(x, y, 255);
+            }
+        }
+        let old = s.doc.layers[0].pixels.clone_surface();
+        run(&mut s, id, drawn(id));
+        let new = &s.doc.layers[0].pixels;
+        for y in 0..60 {
+            for x in 38..80 {
+                assert_eq!(new.get_pixel(x, y), old.get_pixel(x, y), "{id} {x} {y}");
+            }
+        }
+        assert_ne!(new.data, old.data, "{id}");
+    }
+}
+
+#[test]
+fn every_tool_refuses_locked_layers_and_changes_nothing() {
+    for id in stroke_ids() {
+        for lock in 0..2 {
+            let mut s = tool_session();
+            if lock == 0 { s.doc.layers[0].flags.locked_all = true } else { s.doc.layers[0].flags.locked_pixels = true }
+            let old = fingerprint(&s);
+            let e = s.dispatch(id, &drawn(id)).unwrap_err();
+            assert!(e.contains("locked"), "{id}: {e}");
+            assert_eq!(fingerprint(&s), old, "{id}");
+        }
+    }
+}
+
+#[test]
+fn every_tool_keeps_the_alpha_of_a_layer_with_an_alpha_lock() {
+    for id in stroke_ids() {
+        let mut s = tool_session();
+        s.doc.layers[0].flags.alpha_lock = true;
+        for y in 0..60 {
+            for x in 0..80 {
+                let mut c = s.doc.layers[0].pixels.get_pixel(x, y);
+                c.a = if x < 36 { 0 } else { 120 + (x as u8) };
+                s.doc.layers[0].pixels.set_pixel(x, y, c);
+            }
+        }
+        let old = s.doc.layers[0].pixels.clone_surface();
+        run(&mut s, id, drawn(id));
+        let new = &s.doc.layers[0].pixels;
+        assert!(new.data.chunks(4).zip(old.data.chunks(4)).all(|(a, b)| a[3] == b[3]), "{id}");
+    }
+}
+
+#[test]
+fn every_tool_uses_document_coordinates_on_a_moved_layer() {
+    for id in stroke_ids() {
+        let mut a = tool_session();
+        run(&mut a, id, drawn(id));
+        // The same picture on a layer that is larger than the canvas and has an offset.
+        let mut b = tool_session();
+        let mut wide = Surface::new(100, 90, Rgba8::new(1, 2, 3, 255));
+        for y in 0..60 {
+            for x in 0..80 {
+                wide.set_pixel(x + 7, y + 11, b.doc.layers[0].pixels.get_pixel(x, y));
+            }
+        }
+        b.doc.layers[0].pixels = wide;
+        (b.doc.layers[0].offset_x, b.doc.layers[0].offset_y) = (-7, -11);
+        run(&mut b, id, drawn(id));
+        assert_eq!(layer_bounds(&b.doc.layers[0]), Bounds::new(-7, -11, 93, 79));
+        for y in 0..60 {
+            for x in 0..80 {
+                assert_eq!(px(&a, 0, x, y), px(&b, 0, x, y), "{id} {x} {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn points_outside_the_canvas_change_nothing() {
+    for id in stroke_ids() {
+        let mut s = tool_session();
+        let old = fingerprint(&s);
+        let p = with(&drawn(id).to_string(), json!({"points": [[-500, -500], [-400, -900], [99999, -99999]]}));
+        let r = run(&mut s, id, p);
+        assert_eq!(r["changedPixels"], 0, "{id}");
+        assert_eq!(fingerprint(&s), old, "{id}");
+    }
+}
+
+#[test]
+fn wrong_parameters_give_an_error_and_change_nothing() {
+    for e in ENTRIES {
+        let mut bad = vec![json!([1, 2]), json!("text")];
+        for spec in e.params {
+            use crate::studio5::params::ParamKind::*;
+            let v = match spec.kind {
+                Int { max, .. } => vec![json!(max as i64 + 1), json!("ö"), json!(0.5)],
+                Float { max, .. } => vec![json!(max as f64 * 2.0 + 1.0), json!([]), json!(1e300)],
+                Bool { .. } => vec![json!("yes"), json!(1)],
+                Choice { .. } => vec![json!("nö"), json!(3)],
+                Color { .. } => vec![json!("#12"), json!([1, 2])],
+                Text { .. } | File { .. } => vec![json!(5), json!("../../no/such/file.png")],
+            };
+            for v in v {
+                bad.push(with(&drawn(e.id).to_string(), json!({ spec.key: v })));
+            }
+        }
+        for p in bad {
+            let mut s = tool_session();
+            let old = fingerprint(&s);
+            let r = s.dispatch(e.id, &p);
+            assert!(r.is_err(), "{} {p}: {r:?}", e.id);
+            assert_eq!(fingerprint(&s), old, "{} {p}", e.id);
+        }
+    }
+}
+
+#[test]
+fn commands_without_parameters_work_or_name_the_missing_parameter() {
+    for e in ENTRIES {
+        let mut s = tool_session();
+        let old = fingerprint(&s);
+        match s.dispatch(e.id, &json!({})) {
+            Ok(v) => assert!(v.as_object().is_some_and(|o| !o.is_empty()), "{}: {v}", e.id),
+            Err(m) => {
+                assert!(m.contains("Missing `"), "{}: {m}", e.id);
+                assert_eq!(fingerprint(&s), old);
+            }
+        }
+    }
+}
+
+#[test]
+fn strokes_on_a_layer_mask_change_only_the_mask() {
+    for e in ENTRIES.iter().filter(|e| e.params.iter().any(|p| p.key == "target") && matches!(e.run, Run::Stroke(_))) {
+        let mut s = tool_session();
+        let l = &mut s.doc.layers[0];
+        l.has_mask = true;
+        l.mask = Mask8::new(80, 60, 0);
+        for y in 0..60 {
+            for x in 0..80 {
+                l.mask.set(x, y, (x * 3 + y * 7 % 90) as u8);
+            }
+        }
+        let old = fingerprint(&s);
+        let r = run(&mut s, e.id, with(&drawn(e.id).to_string(), json!({"target": "mask"})));
+        assert!(r["changedPixels"].as_u64().unwrap() > 0, "{}", e.id);
+        assert_eq!(fingerprint(&s).0[0].3, old.0[0].3, "{}", e.id);
+        assert!(s.undo());
+        assert_eq!(fingerprint(&s).0, old.0);
+    }
+    let mut s = tool_session();
+    let e = s.dispatch("retouch.historyBrush", &json!({"points": [[5, 5]], "target": "mask"})).unwrap_err();
+    assert!(e.contains("mask"));
+    assert_eq!(BYTE[255], 1.0);
+}
