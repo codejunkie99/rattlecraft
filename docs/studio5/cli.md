@@ -13,7 +13,7 @@ one file or on a folder, and serves other programs.
 | `convert <in> <out>...` | `--out`, `--quality`, `--scale` | One file for each output |
 | `open <in> [<out>...]` | as `convert` | As `convert`. Without an output: the document as JSON |
 | `run [<in>] <command> [--params <json or @file>] ...` | `--cmd`, `--out`, `--json`, `--quality`, `--scale` | Runs the commands in their order |
-| `script <file.jsonl or -> ` | `--in`, `--out`, `--json`, `--quality`, `--scale` | Runs one command for each line |
+| `script <file.jsonl>` or `script -` | `--in`, `--out`, `--json`, `--quality`, `--scale` | Runs one command for each line |
 | `batch --in <dir> --out <dir> [<command> ...]` | `--actions`, `--script`, `--pattern`, `--recursive`, `--format`, `--name`, `--overwrite`, `--stop-on-error`, `--verbose`, `--quality`, `--scale` | Runs the commands on each file of a folder |
 | `commands [<words>]` | `--search`, `--menu`, `--json` | The commands with their parameters |
 | `formats` | `--json` | The file formats |
@@ -84,7 +84,7 @@ Errors go to stderr.
 ### Decisions
 
 - The old syntax (`run <in> --cmd <id> --params <json> --out <out>`, `batch --actions`,
-  `mcp --headless`) still works. Errors of the wrong use now have the code 2, not 1.
+  `mcp --headless`) still works. A wrong use now gives the code 2, not 1.
 - `commands` prints JSON if stdout is not a terminal, as before. Each entry now also has the
   schema of its parameters in `inputSchema`.
 - `batch` continues after a file that fails. The exit code is then 1.

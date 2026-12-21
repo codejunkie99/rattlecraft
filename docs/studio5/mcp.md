@@ -67,8 +67,8 @@ Prompts: `edit_image` (`request`, `path`, `output`) and `export_for_web` (`outpu
 
 - The server checks the type and the range of the parameters of the base commands. The base
   commands themselves ignore a parameter with a wrong type.
-- `save_document` refuses an unknown file extension. The base command `file.saveAs` writes PNG
-  data for such a name.
+- `save_document` refuses an unknown file extension. The base commands `file.save` and
+  `file.export.exportAs` write PNG data for such a name.
 
 ## Session state
 
