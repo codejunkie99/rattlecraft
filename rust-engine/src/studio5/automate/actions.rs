@@ -12,7 +12,7 @@ use super::model::{
     MAX_STEPS, Step, StepPath, check_name, color_index, count_steps, library_from_json, library_to_array, list_at, list_at_mut, nesting, rows,
     step_at, steps_json,
 };
-use super::player::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, run_steps, find_action, report};
+use super::player::{DEFAULT_MAX_DEPTH, DEFAULT_MAX_STEPS, MAX_MAX_DEPTH, MAX_MAX_STEPS, OnError, Outcome, PlayOptions, Playback, find_action, report, run_steps};
 use super::scope::{NAMES, SessionScope};
 use super::text_param;
 use crate::studio5::params::Params;
