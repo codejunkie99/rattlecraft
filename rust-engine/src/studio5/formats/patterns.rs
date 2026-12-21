@@ -66,8 +66,11 @@ fn make_id(name: &str, s: &Surface) -> String {
 
 /// The largest side of a pattern. The PAT format itself allows no more.
 const MAX_SIDE: u32 = 30_000;
-/// The largest number of pixels of all patterns of one file.
-const MAX_PIXELS: u64 = 400_000_000;
+/// The largest number of channel values in all patterns of one file.
+const MAX_VALUES: u64 = 400_000_000;
+/// Each file can have this number of channel values, also when it is very small. A larger number
+/// needs a larger file, because the channels of real patterns do not become much smaller.
+const FREE_VALUES: u64 = 64 << 20;
 
 #[derive(Clone, Debug, Default)]
 pub struct PatternFile {
@@ -122,7 +125,7 @@ fn read_photoshop(bytes: &[u8]) -> Result<PatternFile, String> {
     let count = r.u32be()? as usize;
     r.fits(count, 25)?;
     let mut out = PatternFile::default();
-    let mut budget = MAX_PIXELS;
+    let mut budget = (bytes.len() as u64).saturating_mul(4).saturating_add(FREE_VALUES).min(MAX_VALUES);
     let mut patterns = Vec::new();
     for _ in 0..count {
         patterns.push(read_pattern(&mut r, &mut budget)?);
@@ -166,7 +169,6 @@ pub fn read_pattern(r: &mut Reader, budget: &mut u64) -> Result<Option<Pattern>,
         return Err("The pattern has a size that is not valid".into());
     }
     let size = (w * h) as usize;
-    *budget = budget.checked_sub(size as u64).ok_or("The patterns are too large")?;
     r.skip(16)?;
     let channels = r.u32be()? as usize;
     r.fits(channels, 4)?;
@@ -188,6 +190,9 @@ pub fn read_pattern(r: &mut Reader, budget: &mut u64) -> Result<Option<Pattern>,
         if (pw, ph) != (w, h) {
             return Err("A pattern channel has a different size".into());
         }
+        // PackBits can make data 64 times smaller, so the budget counts each channel before the
+        // reader allocates it.
+        *budget = budget.checked_sub(size as u64).ok_or("The patterns are too large")?;
         planes.push(read_plane(&mut a, w as usize, h as usize, depth, packed)?);
     }
     let colors = match mode {

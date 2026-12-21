@@ -29,9 +29,10 @@ pub mod quantize;
 pub mod scale;
 pub mod swatches;
 pub mod web;
+pub mod writers;
 pub mod xml;
 
-const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
+const LISTS: &[&[CommandSpec]] = &[presets::COMMANDS, web::COMMANDS, writers::COMMANDS, fileinfo::COMMANDS, assets::COMMANDS];
 
 const fn count(lists: &[&[CommandSpec]]) -> usize {
     let (mut n, mut i) = (0, 0);
@@ -181,7 +182,7 @@ impl Area for Module {
             _ if id.starts_with("presets.") => presets::params(id),
             "file.fileInfo" | "file.metadata.remove" => fileinfo::params(id),
             "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::params(id),
-            _ => web::params(id),
+            _ => writers::params(id).unwrap_or_else(|| web::params(id)),
         }
     }
 
@@ -205,7 +206,10 @@ impl Area for Module {
             _ if id.starts_with("presets.") => presets::dispatch(session, id, params),
             "file.fileInfo" | "file.metadata.remove" => fileinfo::dispatch(session, id, params),
             "file.export.assets" | "file.export.favicons" | "file.export.spriteSheet" => assets::dispatch(session, id, params),
-            _ => web::dispatch(session, id, params).unwrap_or_else(|| Err(format!("Unknown command: {id}"))),
+            _ => match writers::dispatch(session, id, params) {
+                Some(result) => result,
+                None => web::dispatch(session, id, params).unwrap_or_else(|| Err(format!("Unknown command: {id}"))),
+            },
         }
     }
 
@@ -214,7 +218,7 @@ impl Area for Module {
             return Some(ora::import(bytes).map(|f| install(session, name, f)));
         }
         let format = decoder_missing(bytes)?;
-        Some(Err(format!("{format} files need a decoder that this program does not have")))
+        Some(Err(format!("This is a {format} file. This program has no decoder for {format}. Save the image as PNG, TIFF or JPEG in another program first.")))
     }
 
     fn after_open(&self, session: &mut StudioSession, name: &str, bytes: &[u8]) {
@@ -229,7 +233,8 @@ impl Area for Module {
         match request.ext {
             "ora" if request.scale_pct != 100 => Some(Err("An OpenRaster file keeps the document size. Set `scale` to 100.".into())),
             "ora" => Some(ora::export(session).map(|e| e.bytes)),
-            _ => None,
+            "pgm" => Some(writers::encode_pnm(session, request)),
+            ext => encoder_missing(ext).map(|format| Err(format!("This program has no encoder for {format} files. Use PNG, TIFF, WebP or JPEG."))),
         }
     }
 }
@@ -239,12 +244,30 @@ fn decoder_missing(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xFF, 0x0A]) || bytes.starts_with(b"\0\0\0\x0CJXL \r\n\x87\n") {
         return Some("JPEG XL");
     }
+    if bytes.starts_with(b"\0\0\0\x0CjP  \r\n\x87\n") || bytes.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
+        return Some("JPEG 2000");
+    }
     if bytes.get(4..8)? != b"ftyp" {
         return None;
     }
+    // The general brands `mif1` and `msf1` stand before the real one in some AVIF files.
+    let size = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+    let brands = bytes.get(8..size.min(bytes.len()).min(256)).unwrap_or(&[]);
     match bytes.get(8..12)? {
         b"avif" | b"avis" => Some("AVIF"),
+        b"mif1" | b"msf1" if brands.chunks_exact(4).any(|b| b == b"avif" || b == b"avis") => Some("AVIF"),
         b"heic" | b"heix" | b"hevc" | b"heim" | b"heis" | b"mif1" | b"msf1" => Some("HEIC"),
+        _ => None,
+    }
+}
+
+/// The name of a format that no writer of this program can encode, for a file extension.
+fn encoder_missing(ext: &str) -> Option<&'static str> {
+    match ext {
+        "jxl" => Some("JPEG XL"),
+        "avif" | "avifs" => Some("AVIF"),
+        "heic" | "heif" | "hif" => Some("HEIC"),
+        "jp2" | "j2k" | "j2c" | "jpc" | "jpf" | "jpx" => Some("JPEG 2000"),
         _ => None,
     }
 }

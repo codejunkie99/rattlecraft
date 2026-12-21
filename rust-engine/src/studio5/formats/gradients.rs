@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 
-use super::bytes::{Put, Reader, text_file};
+use super::bytes::{Reader, text_file};
 use super::colors::{SwatchColor, hsb_to_rgb, lab_to_rgb, rgb_to_hsb, unit_to_u8};
 use super::groups;
 use super::xml::escape_attr;
@@ -791,6 +791,7 @@ pub fn write_ggr(g: &Gradient) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::super::bytes::Put;
     use super::*;
 
     fn close(a: [f32; 4], b: [f32; 4]) {

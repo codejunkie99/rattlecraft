@@ -38,6 +38,10 @@ pub use crate::studio5::project::catalog::{COMMAND_CATALOG, CommandSpec, command
 pub struct StudioSession {
     pub doc: Document,
     pub path: Option<PathBuf>,
+    /// The folder of the file that the session opens at this moment. A reader looks there for
+    /// files that belong to the document, for example the textures of a 3D model, and reads them
+    /// through `io`. It is `None` at all other times and for data without a file.
+    pub open_folder: Option<PathBuf>,
     pub title: String,
     pub dirty: bool,
     /// The undo steps, oldest first.
@@ -112,6 +116,7 @@ impl StudioSession {
         Self {
             doc,
             path: None,
+            open_folder: None,
             title: title.into(),
             dirty: false,
             past: Vec::new(),

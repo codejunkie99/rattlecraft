@@ -962,7 +962,7 @@ pub fn mimetype(bytes: &[u8]) -> Option<String> {
     if !bytes.starts_with(b"PK\x03\x04") {
         return None;
     }
-    let data = zip::Archive::open(bytes).ok()?.get("mimetype", 128).ok()?;
+    let data = zip::Archive::open(bytes).ok()?.read_limited("mimetype", 128).ok()?;
     Some(String::from_utf8_lossy(&data).trim().to_string())
 }
 
@@ -976,7 +976,7 @@ pub fn is_ora(name: &str, bytes: &[u8]) -> bool {
 /// Reads an OpenRaster file.
 pub fn import(bytes: &[u8]) -> Result<Imported, String> {
     let archive = zip::Archive::open(bytes)?;
-    let stack = archive.get("stack.xml", xml::MAX_BYTES as u64).map_err(|e| format!("The OpenRaster file has no valid layer list: {e}"))?;
+    let stack = archive.read_limited("stack.xml", xml::MAX_BYTES as u64).map_err(|e| format!("The OpenRaster file has no valid layer list: {e}"))?;
     let image = xml::parse(&stack).map_err(|e| format!("The OpenRaster layer list is damaged: {e}"))?;
     if image.local() != "image" {
         return Err("The OpenRaster layer list has no image element".into());
@@ -1014,7 +1014,7 @@ pub fn import(bytes: &[u8]) -> Result<Imported, String> {
             if !archive.has(path) {
                 return Err(format!("The OpenRaster file has no picture {src:?}"));
             }
-            let data = archive.get(path, 1 << 30)?;
+            let data = archive.read_limited(path, 1 << 30)?;
             if png::dimensions(&data).is_none() {
                 notes.add(format!("The layer source {src:?} is not a PNG file. The layer is empty"));
             }
