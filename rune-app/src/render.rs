@@ -74,6 +74,18 @@ impl Tiles {
         Self { size: [s.w, s.h], list }
     }
 
+    /// A picture of one part of a document of the size `size`. The part starts at `from`, and one pixel of the picture shows
+    /// `step` x `step` pixels of the document.
+    pub fn of_part(s: &Surface, from: [u32; 2], step: u32, size: [u32; 2]) -> Self {
+        let mut tiles = Self { size, ..Self::new(s) };
+        for t in &mut tiles.list {
+            for r in [&mut t.at, &mut t.texture] {
+                *r = [from[0] + r[0] * step, from[1] + r[1] * step, r[2] * step, r[3] * step];
+            }
+        }
+        tiles
+    }
+
     /// Takes over a new picture. The textures stay, and only the changed rectangle of each tile is sent again.
     fn update(&mut self, old: &Surface, new: &Surface) {
         if [old.w, old.h] != [new.w, new.h] || self.size != [new.w, new.h] {

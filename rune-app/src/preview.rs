@@ -20,7 +20,7 @@ use serde_json::Value;
 use crate::app::AppState;
 use crate::geometry::ViewXform;
 use crate::jobs;
-use crate::render::{Tile, Tiles, surface_pixels};
+use crate::render::Tiles;
 
 /// A slider that stays for this time gets the exact picture.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -34,8 +34,8 @@ pub struct Quick {
     small: Option<(u32, SmallCopy)>,
     /// The copy that a job makes now.
     asked: Option<u32>,
-    /// The picture above the document, with the revision that it belongs to.
-    over: Option<(u64, Tiles)>,
+    /// The picture above the document, with the revision that it belongs to and its place: x, y, width, height.
+    over: Option<(u64, [u32; 4], Tiles)>,
     /// The values that wait for the exact picture.
     waits: Option<(Instant, String, Value)>,
     /// A job calculates an exact picture.
@@ -78,8 +78,8 @@ impl AppState {
             self.quick.small = Some((step, small));
             match picture {
                 Some(Ok((s, at))) => {
-                    let list = vec![Tile { px: surface_pixels(&s), at: [at.x, at.y, at.w, at.h] }];
-                    self.quick.over = Some((self.revision, Tiles { size, list }));
+                    let tiles = Tiles::of_part(&s, [at.x, at.y], step, size);
+                    self.quick.over = Some((self.revision, [at.x, at.y, at.w, at.h], tiles));
                 }
                 // The normal preview shows the reason.
                 Some(Err(_)) => {
@@ -149,10 +149,9 @@ impl AppState {
 
     /// The picture of the fast preview, if it covers the visible part of the document.
     pub fn quick_tiles(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<Tiles> {
-        let (revision, tiles) = self.quick.over.as_ref()?;
+        let (revision, [x, y, w, h], tiles) = self.quick.over.as_ref()?;
         let [x0, y0, x1, y1] = xf.visible(stage, tiles.size)?.map(|v| v.max(0) as u32);
-        let [x, y, w, h] = tiles.list.first()?.at;
-        (*revision == self.revision && x <= x0 && y <= y0 && x + w >= x1 && y + h >= y1).then(|| tiles.clone())
+        (*revision == self.revision && *x <= x0 && *y <= y0 && x + w >= x1 && y + h >= y1).then(|| tiles.clone())
     }
 
     pub fn preview_active(&self) -> bool {
