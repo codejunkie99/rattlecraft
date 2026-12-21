@@ -12,4 +12,5 @@ pub mod StudioV2
 pub mod StudioV3
 pub mod StudioV5Arith
 pub mod StudioV5Raster
+pub mod StudioV5Color
 pub mod All
