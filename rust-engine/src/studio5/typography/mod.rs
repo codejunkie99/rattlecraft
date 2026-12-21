@@ -5,6 +5,12 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod bidi;
+pub mod linebreak;
+pub mod unicode;
+#[rustfmt::skip]
+mod unicode_tables;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
