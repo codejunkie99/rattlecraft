@@ -246,7 +246,7 @@ fn sprite_sheet(session: &StudioSession, path: &std::path::Path, padding: u32, m
     let mut order: Vec<usize> = (0..sprites.len()).collect();
     order.sort_by_key(|i| (std::cmp::Reverse(sprites[*i].1.h), *i));
     let mut places = vec![(0u32, 0u32); sprites.len()];
-    let (mut x, mut y, mut row, mut width) = (padding, padding, 0, 0);
+    let (mut x, mut y, mut row, mut width) = (padding, padding, 0u32, 0u32);
     for i in order {
         let s = &sprites[i].1;
         if x > padding && x + s.w + padding > max_width {
