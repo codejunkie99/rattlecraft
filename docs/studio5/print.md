@@ -155,6 +155,8 @@ No time was measured. The test `write_sample_files` writes the times for an imag
 ## Limits
 
 - CMYK colors and JPEG images have 8 bits for each channel.
+- The program loses the setup for new documents when it stops.
+- The smallest page is 3 x 3 points. A smaller image keeps its size on this page.
 - The text and the shapes of the document are pixels in the PDF file.
 - A PDF file from Save As has the print options `flatten` and `flate`, if the parameters do not change them.
 - A saved channel has no flag for a spot ink. The user gives its name in `spotChannels`.
