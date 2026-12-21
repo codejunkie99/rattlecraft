@@ -196,6 +196,15 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_icon_has_the_sizes_up_to_the_document() {
+        let s = crate::session::StudioSession::new_blank("t", 50, 40, Rgba8::new(200, 100, 50, 255));
+        let list = read_ico(&super::super::assets::encode_ico(&s).unwrap()).unwrap();
+        assert_eq!(list.iter().map(|p| p.1.w).collect::<Vec<_>>(), [16, 24, 32, 48]);
+        // The document is wide, so the first row of an icon is transparent.
+        assert_eq!((list[3].1.get_pixel(0, 0).a, list[3].1.get_pixel(24, 24)), (0, Rgba8::new(200, 100, 50, 255)));
+    }
+
+    #[test]
     fn an_icns_file_gives_png_and_old_pictures() {
         let mut old = Vec::new();
         for v in [10, 20, 30] {

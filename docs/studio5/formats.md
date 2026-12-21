@@ -93,7 +93,7 @@ The project file keeps the slices and the metadata.
 | ACV, ALV, AHU, CHA | yes, as user presets of the adjustment area | no |
 | CUBE, 3DL, LOOK | yes, with the reader of the adjustment area | no |
 | SHC (contours) | no. The format is not public. | no |
-| ICO, CUR | yes, one layer for each size | ICO: only the favicon set |
+| ICO, CUR | yes, one layer for each size | ICO: yes, in sRGB with the sizes 16 to 256 pixels |
 | ICNS | yes, without pictures in JPEG 2000 | no |
 | PCX, WBMP, XBM, XPM | yes | no |
 | DDS with plain pixels, BC1 to BC5 and BC7 | the first picture | no |
@@ -163,6 +163,6 @@ Not measured.
 - The XCF reader skips paths, extra channels, text data, the effects of GIMP 3 and a floating
   selection. The KRA reader does not read layers.
 - These parts of the plan do not exist: SHC files, CUBE and 3DL export, a reader for the layers of
-  KRA files, an export command for one ICO file, image maps, and CSS export of layer styles.
+  KRA files, image maps, and CSS export of layer styles.
 - Asset export does not accept groups. A layer name can give a size in percent or pixels, not in
   inches or centimeters.
