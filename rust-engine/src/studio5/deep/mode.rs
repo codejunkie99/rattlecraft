@@ -245,9 +245,9 @@ impl Former {
         }
         let same = |i: usize| old.rgba[i * 4..i * 4 + 3] == now.rgba[i * 4..i * 4 + 3];
         match (&mut fresh.samples, &self.inks.samples) {
-            (Samples::U8(new), Samples::U8(old)) => put_where(Arc::make_mut(new), old, n, same),
-            (Samples::U16(new), Samples::U16(old)) => put_where(Arc::make_mut(new), old, n, same),
-            (Samples::F32(new), Samples::F32(old)) => put_where(Arc::make_mut(new), old, n, same),
+            (Samples::U8(new), Samples::U8(old)) => put_where(Arc::make_mut(new).as_mut_slice(), old, n, same),
+            (Samples::U16(new), Samples::U16(old)) => put_where(Arc::make_mut(new).as_mut_slice(), old, n, same),
+            (Samples::F32(new), Samples::F32(old)) => put_where(Arc::make_mut(new).as_mut_slice(), old, n, same),
             _ => {}
         }
         fresh
