@@ -68,12 +68,12 @@ impl Library {
     }
 }
 
-/// Smooth noise that repeats after `period` cells, 0 to 1.
-fn noise(x: f32, y: f32, period: i32, seed: u32) -> f32 {
+/// Smooth noise that repeats after `period` cells in x and in y, 0 to 1.
+fn noise(x: f32, y: f32, period: (i32, i32), seed: u32) -> f32 {
     let (xf, yf) = (x.floor(), y.floor());
     let (i, j, u, v) = (xf as i32, yf as i32, x - xf, y - yf);
     let s = |t: f32| t * t * (3.0 - 2.0 * t);
-    let g = |i: i32, j: i32| pixel_noise(i.rem_euclid(period), j.rem_euclid(period), seed);
+    let g = |i: i32, j: i32| pixel_noise(i.rem_euclid(period.0), j.rem_euclid(period.1), seed);
     let (u, v) = (s(u), s(v));
     let (a, b) = (g(i, j) + (g(i + 1, j) - g(i, j)) * u, g(i, j + 1) + (g(i + 1, j + 1) - g(i, j + 1)) * u);
     a + (b - a) * v
@@ -84,7 +84,7 @@ fn fractal(x: f32, y: f32, size: f32, cells: i32, octaves: u32, seed: u32) -> f3
     let (mut sum, mut weight, mut total) = (0.0, 1.0, 0.0);
     for o in 0..octaves {
         let n = cells << o;
-        sum += weight * noise(x / size * n as f32, y / size * n as f32, n, seed.wrapping_add(o * 977));
+        sum += weight * noise(x / size * n as f32, y / size * n as f32, (n, n), seed.wrapping_add(o * 977));
         total += weight;
         weight *= 0.55;
     }
@@ -115,7 +115,7 @@ fn draw_pattern(name: &str) -> Option<Pattern> {
                 (weave * 0.85 + 0.3 * (fractal(x, y, size, 32, 2, seed) - 0.4)).clamp(0.0, 1.0)
             })
         }
-        "Grain" => Box::new(move |x, y| stretch(0.5 * pixel_noise(x as i32, y as i32, 51) + 0.5 * noise(x / 2.0, y / 2.0, 128, 52), 1.5)),
+        "Grain" => Box::new(move |x, y| stretch(0.5 * pixel_noise(x as i32, y as i32, 51) + 0.5 * noise(x / 2.0, y / 2.0, (128, 128), 52), 1.5)),
         "Concrete" => Box::new(move |x, y| {
             let holes = fractal(x, y, size, 24, 2, 61);
             stretch(0.35 + 0.65 * fractal(x, y, size, 6, 5, 62), 1.8) * if holes < 0.3 { holes / 0.3 } else { 1.0 }
@@ -127,7 +127,8 @@ fn draw_pattern(name: &str) -> Option<Pattern> {
         }),
         "Wood" => Box::new(move |x, y| {
             let bend = 3.0 * fractal(x, y, size, 3, 2, 91);
-            (0.5 + 0.35 * ((y / size * 14.0 + bend) * TAU).sin() + 0.4 * (noise(x / 32.0, y / 1.0, 256, 92) - 0.5)).clamp(0.0, 1.0)
+            // The fibers are 32 pixels long and 1 pixel wide, so the image has 8 x 256 cells.
+            (0.5 + 0.35 * ((y / size * 14.0 + bend) * TAU).sin() + 0.4 * (noise(x / 32.0, y, (8, 256), 92) - 0.5)).clamp(0.0, 1.0)
         }),
         _ => return None,
     };
@@ -160,7 +161,7 @@ fn grain_tip(n: u32, seed: u32, cells: i32, density: f32, rough: f32) -> TipImag
     TipImage::from_fn(n, n, |x, y| {
         let (dx, dy) = (x - c, y - c);
         let a = dy.atan2(dx) / TAU + 0.5;
-        let border = c * (0.86 - rough * noise(a * 14.0, 0.0, 14, seed + 5));
+        let border = c * (0.86 - rough * noise(a * 14.0, 0.0, (14, 1), seed + 5));
         let g = fractal(x, y, n as f32, cells, 3, seed);
         edge(border - dx.hypot(dy)) * ((g - (1.0 - density)) * 5.0).clamp(0.0, 1.0)
     })
@@ -268,7 +269,7 @@ fn rough_edge_tip(seed: u32) -> TipImage {
     TipImage::from_fn(96, 96, |x, y| {
         let (dx, dy) = (x - 48.0, y - 48.0);
         let a = dy.atan2(dx) / TAU + 0.5;
-        edge(46.0 - 7.0 * noise(a * 22.0, 0.0, 22, seed) - dx.hypot(dy))
+        edge(46.0 - 7.0 * noise(a * 22.0, 0.0, (22, 1), seed) - dx.hypot(dy))
     })
 }
 
