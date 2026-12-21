@@ -13,4 +13,6 @@ pub mod StudioV3
 pub mod StudioV5Arith
 pub mod StudioV5Raster
 pub mod StudioV5Color
+pub mod StudioV5History
+pub mod StudioV5Time
 pub mod All
