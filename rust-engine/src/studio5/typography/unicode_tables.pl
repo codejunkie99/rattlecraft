@@ -109,7 +109,7 @@ my $gc = runs('General_Category');
         push @r, [ $a, $b, $lb ];
     });
     print "\n/// Names of the line break classes, in the order of the symbols in [`LINE_BREAK`].\n";
-    print "pub const LINE_BREAK_NAMES: &str = \"@names\";\n";
+    print "#[cfg(test)]\npub const LINE_BREAK_NAMES: &str = \"@names\";\n";
     table('LINE_BREAK', 'Line break class (UAX 14).', \@r, \%m);
 }
 
@@ -118,7 +118,7 @@ my $gc = runs('General_Category');
     my @names = qw(L R AL EN ES ET AN CS NSM BN B S WS ON LRE LRO RLE RLO PDF LRI RLI FSI PDI);
     my %m; @m{@names} = @SYM[ 0 .. $#names ];
     print "\n/// Names of the bidirectional classes, in the order of the symbols in [`BIDI`].\n";
-    print "pub const BIDI_NAMES: &str = \"@names\";\n";
+    print "#[cfg(test)]\npub const BIDI_NAMES: &str = \"@names\";\n";
     table('BIDI', 'Bidirectional class (UAX 9).', runs('Bidi_Class'), \%m);
 }
 

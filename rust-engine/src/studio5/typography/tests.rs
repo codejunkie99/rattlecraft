@@ -1,0 +1,341 @@
+//! Tests of the typography area: fonts, shaping, layout, rendering and commands.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::fonts::{FontBytes, FontFile, FontInstance, Library, parse_tag};
+use super::layout::layout;
+use super::model::{Align, CharStyle, Composer, ParagraphStyle, TextModel, Warp};
+use super::shape::{Flow, Input, ShapedGlyph, joining_forms, shape};
+use super::unicode::Script;
+use super::{State, layout_of, model_of, render, unicode};
+use crate::session::StudioSession;
+use crate::studio5::AreaState;
+use crate::text_engine::TypeFont;
+
+fn inter() -> Arc<FontInstance> {
+    FontFile::parse(FontBytes::Static(TypeFont::InterRegular.font_bytes()), 0).unwrap().instance(&[])
+}
+
+fn shaped(font: &Arc<FontInstance>, text: &str, features: &[(&str, u16)]) -> Vec<ShapedGlyph> {
+    let chars: Vec<char> = text.chars().collect();
+    let clusters: Vec<u32> = (0..chars.len() as u32).collect();
+    let forms = joining_forms(&chars);
+    let features: Vec<_> = features.iter().map(|(t, v)| (parse_tag(t).unwrap(), *v)).collect();
+    shape(&Input {
+        font,
+        chars: &chars,
+        clusters: &clusters,
+        forms: &forms,
+        barriers: &[],
+        script: Script::LATIN,
+        language: "en",
+        flow: Flow::LeftToRight,
+        features: &features,
+        kerning: true,
+    })
+}
+
+fn library() -> Library {
+    // The tests must not depend on the fonts of the computer.
+    Library { no_system: true, ..Library::default() }
+}
+
+fn style(size: f32) -> CharStyle {
+    CharStyle { style: "Regular".into(), size, ..CharStyle::default() }
+}
+
+fn boxed(text: &str, size: f32, width: f32, align: Align) -> TextModel {
+    let mut m = TextModel::new(text, style(size), ParagraphStyle { align, ..ParagraphStyle::default() });
+    m.width = Some(width);
+    m
+}
+
+fn session() -> StudioSession {
+    let mut s = StudioSession::new_showcase_doc();
+    s.v5.typography.no_system_fonts = true;
+    s
+}
+
+fn run(s: &mut StudioSession, id: &str, p: Value) -> Value {
+    s.dispatch(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+#[test]
+fn advances_are_the_values_of_the_font_table() {
+    let font = inter();
+    let face = ttf_parser::Face::parse(TypeFont::InterRegular.font_bytes(), 0).unwrap();
+    let glyphs = shaped(&font, "Hxo7", &[("kern", 0), ("calt", 0)]);
+    assert_eq!(glyphs.len(), 4);
+    for (g, c) in glyphs.iter().zip("Hxo7".chars()) {
+        let id = face.glyph_index(c).unwrap();
+        assert_eq!(g.id, id.0);
+        assert_eq!(g.advance, i32::from(face.glyph_hor_advance(id).unwrap()));
+    }
+}
+
+#[test]
+fn kerning_moves_pairs_together() {
+    let font = inter();
+    let sum = |on| shaped(&font, "AVATo", &[("kern", on)]).iter().map(|g| g.advance).sum::<i32>();
+    assert!(sum(1) < sum(0), "{} {}", sum(1), sum(0));
+}
+
+#[test]
+fn justified_lines_fill_the_box() {
+    for composer in [Composer::SingleLine, Composer::EveryLine] {
+        let mut m = boxed(super::LOREM_TEXT, 16.0, 400.0, Align::JustifyLeft);
+        m.paragraphs[0].composer = composer;
+        let l = layout(&m, &library());
+        assert!(l.lines.len() > 5);
+        for line in &l.lines[..l.lines.len() - 1] {
+            assert!((line.left - 0.0).abs() < 0.01 && (line.right - 400.0).abs() < 0.05, "{} {}", line.left, line.right);
+        }
+        assert!(l.lines.last().unwrap().right < 400.0);
+        // The lines have all characters, one time each.
+        for w in l.lines.windows(2) {
+            assert_eq!(w[0].end, w[1].start);
+        }
+    }
+}
+
+#[test]
+fn a_caret_goes_to_the_same_position_again() {
+    for text in ["Hello, world\nSecond line", "abc \u{5D0}\u{5D1}\u{5D2} def", "e\u{301}a", ""] {
+        let l = layout(&boxed(text, 20.0, 300.0, Align::Left), &library());
+        let chars: Vec<char> = text.chars().collect();
+        for i in unicode::grapheme_boundaries(&chars) {
+            let (x, top, bottom) = l.caret(i).unwrap();
+            let hit = l.hit(x, (top + bottom) / 2.0);
+            // Two positions share one place at the border of two directions.
+            let (x2, ..) = l.caret(hit).unwrap();
+            assert!((x - x2).abs() < 0.01, "{text:?} {i} {hit}: {x} {x2}");
+            if !text.contains('\u{5D0}') {
+                assert_eq!(hit, i, "{text:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_warp_without_bend_does_not_move_points() {
+    for name in render::WARP_STYLES {
+        let warp = Warp { style: name.into(), bend: 0.0, horizontal: 0.0, vertical: 0.0, vertical_axis: false };
+        for (x, y) in [(0.0, 0.0), (37.0, 12.0), (100.0, 40.0)] {
+            let (a, b) = render::warp_point(&warp, [0.0, 0.0, 100.0, 40.0], x, y);
+            assert!((a - x).abs() < 1e-3 && (b - y).abs() < 1e-3, "{name} {x},{y} -> {a},{b}");
+        }
+        let bent = Warp { bend: 60.0, ..warp };
+        let moved = [(20.0, 5.0), (60.0, 33.0), (90.0, 10.0)].iter().any(|&(x, y)| {
+            let (a, b) = render::warp_point(&bent, [0.0, 0.0, 100.0, 40.0], x, y);
+            assert!(a.is_finite() && b.is_finite());
+            (a - x).abs() + (b - y).abs() > 0.5
+        });
+        assert!(moved, "{name}");
+    }
+}
+
+#[test]
+fn damaged_fonts_do_not_stop_the_program() {
+    let good = TypeFont::JetBrainsMono.font_bytes();
+    let mut seed = 0x1234_5678_9ABC_DEFFu64;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed as usize
+    };
+    let mut parsed = 0;
+    for round in 0..60 {
+        let mut bytes = good.to_vec();
+        for _ in 0..1 + round {
+            // Half of the changes are in the first tables, which hold the layout data.
+            let at = if next() % 2 == 0 { next() % bytes.len() } else { next() % 4096 };
+            bytes[at] = next() as u8;
+        }
+        if round % 10 == 9 {
+            bytes.truncate(next() % good.len());
+        }
+        let Ok(font) = FontFile::parse(FontBytes::Shared(Arc::new(bytes)), 0) else { continue };
+        parsed += 1;
+        let font = font.instance(&[]);
+        for g in shaped(&font, "fi -> != === AV e\u{301} 123", &[]) {
+            font.outline(g.id);
+        }
+    }
+    assert!(parsed > 10, "{parsed}");
+    assert!(FontFile::parse(FontBytes::Shared(Arc::new(Vec::new())), 0).is_err());
+}
+
+#[test]
+fn unusual_text_does_not_fail() {
+    for text in ["", "\n\n", "\u{1F600}\u{1F468}\u{200D}\u{1F469}", "\u{10FFFF}\u{E000}", "\t\ta\t", "\u{202E}abc\u{202C}", "\u{301}", "\u{0915}\u{094D}\u{0937}"] {
+        for width in [None, Some(1.0), Some(200.0)] {
+            let mut m = TextModel::new(text, style(24.0), ParagraphStyle::default());
+            m.width = width;
+            let l = layout(&m, &library());
+            assert!(!l.lines.is_empty());
+            render::rasterize(&render::shapes(&m, &l), m.anti_alias, 64, 64);
+        }
+    }
+    let m = TextModel::new("a\u{1F600}", style(24.0), ParagraphStyle::default());
+    assert_eq!(layout(&m, &library()).missing_characters, ['\u{1F600}']);
+}
+
+#[test]
+fn edits_keep_text_and_undo_restores_the_model() {
+    let mut s = session();
+    let r = run(&mut s, "type.new", json!({"text": "Hello world", "x": 10, "y": 10, "size": 30}));
+    let id = r["layer_id"].as_u64().unwrap() as u32;
+    run(&mut s, "type.setStyle", json!({"start": 0, "end": 5, "color": "#ff0000", "size": 60}));
+    run(&mut s, "type.edit", json!({"start": 5, "end": 5, "text": ","}));
+    let m = model_of(&s, id).unwrap();
+    assert_eq!(m.text, "Hello, world");
+    assert_eq!(m.style_at(0).color, [255, 0, 0, 255]);
+    assert_eq!((m.style_at(1).size, m.style_at(8).size), (60.0, 30.0));
+    assert_eq!(s.type_specs[&id].text, "Hello, world");
+    assert!(s.undo());
+    assert_eq!(model_of(&s, id).unwrap().text, "Hello world");
+    assert_eq!(model_of(&s, id).unwrap().style_at(1).size, 60.0);
+    assert!(s.undo());
+    assert_eq!(model_of(&s, id).unwrap().style_at(1).size, 30.0);
+    assert!(s.redo());
+    assert_eq!(model_of(&s, id).unwrap().style_at(1).size, 60.0);
+}
+
+#[test]
+fn a_continued_edit_is_one_undo_step() {
+    let mut s = session();
+    run(&mut s, "type.new", json!({"text": "a"}));
+    let steps = s.history_labels.len();
+    for c in ["b", "c", "d"] {
+        let n = model_of(&s, s.doc.layers[s.active_layer_idx()].id).unwrap().len();
+        run(&mut s, "type.edit", json!({"start": n, "text": c, "continueEdit": true}));
+    }
+    let id = s.doc.layers[s.active_layer_idx()].id;
+    assert_eq!(model_of(&s, id).unwrap().text, "abcd");
+    assert_eq!(s.history_labels.len(), steps + 1);
+    s.undo();
+    assert_eq!(model_of(&s, id).unwrap().text, "a");
+}
+
+#[test]
+fn a_failed_command_changes_nothing() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "abc"}))["layer_id"].as_u64().unwrap() as u32;
+    let steps = s.history_labels.len();
+    s.dirty = false;
+    for (command, p) in [
+        ("type.edit", json!({})),
+        ("type.edit", json!({"start": 2, "end": 1, "text": "x"})),
+        ("type.edit", json!({"start": 9, "text": "x"})),
+        ("type.setStyle", json!({})),
+        ("type.setStyle", json!({"size": -4})),
+        ("type.setStyle", json!({"align": "middle"})),
+        ("type.setStyle", json!({"features": {"toolong": 1}})),
+        ("type.warp", json!({"kind": "spiral"})),
+        ("type.warp", json!({"bend": 400})),
+        ("type.transform", json!({"scaleX": 0})),
+        ("type.findReplace", json!({})),
+        ("type.changeCase", json!({"mode": "wrong"})),
+        ("type.applyStylePreset", json!({"name": "none"})),
+        ("type.loadFont", json!({})),
+    ] {
+        assert!(s.dispatch(command, &p).is_err(), "{command} {p}");
+    }
+    let index = s.doc.find_layer_index(id).unwrap();
+    s.doc.layers[index].flags.locked_all = true;
+    assert!(s.dispatch("type.edit", &json!({"text": "x"})).is_err());
+    assert!(s.dispatch("type.warp", &json!({})).is_err());
+    s.doc.layers[index].flags.locked_all = false;
+    assert_eq!((s.history_labels.len(), s.dirty), (steps, false));
+    assert_eq!(model_of(&s, id).unwrap().text, "abc");
+}
+
+#[test]
+fn changes_by_older_code_reach_the_model() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "Hello world"}))["layer_id"].as_u64().unwrap() as u32;
+    run(&mut s, "type.setStyle", json!({"start": 6, "end": 11, "fauxBold": true}));
+    s.type_specs.get_mut(&id).unwrap().text = "Hello new world".into();
+    let m = model_of(&s, id).unwrap();
+    assert_eq!(m.text, "Hello new world");
+    assert!(m.style_at(14).faux_bold && !m.style_at(2).faux_bold);
+}
+
+#[test]
+fn type_layers_survive_a_project_file() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "Save me", "tracking": 50}))["layer_id"].as_u64().unwrap() as u32;
+    run(&mut s, "type.setStyle", json!({"start": 0, "end": 4, "underline": true}));
+    let before = model_of(&s, id).unwrap();
+    let chunks = s.v5.typography.save_chunks();
+    let mut loaded = State::default();
+    loaded.load_chunks(&chunks).unwrap();
+    s.v5.typography = loaded;
+    s.v5.typography.no_system_fonts = true;
+    assert_eq!(model_of(&s, id).unwrap(), before);
+    // Damaged data is an error or a valid state, never a panic.
+    let data = &chunks[0].data;
+    for i in (0..data.len()).step_by(data.len() / 50 + 1) {
+        let mut c = chunks.clone();
+        c[0].data[i] = b'9';
+        let _ = State::default().load_chunks(&c);
+        c[0].data.truncate(i);
+        assert!(State::default().load_chunks(&c).is_err());
+    }
+}
+
+#[test]
+fn every_command_works_on_a_type_layer() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "one two. three ONE"}))["layer_id"].as_u64().unwrap() as u32;
+    assert_eq!(run(&mut s, "type.findReplace", json!({"find": "one", "replace": "1", "caseSensitive": false, "allLayers": false}))["replaced"], 2);
+    run(&mut s, "type.changeCase", json!({"mode": "sentence"}));
+    assert_eq!(model_of(&s, id).unwrap().text, "1 two. Three 1");
+    run(&mut s, "type.changeCase", json!({"mode": "title"}));
+    assert_eq!(model_of(&s, id).unwrap().text, "1 Two. Three 1");
+    run(&mut s, "type.saveStylePreset", json!({"name": "Big"}));
+    run(&mut s, "type.setStyle", json!({"size": 12, "align": "center"}));
+    run(&mut s, "type.applyStylePreset", json!({"name": "Big"}));
+    assert_eq!(model_of(&s, id).unwrap().style_at(0).size, 42.0);
+    let warped = run(&mut s, "type.warp", json!({"kind": "flag", "bend": 40}));
+    assert_eq!((&warped["ok"], &warped["kind"]), (&json!(true), &json!("flag")));
+    let (m, before) = layout_of(&s, id).unwrap();
+    run(&mut s, "type.transform", json!({"rotate": 90, "scaleX": 200, "scaleY": 200}));
+    let (m2, after) = layout_of(&s, id).unwrap();
+    assert_eq!(m.text, m2.text);
+    assert_eq!(before.bounds(), after.bounds());
+    assert!((m2.transform[1] - 2.0).abs() < 1e-4 && m2.transform[0].abs() < 1e-4, "{:?}", m2.transform);
+    let info = run(&mut s, "type.info", json!({"index": 2, "start": 0, "end": 3, "hitX": 0, "hitY": 0}));
+    assert!(info["caret"]["top"].is_array() && info["selection"].is_array() && info["hit"].is_u64());
+    let n = s.paths.len();
+    assert!(run(&mut s, "type.createWorkPath", json!({}))["paths"].as_u64().unwrap() >= 10);
+    assert!(s.paths.len() > n);
+    assert!(run(&mut s, "type.mask", json!({"text": "Hi", "size": 80}))["selectedPixels"].as_u64().unwrap() > 100);
+    run(&mut s, "type.convertToShape", json!({}));
+    assert!(model_of(&s, id).is_err() && s.vector_masks.contains_key(&id));
+    s.undo();
+    assert!(model_of(&s, id).is_ok());
+    run(&mut s, "type.pasteLoremIpsum", json!({"paragraphs": 2}));
+    run(&mut s, "type.rasterize", json!({}));
+    assert!(!s.type_specs.contains_key(&id));
+    let fonts = run(&mut s, "type.listFonts", json!({"system": false}));
+    assert!(fonts["count"].as_u64().unwrap() >= 4);
+}
+
+/// Run with `--release -- --ignored`. The limit is 200 ms.
+#[test]
+#[ignore = "a time limit is useful only in a release build"]
+fn ten_thousand_words_in_200_ms() {
+    let text: String = super::LOREM_TEXT.split(' ').cycle().take(10_000).collect::<Vec<_>>().join(" ");
+    let m = boxed(&text, 12.0, 600.0, Align::JustifyLeft);
+    let l = library();
+    layout(&boxed("warm", 12.0, 600.0, Align::Left), &l);
+    let start = std::time::Instant::now();
+    let out = layout(&m, &l);
+    let time = start.elapsed();
+    println!("{} lines in {time:?}", out.lines.len());
+    assert!(time.as_millis() <= 200, "{time:?}");
+}

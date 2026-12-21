@@ -4,6 +4,7 @@
 //! (https://www.unicode.org/license.txt).
 
 /// Names of the line break classes, in the order of the symbols in [`LINE_BREAK`].
+#[cfg(test)]
 pub const LINE_BREAK_NAMES: &str = "XX AI AL B2 BA BB BK CB CJ CL CM CP CR EB EM EX GL HL HY ID IN IS JL JT JV LF NL NS NU OP PO PR QU RI SA SG SP SY WJ ZW ZWJ QUi QUf OPw CPw SAm H";
 
 /// Line break class (UAX 14).
@@ -59,6 +60,7 @@ pub const LINE_BREAK: &str = "\
     22A2T65534A2T65534A655363KA30K96A128K240A196112";
 
 /// Names of the bidirectional classes, in the order of the symbols in [`BIDI`].
+#[cfg(test)]
 pub const BIDI_NAMES: &str = "L R AL EN ES ET AN CS NSM BN B S WS ON LRE LRO RLE RLO PDF LRI RLI FSI PDI";
 
 /// Bidirectional class (UAX 9).
