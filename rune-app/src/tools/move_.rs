@@ -13,7 +13,7 @@ use crate::layers;
 use crate::ui::{Bar, Look, Ui, icons};
 
 /// Distance on the stage at which an edge sticks.
-const SNAP: f32 = 6.0;
+pub const SNAP: f32 = 6.0;
 /// The size of all layers is needed at the start of a drag. More layers than this would make the start slow.
 const MAX_SNAP_LAYERS: usize = 40;
 
@@ -65,7 +65,7 @@ pub fn snap_targets(st: &AppState, without: &[u32]) -> [Vec<f32>; 2] {
 }
 
 /// The correction that puts one of the positions on the nearest target, and this target.
-fn stick(positions: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
+pub fn stick(positions: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
     positions
         .iter()
         .flat_map(|p| targets.iter().map(move |t| (t - p, *t)))

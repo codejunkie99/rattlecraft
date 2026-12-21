@@ -121,6 +121,12 @@ pub fn caught(handles: &[[f32; 2]], at: [f32; 2]) -> Option<usize> {
 
 /// Moves one of the eight handles of a rectangle to a position. `ratio` keeps the proportions w / h.
 pub fn drag_rect(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> Rect {
+    let [x0, y0, x1, y1] = drag_sides(r, handle, to, ratio);
+    Rect::from_points([x0, y0], [x1, y1])
+}
+
+/// The same, but the result is left, top, right and bottom. A handle that crosses the other side gives a mirrored result.
+pub fn drag_sides(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> [f32; 4] {
     let (mut x0, mut y0, mut x1, mut y1) = (r.x, r.y, r.right(), r.bottom());
     if matches!(handle, 0 | 6 | 7) {
         x0 = to[0];
@@ -160,7 +166,7 @@ pub fn drag_rect(r: Rect, handle: usize, to: [f32; 2], ratio: Option<f32>) -> Re
             }
         }
     }
-    Rect::from_points([x0, y0], [x1, y1])
+    [x0, y0, x1, y1]
 }
 
 #[cfg(test)]
