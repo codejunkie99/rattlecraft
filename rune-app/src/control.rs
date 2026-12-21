@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use rattlecraft_engine::io_policy::IoPolicy;
 use rattlecraft_engine::mcp::control::{self, Request};
@@ -50,9 +51,13 @@ pub fn options(arguments: impl IntoIterator<Item = OsString>) -> Option<Result<I
 pub fn connect(handle: rune::AppHandle<AppState>, io: IoPolicy) {
     std::thread::spawn(move || {
         let limit = ServerOptions::default().max_message_bytes;
+        let seen = Arc::new(Mutex::new(None::<Mark>));
         let result = serve(io::stdin(), &mut io::stdout(), limit, |line, events| {
-            let io = io.clone();
-            handle.update(move |st, _| run(st, &io, line.as_deref(), &mut |v| drop(events.send(v))));
+            let (io, seen) = (io.clone(), Arc::clone(&seen));
+            handle.update(move |st, _| {
+                let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                run(st, &io, &mut seen, line.as_deref(), &mut |v| drop(events.send(v)));
+            });
         });
         let (sender, last) = channel();
         handle.update(move |st, _| end(st, result, &sender));
@@ -119,14 +124,18 @@ pub fn serve(input: impl Read, output: &mut impl Write, limit: usize, mut post: 
     }
 }
 
-/// Runs one line on the window. `event` receives the events and the answer in their order.
-pub fn run(st: &mut AppState, io: &IoPolicy, line: Option<&[u8]>, event: &mut dyn FnMut(Value)) {
-    let Some(line) = line else { return event(control::ready(st.session())) };
+/// Runs one line on the window. `event` receives the events and the answer in their order. `seen` keeps the state after the
+/// last request, so the event `changed` also comes after a change by the person.
+pub fn run(st: &mut AppState, io: &IoPolicy, seen: &mut Option<Mark>, line: Option<&[u8]>, event: &mut dyn FnMut(Value)) {
+    let Some(line) = line else {
+        *seen = Some(mark(st));
+        return event(control::ready(st.session()));
+    };
     let request = match control::parse(line) {
         Ok(r) => r,
         Err(answer) => return event(answer),
     };
-    let before = mark(st);
+    let before = seen.take().unwrap_or_else(|| mark(st));
     let answer = match window::find(&request.command) {
         Some(tool) => {
             let allowed = tool.check(&request.params).and_then(|()| if tool.read_only { Ok(()) } else { free(st) });
@@ -137,14 +146,18 @@ pub fn run(st: &mut AppState, io: &IoPolicy, line: Option<&[u8]>, event: &mut dy
         }
         None => on_document(st, io, &request, event),
     };
-    if mark(st) != before {
+    let after = mark(st);
+    if after != before {
         event(control::changed(&request.id, st.session()));
     }
+    *seen = Some(after);
     event(answer);
 }
 
 /// Changes when the person or a request shows or changes a document.
-fn mark(st: &AppState) -> (bool, usize, usize, u64) {
+type Mark = (bool, usize, usize, u64);
+
+fn mark(st: &AppState) -> Mark {
     (st.home, st.docs.len(), st.active, document::fingerprint(st.session()))
 }
 
@@ -330,8 +343,11 @@ mod tests {
     /// Sends the lines to a window and returns all lines of the output.
     fn talk(st: &mut AppState, io: &IoPolicy, lines: &[Value]) -> Vec<Value> {
         let input: String = lines.iter().map(|l| format!("{l}\n")).collect();
-        let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output, 4096, |line, sender| run(st, io, line.as_deref(), &mut |v| sender.send(v).unwrap())).unwrap();
+        let (mut output, mut seen) = (Vec::new(), None);
+        serve(input.as_bytes(), &mut output, 4096, |line, sender| {
+            run(st, io, &mut seen, line.as_deref(), &mut |v| sender.send(v).unwrap());
+        })
+        .unwrap();
         String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
@@ -423,6 +439,23 @@ mod tests {
         assert_eq!(ok, [true, true, true, true, true, false, false]);
         assert_eq!((st.docs.len(), st.active, st.doc_size()), (5, 1, [32, 16]));
         assert!(st.session().dirty && st.session().can_undo());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn the_channel_reports_a_change_by_the_person() {
+        let (base, io) = folder("person");
+        let mut st = AppState::new(true);
+        st.add_doc(StudioSession::new_blank("work", 32, 16, Rgba8::white()));
+        let (mut seen, mut out) = (None, Vec::new());
+        run(&mut st, &io, &mut seen, None, &mut |v| out.push(v));
+        assert!(st.cmd("image.adjustments.invert"));
+        for id in [1, 2] {
+            let line = json!({"id": id, "command": "window_state"}).to_string();
+            run(&mut st, &io, &mut seen, Some(line.as_bytes()), &mut |v| out.push(v));
+        }
+        let events: Vec<&Value> = out.iter().map(|v| &v["event"]).collect();
+        assert_eq!(events, [&json!("ready"), &json!("changed"), &Value::Null, &Value::Null]);
         std::fs::remove_dir_all(base).unwrap();
     }
 

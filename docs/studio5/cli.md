@@ -94,6 +94,7 @@ its standard input and output. There is no network port. The requests work on th
 active tab, and a person can work in the window at the same time.
 
 - Both folders are necessary. They limit only the requests. The person can use all files.
+- The event `changed` also comes if the person changed the document after the last request.
 - `new_document` and `open_document` make a new tab. A command that makes a new document, for example
   `file.open`, also makes a new tab if it is the first command of the request. Later in `run_commands`
   it gives an error, because it would replace the document of the person.
