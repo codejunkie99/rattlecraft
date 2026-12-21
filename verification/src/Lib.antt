@@ -10,4 +10,6 @@ pub mod Format
 pub mod ProParity
 pub mod StudioV2
 pub mod StudioV3
+pub mod StudioV5Arith
+pub mod StudioV5Raster
 pub mod All

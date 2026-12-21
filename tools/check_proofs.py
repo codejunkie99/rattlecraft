@@ -299,9 +299,11 @@ class Parser:
 
     def path(self):
         left = self.sum()
-        while self.at("∙"):
+        if self.at("∙"):
             self.next()
             left = ("trans", left, self.sum())
+            if self.at("∙"):
+                self.fail("the existing files join only two equations with `∙`")
         return left
 
     def sum(self):
@@ -1805,7 +1807,11 @@ class Sampler:
     def sample(self, skip: int | None = None) -> list[int] | None:
         """Starts with random numbers and changes one number at a time."""
         values = [self.start() for _ in self.s.vars]
-        for _ in range(12 * len(self.s.hyps) + 1):
+        if self.rng.random() < 0.3:
+            # Equal numbers satisfy many equations.
+            pool = values[: self.rng.randint(2, 3)]
+            values = [self.rng.choice(pool) for _ in values]
+        for _ in range(4 * len(self.s.hyps) + 1):
             bad = [i for i, h in enumerate(self.s.hyps) if i != skip and not value_or_none(h, values)]
             if not bad:
                 return values
@@ -1832,7 +1838,7 @@ class Sampler:
                     bad = mid
             values[x] = good if self.rng.random() < 0.5 else self.rng.randint(0, good)
             return
-        for e in range(90):
+        for e in range(0, 64, 4):
             good = values[x] + (1 << e)
             if self.holds(i, values, x, good):
                 while good - bad > 1:
@@ -1860,8 +1866,8 @@ class Sampler:
         if first == 0:
             return 0
         while (difference(high) > 0) == (first > 0) and difference(high) != 0:
-            low, high = high, high * 2
-            if high > 1 << 90:
+            low, high = high, high * 16
+            if high > 1 << 64:
                 return None
         while high - low > 1:
             mid = (low + high) // 2
