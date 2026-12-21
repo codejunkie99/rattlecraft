@@ -160,7 +160,7 @@ pub fn target(session: &StudioSession) -> Target {
         Some(l) if l.has_pixels && l.kind == LayerKind::Raster => {
             Target { surface: l.pixels.clone_surface(), offset: (l.offset_x, l.offset_y), in_place: true }
         }
-        _ => Target { surface: session.composite_rgba(), offset: (0, 0), in_place: false },
+        _ => Target { surface: session.composite_output(), offset: (0, 0), in_place: false },
     }
 }
 
@@ -190,14 +190,14 @@ fn textures(session: &StudioSession, c: &Compiled, given: &Map<String, Value>, o
                 None => layer(&|_, name| name == t.name || name == t.label).ok_or_else(|| {
                     missing(format!("give `textures: {{\"{}\": …}}` with a layer name, a layer id, \"composite\" or {{\"path\": …}}", t.name))
                 }),
-                Some(Value::String(s)) if s == "composite" => Ok(place(&session.composite_rgba(), (0, 0))),
+                Some(Value::String(s)) if s == "composite" => Ok(place(&session.composite_output(), (0, 0))),
                 Some(Value::String(s)) => named(s),
                 Some(Value::Number(n)) => numbered(n.as_u64().unwrap_or(u64::MAX)),
                 Some(Value::Object(o)) => match (o.get("path"), o.get("layer")) {
                     (Some(Value::String(path)), None) => {
                         let bytes = session.io.read(path)?;
                         let doc = crate::codecs_io::open_document_bytes(&bytes, path)?;
-                        Ok(place(&doc.composite_rgba(), (0, 0)))
+                        Ok(place(&crate::studio5::compositor::composite_doc(session, &doc), (0, 0)))
                     }
                     (None, Some(Value::String(s))) => named(s),
                     (None, Some(Value::Number(n))) => numbered(n.as_u64().unwrap_or(u64::MAX)),

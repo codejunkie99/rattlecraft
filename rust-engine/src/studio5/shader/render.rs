@@ -226,8 +226,9 @@ impl Runner<'_> {
                     super::ops::Kind::F => v,
                 }
             }
-            Input::ImageW(i) => self.image(i).w as f32,
-            Input::ImageH(i) => self.image(i).h as f32,
+            // The size of a texture follows the scale of the pass, as the positions do.
+            Input::ImageW(i) => self.image(i).w as f32 * if matches!(i, Image::Texture(_)) { scale } else { 1.0 },
+            Input::ImageH(i) => self.image(i).h as f32 * if matches!(i, Image::Texture(_)) { scale } else { 1.0 },
             Input::KernelX => return kernel.0 as u32,
             Input::KernelY => return kernel.1 as u32,
         };
@@ -304,7 +305,7 @@ impl Runner<'_> {
                     Image::Texture(t) => {
                         let offset = self.inputs.textures.get(*t as usize).map_or([0.0; 2], |t| t.offset);
                         let edge = self.shader.program.textures[*t as usize].edge;
-                        View { image, edge, scale: [1.0 / pass.scale; 2], offset, data }
+                        View { image, edge, scale: [1.0 / scale; 2], offset, data }
                     }
                     _ => {
                         let ratio = |a: usize, b: usize| if a == b { 1.0 } else { a as f32 / b.max(1) as f32 };
