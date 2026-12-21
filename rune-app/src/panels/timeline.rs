@@ -39,7 +39,7 @@ use crate::app::AppState;
 use crate::geometry::Rect;
 use crate::layers;
 use crate::render::surface_pixels;
-use crate::tools::input::debug_text;
+use crate::tools::input::key_name;
 use crate::ui::kit::{Button, Edit, Look, Ui, alpha, scroll};
 use crate::ui::number::Num;
 use crate::ui::tokens::*;
@@ -486,7 +486,7 @@ fn visible_time(f: &AnimFrame) -> Ticks {
 fn played(m: &motion::State) -> Option<(Ticks, Ticks, u32)> {
     match &m.timeline {
         Timeline::Video(v) => Some((v.work.0, (v.work.1 - v.work.0).max(1), v.plays)),
-        Timeline::Frames(a) => Some((0, a.frames.iter().map(visible_time).sum::<Ticks>().max(1), a.plays)),
+        Timeline::Frames(a) => Some((0, a.frames.iter().map(|f| visible_time(f)).sum::<Ticks>().max(1), a.plays)),
         Timeline::None => None,
     }
 }
@@ -505,7 +505,7 @@ pub fn toggle_play(st: &mut AppState) {
     let Some((start, length, repeats)) = played(&m) else { return };
     let from = match &m.timeline {
         Timeline::Video(v) => v.current - start,
-        Timeline::Frames(a) => a.frames.iter().take(a.active).map(visible_time).sum(),
+        Timeline::Frames(a) => a.frames.iter().take(a.active).map(|f| visible_time(f)).sum(),
         Timeline::None => 0,
     };
     // At the last frame the playback starts again.
@@ -2304,7 +2304,7 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
     // Space alone belongs to the hand tool.
     let m = &ev.mods;
     // The framework can send this key as a text or with its name.
-    let space = matches!(&ev.key, KeyName::Text(t) if t == " ") || debug_text!(&ev.key).as_deref() == Some("Space");
+    let space = matches!(&ev.key, KeyName::Text(t) if t == " ") || key_name(&ev.key).as_deref() == Some("space");
     if space && m.shift && !(m.alt || m.cmd || m.ctrl) {
         toggle_play(st);
         return true;

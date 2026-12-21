@@ -10,7 +10,7 @@ use crate::geometry::Rect;
 use crate::tools::{self, GROUPS, Group, RAIL_GAPS, Tool};
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
-use crate::ui::{Bar, Look, Ui, icons, measure};
+use crate::ui::{Bar, Ui, measure};
 
 const COLORS_H: f32 = 56.0;
 

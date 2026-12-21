@@ -998,10 +998,8 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     };
     let writer = Writer { s, base, original, enc: Encoder { session: s, mode, depth, palette }, wide, force };
     let mut unchanged = 0;
-    let mut structure = !same_order;
     if flat {
         file.layers = LayerSection::default();
-        structure = true;
     } else {
         let mut patterns = original.map(import::patterns).unwrap_or_default();
         let mut records = Vec::with_capacity(entries.len());
@@ -1034,7 +1032,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             }
         }
         add_patterns(&mut file, &patterns, wide);
-        structure |= was_flat || records.len() != original.map_or(0, |f| f.records().len());
+        let structure = !same_order || was_flat || records.len() != original.map_or(0, |f| f.records().len());
         if structure {
             let r = &mut file.resources;
             r.set(1024, (selected.min(65535) as u16).to_be_bytes().to_vec());

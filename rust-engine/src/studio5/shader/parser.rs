@@ -79,7 +79,6 @@ pub struct TypeName<'s> {
     pub base: Base,
     /// The array length, or `None` for a type that is not an array.
     pub len: Option<Box<Expr<'s>>>,
-    pub span: Span,
 }
 
 #[derive(Debug)]
@@ -623,7 +622,7 @@ impl<'s> Parser<'s, '_> {
         } else {
             None
         };
-        Some(TypeName { base, len, span: self.since(start) })
+        Some(TypeName { base, len })
     }
 
     // --- Statements --------------------------------------------------------------------
