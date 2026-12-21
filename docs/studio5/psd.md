@@ -50,6 +50,7 @@ The model reads and writes PSD (version 1) and PSB (version 2), with 1, 8, 16 an
 Decisions:
 
 - A layer group is above its layers in the list. The layers have the group id in `parent_id`.
+- CMYK: the profile of the file changes the inks to colors. A file without a profile uses the CMYK working space of the color settings. The export uses the press conversion of the color area. A pixel without a change keeps the samples of the file.
 - The export makes a second import of the original file and compares each layer with it. Undo thus makes a layer "unchanged" again without a revision number.
 - The second import also runs the code that other areas run after a file opens.
 - If the color settings convert the colors when a file opens, a changed document gets no parts of the original file.
@@ -69,7 +70,7 @@ Decisions:
 These checks ran on the code of the first two commits:
 
 - Model: 24 files gave the same bytes after a read and a write. This includes all truncations of small files, 400 damaged variants of each file, and the change from PSD to PSB and back.
-- Last test run of the area: 33 tests passed and 1 failed. The failed test was the round trip of 8-bit Lab colors (error 10, limit 9). The encoder has a correction, and the limit is the same. The test did not run again.
+- In the first complete test run, 7 tests of the area failed: CMYK samples and unchanged CMYK files (3), the reverse fit of a curve, the auto leading of text, and 2 tests with a wrong expected value. The corrections are written, but these tests did not run again.
 - ImageMagick read the 15 generated test files with the correct size, depth and color space. For one PSB file it read only the merged image. Pillow read all PSD files with 1 and 8 bits. It does not support the other files.
 
 These checks did not run: all tests in `adjust.rs` and `document_tests.rs`, the check of exported files with other programs, and the performance measurement.
@@ -88,6 +89,7 @@ Not measured.
 
 ## Limits
 
+- If the user changes the CMYK settings of the program while a CMYK file is open, the export converts all pixels of this file again. Colors in descriptors and patterns with CMYK values use a simple formula.
 - Vertical text and text on a path are only kept. The tab stops, the language and the hyphenation limits of text are only kept.
 - The smart filters of a file are only kept. A warp with more than one patch, or with a named style, is only kept.
 - The content of a new smart object that is a RattleCraft document stays a RattleCraft document in the file. Other programs cannot open this content.

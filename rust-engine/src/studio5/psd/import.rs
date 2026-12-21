@@ -12,7 +12,7 @@ use serde_json::json;
 use super::adjust::Adjustment;
 use super::bytes::{Blob, Reader, from_code_page};
 use super::codec;
-use super::color::{Ink, Space, to_u8};
+use super::color::{Ink, Space, press, to_u8};
 use super::effects::{self, Light};
 use super::mask::{MaskInfo, flags};
 use super::model::{Blocks, File, LayerRecord, Mode, Rect};
@@ -574,8 +574,13 @@ pub fn merged_planes(file: &File) -> Result<Vec<Vec<u8>>, String> {
     Ok(all.chunks_exact(size.max(1)).map(<[u8]>::to_vec).collect())
 }
 
-/// Converts a file. With `merged_only` the document has one layer with the merged image.
+/// Converts a file without the color settings of a session.
 pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
+    import_with(file, merged_only, None)
+}
+
+/// Converts a file. With `merged_only` the document has one layer with the merged image.
+pub fn import_with(file: &File, merged_only: bool, session: Option<&StudioSession>) -> Result<Import, String> {
     let head = &file.header;
     let (w, h) = (head.width, head.height);
     if w > MAX_DIM || h > MAX_DIM {
@@ -585,7 +590,10 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         return Err(format!("The layers of the file are damaged: {damage}. The command file.openPsdMerged can open the merged image."));
     }
     check_size(Rect::new(0, 0, w as i32, h as i32), head.depth)?;
-    let space = space(file);
+    let mut space = space(file);
+    if head.mode == Mode::Cmyk {
+        space.press = session.and_then(|s| press(file.resources.get(1039).map(|d| &d[..]), s));
+    }
     let mut out = Import {
         doc: Document::new(1, 1, Rgba8::transparent()),
         mode: head.mode,
@@ -903,7 +911,7 @@ fn add_types(session: &mut StudioSession, types: &HashMap<u32, TextModel>) {
 /// The document as it was directly after the user opened the file. Other areas also change the
 /// session when a file opens, for example its color profile, so this includes their work.
 pub fn baseline(session: &StudioSession, source: &super::Source) -> Result<Import, String> {
-    let mut out = import(&source.file, false)?;
+    let mut out = import_with(&source.file, false, Some(session))?;
     let profile = out.profile.clone();
     let mut s = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
     s.v5 = session.v5.clone();
@@ -911,6 +919,10 @@ pub fn baseline(session: &StudioSession, source: &super::Source) -> Result<Impor
     out.apply(&mut s, &session.title);
     s.path = session.path.clone();
     crate::studio5::after_open(&mut s, &source.name, &source.bytes);
+    // The session does this after each change of the document. It brings the pixels into the
+    // colors of the mode, for example into the gamut of the press. As in the session, the pixels
+    // stay as they are when a profile cannot convert them.
+    let _ = crate::studio5::deep::sync(&mut s);
     let ids = s.doc.layers.iter().filter(|l| l.kind == LayerKind::Text).map(|l| l.id);
     let types = ids.filter_map(|id| Some((id, typography::model_of(&s, id).ok()?))).collect();
     out.types = types;

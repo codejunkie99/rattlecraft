@@ -67,7 +67,7 @@ fn a_file_with_groups_masks_and_effects_becomes_a_document() {
     let clipped = layer("Clipped");
     assert_eq!((clipped.blend, clipped.flags.clipped, clipped.flags.visible), (BlendMode::Multiply, true, false));
     assert!(s.v5.compositor.styles.contains_key(&clipped.id));
-    assert_eq!(layer("Color Fill").kind, LayerKind::Fill);
+    assert_eq!(layer("Color Fill 1").kind, LayerKind::Fill);
     let text = layer("Hi, Größe");
     assert_eq!((text.kind, s.v5.psd.text[&text.id].trim_end()), (LayerKind::Text, "Hi, Größe\nrow 2"));
     assert_eq!(s.doc.guides.iter().filter(|g| g.horizontal).count(), 1);

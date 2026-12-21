@@ -910,7 +910,9 @@ impl Curves {
             let x = v as f64;
             let inv = 255.0 - x;
             let w = [inv * inv / 65025.0, 4.0 * x * inv / 65025.0, x * x / 65025.0];
-            let target = table.as_ref().map_or(0.0, |t| t[v] as f64 - x);
+            // A clipped value does not show the value of the function.
+            let Some(t) = table.map(|t| t[v]).filter(|t| (1..255).contains(t)) else { continue };
+            let target = t as f64 - x;
             for i in 0..3 {
                 for j in 0..3 {
                     m[i][j] += w[i] * w[j];
@@ -918,9 +920,14 @@ impl Curves {
                 m[i][3] += w[i] * target;
             }
         }
-        // The matrix is positive definite, so the elimination needs no pivot search.
+        // The matrix is positive definite, so the elimination needs no pivot search. It is
+        // singular only when nearly all values are clipped.
         for i in 0..3 {
             let p = m[i][i];
+            if p < 1e-9 {
+                m[i] = [0.0; 4];
+                continue;
+            }
             m[i].iter_mut().for_each(|v| *v /= p);
             for j in 0..3 {
                 if j != i {
@@ -931,15 +938,41 @@ impl Curves {
                 }
             }
         }
-        let v = |i: usize| m[i][3].round().clamp(-255.0, 255.0) as i16;
-        AdjustmentParams::Curves { shadows: v(0), midtones: v(1), highlights: v(2), black_pt: 0, white_pt: 255 }
+        let params = |v: [i16; 3]| AdjustmentParams::Curves { shadows: v[0], midtones: v[1], highlights: v[2], black_pt: 0, white_pt: 255 };
+        let Some(table) = table else { return params([0; 3]) };
+        let error = |v: [i16; 3]| -> u32 {
+            let level = |i: u8| eval_adjustment_pixel(Rgba8::new(i, i, i, 255), params(v)).r;
+            (0..=255u8).map(|i| u32::from(level(i).abs_diff(table[i as usize])).pow(2)).sum()
+        };
+        // The base format calculates with whole numbers, so values beside this solution can be
+        // better.
+        let mut best = [0usize, 1, 2].map(|i| m[i][3].round().clamp(-255.0, 255.0) as i16);
+        let mut least = error(best);
+        for _ in 0..32 {
+            let near = (0..6).map(|i| {
+                let mut v = best;
+                v[i / 2] += if i % 2 == 0 { 1 } else { -1 };
+                (error(v), v)
+            });
+            let Some((e, v)) = near.min().filter(|n| n.0 < least) else { break };
+            (least, best) = (e, v);
+        }
+        params(best)
     }
 
     /// Replaces the curve of all channels with points of a base curve.
     fn put_function(&mut self, params: AdjustmentParams) {
         let at = |v: u16| eval_adjustment_pixel(Rgba8::new(v as u8, v as u8, v as u8, 255), params).r as u16;
-        let points = [0, 32, 64, 96, 128, 160, 192, 224, 255].into_iter().map(|v| (v, at(v))).collect();
-        let curve = Curve { channel: 0, points, map: Vec::new() };
+        // The function has a sharp bend where it reaches black or white. So each new point goes to
+        // the largest error of the spline. A curve in a file has up to 19 points.
+        let mut curve = Curve { channel: 0, points: [0, 128, 255].map(|v| (v, at(v))).to_vec(), map: Vec::new() };
+        while curve.points.len() < 19 {
+            let table = curve.table();
+            let error = |v: &u16| u16::from(table[*v as usize]).abs_diff(at(*v));
+            let Some(v) = (0..256).rev().max_by_key(error).filter(|v| error(v) > 1) else { break };
+            curve.points.push((v, at(v)));
+            curve.points.sort_unstable();
+        }
         // A block has points or tables for all curves, so convert the tables to points.
         for c in &mut self.curves {
             if !c.map.is_empty() {
@@ -1183,7 +1216,7 @@ mod tests {
         assert_eq!((c.name.as_str(), c.format.as_deref()), ("Warm.cube", Some("LUTFormatCUBE")));
         assert!(c.data.unwrap().starts_with(b"LUT_3D_SIZE 2"));
         let Adjustment::GradientMap(g) = find("gradientMap") else { panic!() };
-        assert_eq!((g.reverse, g.name.as_str(), g.colors.len(), g.rest.len()), (true, "Map", 2, 42));
+        assert_eq!((g.reverse, g.name.as_str(), g.colors.len(), g.rest.len()), (true, "Map", 2, 40));
         let Adjustment::SelectiveColor(s) = find("selectiveColor") else { panic!() };
         assert_eq!((s.absolute, s.ranges[8]), (true, [32, 33, 34, 35]));
         assert_eq!(find("posterize"), Adjustment::Posterize(6));

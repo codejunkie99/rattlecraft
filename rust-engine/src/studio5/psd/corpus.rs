@@ -64,7 +64,7 @@ fn check(name: &str, bytes: &[u8]) -> Result<Value, String> {
     let count = |k: LayerKind| s.doc.layers.iter().filter(|l| l.kind == k).count();
     // The byte after the version says whether the merged image is real.
     let real = file.resources.get(1057).and_then(|d| d.get(4).copied()).is_none_or(|v| v != 0);
-    let mean = import::import(&file, true)
+    let mean = import::import_with(&file, true, Some(&s))
         .ok()
         .filter(|_| real)
         .and_then(|m| Some(difference(&s.composite_output().data, &m.doc.layers.first()?.pixels.data)));
