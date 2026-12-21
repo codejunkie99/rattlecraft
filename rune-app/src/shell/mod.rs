@@ -106,7 +106,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let kit = Kit::neutral(s.palette.theme().dark);
     let ui = Ui::new(s, &kit, [w, h]);
     let a = areas(s);
-    let mut root = el().key("root").w_full().h_full().fill(ui.t.stage);
+    let mut root = el().key("root").w_full().h_full().fill(ui.t.stage).on_drop_files(|st: &mut AppState, files: &[std::path::PathBuf], _| {
+        crate::transfer::drop_files(st, files, crate::transfer::Target::Tabs);
+    });
 
     if s.home {
         root = root.child(home::view(&ui, a.stage));

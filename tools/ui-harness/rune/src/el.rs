@@ -5,6 +5,7 @@
 //! the handlers are stored without it and check the type when they run.
 
 use std::any::Any;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::color::Color;
@@ -20,6 +21,8 @@ pub(crate) type PressFn = Rc<dyn Fn(&mut dyn Any, &mut Tx)>;
 pub(crate) type DragFn = Rc<dyn Fn(&mut dyn Any, &mut Drag, &mut Tx)>;
 pub(crate) type WheelFn = Rc<dyn Fn(&mut dyn Any, WheelEvent, &mut Tx) -> bool>;
 pub(crate) type MoveFn = Rc<dyn Fn(&mut dyn Any, PointerEvent, &mut Tx)>;
+pub(crate) type DropFn = Rc<dyn Fn(&mut dyn Any, &[PathBuf], &mut Tx)>;
+pub(crate) type DropHoverFn = Rc<dyn Fn(&mut dyn Any, bool, &mut Tx)>;
 pub(crate) type EditFn = Rc<dyn for<'a> Fn(&'a mut dyn Any) -> &'a mut TextEdit>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +107,8 @@ pub(crate) struct Handlers {
     pub drag: Option<DragFn>,
     pub wheel: Option<WheelFn>,
     pub pointer_move: Option<MoveFn>,
+    pub drop_files: Option<DropFn>,
+    pub drop_hover: Option<DropHoverFn>,
     /// The text input widget of `rune-kit` sets this.
     pub edit: Option<EditFn>,
 }
@@ -470,6 +475,18 @@ impl El {
     /// Runs `handler` for a turn of the wheel. The result `true` stops the event.
     pub fn on_wheel<S: 'static>(mut self, handler: impl Fn(&mut S, WheelEvent, &mut Tx) -> bool + 'static) -> Self {
         self.0.handlers.wheel = Some(Rc::new(move |state, event, tx| handler(downcast(state), event, tx)));
+        self
+    }
+
+    /// Runs `handler` for files of another program that a person drops on the element.
+    pub fn on_drop_files<S: 'static>(mut self, handler: impl Fn(&mut S, &[PathBuf], &mut Tx) + 'static) -> Self {
+        self.0.handlers.drop_files = Some(Rc::new(move |state, files, tx| handler(downcast(state), files, tx)));
+        self
+    }
+
+    /// Runs `handler` with `true` when files come over the element, and with `false` when they leave it.
+    pub fn on_drop_hover<S: 'static>(mut self, handler: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
+        self.0.handlers.drop_hover = Some(Rc::new(move |state, over, tx| handler(downcast(state), over, tx)));
         self
     }
 

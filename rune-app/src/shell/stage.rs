@@ -1,14 +1,15 @@
 //! The stage: the picture with the lines and handles above it, and the rulers.
 
-use rune::{Cursor, Drag, El, LineCap, PointerEvent, Shape, SurfaceFit, WheelEvent, canvas, el, text};
+use rune::{Cursor, Drag, El, LineCap, PointerEvent, Shape, SurfaceFit, WheelEvent, canvas, el, row, text};
 
 use super::{Areas, taskbar};
 use crate::app::AppState;
 use crate::geometry::ViewXform;
 use crate::tools::{self, Tool, handles, paint};
+use crate::transfer;
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
-use crate::ui::Ui;
+use crate::ui::{Ui, measure};
 
 pub fn view(ui: &Ui, a: &Areas) -> El {
     let (s, t) = (ui.s, ui.t);
@@ -25,7 +26,12 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         .hit()
         .on_drag(tools::on_stage_drag)
         .on_wheel(on_wheel)
-        .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]));
+        .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]))
+        .on_drop_files(|st: &mut AppState, files: &[std::path::PathBuf], _| {
+            st.drop_over = false;
+            transfer::drop_files(st, files, transfer::Target::Canvas);
+        })
+        .on_drop_hover(|st: &mut AppState, over: bool, _| st.drop_over = over);
 
     if let Some(img) = s.stage_image(&xf, size) {
         let p = img.rect;
@@ -51,6 +57,9 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
     if let Some(split) = s.view.compare {
         stage = stage.child(compare_handle(ui, r.w, r.h, split));
     }
+    if s.drop_over {
+        stage = stage.child(drop_hint(ui, r.w, r.h));
+    }
     if let Some(bar) = taskbar::view(ui, a) {
         stage = stage.child(bar);
     }
@@ -70,6 +79,27 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
             st.flush(tx);
         }))
         .child(el().absolute(r.x - ruler, r.y - ruler).size(ruler, ruler).fill(t.chrome).border_sides([0.0, 1.0, 1.0, 0.0], t.line))
+}
+
+/// Shows the result of a drop while a person holds files over the canvas.
+fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
+    let t = ui.t;
+    let label = "Drop to place in this document";
+    let width = measure::width(label, 12.0, 500.0) + 28.0;
+    el().key("drop-hint")
+        .absolute(0.0, 0.0)
+        .size(w, h)
+        .border(2.0, t.accent)
+        .inert()
+        .child(
+            row().absolute((w - width) * 0.5, h - 56.0)
+                .size(width, 32.0)
+                .radius(16.0)
+                .fill(t.accent)
+                .items_center()
+                .child(el().w(14.0))
+                .child(text(label).font(TY_MED).color(t.on_accent)),
+        )
 }
 
 fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {

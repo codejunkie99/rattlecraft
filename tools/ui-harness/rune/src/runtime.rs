@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use crate::el::{El, PressFn};
-use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
+use crate::event::{ClipboardContent, Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -56,6 +56,8 @@ pub(crate) struct Core {
     pub files: VecDeque<PathBuf>,
     /// The pen that makes the next pointer events.
     pen: Option<PointerMetrics>,
+    /// The clipboard of the system.
+    clipboard: ClipboardContent,
 }
 
 /// The element that got the last press, until the release.
@@ -79,6 +81,7 @@ impl<S: 'static> Runtime<S> {
                 focus: None,
                 clock: 0.0,
                 files: VecDeque::new(),
+                clipboard: ClipboardContent::default(),
                 pen: None,
             },
         }
@@ -104,6 +107,35 @@ impl<S: 'static> Runtime<S> {
         let result = change(&mut self.state, &mut tx);
         self.finish(tx);
         result
+    }
+
+    /// The harness only: the clipboard of the system.
+    pub fn clipboard(&self) -> &ClipboardContent {
+        &self.core.clipboard
+    }
+
+    /// The harness only: another program writes to the clipboard of the system.
+    pub fn set_clipboard(&mut self, content: ClipboardContent) {
+        self.core.clipboard = content;
+    }
+
+    /// The harness only: a person drops files of another program at this point. False when no element takes them.
+    pub fn drop_files(&mut self, x: f32, y: f32, files: &[PathBuf]) -> bool {
+        // A drop target takes no pointer events, so elements above it do not hide it.
+        let tree = &self.core.tree;
+        let target = (0..tree.items.len()).rev().find(|&i| {
+            let item = &tree.items[i];
+            item.handlers.drop_files.is_some() && item.rect.contains(x, y) && !tree.is_inert(i)
+        });
+        let Some(index) = target else { return false };
+        let handlers = &self.core.tree.items[index].handlers;
+        let (Some(drop), hover) = (handlers.drop_files.clone(), handlers.drop_hover.clone()) else { return false };
+        if let Some(hover) = &hover {
+            self.call(|state, tx| hover(state, true, tx));
+            self.call(|state, tx| hover(state, false, tx));
+        }
+        self.call(|state, tx| drop(state, files, tx));
+        true
     }
 
     /// The harness only: the next pointer events come from this pen, or from a mouse for `None`.
@@ -181,8 +213,17 @@ impl<S: 'static> Runtime<S> {
 
     /// Does what a handler asked for.
     fn finish(&mut self, mut tx: Tx) {
-        while !tx.file_requests.is_empty() {
+        loop {
+            if let Some(content) = tx.clipboard_write.take() {
+                self.core.clipboard = content;
+            }
+            if tx.file_requests.is_empty() && tx.clipboard_reads.is_empty() {
+                break;
+            }
             let mut next = Tx::default();
+            for read in tx.clipboard_reads {
+                read(&mut self.state, &self.core.clipboard, &mut next);
+            }
             for request in tx.file_requests {
                 let result: FileDialogResult = Ok(self.core.files.pop_front());
                 request(&mut self.state, result, &mut next);

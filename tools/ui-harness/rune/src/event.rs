@@ -145,12 +145,61 @@ type FileCallback = Box<dyn FnOnce(&mut dyn Any, FileDialogResult, &mut Tx)>;
 pub struct Tx {
     pub(crate) file_requests: Vec<FileCallback>,
     pub(crate) wakes: Vec<std::time::Duration>,
+    pub(crate) clipboard_write: Option<ClipboardContent>,
+    pub(crate) clipboard_reads: Vec<ClipboardCallback>,
+}
+
+type ClipboardCallback = Box<dyn FnOnce(&mut dyn Any, &ClipboardContent, &mut Tx)>;
+
+/// A PNG file in the clipboard of the system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipboardImage {
+    png: std::sync::Arc<[u8]>,
+}
+
+impl ClipboardImage {
+    /// `None` when the bytes do not start with the header of a PNG file.
+    pub fn from_png(png: impl Into<std::sync::Arc<[u8]>>) -> Option<Self> {
+        let png = png.into();
+        png.starts_with(b"\x89PNG\r\n\x1a\n").then_some(Self { png })
+    }
+
+    pub fn png(&self) -> &[u8] {
+        &self.png
+    }
+}
+
+/// The contents of the clipboard of the system.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClipboardContent {
+    image: Option<ClipboardImage>,
+}
+
+impl ClipboardContent {
+    pub fn with_image(mut self, image: ClipboardImage) -> Self {
+        self.image = Some(image);
+        self
+    }
+
+    pub fn image(&self) -> Option<&ClipboardImage> {
+        self.image.as_ref()
+    }
 }
 
 impl Tx {
     /// Asks for a call of `poll` after this time. The harness has no clock, so it only keeps the request.
     pub fn wake_after(&mut self, duration: std::time::Duration) {
         self.wakes.push(duration);
+    }
+
+    /// Writes to the clipboard of the system. The harness keeps the contents in the runtime.
+    pub fn copy_rich(&mut self, content: ClipboardContent) {
+        self.clipboard_write = Some(content);
+    }
+
+    /// Reads the clipboard of the system. `f` runs after the handler returns.
+    pub fn read_clipboard<S: 'static>(&mut self, f: impl FnOnce(&mut S, &ClipboardContent, &mut Tx) + 'static) {
+        self.clipboard_reads.push(Box::new(move |state, content, tx| f(downcast(state), content, tx)));
     }
 
     /// Opens a file dialog. `done` gets the result after the handler returns.

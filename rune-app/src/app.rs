@@ -125,6 +125,12 @@ pub struct AppState {
     open_edit: Option<OpenEdit>,
 
     pending_file: Option<PathFn>,
+    /// What the window must do with the clipboard of the system after the current handler.
+    pub clipboard_request: Option<crate::transfer::Request>,
+    /// Copy and Paste also use the clipboard of the system. Tests set it when they need it.
+    pub system_clipboard: bool,
+    /// A person holds files of another program over the canvas.
+    pub drop_over: bool,
     last_autosave: Instant,
     pub headless: bool,
 }
@@ -161,6 +167,9 @@ impl AppState {
             override_view: None,
             open_edit: None,
             pending_file: None,
+            clipboard_request: None,
+            system_clipboard: !headless,
+            drop_over: false,
             last_autosave: Instant::now(),
             headless,
         };
@@ -313,6 +322,7 @@ impl AppState {
                 Err(_) => crate::dialogs::path::ask(st, done),
             });
         }
+        crate::transfer::flush(self, tx);
     }
 
     // ---- Commands ----
@@ -463,6 +473,11 @@ impl AppState {
             if let Some(next) = crate::panels::timeline::tick(self, now) {
                 tx.wake_after(next);
             }
+        }
+        // A handler without a `Tx` can leave a request.
+        if self.pending_file.is_some() || self.clipboard_request.is_some() {
+            self.flush(tx);
+            changed = true;
         }
         // A message disappears when its time ends.
         let count = self.toasts.len();

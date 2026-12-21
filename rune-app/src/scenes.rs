@@ -2,7 +2,6 @@
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
-use rune::{Key, KeyEvent, Mods};
 use serde_json::json;
 
 use crate::app::AppState;

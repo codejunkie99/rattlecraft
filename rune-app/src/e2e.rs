@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::io_policy::IoPolicy;
+use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion::model::Timeline;
-use rune::{Env, Key, KeyEvent, Mods, PointerMetrics, Runtime};
+use rattlecraft_engine::studio5::project::clipboard::Clipboard;
+use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, PointerMetrics, Runtime};
 use serde_json::{Value, json};
 
 use crate::app::AppState;
@@ -547,6 +549,37 @@ const STEPS: &[Step] = &[
         let before = a.layer().pixels.data.clone();
         a.chord(Key::Delete, NONE);
         assert_ne!(a.layer().pixels.data, before);
+    }),
+    ("pictures and files come from other programs", |a| {
+        a.st().system_clipboard = true;
+        a.tool(Tool::RectMarquee);
+        a.drag(&[[200.0, 150.0], [400.0, 300.0]]);
+        // Copy Merged, because the active layer can be empty here.
+        a.chord(Key::Command('c'), Mods { shift: true, ..CMD });
+        let own = a.rt.clipboard().image().expect("the system gets the copy").clone();
+        assert!(own.png().starts_with(b"\x89PNG"));
+        let at = a.s().clipboard.as_ref().map(|c| (c.x, c.y));
+        // Another program writes a red picture. Paste must use it.
+        let mut red = Surface::blank(32, 20);
+        red.data.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[230, 20, 20, 255]));
+        let png = Clipboard::from_surface(&red).unwrap().to_png().unwrap();
+        a.rt.set_clipboard(ClipboardContent::default().with_image(ClipboardImage::from_png(png).unwrap()));
+        let layers = a.s().doc.layers.len();
+        a.chord(Key::Command('v'), CMD);
+        assert_eq!(a.s().doc.layers.len(), layers + 1, "{:?}", a.messages());
+        let c = a.s().clipboard.as_ref().unwrap();
+        assert_eq!(((c.pixels.w, c.pixels.h), c.document), ((32, 20), (0, 0)));
+        assert_ne!(Some((c.x, c.y)), at);
+        // A picture on the canvas becomes a layer. A picture on the tabs opens in a new tab.
+        let file = a.path("dropped.png");
+        std::fs::write(&file, own.png()).unwrap();
+        let (tabs, layers, r) = (a.rt.state.docs.len(), a.s().doc.layers.len(), shell::stage_rect(&a.rt.state));
+        assert!(a.rt.drop_files(r.x + r.w * 0.5, r.y + r.h * 0.5, std::slice::from_ref(&file)));
+        a.frame();
+        assert_eq!((a.rt.state.docs.len(), a.s().doc.layers.len()), (tabs, layers + 1), "{:?}", a.messages());
+        assert!(a.rt.drop_files(300.0, 4.0, std::slice::from_ref(&file)));
+        a.frame();
+        assert_eq!(a.rt.state.docs.len(), tabs + 1, "{:?}", a.messages());
     }),
 ];
 

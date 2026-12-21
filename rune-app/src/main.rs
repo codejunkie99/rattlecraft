@@ -20,6 +20,7 @@ mod render;
 mod scenes;
 mod shell;
 mod tools;
+mod transfer;
 mod ui;
 mod widgets;
 
