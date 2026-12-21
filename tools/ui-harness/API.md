@@ -170,7 +170,7 @@ These rules are decisions of the test double. The real framework can be differen
   on one line, so **line breaks in a text are not proven**. Use `flex_wrap()` for rows.
 - The innermost element with a handler gets a press. Its ancestors get nothing. `on_press` runs at
   the release if the pointer is still on the element.
-- `Drag::dx` and `Drag::dy` are the distance from the previous event.
+- `Drag::dx` and `Drag::dy` are the distance from the press, as in the real source (`rune-el/src/el/handlers.rs:101`).
 - `Icon::body` can have `path`, `rect`, `circle`, `ellipse`, `line`, `polyline` and `polygon`. The
   old UI proves only `path`, `rect`, `circle` and `ellipse`. An other element gives a panic. Repeat
   `fill`, `stroke`, `stroke-width` and the caps on each element: attributes of a parent do not exist.

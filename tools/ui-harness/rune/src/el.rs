@@ -9,6 +9,7 @@ use std::rc::Rc;
 
 use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
+use crate::motion::{Anim, Transition};
 use crate::shape::{Icon, Pixels, Shape};
 use crate::style::{Cursor, ImageFilter, ScrollSpec, SurfaceFit, TextStyle};
 
@@ -434,6 +435,34 @@ impl El {
 
     pub fn image_filter(mut self, filter: ImageFilter) -> Self {
         self.0.style.image_filter = filter;
+        self
+    }
+
+    /// The size of the element while the pointer holds it. No effect here.
+    pub fn press_scale(self, _scale: f32) -> Self {
+        self
+    }
+
+    /// How the hover color appears and disappears. No effect here: a frame shows the final color.
+    pub fn hover_motion(self, _enter: impl Into<Anim>, _exit: impl Into<Anim>) -> Self {
+        self
+    }
+
+    /// How the element appears and disappears. No effect here.
+    pub fn transition(self, _transition: Transition) -> Self {
+        self
+    }
+
+    pub fn transition_motion(self, _enter: impl Into<Anim>, _exit: impl Into<Anim>) -> Self {
+        self
+    }
+
+    /// An open element has the height of its content, a closed element has no height. The frame shows the final state.
+    pub fn animated_height_auto(mut self, open: bool, _anim: impl Into<Anim>) -> Self {
+        if !open {
+            self.0.style.height = Len::Px(0.0);
+            self.0.style.clip = Some(0.0);
+        }
         self
     }
 

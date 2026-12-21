@@ -11,7 +11,7 @@ use crate::commands;
 use crate::keymap;
 use crate::panels::Panel;
 use crate::ui::tokens::*;
-use crate::ui::{Ui, icons, measure};
+use crate::ui::{Ui, icons, measure, motion};
 
 #[derive(Default)]
 pub struct MenuState {
@@ -403,8 +403,7 @@ pub fn view(ui: &Ui) -> Option<El> {
     let s = ui.s;
     let menu = s.menu.open?;
     let (_, _, x, _) = titles().nth(menu)?;
-    let mut out = el()
-        .key("menu-layer")
+    let mut out = motion::layer(el().key("menu-layer"))
         .absolute(0.0, size::TITLE_H)
         .size(ui.win[0], ui.win[1] - size::TITLE_H)
         .hit()

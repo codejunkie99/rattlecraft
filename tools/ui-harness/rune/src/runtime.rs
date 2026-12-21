@@ -30,6 +30,9 @@ impl<S> Cx<S> {
     pub fn window_size(&self) -> (f32, f32) {
         self.size
     }
+
+    /// Replaces the setting of the system for this frame. No effect here.
+    pub fn reduced_motion(&mut self, _on: bool) {}
 }
 
 type ViewFn<S> = Box<dyn Fn(&S, &mut Cx<S>) -> El>;
@@ -59,6 +62,7 @@ pub(crate) struct Core {
 /// The element that got the last press, until the release.
 struct Pressed {
     id: String,
+    start: (f32, f32),
     last: (f32, f32),
 }
 
@@ -116,7 +120,7 @@ impl<S: 'static> Runtime<S> {
         let item = &tree.items[index];
         let id = item.id.clone();
         self.core.focus = item.handlers.edit.is_some().then(|| id.clone());
-        self.core.pressed = Some(Pressed { id, last: (x, y) });
+        self.core.pressed = Some(Pressed { id, start: (x, y), last: (x, y) });
         self.drag(x, y, Phase::Down, false);
     }
 
@@ -154,7 +158,7 @@ impl<S: 'static> Runtime<S> {
 
     fn drag(&mut self, x: f32, y: f32, phase: Phase, cancelled: bool) {
         let Some(pressed) = &mut self.core.pressed else { return };
-        let (dx, dy) = (x - pressed.last.0, y - pressed.last.1);
+        let (dx, dy) = (x - pressed.start.0, y - pressed.start.1);
         pressed.last = (x, y);
         let tree = &self.core.tree;
         let Some(index) = tree.by_id(&pressed.id) else { return };
@@ -321,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drag_has_local_positions_and_the_distance_from_the_last_event() {
+    fn a_drag_has_local_positions_and_the_distance_from_the_press() {
         let mut rt = runtime(|_, _| {
             el().w_full().h_full().child(el().key("pad").absolute(50.0, 40.0).size(60.0, 60.0).hit().on_drag(
                 |s: &mut State, d: &mut Drag, _| {
@@ -336,7 +340,7 @@ mod tests {
         rt.pointer_move(10.0, 10.0);
         assert_eq!(
             rt.state.log,
-            ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 125 0 false", "Up 140 13 0 1 false"]
+            ["Down 10 10 0 0 false", "Move 15 12 5 2 false", "Move 140 12 130 2 false", "Up 140 13 130 3 false"]
         );
         rt.state.log.clear();
         rt.pointer_down(60.0, 50.0);

@@ -1,12 +1,12 @@
 //! TEST DOUBLE. This crate is **not** the Rune framework.
 //!
-//! It is a stand-in with the same public API as far as `rune-app/src` uses it. It was written
-//! only from that use. It has no window and no GPU code. It lays out the element tree, draws
+//! It is a stand-in with the same public API as far as `rune-app/src` uses it. The code was
+//! written from that use. The signatures of the motion functions and of the picture tiles come
+//! from the real source. It has no window and no GPU code. It lays out the element tree, draws
 //! it into an image with the CPU, sends events to the handlers and runs the UI tests.
 //!
-//! Everything that is public here has a proof in `rune-app/src`: see
-//! `tools/ui-harness/API.md`. The compiler rejects all other calls, so code that compiles with
-//! the stand-in uses only the proven part of the framework.
+//! `tools/ui-harness/API.md` gives the origin of everything that is public here. The compiler
+//! rejects all other calls.
 
 #![forbid(unsafe_code)]
 
@@ -17,6 +17,7 @@ mod dump;
 mod el;
 mod event;
 mod layout;
+mod motion;
 mod paint;
 mod path;
 mod raster;
@@ -32,6 +33,7 @@ pub use app::{App, AppSpec, is_headless, set_app_id};
 pub use color::Color;
 pub use el::{El, PressHandler, canvas, col, el, icon, row, text};
 pub use event::{Drag, FileDialogOptions, Key, KeyEvent, Mods, Phase, PointerEvent, TextEdit, Tx, WheelEvent};
+pub use motion::{Anim, Curve, Easing, Transition};
 pub use runtime::{Cx, Env, Runtime};
 pub use shape::{Icon, Pixels, Shape};
 pub use style::{ColorScheme, Cursor, ImageFilter, LineCap, ScrollSpec, SurfaceFit, TextStyle};

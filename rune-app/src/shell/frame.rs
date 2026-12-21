@@ -8,7 +8,7 @@ use crate::dialogs::{Dialog, Place};
 use crate::geometry::Rect;
 use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
-use crate::ui::{Bar, Button, Look, Ui, icons};
+use crate::ui::{Bar, Button, Look, Ui, icons, motion};
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 44.0;
@@ -100,22 +100,22 @@ pub fn view(ui: &Ui, a: &Areas) -> Option<El> {
             let (fw, fh) = outer(w, h);
             let r = Rect::new((win_w - fw) * 0.5, ((win_h - fh) * 0.45).max(16.0), fw, fh);
             // A press beside a window with settings must not lose them, so the layer only takes the press.
-            Some(scrim().on_press(|_: &mut AppState| {}).child(window(ui, r, framed(ui, d, w, h))))
+            Some(motion::layer(scrim().on_press(|_: &mut AppState| {})).child(motion::surface(window(ui, r, framed(ui, d, w, h)))))
         }
         Place::Plain { w, h } => {
             let r = Rect::new((win_w - w) * 0.5, (win_h * 0.14).max(24.0), w, h.min(win_h * 0.8));
-            Some(
-                scrim()
-                    .on_press(|st: &mut AppState| {
-                        st.cancel_dialog();
-                    })
-                    .child(window(ui, r, d.view(ui))),
-            )
+            let layer = scrim().on_press(|st: &mut AppState| {
+                st.cancel_dialog();
+            });
+            let front = window(ui, r, d.view(ui));
+            // The command search is a tool for the keyboard, so it appears at once.
+            let still = (d as &dyn std::any::Any).is::<crate::dialogs::palette::Palette>();
+            Some(if still { motion::still(layer).child(motion::still(front)) } else { motion::layer(layer).child(motion::surface(front)) })
         }
         Place::Inspector { w, h } => {
             let h = fit(h, a.stage.h - 24.0);
             let (fw, fh) = outer(w, h);
-            Some(window(ui, Rect::new(a.stage.right() - fw - 12.0, a.stage.y + 12.0, fw, fh), framed(ui, d, w, h)))
+            Some(motion::surface(window(ui, Rect::new(a.stage.right() - fw - 12.0, a.stage.y + 12.0, fw, fh), framed(ui, d, w, h))))
         }
         Place::Workspace { .. } | Place::Bar => None,
     }
