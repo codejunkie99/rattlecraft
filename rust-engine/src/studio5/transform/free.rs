@@ -72,7 +72,8 @@ impl Target {
 #[derive(Clone, Debug, Default)]
 pub struct Request {
     pub target: Target,
-    /// Layer ids for [`Target::Layers`]. An empty list means the active layer.
+    /// The ids of the layers. Empty: the selected layers, or else the active layer. The layers that
+    /// are linked with them follow.
     pub layers: Vec<u32>,
     pub options: Options,
     /// Transform a copy and keep the original.
@@ -571,8 +572,8 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
 
 /// A fast image of the result for a drag on the canvas: the layer pixels in a size that has at
 /// most `max_side` pixels, with bilinear interpolation. A smart object comes from its source, as
-/// in the result. The matrix converts preview pixels to
-/// document positions. The session does not change.
+/// in the result. The matrix converts preview pixels to document positions. The session does not
+/// change.
 pub fn preview(session: &StudioSession, m: &Mat3, r: &Request, max_side: u32) -> Result<(Surface, Mat3), String> {
     let (w, h) = (session.doc.w, session.doc.h);
     let k = (max_side.clamp(16, MAX_DIM) as f64 / w.max(h) as f64).min(1.0);
