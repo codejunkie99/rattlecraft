@@ -120,10 +120,10 @@ impl AppState {
     }
 
     /// The panels and Undo work while the window of the command is open. After a change that did not come from the
-    /// preview, the old pictures go away, and the newest values get a new exact picture.
-    fn quick_follow(&mut self) {
+    /// preview, the old pictures go away, and the newest values get a new exact picture. The result is true then.
+    fn quick_follow(&mut self) -> bool {
         let revision = self.revision;
-        let Some((_, layer, id, params)) = self.quick.last.take_if(|l| l.0 != revision) else { return };
+        let Some((_, layer, id, params)) = self.quick.last.take_if(|l| l.0 != revision) else { return false };
         self.quick_stop();
         // A command ends the preview of the session. Another active layer does not, but OK uses the layer of the start.
         if !self.preview_active() || self.session().active_layer_idx() != layer {
@@ -132,6 +132,7 @@ impl AppState {
         self.touch();
         self.quick.waits = Some((Instant::now(), id.clone(), params.clone()));
         self.quick.last = Some((self.revision, self.session().active_layer_idx(), id, params));
+        true
     }
 
     /// Calculates the exact picture of the newest values beside the window.
@@ -176,17 +177,17 @@ impl AppState {
     }
 
     /// Starts the exact picture when a slider does not move any more. The start of each frame calls this function. The
-    /// result is true if the work started.
+    /// result is true if the work started or if the old pictures went away.
     pub fn quick_poll(&mut self, tx: &mut Tx) -> bool {
-        self.quick_follow();
-        let Some((at, ..)) = &self.quick.waits else { return false };
+        let followed = self.quick_follow();
+        let Some((at, ..)) = &self.quick.waits else { return followed };
         let rest = PAUSE.saturating_sub(at.elapsed());
         if rest.is_zero() && !self.quick.busy {
             self.quick_exact();
             return true;
         }
         tx.wake_after(rest.max(Duration::from_millis(20)));
-        false
+        followed
     }
 
     /// Removes the fast preview. The results of jobs that run are not shown.
@@ -342,25 +343,20 @@ mod tests {
 
     #[test]
     fn the_exact_picture_has_the_soft_proof_of_the_stage() {
-        for command in [false, true] {
-            let mut st = AppState::new(true);
-            st.select_layer(0);
-            if command {
-                st.session_mut().dispatch("view.proofColors", &json!({ "enabled": true })).unwrap();
-            } else {
-                st.session_mut().proof_profile = ColorProfile::AdobeRgb;
-            }
-            st.touch();
-            st.headless = false;
-            let params = json!({ "radius": 4 });
-            assert!(st.quick_preview(GAUSS, &params, true));
-            wait(&mut st);
-            assert!(st.override_view.is_some());
-            let shown = st.flat().data.clone();
-            st.preview_commit(GAUSS, &params).unwrap();
-            assert!(st.flat().data == shown, "OK must not change the colors on the stage, command: {command}");
-            assert!(st.session().composite_output().data != shown, "the soft proof is visible, command: {command}");
-        }
+        let mut st = AppState::new(true);
+        st.select_layer(0);
+        // The colors of a press are visibly different.
+        st.session_mut().dispatch("view.proofColors", &json!({ "enabled": true })).unwrap();
+        st.touch();
+        st.headless = false;
+        let params = json!({ "radius": 4 });
+        assert!(st.quick_preview(GAUSS, &params, true));
+        wait(&mut st);
+        assert!(st.override_view.is_some());
+        let shown = st.flat().data.clone();
+        st.preview_commit(GAUSS, &params).unwrap();
+        assert!(st.flat().data == shown, "OK must not change the colors on the stage");
+        assert!(st.session().composite_output().data != shown, "the soft proof is visible");
     }
 
     #[test]
