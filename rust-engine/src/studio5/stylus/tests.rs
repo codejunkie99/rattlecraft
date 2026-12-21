@@ -696,10 +696,17 @@ fn a_stroke_keeps_the_exact_deep_values_outside_the_paint() {
             paint(&mut s, b, red(), &[(30.0, 40.0), (90.0, 40.0)]);
             let (old, new) = (bits(&before), bits(&s.v5.deep.layers[&id]));
             assert_ne!(old, new, "{name}");
-            // The brush covers the rows 30 to 50.
-            let row = 120 * 4;
-            assert_eq!(old[..28 * row], new[..28 * row], "{name}");
-            assert_eq!(old[52 * row..], new[52 * row..], "{name}");
+            // The soft edge of a tip with the hardness 50 % ends at 1.5 times the radius, so
+            // the paint ends 15 pixels from the line of the pen.
+            let mut outside = 0;
+            for (i, (o, n)) in old.chunks_exact(4).zip(new.chunks_exact(4)).enumerate() {
+                let (x, y) = ((i % 120) as f32 + 0.5, (i / 120) as f32 + 0.5);
+                if (x - x.clamp(30.0, 90.0)).hypot(y - 40.0) > 15.5 {
+                    outside += 1;
+                    assert_eq!(o, n, "{name}: {x} {y}");
+                }
+            }
+            assert!(outside > 6000, "{outside}");
             assert!(s.undo(), "{name}");
             assert_eq!(bits(&s.v5.deep.layers[&id]), old, "{name}");
             assert_eq!(pixels(&s), copy, "{name}");

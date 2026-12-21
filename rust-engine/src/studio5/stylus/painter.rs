@@ -122,7 +122,7 @@ pub struct Painter {
     cols: usize,
     rows: usize,
     tiles: Vec<Option<Box<Tile>>>,
-    /// All pixels that the stroke changed, in document pixels.
+    /// The rectangle of all final dabs, in document pixels.
     touched: IRect,
     /// One color well for each copy of the symmetry, for a mixer brush.
     mixer: Option<Vec<MixerState>>,
@@ -154,7 +154,8 @@ impl Painter {
         &self.setup
     }
 
-    /// All pixels that the stroke changed, in document pixels.
+    /// The rectangle of all final dabs, in document pixels. The preview at the end of a stroke
+    /// is not a part of it, because the stroke does not always go to the predicted position.
     pub fn touched(&self) -> IRect {
         self.touched
     }
@@ -176,6 +177,9 @@ impl Painter {
         let all = rects.iter().fold(IRect::default(), |a, r| if r.is_empty() { a } else { a.union(r) });
         if all.is_empty() {
             return;
+        }
+        if !keep {
+            self.touched = self.touched.union(&all.shift(ox, oy));
         }
         let work: u64 = rects.iter().map(IRect::area).sum();
         let (cols, setup) = (self.cols, &self.setup);
@@ -223,6 +227,9 @@ impl Painter {
             let rect = item.stamp.rect.shift(-ox, -oy).intersect(&area);
             if rect.is_empty() {
                 continue;
+            }
+            if !keep {
+                self.touched = self.touched.union(&rect.shift(ox, oy));
             }
             for r in rect.y0 as usize / TILE..=(rect.y1 as usize - 1) / TILE {
                 for c in rect.x0 as usize / TILE..=(rect.x1 as usize - 1) / TILE {
@@ -329,9 +336,7 @@ impl Painter {
         } else {
             tiles.par_chunks_mut(cols).zip(rows.par_chunks_mut(TILE * stride)).enumerate().for_each(|(r, (t, d))| band(first + r, t, d));
         }
-        let dirty = dirty.shift(ox, oy);
-        self.touched = self.touched.union(&dirty);
-        dirty
+        dirty.shift(ox, oy)
     }
 
     /// Puts the original pixels back. The result has the pixels of all tiles that the stroke

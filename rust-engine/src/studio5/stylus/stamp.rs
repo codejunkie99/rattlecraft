@@ -102,20 +102,6 @@ impl Stamp {
     /// it has the scale `d / 2`. `None` means that the dab has no valid size or position.
     pub fn new(tip: &DabTip, center: (f32, f32), m: [f32; 4], aliased: bool) -> Option<Self> {
         let (mut cx, mut cy) = center;
-        if let DabTip::Bristles(strands) = tip {
-            let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-            for s in strands.iter() {
-                let e = s.radius.max(0.5) + 0.5;
-                r = [r[0].min(s.x0.min(s.x1) - e), r[1].min(s.y0.min(s.y1) - e), r[2].max(s.x0.max(s.x1) + e), r[3].max(s.y0.max(s.y1) + e)];
-            }
-            let rect = outer_rect(r[0], r[1], r[2], r[3])?;
-            let det = m[0] * m[3] - m[1] * m[2];
-            if !(det.is_finite() && det != 0.0 && cx.is_finite() && cy.is_finite()) {
-                return None;
-            }
-            let inv = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
-            return Some(Self { rect, cx, cy, inv, fwd: m, kind: Kind::Bristles(strands.clone()), aliased });
-        }
         let (big, small, _) = scales(m);
         if !(big.is_finite() && cx.is_finite() && cy.is_finite() && big > 0.0) {
             return None;
@@ -124,6 +110,20 @@ impl Stamp {
         let mut m = m;
         if small < 0.02 * big || small < 0.05 {
             m = widen(m, (0.02 * big).max(0.05));
+        }
+        if let DabTip::Bristles(strands) = tip {
+            let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for s in strands.iter() {
+                let e = s.radius.max(0.5) + 0.5;
+                r = [r[0].min(s.x0.min(s.x1) - e), r[1].min(s.y0.min(s.y1) - e), r[2].max(s.x0.max(s.x1) + e), r[3].max(s.y0.max(s.y1) + e)];
+            }
+            let rect = outer_rect(r[0], r[1], r[2], r[3])?;
+            let det = m[0] * m[3] - m[1] * m[2];
+            if !det.is_finite() || det == 0.0 {
+                return None;
+            }
+            let inv = [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det];
+            return Some(Self { rect, cx, cy, inv, fwd: m, kind: Kind::Bristles(strands.clone()), aliased });
         }
         if aliased {
             // The pencil has whole pixels: an odd size is on a pixel centre, an even size is
