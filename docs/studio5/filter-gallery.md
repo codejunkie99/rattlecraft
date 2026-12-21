@@ -218,8 +218,8 @@ What ran:
 - The 28 tests of the module `studio5::filters` passed. 27 of them test the shared modules of the gallery. This
   was before the Texture and Looks filters existed.
 - An optimized scratch build of all 66 filters had no errors.
-- Contact sheets of all 66 filters on a rendered still life (960x540) were viewed. The code of ten weak filters was
-  then corrected.
+- Contact sheets of all 66 filters on a rendered still life (960x540) and on `examples/sierra_dusk.png` were viewed.
+  The code of ten weak filters was then corrected.
 - Comparison with independent programs, on the same scratch build:
 
 | Check | Result |
@@ -239,7 +239,7 @@ What did not run:
 - The final constants of the filters with a star in the table below. The constants of Plastic Wrap and Sponge come
   from a prototype in NumPy. The new forms of Cutout, Paint Daubs, Poster Edges, Rough Pastels, Underpainting,
   Risograph, Halation and ASCII Art were not viewed.
-- The contact sheet on `examples/sierra_dusk.png`.
+- Contact sheets after the corrections.
 
 ## Performance
 
