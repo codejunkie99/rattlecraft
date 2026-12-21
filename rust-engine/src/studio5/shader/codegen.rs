@@ -455,8 +455,8 @@ impl Gen {
                         self.code.push(Ins::Label(end));
                     }
                 } else {
-                    let not = if has_else || !then.is_empty() { self.masked(*cond, saved, false) } else { *cond };
-                    self.branch(not, then);
+                    let m = if has_else || !then.is_empty() { self.masked(*cond, saved, false) } else { *cond };
+                    self.branch(m, then);
                     self.mask = saved;
                     if has_else {
                         let m = self.masked(*cond, saved, true);

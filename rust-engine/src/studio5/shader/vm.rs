@@ -249,9 +249,3 @@ fn put(regs: &mut Regs, e: &Element) {
         }
     }
 }
-
-/// Used by the constant folder in tests to compare single operations.
-#[cfg(test)]
-pub fn run_op(op: Op, regs: &mut Regs, i: &Inst) {
-    op.run(regs, i);
-}
