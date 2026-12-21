@@ -38,6 +38,13 @@ pub struct State {
     pen: Option<Pen>,
 }
 
+impl State {
+    /// The name of the preset that the person selected last. The brush engine has the complete brush under this name.
+    pub fn selected_name(&self, st: &AppState) -> Option<String> {
+        Some(st.session().brushes.get(self.preset?)?.name.clone())
+    }
+}
+
 /// The tool that the sliders change. Tools without a tip show the brush.
 fn tool(st: &AppState) -> Tool {
     if st.tools.tool.has_tip() { st.tools.tool } else { Tool::Brush }

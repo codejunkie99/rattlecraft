@@ -1,9 +1,8 @@
 //! Clone stamp and pattern stamp, and the source point that the healing brush also uses.
 
-use rattlecraft_engine::raster::Surface;
 use rune::{El, Shape};
 
-use super::{StageInput, Tool, handles, paint};
+use super::{StageInput, Tool, handles, live, paint};
 use crate::app::AppState;
 use crate::geometry::ViewXform;
 use crate::ui::{Bar, Button, Look, Ui};
@@ -15,12 +14,11 @@ pub struct State {
     pub aligned: bool,
     pub all_layers: bool,
     pub offset: Option<[f32; 2]>,
-    snapshot: Option<Surface>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { source: None, aligned: true, all_layers: false, offset: None, snapshot: None }
+        Self { source: None, aligned: true, all_layers: false, offset: None }
     }
 }
 
@@ -41,34 +39,10 @@ pub fn start(st: &mut AppState, e: &StageInput) -> Option<[f32; 2]> {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
-    if tool == Tool::PatternStamp {
-        // The pattern stamp paints the active pattern through the paint tools of the engine.
-        if e.up() && !e.cancelled {
-            st.run("presets.fillPattern", serde_json::json!({"index": st.panels.library.pattern}));
-        }
+    if e.down() && tool == Tool::CloneStamp && start(st, e).is_none() {
         return;
     }
-    if e.down() {
-        if start(st, e).is_none() || !paint::begin(st, tool.name()) {
-            return;
-        }
-        let all = st.tools.stamp.all_layers;
-        let source = if all { st.flat().clone_surface() } else { st.active_layer().map(|l| l.pixels.clone_surface()).unwrap_or_else(|| Surface::blank(1, 1)) };
-        st.tools.stamp.snapshot = Some(source);
-    }
-    let (Some(snapshot), Some(d)) = (st.tools.stamp.snapshot.take(), st.tools.stamp.offset) else { return };
-    if e.cancelled {
-        paint::abort(st);
-        return;
-    }
-    let tip = st.tools.paint.tip(tool);
-    let i = |v: f32| v.floor() as i32;
-    let radius = (tip.size * 0.5).round().max(1.0) as u32;
-    st.session_mut().clone_stamp(&snapshot, i(e.last[0]), i(e.last[1]), i(e.doc[0]), i(e.doc[1]), i(d[0]), i(d[1]), radius, (tip.opacity * 2.55).round() as u8);
-    if !e.up() {
-        st.tools.stamp.snapshot = Some(snapshot);
-    }
-    st.touch();
+    live::input(st, tool, e);
 }
 
 /// The button that sets a new source point. The healing brush uses it too.
@@ -117,11 +91,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
-    if st.tools.stamp.snapshot.take().is_some() {
-        paint::abort(st);
-        return true;
-    }
-    false
+    live::stop(st)
 }
 
 pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {

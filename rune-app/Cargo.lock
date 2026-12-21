@@ -389,6 +389,7 @@ name = "rattlecraft-app"
 version = "0.1.0"
 dependencies = [
  "rattlecraft-engine",
+ "rayon",
  "rune",
  "rune-kit",
  "serde_json",
@@ -488,6 +489,7 @@ dependencies = [
  "rune-core",
  "rune-dbus",
  "rune-objc",
+ "rune-text-types",
  "rune-win32",
 ]
 

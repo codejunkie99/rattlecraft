@@ -18,6 +18,8 @@ pub mod catalog;
 pub mod handles;
 pub mod input;
 
+pub mod live;
+
 pub use catalog::{GROUPS, Group, RAIL_GAPS, Tool};
 pub use input::Pen;
 
