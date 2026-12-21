@@ -1083,7 +1083,7 @@ mod tests {
     #[test]
     fn a_failed_command_shows_its_parameters() {
         let mut s = session();
-        let wrong = json!({"id": "image.canvasSize", "params": {"width": 0}});
+        let wrong = json!({"id": "image.canvasSize", "params": {"width": "wide"}});
         let result = call(&mut s, "dispatch_command", wrong);
         let value = result_json(&result, Version::LATEST);
         assert_eq!(value["isError"], true);
@@ -1243,7 +1243,9 @@ mod tests {
             json!({"path": "sub/größe.PNG", "copy": true, "scale": 50}),
         );
         assert_eq!((&copy["format"], s.path.is_none()), (&json!("png"), true));
-        let written = std::fs::read(write.join("sub/größe.PNG")).unwrap();
+        let path = copy["path"].as_str().unwrap();
+        assert!(path.to_lowercase().ends_with("größe.png"), "{path}");
+        let written = std::fs::read(path).unwrap();
         assert_eq!(copy["bytes"], written.len());
         let png = image::load_from_memory(&written).unwrap();
         assert_eq!((png.width(), png.height()), (32, 24));

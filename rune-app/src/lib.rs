@@ -7,6 +7,8 @@ use rune::{App, AppSpec, ColorScheme};
 
 mod app;
 mod commands;
+#[cfg(not(target_arch = "wasm32"))]
+mod control;
 mod dialogs;
 #[cfg(test)]
 mod e2e;
@@ -55,6 +57,16 @@ pub fn start() {
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init, shell::view)
     };
     let app = App::new(spec).color_scheme(ColorScheme::Dark);
+    // Without a window, `rattlecraft-cli control` does the same work.
+    #[cfg(not(target_arch = "wasm32"))]
+    match control::options(std::env::args_os().skip(1)) {
+        Some(Err(e)) => {
+            eprintln!("RattleCraft: {e}");
+            std::process::exit(2);
+        }
+        Some(Ok(io)) if !rune::is_headless() => control::connect(app.handle(), io),
+        _ => {}
+    }
     #[cfg(target_arch = "wasm32")]
     platform::connect(app.handle());
     app.run();

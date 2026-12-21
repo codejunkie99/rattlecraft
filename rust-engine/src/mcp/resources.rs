@@ -190,14 +190,11 @@ mod tests {
         let uri = template
             .as_str()
             .unwrap()
-            .replace("{id}", "image.adjustments.levels");
+            .replace("{id}", "filter.blur.gaussianBlur");
         let result = read(&session, &uri).unwrap();
         let value: Value =
             serde_json::from_str(result["contents"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            value["inputSchema"]["properties"]["in_black"]["default"],
-            10
-        );
+        assert_eq!(value["inputSchema"]["properties"]["radius"]["default"], 6.0);
         assert!(exists(&uri) && !is_live(&uri));
         for unknown in [
             "",

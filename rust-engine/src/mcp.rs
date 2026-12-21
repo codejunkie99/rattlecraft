@@ -19,6 +19,7 @@ use crate::session::StudioSession;
 
 mod base_params;
 pub mod catalog;
+pub mod control;
 pub mod document;
 pub mod formats;
 pub mod lines;
@@ -31,8 +32,9 @@ pub mod run;
 pub mod schema;
 pub mod server;
 pub mod tools;
+pub mod window;
 
-pub use server::{ServerOptions, serve};
+pub use server::{ServerOptions, serve, serve_window};
 
 /// Runs the server on stdin and stdout until stdin closes.
 ///
