@@ -119,6 +119,9 @@ Keys without a `ParamSpec`:
 - `values`: an object with one text for each variable, for `image.variables.addDataSet`.
 - `outputDir`: a folder for all pages of `file.scripts.contactSheet`. Without it, the command opens
   one page as a document.
+- Contact Sheet, Picture Package, Load Files into Stack and Statistics make a new document as one
+  undo step. The new document has no file, so a save does not write over the old file. After an
+  undo, the old document comes back, but its title and its file name do not.
 
 ### Actions
 
@@ -186,7 +189,7 @@ Application state (stays on a new document): `library`, `active`, `cursor`, `spe
 | `batch::{plan, plan_processor}`, `batch::run(job, progress)` | A batch on a thread of the UI |
 | `batch::Progress::{counts, cancel, is_cancelled, reset}` | Done, failed and total; cancel |
 | `batch::{count_inputs, folder_exists, format_extension}` | Checks for the batch dialog |
-| `variables::end_preview(session)` | Ends the preview of a data set |
+| `variables::leave_preview(session)` | Ends the preview of a data set and takes its undo step back |
 | `comps::{to_json, from_json, psd_resource, read_psd_resource, psd_layer_data}` | Files |
 | `sheets::{PAPERS, PACKAGE_NAMES, STATISTICS, default_folder}` | Lists for the dialogs |
 
