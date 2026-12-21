@@ -74,7 +74,7 @@ fn read_scales(p: Params) -> Result<Vec<f64>, String> {
         Some(Value::Number(n)) => vec![n.as_f64().ok_or_else(bad)?],
         Some(Value::Array(a)) => a.iter().map(Value::as_f64).collect::<Option<_>>().ok_or_else(bad)?,
         Some(Value::String(s)) => {
-            let part = |t: &str| t.trim().trim_end_matches(['x', 'X']).trim().parse().ok();
+            let part = |t: &str| t.trim().trim_end_matches(['x', 'X']).trim().parse::<f64>().ok();
             s.split(',').map(part).collect::<Option<_>>().ok_or_else(bad)?
         }
         Some(_) => return Err(bad()),
