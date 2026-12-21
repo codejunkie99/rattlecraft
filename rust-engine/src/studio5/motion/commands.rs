@@ -101,6 +101,7 @@ fn write_file(session: &mut StudioSession, p: Params, name: &str, make: impl FnO
     let path = session.output_path(p.0, name);
     session.io.resolve_write(&path)?;
     let (bytes, frames) = make(session, &state, p)?;
+    state.check_job()?;
     let written = session.io.write(&path, &bytes)?.display().to_string();
     Ok(json!({"ok": true, "path": written, "bytes": bytes.len(), "frames": frames}))
 }
@@ -891,6 +892,7 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
             let path = session.configured_path(p.0, &setting);
             session.io.resolve_write(&path)?;
             let (bytes, frames) = export::gif_bytes(session, &state, p)?;
+            state.check_job()?;
             let written = session.io.write(&path, &bytes)?.display().to_string();
             session.timeline.out_path = written.clone();
             Ok(json!({"ok": true, "path": written, "bytes": bytes.len(), "frames": frames}))

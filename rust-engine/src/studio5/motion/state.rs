@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use super::audio::{AudioClip, Sound};
 use super::eval::{self, Tree};
+use super::export::Job;
 use super::media::Media;
 use super::model::*;
 use super::render::FrameCache;
@@ -41,6 +42,10 @@ pub struct State {
     pub(super) next_id: u32,
     /// The size of the document at the last command.
     pub(super) doc_size: (u32, u32),
+    /// The offsets of the layers before a transform that is not complete.
+    pub(super) before: BTreeMap<u32, [i32; 2]>,
+    /// Set in the session of a background export.
+    pub(super) job: Option<Arc<Job>>,
     /// Application state: the frames for playback.
     pub cache: Arc<FrameCache>,
     pub playback: Playback,
@@ -67,6 +72,11 @@ impl AreaState for State {
 }
 
 impl State {
+    /// Gives an error after the caller cancelled a background export.
+    pub(super) fn check_job(&self) -> Result<(), String> {
+        self.job.as_ref().map_or(Ok(()), |j| j.check())
+    }
+
     pub fn new_id(&mut self) -> u32 {
         self.next_id += 1;
         self.next_id
