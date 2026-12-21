@@ -78,7 +78,7 @@ pub fn read(b: &[u8]) -> Result<Surface, String> {
         for (i, b) in blocks.chunks_exact(bytes).enumerate() {
             let p = decode(block, b);
             for (y, row) in rows.chunks_exact_mut(w * 4).enumerate() {
-                for x in 0..4.min(w - i * 4) {
+                for x in 0..(w - i * 4).min(4) {
                     let at = (i * 4 + x) * 4;
                     row[at..at + 4].copy_from_slice(&p[y * 4 + x]);
                 }
