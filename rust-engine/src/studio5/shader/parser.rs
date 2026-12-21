@@ -192,7 +192,7 @@ pub struct Program<'s> {
 
 pub fn parse<'s>(src: &'s str, report: &mut Report<'s>) -> Program<'s> {
     let (toks, _) = tokenize(src, report);
-    let mut p = Parser { toks, pos: 0, report, depth: 0, quiet: false };
+    let mut p = Parser { toks, pos: 0, report, depth: 0, quiet: false, before_range: false };
     p.program()
 }
 
@@ -204,6 +204,8 @@ struct Parser<'s, 'r> {
     /// True after an error, until the parser finds the next statement. It prevents messages
     /// that are only a result of the first error.
     quiet: bool,
+    /// True in the value of a parameter. There, `[` starts the range and not an index.
+    before_range: bool,
 }
 
 /// The binding strength of a binary operator. A larger number binds stronger.
@@ -318,7 +320,8 @@ impl<'s> Parser<'s, '_> {
     }
 
     fn expect(&mut self, sym: &str, after: &str) {
-        if self.eat(sym) {
+        // After an error, `recover` needs the `;` of this statement to find the next one.
+        if self.quiet || self.eat(sym) {
             return;
         }
         // A missing symbol is visible at the end of the previous token, not at the next one.
@@ -365,9 +368,14 @@ impl<'s> Parser<'s, '_> {
         self.pos = self.toks.len() - 1;
     }
 
-    /// Skips the rest of a statement with an error.
+    /// Continues after a statement with an error.
     fn recover(&mut self) {
-        self.quiet = false;
+        self.skip_statement();
+        // At the end of the text, a message about a missing `}` is only a result of the error.
+        self.quiet = self.peek() == Tok::End;
+    }
+
+    fn skip_statement(&mut self) {
         let mut level = 0;
         loop {
             match self.peek() {
@@ -400,15 +408,17 @@ impl<'s> Parser<'s, '_> {
         let mut out = Program::default();
         while self.peek() != Tok::End {
             let before = self.pos;
+            if self.is("}") {
+                let span = self.span();
+                self.report.error("expected", span, "This `}` has no matching `{`.", "");
+                self.next();
+                continue;
+            }
             self.item(&mut out);
             if self.quiet {
                 self.recover();
             }
             if self.pos == before {
-                if self.is("}") {
-                    let span = self.span();
-                    self.report.error("expected", span, "This `}` has no matching `{`.", "");
-                }
                 self.next();
             }
         }
@@ -453,7 +463,9 @@ impl<'s> Parser<'s, '_> {
                 let mut options = Vec::new();
                 if self.eat("(") {
                     while !self.is(")") && !self.quiet {
-                        let key = self.name("an option");
+                        // `edge` is a word of the language, but it is also the name of an option.
+                        let span = self.span();
+                        let key = if self.eat_word("edge") { Name { text: "edge", span } } else { self.name("an option") };
                         let value = if self.eat("=") { Some(self.expr()) } else { None };
                         options.push((key, value));
                         if !self.eat(",") {
@@ -513,7 +525,9 @@ impl<'s> Parser<'s, '_> {
         let name = self.name("the parameter");
         let mut p = Param { kind, name, default: None, range: None, options: Vec::new(), unit: None, label: None };
         if self.eat("=") {
+            self.before_range = true;
             p.default = Some(self.expr());
+            self.before_range = false;
         }
         while !self.is(";") && !self.quiet {
             let span = self.span();
@@ -917,7 +931,7 @@ impl<'s> Parser<'s, '_> {
         }
         let mut e = self.atom();
         loop {
-            if self.eat("[") {
+            if !self.before_range && self.eat("[") {
                 let i = self.expr();
                 self.expect("]", "the index");
                 let span = self.since(start);
@@ -952,6 +966,7 @@ impl<'s> Parser<'s, '_> {
 
     fn arguments(&mut self) -> Vec<Expr<'s>> {
         let mut args = Vec::new();
+        let before_range = std::mem::take(&mut self.before_range);
         self.expect("(", "the name");
         while !self.is(")") && !self.quiet {
             args.push(self.expr());
@@ -960,6 +975,7 @@ impl<'s> Parser<'s, '_> {
             }
         }
         self.expect(")", "the arguments");
+        self.before_range = before_range;
         args
     }
 
@@ -974,8 +990,10 @@ impl<'s> Parser<'s, '_> {
             Tok::Name("false") => ExprKind::Bool(false),
             Tok::Sym("(") => {
                 self.next();
+                let before_range = std::mem::take(&mut self.before_range);
                 let e = self.expr();
                 self.expect(")", "the expression");
+                self.before_range = before_range;
                 return e;
             }
             Tok::Name(text) if !KEYWORDS.contains(&text) => {
@@ -1081,7 +1099,8 @@ mod tests {
         for src in [
             "(".repeat(n),
             format!("color.r = {}1.0{};", "(".repeat(n), ")".repeat(n)),
-            format!("color.r = {}1.0;", "-".repeat(n)),
+            // Without the space, the text has the operator `--`.
+            format!("color.r = {}1.0;", "- ".repeat(n)),
             format!("color.r = 1.0{};", " + 1.0".repeat(n)),
             format!("color.r = a{};", ".x".repeat(n)),
             format!("color.r = a{};", "[0]".repeat(n)),
@@ -1093,7 +1112,7 @@ mod tests {
         ] {
             let (_, _, _, d) = check(&src);
             assert_eq!(d.len(), 1, "{}", &src[..40]);
-            assert_eq!(d[0].code, "too-complex");
+            assert_eq!(d[0].code, "too-complex", "{}: {:?}", &src[..40], d[0]);
         }
     }
 }
