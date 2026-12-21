@@ -229,11 +229,7 @@ fn write(st: &mut AppState, path: &Path) -> Option<bool> {
         st.session_mut().dispatch("file.save", &json!({"path": p})).map(|_| ())
     } else {
         // The parameters of a command are text. This path is not valid text.
-        st.session().save_path(path, &json!({})).map(|(written, _)| {
-            let s = st.session_mut();
-            s.path = Some(written);
-            s.dirty = false;
-        })
+        st.session_mut().save_document(Some(path), &json!({})).map(|_| ())
     };
     if let Err(e) = result {
         st.error(format!("{name} is not saved. {e}"));
@@ -290,8 +286,13 @@ fn open_save(st: &mut AppState, then: Option<After>) {
     for f in types {
         options = options.filter(f.name, &[f.ext]);
     }
+    let id = st.tab().id;
     st.ask_system(FileKind::Save, options, move |st, picked| match picked {
         Picked::Path(p) => {
+            // The person can show another document while the dialog is open.
+            if !st.activate_id(id) {
+                return st.error("The document is not open any more, so it is not saved.");
+            }
             // The dialog asked before it replaces a file. It did not ask for a name that gets an extension here.
             let path = if format_of_path(&p).is_some() { p.clone() } else { PathBuf::from(format!("{}.{ext}", p.display())) };
             if path != p && path.exists() {

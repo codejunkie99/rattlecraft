@@ -3,7 +3,8 @@
 //! The engine writes the copies and gives the list. A copy stays on the disk until the person restores and saves it, or
 //! discards it.
 
-use std::path::PathBuf;
+use std::fs::{File, TryLockError};
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rattlecraft_engine::color::Rgba8;
@@ -27,11 +28,38 @@ pub struct Recovery {
     asked: Option<PathBuf>,
 }
 
+fn lock_path(folder: &Path, process: u32) -> PathBuf {
+    folder.join(format!("rattlecraft-{process}.lock"))
+}
+
+/// Shows other windows that this process runs. The system releases the lock when the process ends, also after a crash.
+pub fn hold_lock(folder: &Path, process: u32) -> Option<File> {
+    let lock = File::create(lock_path(folder, process)).ok()?;
+    lock.try_lock().ok()?;
+    Some(lock)
+}
+
+/// Deletes the file of the lock at the normal end of the application.
+pub fn remove_lock(folder: &Path) {
+    let _ = std::fs::remove_file(lock_path(folder, std::process::id()));
+}
+
 /// Another window of the application that still runs has its own copies. The process number is a part of the name.
 fn in_use(file: &RecoveryFile) -> bool {
     let name = file.file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let process = name.strip_prefix("rattlecraft-recovery-").and_then(|n| n.split('-').next()).and_then(|n| n.parse::<u32>().ok());
-    file.own || process.is_some_and(|p| p == std::process::id() || PathBuf::from(format!("/proc/{p}")).exists())
+    let Some(p) = process.filter(|_| !file.own) else { return file.own };
+    if p == std::process::id() {
+        return true;
+    }
+    // Another program can have the number of a window that crashed, so the lock decides and not the number.
+    let lock = file.file.parent().and_then(|dir| File::open(lock_path(dir, p)).ok());
+    match lock.map(|l| l.try_lock()) {
+        Some(Ok(())) => false,
+        Some(Err(TryLockError::WouldBlock)) => true,
+        // An earlier version has no lock, and some file systems cannot lock.
+        Some(Err(TryLockError::Error(_))) | None => PathBuf::from(format!("/proc/{p}")).exists(),
+    }
 }
 
 /// Shows the window if there are copies of documents that were not saved.
@@ -212,6 +240,20 @@ mod tests {
         let mut st = with_copy("recovery-cancel");
         st.cancel_dialog();
         assert_eq!(st.session().recovery_files().len(), 1);
+    }
+
+    #[test]
+    fn a_copy_is_in_use_while_its_window_holds_the_lock() {
+        let dir = super::super::path::sample_folder("recovery-lock");
+        // No system gives this number to a process.
+        let process = u32::MAX - 5;
+        let file = dir.join(format!("rattlecraft-recovery-{process}-1.rcraft"));
+        let copy = RecoveryFile { file, title: "Other".into(), original_path: None, saved_at: 0, own: false };
+        assert!(!in_use(&copy));
+        let lock = hold_lock(&dir, process).unwrap();
+        assert!(in_use(&copy));
+        drop(lock);
+        assert!(!in_use(&copy));
     }
 
     #[test]
