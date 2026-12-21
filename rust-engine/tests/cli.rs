@@ -372,7 +372,7 @@ fn control_answers_each_line() {
     ];
     let root = base.path().display().to_string();
     let roots = ["--read-root", &root, "--write-root", &root];
-    let words = [&["control", &input], &roots[..]].concat();
+    let words = [&["control", &input][..], &roots[..]].concat();
     let text = ok(cli_with_input(&words, &requests.join("\n")));
     let lines: Vec<Value> = text.lines().map(json_of).collect();
     assert_eq!(lines[0]["event"], "ready");
@@ -406,7 +406,8 @@ fn control_answers_each_line() {
 #[test]
 fn control_has_the_file_limits_of_the_server() {
     let (base, input, _) = start("control-roots");
-    for roots in [&[][..], &["--read-root", "."], &["--write-root", "."]] {
+    let none: &[&str] = &[];
+    for roots in [none, &["--read-root", "."], &["--write-root", "."]] {
         fails(with(&["control"], roots), 2);
     }
     let (read, write) = (base.folder("read"), base.folder("write"));
@@ -426,7 +427,7 @@ fn control_has_the_file_limits_of_the_server() {
         line(3, "save_document", &inside),
     ];
     let text = ok(cli_with_input(
-        &[&["control"], &roots[..]].concat(),
+        &[&["control"][..], &roots[..]].concat(),
         &requests.join("\n"),
     ));
     let answers: Vec<bool> = text
