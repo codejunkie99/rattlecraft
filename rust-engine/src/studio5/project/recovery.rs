@@ -215,17 +215,21 @@ pub fn autosave(s: &mut StudioSession, params: &Value) -> Result<Value, String> 
 
 /// Loads an automatic copy into the open document. This is a normal undo step.
 pub fn restore_autosave(s: &mut StudioSession, params: &Value) -> Result<Value, String> {
-    let path = match (params.get("path").and_then(|v| v.as_str()), &s.v5.project.recovery_file) {
+    let project = s.v5.project.clone();
+    // Open contents without their own copy have the file of the outer document here.
+    let own = project.recovery_file.clone().filter(|_| s.v5.smart.edit.is_none() || project.outer_recovery_file.is_some());
+    let path = match (params.get("path").and_then(|v| v.as_str()), own) {
         (Some(p), _) => PathBuf::from(p),
-        (None, Some(own)) => own.clone(),
+        (None, Some(own)) => own,
         (None, None) => s.configured_path(params, &s.autosave_path),
     };
     let bytes = s.io.read(&path)?;
-    let (title, original, own) = (s.title.clone(), s.path.clone(), s.v5.project.recovery_file.clone());
+    let (title, original) = (s.title.clone(), s.path.clone());
     s.replace_as_step("Restore Autosave", |s| {
         project_file::open(s, &title, &bytes)?;
         s.path = original;
-        s.v5.project.recovery_file = own;
+        s.v5.project.recovery_file = project.recovery_file;
+        s.v5.project.outer_recovery_file = project.outer_recovery_file;
         Ok(())
     })?;
     Ok(

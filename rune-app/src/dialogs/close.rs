@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn the_contents_of_a_smart_object_close_before_their_document() {
         let mut st = two_documents(true);
-        st.cmd("layer.smartObjects.convertToSmartObject");
+        assert!(st.apply("layer.smartObjects.convertToSmartObject", &serde_json::json!({})).is_some());
         assert!(st.apply("layer.smartObjects.editContents", &serde_json::json!({})).is_some());
         assert!(shows_contents(&st));
         ask(&mut st);
