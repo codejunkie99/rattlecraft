@@ -22,6 +22,7 @@ mod effects;
 mod field;
 mod hash;
 mod legacy;
+pub mod library;
 pub mod math;
 pub mod options;
 mod paint;
@@ -58,6 +59,9 @@ pub struct State {
     /// The layers that a command without a list of layers uses. Empty: the active layer.
     pub selected: Vec<u32>,
     pub global_light: GlobalLight,
+    /// The styles that the user saved. They are an application setting and not a part of the
+    /// document.
+    pub user_styles: Arc<Vec<library::UserStyle>>,
     /// The style that "Copy Layer Style" stored.
     pub copied: Option<(LayerStyle, BlendOptions)>,
     /// Finished tiles, groups and effects. All undo steps share the cache.
@@ -92,16 +96,15 @@ impl State {
 impl AreaState for State {
     /// A new document starts without entries. The cache and the copied style stay.
     fn on_document_replaced(&mut self, _doc: &Document) {
-        *self = State { cache: self.cache.clone(), copied: self.copied.take(), ..State::default() };
+        let user_styles = std::mem::take(&mut self.user_styles);
+        *self = State { cache: self.cache.clone(), copied: self.copied.take(), user_styles, ..State::default() };
     }
 
     /// Undo changes the document settings. The copied style is not a part of the document.
     fn restore_from(&mut self, snapshot: &Self) {
-        let copied = self.copied.take();
-        let cache = self.cache.clone();
-        *self = snapshot.clone();
-        self.copied = copied;
-        self.cache = cache;
+        let (copied, cache) = (self.copied.take(), self.cache.clone());
+        let user_styles = std::mem::take(&mut self.user_styles);
+        *self = State { copied, cache, user_styles, ..snapshot.clone() };
     }
 
     fn save_chunks(&self) -> Vec<Chunk> {
@@ -139,6 +142,19 @@ impl Area for Module {
     fn after_open(&self, session: &mut StudioSession, _name: &str, _bytes: &[u8]) {
         session.v5.compositor.prune(&session.doc);
     }
+}
+
+/// The layers that move and change size together with a layer: the layer itself and all layers
+/// of its link, in document order.
+pub fn linked(session: &StudioSession, id: u32) -> Vec<u32> {
+    linked_all(session, &[id])
+}
+
+/// The same as [`linked`] for a list of layers. No id is in the result two times.
+pub fn linked_all(session: &StudioSession, ids: &[u32]) -> Vec<u32> {
+    let links = &session.v5.compositor.links;
+    let has = |id: &u32| ids.contains(id) || links.iter().any(|g| g.contains(id) && g.iter().any(|i| ids.contains(i)));
+    session.doc.layers.iter().map(|l| l.id).filter(has).collect()
 }
 
 /// Flattens the document for export. The result has all layer content and effects, and no

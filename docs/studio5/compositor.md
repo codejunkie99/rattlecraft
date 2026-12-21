@@ -70,6 +70,16 @@ Gradient parameters: `stops` (a list of `[position, color, opacity]`) or `startC
 format, if the layer has no style. A different effect command without parameters switches an
 effect that exists, or adds the effect with its defaults.
 
+### Several layers
+
+The commands for layers and styles read `layerIds`, a list of layer ids. Without it, they use
+`layer`, the selected layers or the active layer. Each command makes one undo step.
+
+### Saved styles
+
+`layer.layerStyle.saveStyle`, `renameStyle`, `deleteStyle`, `exportStyles` and `importStyles`
+manage the styles of the user. `applyPreset` also finds them by name.
+
 ## Session state
 
 `session.v5.compositor` has these fields: `styles`, `fills`, `options`, `masks` (by layer id),
@@ -83,6 +93,7 @@ Functions for the UI:
 - `composite_region(session, x, y, w, h)`: a part of the document without view settings.
 - `composite_view(session)`: the document with view settings.
 - `commands::style_of(session, id)`: the style and the blending options of a layer.
+- `linked(session, id)` and `linked_all(session, ids)`: the layers that move together.
 - `cache.stats()`: the number of entries and the memory of the cache.
 
 ## Connections
@@ -120,8 +131,11 @@ Not measured.
 
 ## Limits
 
-- `layer.layerStyle.createLayers` (make layers from a style) does not exist.
-- The commands that move layers do not use `links` yet.
+- `layer.layerStyle.createLayers` returns `difference`: the largest difference to the old picture
+  in 8-bit levels. It can be above 1, for example for a stroke with an opacity below 100 percent.
+- The commands of other areas that move layers must call `linked` or `linked_all`.
+- Saved styles stay in the program until it ends. Export them to keep them. An `.asl` file has no
+  blending options, and a `.json` file has no pattern pixels.
 - A copy of a type layer keeps only the values of its `TypeLayerSpec`. The area `typography` has
   no public function that copies or removes the text model of a layer.
 - The area `scene3d` has no public function that removes a scene. The scene of a deleted or

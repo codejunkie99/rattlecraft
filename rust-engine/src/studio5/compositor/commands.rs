@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::options::{BlendOptions, Knockout};
 use super::style::*;
+use super::library::{self, UserStyle};
 use super::{composite_doc, legacy, render, scene};
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::{FillSpec, Layer, LayerEffects, LayerKind};
@@ -15,7 +16,10 @@ use crate::studio5::deep::DeepBuffer;
 use crate::studio5::layout::frames;
 use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
-use crate::studio5::{blend, edit};
+use crate::studio5::blend;
+
+mod matting;
+mod split;
 
 const fn cmd(id: &'static str, label: &'static str, description: &'static str) -> CommandSpec {
     CommandSpec { id, label, menu: "Layer", shortcut: None, description }
@@ -66,6 +70,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("layer.layerStyle.presets", "List Style Presets", "Return the names of the style presets"),
     cmd("layer.layerStyle.applyPreset", "Apply Style Preset…", "Apply a style from the library"),
     cmd("layer.layerStyle.rasterize", "Rasterize Layer Style", "Draw the effects into the pixels of the layer"),
+    cmd("layer.layerStyle.createLayers", "Create Layers", "Turn each effect of the layer into a layer"),
+    cmd("layer.layerStyle.saveStyle", "Save Style…", "Save the style of a layer with a name"),
+    cmd("layer.layerStyle.renameStyle", "Rename Saved Style…", "Give a saved style a new name"),
+    cmd("layer.layerStyle.deleteStyle", "Delete Saved Style…", "Remove a style from the saved styles"),
+    cmd("layer.layerStyle.exportStyles", "Export Styles…", "Write the saved styles into an .asl or a .json file"),
+    cmd("layer.layerStyle.importStyles", "Import Styles…", "Read styles from an .asl or a .json file"),
 ];
 
 pub const OVERRIDES: &[&str] = &[
@@ -299,6 +309,22 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
             const P: &[ParamSpec] = &[ANGLE, ParamSpec::float("altitude", "Altitude", Unit::Degrees, 0.0, 90.0, 30.0)];
             P
         }
+        "layer.layerStyle.saveStyle" | "layer.layerStyle.deleteStyle" => {
+            const P: &[ParamSpec] = &[ParamSpec::text("name", "Name", "")];
+            P
+        }
+        "layer.layerStyle.renameStyle" => {
+            const P: &[ParamSpec] = &[ParamSpec::text("name", "Name", ""), ParamSpec::text("to", "New Name", "")];
+            P
+        }
+        "layer.layerStyle.exportStyles" => {
+            const P: &[ParamSpec] = &[ParamSpec::file("path", "File", &["asl", "json"], true)];
+            P
+        }
+        "layer.layerStyle.importStyles" => {
+            const P: &[ParamSpec] = &[ParamSpec::file("path", "File", &["asl", "json"], false)];
+            P
+        }
         "layer.layerStyle.applyPreset" => {
             const P: &[ParamSpec] = &[ParamSpec::choice("name", "Style", PRESETS, 0)];
             P
@@ -323,10 +349,15 @@ pub const PRESETS: &[&str] =
 
 type Res = Result<Value, String>;
 
-/// The layers of a command: `layers`, `layer`, the selected layers or the active layer.
+/// The layers of a command: `layerIds` (or the old name `layers`), `layer`, the selected layers
+/// or the active layer.
 fn targets(s: &StudioSession, p: &Params) -> Result<Vec<u32>, String> {
-    let id = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("`layers` must contain layer ids".to_string());
-    let list: Vec<u32> = if let Some(a) = p.array("layers")? {
+    let id = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("`layerIds` must contain layer ids".to_string());
+    let given = if p.has("layerIds") { p.array("layerIds")? } else { p.array("layers")? };
+    let list: Vec<u32> = if let Some(a) = given {
+        if a.is_empty() {
+            return Err("Select one or more layers".into());
+        }
         a.iter().map(id).collect::<Result<_, _>>()?
     } else if let Some(v) = p.get("layer") {
         vec![id(v)?]
@@ -375,6 +406,23 @@ fn family(s: &StudioSession, ids: &[u32]) -> Vec<u32> {
         })
         .map(|i| l[i].id)
         .collect()
+}
+
+/// The layers of a list that are not inside another layer of the list.
+fn roots(s: &StudioSession, ids: &[u32]) -> Vec<u32> {
+    let parents = scene::parents(&s.doc);
+    let l = &s.doc.layers;
+    let inside = |i: usize| {
+        let mut at = parents[i];
+        while let Some(k) = at {
+            if ids.contains(&l[k].id) {
+                return true;
+            }
+            at = parents[k];
+        }
+        false
+    };
+    (0..l.len()).filter(|i| ids.contains(&l[*i].id) && !inside(*i)).map(|i| l[i].id).collect()
 }
 
 fn not_locked(s: &StudioSession, ids: &[u32]) -> Result<(), String> {
@@ -528,6 +576,25 @@ fn delete(s: &mut StudioSession, ids: &[u32]) {
     s.doc.active_layer = s.doc.active_layer.min(s.doc.layers.len().saturating_sub(1));
     s.v5.compositor.selected.clear();
     s.dirty = true;
+}
+
+/// Replaces several layers with one layer at the place of the highest one.
+fn merge_layers(s: &mut StudioSession, ids: &[u32]) -> Res {
+    let top = *ids.last().ok_or("The document has no layer")?;
+    let set = family(s, ids);
+    not_locked(s, &set)?;
+    let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
+    // Without the other layers, the parents of the merged layers do not exist.
+    list.iter_mut().filter(|l| ids.contains(&l.id)).for_each(|l| l.parent_id = 0);
+    let baked = bake(s, list);
+    s.push_history("Merge Layers");
+    let i = index(s, top)?;
+    set_pixels(s, i, baked);
+    (s.doc.layers[i].blend, s.doc.layers[i].flags.visible) = (BlendMode::Normal, true);
+    let gone: Vec<u32> = set.into_iter().filter(|x| *x != top).collect();
+    delete(s, &gone);
+    activate(s, top);
+    Ok(json!({"ok": true, "layer": top, "merged": gone.len(), "active_layer": s.doc.active_layer}))
 }
 
 fn name_of(p: &Params) -> Result<Option<Vec<u8>>, String> {
@@ -724,7 +791,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
         "layer.groupLayers" => {
             let ids = targets(s, &p)?;
             let name = name_of(&p)?.unwrap_or_else(|| b"Group".to_vec());
-            let top = *ids.last().ok_or("The document has no layer")?;
+            let top = *roots(s, &ids).last().ok_or("The document has no layer")?;
             s.push_history("Group Layers");
             let mut g = Layer::new_raster(0, &name, 1, 1, Rgba8::transparent());
             (g.kind, g.blend, g.has_pixels) = (LayerKind::Group, BlendMode::PassThrough, false);
@@ -783,7 +850,11 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             Ok(json!({"ok": true, "from": from, "to": to, "active_layer": s.doc.active_layer}))
         }
         "layer.mergeDown" => {
-            let i = index(s, *targets(s, &p)?.last().ok_or("The document has no layer")?)?;
+            let ids = roots(s, &targets(s, &p)?);
+            if ids.len() > 1 {
+                return merge_layers(s, &ids);
+            }
+            let i = index(s, *ids.last().ok_or("The document has no layer")?)?;
             let parent = s.doc.layers[i].parent_id;
             let Some(below) = (0..i).rev().find(|k| s.doc.layers[*k].parent_id == parent) else {
                 return Err("There is no layer below this layer".into());
@@ -808,24 +879,30 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             Ok(json!({"ok": true, "layer": low, "active_layer": s.doc.active_layer}))
         }
         "layer.mergeGroup" => {
-            let g = targets(s, &p)?[0];
-            let i = index(s, g)?;
-            if s.doc.layers[i].kind != LayerKind::Group {
-                return Err("Select a group".into());
+            let is_group = |i: &u32| s.doc.layers.iter().any(|l| l.id == *i && l.kind == LayerKind::Group);
+            let ids: Vec<u32> = roots(s, &targets(s, &p)?).into_iter().filter(is_group).collect();
+            let last = *ids.last().ok_or("Select a group")?;
+            let mut work = Vec::new();
+            for g in &ids {
+                let mode = s.doc.layers[index(s, *g)?].blend;
+                let set = family(s, &[*g]);
+                not_locked(s, &set)?;
+                let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
+                list.iter_mut().filter(|l| l.id == *g).for_each(|l| l.blend = BlendMode::Normal);
+                work.push((*g, mode, set, bake(s, list)));
             }
-            let set = family(s, &[g]);
-            not_locked(s, &set)?;
-            let mode = s.doc.layers[i].blend;
-            let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
-            list.iter_mut().filter(|l| l.id == g).for_each(|l| l.blend = BlendMode::Normal);
-            let baked = bake(s, list);
             s.push_history("Merge Group");
-            set_pixels(s, i, baked);
-            s.doc.layers[i].blend = if mode == BlendMode::PassThrough { BlendMode::Normal } else { mode };
-            let gone: Vec<u32> = set.into_iter().filter(|x| *x != g).collect();
-            delete(s, &gone);
-            activate(s, g);
-            Ok(json!({"ok": true, "layer": g, "merged": gone.len()}))
+            let mut merged = 0;
+            for (g, mode, set, baked) in work {
+                let i = index(s, g)?;
+                set_pixels(s, i, baked);
+                s.doc.layers[i].blend = if mode == BlendMode::PassThrough { BlendMode::Normal } else { mode };
+                let gone: Vec<u32> = set.into_iter().filter(|x| *x != g).collect();
+                delete(s, &gone);
+                merged += gone.len();
+            }
+            activate(s, last);
+            Ok(json!({"ok": true, "layer": last, "layers": ids, "merged": merged}))
         }
         "layer.stampVisible" | "layer.mergeVisible" | "layer.flattenImage" => {
             let baked = bake(s, s.doc.layers.clone());
@@ -900,26 +977,8 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             s.dirty = true;
             Ok(json!({"ok": true, "layers": done}))
         }
-        "layer.new.layerViaCopy" | "layer.new.layerViaCut" => via(s, id.ends_with("Cut")),
-        "layer.matting.defringe" => {
-            let w = p.i32("width", 1, 1..=64)?;
-            edit::edit_active(s, "Defringe", |o| Ok(defringe(o, w)))?;
-            Ok(json!({"ok": true, "width": w}))
-        }
-        "layer.matting.removeWhiteMatte" | "layer.matting.removeBlackMatte" => {
-            let m = if id.ends_with("WhiteMatte") { 255.0f32 } else { 0.0 };
-            edit::edit_active(s, "Remove Matte", |o| {
-                let mut n = o.clone_surface();
-                for q in n.data.chunks_exact_mut(4).filter(|q| q[3] > 0 && q[3] < 255) {
-                    let a = q[3] as f32 / 255.0;
-                    for c in &mut q[..3] {
-                        *c = ((*c as f32 - m * (1.0 - a)) / a + 0.5).clamp(0.0, 255.0) as u8;
-                    }
-                }
-                Ok(n)
-            })?;
-            Ok(json!({"ok": true, "matte": m}))
-        }
+        "layer.new.layerViaCopy" | "layer.new.layerViaCut" => matting::via(s, &p, id.ends_with("Cut")),
+        _ if id.starts_with("layer.matting.") => matting::matting(s, &p, &id["layer.matting.".len()..]),
         "layer.newFillLayer.solidColor" | "layer.newFillLayer.gradient" | "layer.newFillLayer.pattern" => new_fill(s, id, &p),
         "channels.toggleVisibility" => {
             let i = p.u32("index", 0, 0..=3)? as usize;
@@ -936,86 +995,65 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
     }
 }
 
-/// Moves a layer between the layers of the same group.
+/// Moves layers between the layers of the same group. Several layers keep their order.
 fn arrange(s: &mut StudioSession, how: &str, p: &Params) -> Res {
+    if !matches!(how, "bringForward" | "sendBackward" | "bringToFront" | "sendToBack") {
+        return Err(format!("Unknown command: layer.arrange.{how}"));
+    }
     let ids = targets(s, p)?;
-    let id = ids[0];
-    let i = index(s, id)?;
     let parents = scene::parents(&s.doc);
-    let same: Vec<usize> = (0..parents.len()).filter(|k| parents[*k] == parents[i]).collect();
-    let at = same.iter().position(|k| *k == i).unwrap_or(0);
-    let is_background = s.doc.layers[same[0]].name == b"Background" && parents[i].is_none();
-    let bottom = if is_background && at > 0 { same.get(1).copied().unwrap_or(i) } else { same[0] };
-    let to = match how {
-        "bringForward" => same.get(at + 1).copied().unwrap_or(i),
-        "sendBackward" => if at > 0 { same[at - 1] } else { i },
-        "bringToFront" => same[same.len() - 1],
-        "sendToBack" => bottom,
-        _ => return Err(format!("Unknown command: layer.arrange.{how}")),
-    };
-    if to != i {
+    let l = &s.doc.layers;
+    let picked = |i: &usize| ids.contains(&l[*i].id);
+    let mut groups: Vec<Option<usize>> = (0..l.len()).filter(picked).map(|i| parents[i]).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    let mut next: Vec<usize> = (0..l.len()).collect();
+    for g in groups {
+        let slots: Vec<usize> = (0..l.len()).filter(|k| parents[*k] == g).collect();
+        let mut order = slots.clone();
+        match how {
+            "bringForward" => {
+                for k in (1..order.len()).rev() {
+                    if picked(&order[k - 1]) && !picked(&order[k]) {
+                        order.swap(k - 1, k);
+                    }
+                }
+            }
+            "sendBackward" => {
+                for k in 1..order.len() {
+                    if picked(&order[k]) && !picked(&order[k - 1]) {
+                        order.swap(k - 1, k);
+                    }
+                }
+            }
+            _ => {
+                let front = how == "bringToFront";
+                // The Background layer stays at the bottom.
+                let background = !front && g.is_none() && l[slots[0]].name == b"Background" && !picked(&slots[0]);
+                let start = background as usize;
+                let (mut low, mut high): (Vec<usize>, Vec<usize>) = slots[start..].iter().copied().partition(picked);
+                if front {
+                    std::mem::swap(&mut low, &mut high);
+                }
+                order.truncate(start);
+                order.extend(low);
+                order.extend(high);
+            }
+        }
+        for (slot, i) in slots.iter().zip(order) {
+            next[*slot] = i;
+        }
+    }
+    let moved = !next.is_sorted();
+    let (first, last) = (ids[0], ids[ids.len() - 1]);
+    if moved {
         s.push_history("Arrange Layer");
-        let l = s.doc.layers.remove(i);
-        s.doc.layers.insert(to, l);
-        activate(s, id);
+        let mut old: Vec<Option<Layer>> = std::mem::take(&mut s.doc.layers).into_iter().map(Some).collect();
+        s.doc.layers = next.iter().filter_map(|i| old[*i].take()).collect();
+        activate(s, last);
     }
-    Ok(json!({"ok": true, "layer": id, "moved": to != i, "index": to, "active_layer": s.doc.active_layer}))
-}
-
-/// Copies or moves the selected pixels of the active layer to a new layer.
-fn via(s: &mut StudioSession, cut: bool) -> Res {
-    let i = s.active_layer_idx();
-    let l = s.doc.layers.get(i).ok_or("The document has no layer")?;
-    if !l.has_pixels {
-        return Err("The active layer has no pixels".into());
-    }
-    if cut && (l.flags.locked_all || l.flags.locked_pixels) {
-        return Err("The active layer is locked".into());
-    }
-    let mut new = l.clone();
-    let mut old = l.pixels.clone_surface();
-    let mut count = 0usize;
-    for y in 0..old.h {
-        for x in 0..old.w {
-            let (dx, dy) = (x as i64 + l.offset_x as i64, y as i64 + l.offset_y as i64);
-            let inside = dx >= 0 && dy >= 0 && dx < s.doc.w as i64 && dy < s.doc.h as i64;
-            let m = if !s.doc.has_selection {
-                255
-            } else if inside {
-                s.doc.selection.get(dx as u32, dy as u32) as u32
-            } else {
-                0
-            };
-            let c = old.get_pixel(x, y);
-            let a = (c.a as u32 * m + 127) / 255;
-            count += (a > 0) as usize;
-            new.pixels.set_pixel(x, y, Rgba8::new(c.r, c.g, c.b, a as u8));
-            old.set_pixel(x, y, Rgba8::new(c.r, c.g, c.b, c.a - a as u8));
-        }
-    }
-    if count == 0 {
-        return Err("The selection contains no pixels of the active layer".into());
-    }
-    let from = l.id;
-    let name = if cut { "Layer via Cut" } else { "Layer via Copy" };
-    s.push_history(name);
-    new.name = format!("Layer {}", s.doc.next_layer_id).into_bytes();
-    if cut {
-        s.doc.layers[i].pixels = old;
-        s.v5.deep.layers.remove(&from);
-    }
-    let id = insert_above(s, new, Some(from));
-    copy_data(s, from, id);
-    // The float pixels do not contain the selection.
-    s.v5.deep.layers.remove(&id);
-    if s.doc.has_selection {
-        // A part of a text, a shape or a smart object has only pixels.
-        forget_kind(s, id);
-        if let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) {
-            l.kind = LayerKind::Raster;
-        }
-    }
-    Ok(json!({"ok": true, "layer": id, "pixels": count}))
+    let at = index(s, first)?;
+    Ok(json!({"ok": true, "layer": first, "layers": ids, "moved": moved, "index": at, "active_layer": s.doc.active_layer}))
 }
 
 /// Gives each partly transparent pixel the color of the nearest opaque pixel.
@@ -1715,7 +1753,15 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
     match what {
         "dialog" => return Ok(json!({"ui_action": "layerStyle"})),
         "extended" => return Ok(json!({"ui_action": "blendIf"})),
-        "presets" => return Ok(json!({"ok": true, "presets": PRESETS})),
+        "presets" => {
+            let user: Vec<&str> = s.v5.compositor.user_styles.iter().map(|u| u.name.as_str()).collect();
+            return Ok(json!({"ok": true, "presets": PRESETS, "userStyles": user}));
+        }
+        "saveStyle" | "renameStyle" | "deleteStyle" | "exportStyles" | "importStyles" => return user_style(s, what, p),
+        "createLayers" => {
+            let id = *targets(s, p)?.last().ok_or("The document has no layer")?;
+            return split::create_layers(s, id);
+        }
         "globalLight" => {
             let mut l = s.v5.compositor.global_light;
             l.angle_deg = p.f32("angle", l.angle_deg, -360.0..=360.0)?;
@@ -1785,23 +1831,28 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
             done(&ids)
         }
         "rasterize" => {
-            let i = index(s, first)?;
-            if s.doc.layers[i].kind == LayerKind::Group || s.doc.layers[i].kind == LayerKind::Adjustment {
-                return Err("Select a layer with pixels".into());
+            not_locked(s, &ids)?;
+            let mut work = Vec::new();
+            for id in &ids {
+                let i = index(s, *id)?;
+                let mut l = s.doc.layers[i].clone();
+                if l.kind == LayerKind::Group || l.kind == LayerKind::Adjustment {
+                    return Err("Select a layer with pixels".into());
+                }
+                (l.blend, l.opacity, l.parent_id) = (BlendMode::Normal, 255, 0);
+                (l.flags.clipped, l.flags.visible) = (false, true);
+                work.push((i, bake(s, vec![l])));
             }
-            not_locked(s, &[first])?;
-            let (mode, op) = (s.doc.layers[i].blend, s.doc.layers[i].opacity);
-            let mut l = s.doc.layers[i].clone();
-            (l.blend, l.opacity, l.parent_id) = (BlendMode::Normal, 255, 0);
-            (l.flags.clipped, l.flags.visible) = (false, true);
-            let baked = bake(s, vec![l]);
             s.push_history("Rasterize Layer Style");
-            let clipped = s.doc.layers[i].flags.clipped;
-            set_pixels(s, i, baked);
-            let l = &mut s.doc.layers[i];
-            (l.blend, l.opacity, l.flags.clipped) = (mode, op, clipped);
+            for (i, baked) in work {
+                let l = &s.doc.layers[i];
+                let (mode, op, clipped) = (l.blend, l.opacity, l.flags.clipped);
+                set_pixels(s, i, baked);
+                let l = &mut s.doc.layers[i];
+                (l.blend, l.opacity, l.flags.clipped) = (mode, op, clipped);
+            }
             s.dirty = true;
-            done(&[first])
+            done(&ids)
         }
         _ => {
             // All values are checked before the first change.
@@ -1819,7 +1870,11 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
                     "scaleEffects" => scale_style(&mut st, p.f32("scale", 100.0, 1.0..=1000.0)? / 100.0),
                     "applyPreset" => {
                         let n = p.str_or("name", PRESETS[0])?;
-                        st = preset(n).ok_or_else(|| format!("There is no style preset \"{n}\""))?;
+                        if let Some(u) = s.v5.compositor.user_styles.iter().find(|u| u.name == n) {
+                            (st, o) = (u.style.clone(), u.options.clone());
+                        } else {
+                            st = preset(n).ok_or_else(|| format!("There is no style preset \"{n}\""))?;
+                        }
                     }
                     _ => {
                         if empty && what != "blendingOptions" && toggle(&mut st, what) {
@@ -1837,6 +1892,68 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
                 store_style(s, i, st, o);
             }
             done(&ids)
+        }
+    }
+}
+
+/// The library of the user. It is an application setting, so these commands need no undo step.
+fn user_style(s: &mut StudioSession, what: &str, p: &Params) -> Res {
+    let name = p.str("name")?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    let known = |s: &StudioSession, n: &str| s.v5.compositor.user_styles.iter().any(|u| u.name == n);
+    match what {
+        "saveStyle" => {
+            let name = name.ok_or("Missing `name`")?;
+            if PRESETS.contains(&name.as_str()) {
+                return Err(format!("\"{name}\" is the name of a built-in style"));
+            }
+            let (style, options) = style_of(s, targets(s, p)?[0]);
+            library::add(&mut s.v5.compositor.user_styles, vec![UserStyle { name: name.clone(), style, options }]);
+            Ok(json!({"ok": true, "name": name}))
+        }
+        "renameStyle" | "deleteStyle" => {
+            let name = name.ok_or("Missing `name`")?;
+            if !known(s, &name) {
+                return Err(format!("There is no saved style \"{name}\""));
+            }
+            if what == "deleteStyle" {
+                Arc::make_mut(&mut s.v5.compositor.user_styles).retain(|u| u.name != name);
+                return Ok(json!({"ok": true, "deleted": name}));
+            }
+            let to = p.required_str("to")?.trim().to_string();
+            if to.is_empty() || PRESETS.contains(&to.as_str()) || (to != name && known(s, &to)) {
+                return Err(format!("The name \"{to}\" is not free"));
+            }
+            let list = Arc::make_mut(&mut s.v5.compositor.user_styles);
+            list.iter_mut().filter(|u| u.name == name).for_each(|u| u.name = to.clone());
+            Ok(json!({"ok": true, "name": to}))
+        }
+        "exportStyles" => {
+            let list: Vec<UserStyle> =
+                s.v5.compositor.user_styles.iter().filter(|u| name.as_ref().is_none_or(|n| *n == u.name)).cloned().collect();
+            if list.is_empty() {
+                return Err("There are no saved styles to export".into());
+            }
+            let path = p.str("path")?.map_or_else(|| s.io.default_output("styles.asl"), Into::into);
+            let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+            let bytes = if is_json {
+                serde_json::to_vec_pretty(&json!({"version": 1, "styles": list})).map_err(|e| e.to_string())?
+            } else {
+                library::write_asl(&list)
+            };
+            let path = s.io.write(path, &bytes)?;
+            Ok(json!({"ok": true, "path": path, "count": list.len()}))
+        }
+        _ => {
+            let bytes = s.io.read(p.required_str("path")?)?;
+            let new: Vec<UserStyle> = if bytes.trim_ascii_start().starts_with(b"{") {
+                let v: Value = serde_json::from_slice(&bytes).map_err(|e| format!("The style file is not valid: {e}"))?;
+                serde_json::from_value(v["styles"].clone()).map_err(|e| format!("The style file is not valid: {e}"))?
+            } else {
+                library::read_asl(&bytes)?
+            };
+            let names: Vec<String> = new.iter().map(|u| u.name.clone()).collect();
+            library::add(&mut s.v5.compositor.user_styles, new);
+            Ok(json!({"ok": true, "imported": names, "count": s.v5.compositor.user_styles.len()}))
         }
     }
 }
