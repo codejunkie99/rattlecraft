@@ -389,6 +389,90 @@ fn full_region_cached_and_deep_results_are_equal() {
     }
 }
 
+/// The canvas keeps its picture and draws only the part again that a stroke changed. The picture
+/// must always be equal to one that is drawn without old data.
+#[test]
+fn a_picture_that_follows_the_edits_equals_a_new_one() {
+    let mut s = session(300, 280, Rgba8::new(90, 120, 200, 255));
+    let ids: Vec<u32> =
+        (0..5u32).map(|i| add(&mut s, 20 + i * 30, 10 + i * 35, 130, 110, Rgba8::new(50 * i as u8, 90, 220 - 40 * i as u8, 210))).collect();
+    layer(&mut s, ids[2]).flags.clipped = true;
+    let g = group(&mut s, &ids[3..]);
+    style(&mut s, "dropShadow", json!({"layer": g, "size": 12, "distance": 6}));
+    let mut seed = 7u64;
+    let mut random = |n: u32| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as u32 % n
+    };
+    let mut view = composite_view(&s);
+    let (mut parts, mut complete) = (0, 0);
+    for step in 0..200 {
+        let id = ids[random(5) as usize];
+        s.doc.active_layer = s.doc.find_layer_index(id).unwrap();
+        match random(12) {
+            // A brush changes the active layer or its mask, without a step in the history.
+            0..=5 => {
+                let (x, y) = (random(290), random(270));
+                let (w, h) = ((1 + random(60)).min(300 - x), (1 + random(60)).min(280 - y));
+                let c = Rgba8::new(random(256) as u8, random(256) as u8, random(256) as u8, random(256) as u8);
+                let on_mask = random(2) == 0;
+                let l = layer(&mut s, id);
+                let on_mask = on_mask && l.has_mask;
+                for py in y..y + h {
+                    for px in x..x + w {
+                        if on_mask { l.mask.set(px, py, c.a) } else { l.pixels.set_pixel(px, py, c) }
+                    }
+                }
+                let (ox, oy) = if on_mask { (0, 0) } else { (l.offset_x, l.offset_y) };
+                let before = view.data.clone();
+                if update_view(&s, &mut view, x as i32 + ox, y as i32 + oy, w, h) {
+                    parts += 1;
+                } else {
+                    assert!(view.data == before, "an update that is not possible changes nothing");
+                    view = composite_view(&s);
+                    complete += 1;
+                }
+            }
+            kind => {
+                match kind {
+                    6 => {
+                        s.push_history("Opacity");
+                        layer(&mut s, id).opacity = random(256) as u8;
+                    }
+                    7 => {
+                        s.push_history("Order");
+                        let [a, b] = [ids[0], ids[1]].map(|id| s.doc.find_layer_index(id).unwrap());
+                        s.doc.layers.swap(a, b);
+                    }
+                    8 => {
+                        s.push_history("Mask");
+                        layer(&mut s, id).mask = Mask8::new(300, 280, random(256) as u8);
+                        layer(&mut s, id).has_mask = true;
+                    }
+                    9 => {
+                        s.undo();
+                    }
+                    10 => {
+                        style(&mut s, "stroke", json!({"layer": ids[1], "size": 3}));
+                    }
+                    _ => {
+                        layer(&mut s, id).offset_x = random(60) as i32 - 30;
+                        s.touch();
+                    }
+                }
+                view = composite_view(&s);
+            }
+        }
+        if step % 10 == 9 {
+            let kept = std::mem::replace(&mut s.v5.compositor.cache, Arc::new(Cache::new(0)));
+            assert!(view.data == composite_view(&s).data, "step {step}");
+            s.v5.compositor.cache = kept;
+        }
+    }
+    assert!(parts > 10 && complete > 10, "{parts} parts, {complete} complete pictures");
+    assert!(!update_view(&s, &mut Surface::blank(10, 10), 0, 0, 10, 10), "the picture of another document");
+}
+
 #[test]
 fn the_thread_count_does_not_change_the_result() {
     let mut s = complex();

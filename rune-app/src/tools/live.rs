@@ -225,11 +225,12 @@ fn pressure(st: &AppState, e: &StageInput) -> Option<f32> {
     e.pen.pressure.map(|p| crate::panels::brushes::pressure(st, p)).or_else(by_speed).map(|p| p.clamp(0.0, 1.0))
 }
 
-fn add(st: &mut AppState, live: &mut Live, e: &StageInput) -> Result<(), String> {
+/// Paints one sample. The result is the changed rectangle of the document: x, y, width, height.
+fn add(st: &mut AppState, live: &mut Live, e: &StageInput) -> Result<[u32; 4], String> {
     let press = pressure(st, e);
     let smoothing = st.tools.paint.smoothing;
     let from = live.tip;
-    match &mut live.engine {
+    let changed = match &mut live.engine {
         Engine::Stylus(s) => {
             let time = e.time.duration_since(live.start).as_secs_f64() * 1000.0;
             let sample = PenSample {
@@ -243,17 +244,18 @@ fn add(st: &mut AppState, live: &mut Live, e: &StageInput) -> Result<(), String>
                 time,
                 ..PenSample::default()
             };
-            s.add(st.session_mut(), &[sample])?;
+            Some(s.add(st.session_mut(), &[sample])?)
         }
         Engine::Retouch(s) => {
             // The tip moves a part of the way to the pointer. At the end of the stroke it reaches the pointer.
             let k = if e.down() || e.up() { 1.0 } else { 1.0 - smoothing / 100.0 * 0.92 };
             let to = [from[0] + (e.doc[0] - from[0]) * k, from[1] + (e.doc[1] - from[1]) * k];
-            s.add(st.session_mut(), Sample { x: to[0] as f64, y: to[1] as f64, pressure: press.unwrap_or(1.0) })?;
+            let changed = s.add(st.session_mut(), Sample { x: to[0] as f64, y: to[1] as f64, pressure: press.unwrap_or(1.0) })?;
             live.tip = to;
+            changed
         }
-    }
-    Ok(())
+    };
+    Ok(changed.map_or([0; 4], |r| [r.x, r.y, r.w, r.h]))
 }
 
 /// One event of a stroke. The result is false if no stroke is active.
@@ -277,11 +279,13 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
     let Some(mut live) = st.tools.paint.live.take() else { return false };
     let result = add(st, &mut live, e);
     let result = match (result, e.up()) {
-        (Ok(()), false) => {
+        (Ok(changed), false) => {
             st.tools.paint.live = Some(live);
-            Ok(())
+            // The start of a stroke can also change the size of the layer, so the first frame draws the complete document.
+            if e.down() { st.touch() } else { st.touch_part(changed) }
+            return true;
         }
-        (Ok(()), true) => finish(st, live),
+        (Ok(_), true) => finish(st, live),
         (Err(why), _) => {
             cancel(st, live);
             Err(why)

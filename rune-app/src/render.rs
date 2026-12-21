@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use rattlecraft_engine::algo::{Histogram, compute_histogram};
 use rattlecraft_engine::raster::{Mask8, Surface};
+use rattlecraft_engine::studio5::compositor::update_view;
 use rayon::prelude::*;
 use rune::{ImageFilter, Pixels};
 
@@ -43,9 +44,22 @@ pub struct LayerThumb {
 /// Closed lines in document coordinates.
 pub type Outline = Vec<Vec<[f32; 2]>>;
 
+/// The part of the document that a stroke changed. All changes after the revision `from` until the revision `to` are inside.
+#[derive(Clone, Copy)]
+struct Part {
+    from: u64,
+    to: u64,
+    /// The first column and row, and the ends, in pixels of the document.
+    x: [u32; 2],
+    y: [u32; 2],
+}
+
 #[derive(Default)]
 pub struct Render {
     flat: Option<(u64, Surface)>,
+    /// The revision of the session that `flat` shows. `None` if `flat` is another picture, for example a mask view.
+    shown: Option<u64>,
+    part: Option<Part>,
     stage: Option<(StageKey, StageImage)>,
     thumbs: (u64, HashMap<u32, LayerThumb>),
     navigator: Option<(u64, Pixels)>,
@@ -65,16 +79,54 @@ impl AppState {
     fn render_with_flat(&self) -> RefMut<'_, Render> {
         let mut r = self.render.borrow_mut();
         if r.flat.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
-            let flat = match &self.override_view {
-                Some(s) => s.clone_surface(),
-                None => match crate::panels::timeline::stage_picture(self) {
-                    Some(s) => s.clone_surface(),
-                    None => self.session().composite_rgba(),
-                },
+            let other = match &self.override_view {
+                Some(s) => Some(s.clone_surface()),
+                None => crate::panels::timeline::stage_picture(self).map(|s| s.clone_surface()),
+            };
+            let (old, shown, part) = (r.flat.take(), r.shown.take(), r.part.take());
+            let flat = match other {
+                Some(s) => s,
+                None => {
+                    let s = self.session();
+                    r.shown = Some(s.revision());
+                    // A command raises the revision of the session, and a dab of a brush does not.
+                    let old = old.filter(|_| shown == Some(s.revision()));
+                    old.and_then(|(rev, flat)| self.follow_stroke(rev, flat, part?)).unwrap_or_else(|| s.composite_rgba())
+                }
             };
             r.flat = Some((self.revision, flat));
         }
         r
+    }
+
+    /// Draws only the part that a stroke changed into the picture of the revision `rev`. `None` if other parts can be
+    /// different too.
+    fn follow_stroke(&self, rev: u64, mut flat: Surface, p: Part) -> Option<Surface> {
+        let complete = p.from <= rev && p.to == self.revision;
+        let ([x0, x1], [y0, y1]) = (p.x, p.y);
+        (complete && update_view(self.session(), &mut flat, x0 as i32, y0 as i32, x1 - x0, y1 - y0)).then_some(flat)
+    }
+
+    /// Reports that a stroke changed the active layer or its mask, and only in a rectangle (x, y, width, height) of the
+    /// document. The next frame draws only this part. For each other change, [`AppState::touch`] is necessary.
+    pub fn touch_part(&mut self, [x, y, w, h]: [u32; 4]) {
+        let from = self.revision;
+        self.touch();
+        let to = self.revision;
+        let r = self.render.get_mut();
+        let new = Part { from, to, x: [x, x.saturating_add(w)], y: [y, y.saturating_add(h)] };
+        r.part = Some(match r.part {
+            // No frame was drawn since the last part, so the picture needs the two parts.
+            Some(p) if p.to == from => {
+                let join = |a: [u32; 2], b: [u32; 2]| match (a[0] < a[1], b[0] < b[1]) {
+                    (true, true) => [a[0].min(b[0]), a[1].max(b[1])],
+                    (true, false) => a,
+                    _ => b,
+                };
+                Part { from: p.from, to, x: join(p.x, new.x), y: join(p.y, new.y) }
+            }
+            _ => new,
+        });
     }
 
     /// The visible part of the document for the stage.
