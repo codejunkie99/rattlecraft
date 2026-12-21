@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use rattlecraft_engine::Rgba8;
+use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Mask8;
 use rattlecraft_engine::studio_pro3::SymmetryMode;
 use rattlecraft_engine::studio_pro4::PressureCurve;

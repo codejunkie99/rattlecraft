@@ -584,7 +584,7 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
             curve_drag(st, [90.0, 90.0], Phase::Up, false);
             for i in 0..40 {
                 let k = i as f32 / 39.0;
-                let pen = Pen { pressure: Some((k * std::f32::consts::PI).sin()), tilt: Some([12.0, -30.0]), twist: None };
+                let pen = Pen { pressure: Some((k * std::f32::consts::PI).sin()), tilt: Some([12.0, -30.0]), ..Pen::default() };
                 test_drag(st, [20.0 + 220.0 * k, 48.0 + 24.0 * (k * 9.0).sin()], pen, if i == 0 { Phase::Down } else { Phase::Move });
             }
         }),
