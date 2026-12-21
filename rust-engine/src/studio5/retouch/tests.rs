@@ -682,11 +682,13 @@ fn the_background_eraser_removes_the_background_from_an_edge() {
             s.doc.layers[0].pixels.set_pixel(x, y, tree);
         }
     }
-    run(&mut s, "retouch.backgroundEraser", json!({"points": [[24, 10], [24, 30]], "size": 24, "tolerance": 60, "spacing": 10}));
+    // The edge pixel is half sky and half tree. Its distance to the sky color is 43 %.
+    run(&mut s, "retouch.backgroundEraser", json!({"points": [[24, 10], [24, 30]], "size": 24, "tolerance": 43, "spacing": 10}));
     assert_eq!(px(&s, 0, 25, 20).a, 0);
     assert_eq!(px(&s, 0, 33, 20), tree);
     let edge = px(&s, 0, 30, 20);
-    assert!(edge.a < 255 && edge.b < 110, "the edge pixel loses the sky color: {edge:?}");
+    assert!((edge.a as i32 - 128).abs() <= 4, "half of the edge pixel stays: {edge:?}");
+    assert!(edge.r.abs_diff(tree.r) <= 3 && edge.g.abs_diff(tree.g) <= 3 && edge.b.abs_diff(tree.b) <= 4, "the sky color goes away: {edge:?}");
 }
 
 #[test]

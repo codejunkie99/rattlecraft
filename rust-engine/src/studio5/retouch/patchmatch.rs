@@ -474,8 +474,9 @@ fn join(f: &Fill, l: &Level, nnf: &[Pos]) -> Filled {
     });
     for i in 0..n {
         if l.hole[i] {
-            // The weak tie to the voted color stops a slow drift inside a large hole.
-            sys.tie(i, 0.01, [l.px[i][0], l.px[i][1], l.px[i][2], copied[i][3]]);
+            // The weak tie to the voted color stops a slow drift inside a large hole. With a
+            // guide, the source has the colors of another place, so they must not count.
+            sys.tie(i, if f.guide.is_some() { 1e-5 } else { 0.01 }, [l.px[i][0], l.px[i][1], l.px[i][2], copied[i][3]]);
             for j in around(i, w, n) {
                 if l.known[j] {
                     // Wanted: x[i] - known[j] = the difference in the source.

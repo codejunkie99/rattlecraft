@@ -20,6 +20,7 @@ pub mod gradient;
 pub mod heal;
 pub mod matching;
 pub mod mix;
+pub mod mixer;
 pub mod noise;
 pub mod patchmatch;
 pub mod region;
@@ -215,6 +216,20 @@ const ENTRIES: &[Entry] = &[
     tool("retouch.sharpen", "Sharpen Tool Stroke…", "Increases the local contrast along `points`.", tone::SHARPEN_SPECS, tone::open_sharpen),
     tool("retouch.smudge", "Smudge Stroke…", "Moves wet paint along `points`.", tone::SMUDGE_SPECS, tone::open_smudge),
     tool(
+        "retouch.mixerBrush",
+        "Mixer Brush Stroke…",
+        "Mixes the paint of `color` or the foreground color with the wet paint of the canvas along `points`.",
+        mixer::MIXER_SPECS,
+        mixer::open_mixer,
+    ),
+    tool(
+        "retouch.artHistoryBrush",
+        "Art History Brush Stroke…",
+        "Paints lines with the colors of the history source around `points`.",
+        mixer::ART_SPECS,
+        mixer::open_art_history,
+    ),
+    tool(
         "retouch.gradient",
         "Gradient…",
         "Paints a gradient from the first to the last of `points`. `stops`, `opacityStops` or `preset` give the colors.",
@@ -309,6 +324,8 @@ pub struct State {
     pub active_source: usize,
     /// The pixels for the history brushes. `None` means the pixels of the opened document.
     pub history: Option<HistorySource>,
+    /// The paint that stays in the Mixer Brush between two strokes.
+    pub mixer: mixer::BrushPaint,
     /// The gradients of the live gradient layers, by layer id. This is a part of the document.
     pub live_gradients: std::collections::BTreeMap<u32, LiveGradient>,
 }

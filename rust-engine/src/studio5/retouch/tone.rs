@@ -143,7 +143,7 @@ pub struct Work {
     base: Image,
 }
 
-fn premul(p: Px) -> Px {
+pub fn premul(p: Px) -> Px {
     [p[0] * p[3], p[1] * p[3], p[2] * p[3], p[3]]
 }
 
@@ -394,26 +394,31 @@ impl DabTool for Smudge {
 }
 
 impl Smudge {
-    /// The pixels under the tip. Outside the canvas, the pixels of the edge continue.
     fn under(&self, target: &Target, cx: i32, cy: i32) -> Vec<Px> {
-        let (r, n, c) = (self.radius, (2 * self.radius + 1) as usize, target.canvas);
-        let tip = Bounds::new(cx - r, cy - r, cx + r + 1, cy + r + 1);
-        let clamp = |v: i32, lo: i32, hi: i32| v.clamp(lo, (hi - 1).max(lo));
-        let area = Bounds::new(clamp(tip.x0, c.x0, c.x1), clamp(tip.y0, c.y0, c.y1), clamp(tip.x1 - 1, c.x0, c.x1) + 1, clamp(tip.y1 - 1, c.y0, c.y1) + 1);
-        let px = match &self.all {
-            Some(im) => im.read(area).into_iter().map(premul).collect(),
-            None => self.work.load(area),
-        };
-        let mut out = vec![CLEAR; n * n];
-        rows_mut(&mut out, n, n * n, |j, row| {
-            let y = (clamp(tip.y0 + j as i32, area.y0, area.y1) - area.y0) as usize;
-            for (i, o) in row.iter_mut().enumerate() {
-                let x = (clamp(tip.x0 + i as i32, area.x0, area.x1) - area.x0) as usize;
-                *o = px[y * area.w() + x];
-            }
-        });
-        out
+        under_tip(&self.work, self.all.as_ref(), target, self.radius, cx, cy)
     }
+}
+
+/// The premultiplied pixels in the square around the tip. Outside the canvas, the pixels of
+/// the edge continue. `all` replaces the pixels of the stroke as the source.
+pub fn under_tip(work: &Work, all: Option<&Image>, target: &Target, r: i32, cx: i32, cy: i32) -> Vec<Px> {
+    let (n, c) = ((2 * r + 1) as usize, target.canvas);
+    let tip = Bounds::new(cx - r, cy - r, cx + r + 1, cy + r + 1);
+    let clamp = |v: i32, lo: i32, hi: i32| v.clamp(lo, (hi - 1).max(lo));
+    let area = Bounds::new(clamp(tip.x0, c.x0, c.x1), clamp(tip.y0, c.y0, c.y1), clamp(tip.x1 - 1, c.x0, c.x1) + 1, clamp(tip.y1 - 1, c.y0, c.y1) + 1);
+    let px = match all {
+        Some(im) => im.read(area).into_iter().map(premul).collect(),
+        None => work.load(area),
+    };
+    let mut out = vec![CLEAR; n * n];
+    rows_mut(&mut out, n, n * n, |j, row| {
+        let y = (clamp(tip.y0 + j as i32, area.y0, area.y1) - area.y0) as usize;
+        for (i, o) in row.iter_mut().enumerate() {
+            let x = (clamp(tip.x0 + i as i32, area.x0, area.x1) - area.x0) as usize;
+            *o = px[y * area.w() + x];
+        }
+    });
+    out
 }
 
 pub fn open_smudge(session: &mut StudioSession, params: &Value) -> Result<Opened, String> {

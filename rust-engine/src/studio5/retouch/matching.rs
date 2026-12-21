@@ -307,7 +307,9 @@ impl Effect for BackgroundEraser {
     fn stamp_row(&self, y: i32, _x0: i32, cover: &[f32], _before: &[Px], state: &mut [f32]) {
         let Some(c) = self.find.color else { return };
         for ((s, k), m) in state.chunks_exact_mut(4).zip(cover).zip(self.find.row(y)) {
-            let add = (1.0 - s[0]) * k * m;
+            // The match is the limit. So a mixed pixel at an edge keeps a part of its alpha
+            // when many dabs touch it.
+            let add = (m - s[0]).max(0.0) * k;
             s[0] += add;
             for i in 0..3 {
                 s[i + 1] += add * c[i];
@@ -362,7 +364,7 @@ impl Effect for Replace {
 
     fn stamp_row(&self, y: i32, _x0: i32, cover: &[f32], _before: &[Px], state: &mut [f32]) {
         for ((s, k), m) in state.iter_mut().zip(cover).zip(self.find.row(y)) {
-            *s += (1.0 - *s) * k * m;
+            *s += (m - *s).max(0.0) * k;
         }
     }
 
