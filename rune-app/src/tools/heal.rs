@@ -98,8 +98,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
             handles::clear_line(shape, &moved, true)
         });
     }
-    let shape = if tool == Tool::HealBrush { stamp::source_overlay(ui, xf, shape) } else { shape };
-    paint::tip_outline(ui, tool, xf, shape)
+    if tool == Tool::HealBrush { stamp::source_overlay(ui, xf, shape) } else { shape }
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {

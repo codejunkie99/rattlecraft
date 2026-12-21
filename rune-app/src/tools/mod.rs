@@ -98,7 +98,7 @@ macro_rules! families {
             match tool.group() { $($(Group::$group)|+ => $module::options(ui, tool, bar),)+ }
         }
 
-        pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
+        fn family_overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
             match tool.group() { $($(Group::$group)|+ => $module::overlay(ui, tool, xf, shape),)+ }
         }
 
@@ -132,6 +132,11 @@ families! {
     shape: Shape,
     scene: Scene,
     navigate: Hand | Zoom,
+}
+
+/// The lines and handles of the active tool, and the guide that comes from a ruler.
+pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
+    navigate::guide_overlay(ui, xf, family_overlay(ui, tool, xf, shape))
 }
 
 impl ToolState {
@@ -214,4 +219,78 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         st.autosave_if_due();
     }
     st.flush(tx);
+}
+
+/// Runs the active tool along positions of the document: press at the first one, release at the last one. Scenes and tests
+/// use it, because only the framework can make a drag event.
+pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
+    let (Some(&start), Some(&end)) = (points.first(), points.last()) else { return };
+    let (tool, xf) = (st.tools.tool, st.xform());
+    let start_at = xf.to_stage(start);
+    let mut g = Gesture { tool, start, start_at, last: start, moved: false };
+    st.tools.gesture = Some(g);
+    let moves = points.iter().skip(1).map(|p| (Phase::Move, *p));
+    for (phase, doc) in std::iter::once((Phase::Down, start)).chain(moves).chain([(Phase::Up, end)]) {
+        // A tool that refuses the drag clears the gesture.
+        if st.tools.gesture.is_none() {
+            break;
+        }
+        let at = xf.to_stage(doc);
+        g.moved |= crate::geometry::distance(at, start_at) > 3.0;
+        let e = StageInput { doc, at, last: g.last, start, start_at, phase, moved: g.moved, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+        g.last = doc;
+        input_for(st, tool, &e);
+    }
+    st.tools.gesture = None;
+    st.touch();
+}
+
+/// The states of the tools for screenshots.
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    use serde_json::json;
+
+    fn select(s: &mut AppState) {
+        s.apply("select.ellipse", &json!({"x": 200, "y": 120, "w": 360, "h": 240}));
+    }
+    vec![
+        ("tool_quick_mask", |s| {
+            select(s);
+            s.set_tool(Tool::Brush);
+            s.toggle_quick_mask();
+            s.tools.paint.set_tip(Tool::Brush, |t| t.size = 60.0);
+            simulate(s, &[[180.0, 380.0], [300.0, 420.0], [420.0, 380.0]]);
+            s.hover = Some(s.xform().to_stage([420.0, 380.0]));
+        }),
+        ("tool_marching_ants", |s| {
+            s.set_tool(Tool::EllipseMarquee);
+            select(s);
+        }),
+        ("tool_type", |s| {
+            s.set_tool(Tool::Type);
+            s.show_panel(crate::panels::Panel::Character);
+            simulate(s, &[[120.0, 160.0]]);
+            for (key, shift) in [("Open light", false), ("a", false)] {
+                let mods = rune::Mods { ctrl: key == "a", shift, ..Default::default() };
+                type_::key(s, &rune::KeyEvent { key: rune::Key::Text(key.into()), mods });
+            }
+        }),
+        ("tool_pen", |s| {
+            s.set_tool(Tool::Pen);
+            for drag in [[[160.0, 320.0], [220.0, 220.0]], [[360.0, 200.0], [440.0, 200.0]], [[560.0, 340.0], [600.0, 440.0]]] {
+                simulate(s, &drag);
+            }
+        }),
+        ("tool_crop", |s| {
+            s.set_tool(Tool::Crop);
+            let [w, h] = s.doc_size().map(|v| v as f32);
+            simulate(s, &[[w, h], [w * 0.75, h * 0.8]]);
+        }),
+        ("tool_guides", |s| {
+            s.view.rulers = true;
+            s.set_tool(Tool::Move);
+            s.apply("view.addGuideH", &json!({"pos": 160}));
+            s.apply("view.addGuideV", &json!({"pos": 240}));
+            s.apply("view.addGuideV", &json!({"pos": 480}));
+        }),
+    ]
 }

@@ -8,7 +8,7 @@ use crate::app::AppState;
 use crate::dialogs::color_picker::{self, Target};
 use crate::geometry::{Rect, ViewXform};
 use crate::layers;
-use crate::ui::kit::Edit;
+use crate::ui::kit::{Edit, alpha};
 use crate::ui::tokens::rgb;
 use crate::ui::{Bar, Button, Look, Num, Ui, icons, measure};
 
@@ -20,6 +20,8 @@ struct Typing {
     layer: u32,
     /// Position in characters.
     caret: usize,
+    /// The other end of the selected text. It is the same as the caret if nothing is selected.
+    anchor: usize,
 }
 
 pub struct State {
@@ -70,6 +72,21 @@ fn same(a: &TypeLayerSpec, b: &TypeLayerSpec) -> bool {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    // While a person types, a drag on the text selects a part of it.
+    if let Some(t) = &st.tools.type_.typing
+        && let Some(spec) = st.session().type_specs.get(&t.layer)
+        && !spec.text.is_empty()
+        && text_box(spec, 0.0).inset(-6.0 / e.xf.zoom).contains(e.start)
+    {
+        let caret = caret_at(spec, e.doc);
+        if let Some(t) = &mut st.tools.type_.typing {
+            t.caret = caret;
+            if e.down() {
+                t.anchor = caret;
+            }
+        }
+        return;
+    }
     if !e.up() || e.cancelled {
         return;
     }
@@ -83,7 +100,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         st.select_layer(i);
         let caret = caret_at(&st.session().type_specs[&id], e.doc);
         st.session_mut().push_history("Edit Type");
-        st.tools.type_.typing = Some(Typing { layer: id, caret });
+        st.tools.type_.typing = Some(Typing { layer: id, caret, anchor: caret });
         return;
     }
     if finish(st) {
@@ -103,7 +120,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if tool == Tool::VerticalType {
         st.info("The text runs from left to right until the typography area is active.");
     }
-    st.tools.type_.typing = Some(Typing { layer: id, caret: 0 });
+    st.tools.type_.typing = Some(Typing { layer: id, caret: 0, anchor: 0 });
     st.touch();
 }
 
@@ -121,39 +138,51 @@ pub fn finish(st: &mut AppState) -> bool {
 /// A key while a person types on the picture. The result is false if the key has no meaning for the text.
 pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
     let Some(t) = &st.tools.type_.typing else { return false };
-    let (id, mut caret) = (t.layer, t.caret);
+    let (id, mut caret, mut anchor) = (t.layer, t.caret, t.anchor);
     let Some(spec) = st.session().type_specs.get(&id) else {
         st.tools.type_.typing = None;
         return false;
     };
     let mut text: Vec<char> = spec.text.chars().collect();
-    caret = caret.min(text.len());
-    let before = text.len();
+    (caret, anchor) = (caret.min(text.len()), anchor.min(text.len()));
+    // The selected text is from `a` to `b`. A new letter replaces it.
+    let (a, b) = (caret.min(anchor), caret.max(anchor));
+    let command = ev.mods.cmd || ev.mods.ctrl;
+    let mut extend = false;
+    let mut changed = false;
     match &ev.key {
         Key::Escape => return finish(st),
-        Key::Enter if ev.mods.cmd || ev.mods.ctrl => return finish(st),
+        Key::Enter if command => return finish(st),
         Key::Enter => {
-            text.insert(caret, '\n');
-            caret += 1;
+            text.splice(a..b, ['\n']);
+            (caret, changed) = (a + 1, true);
         }
         Key::Backspace => {
-            if caret == 0 {
-                return true;
-            }
-            caret -= 1;
-            text.remove(caret);
+            let from = if a == b { a.saturating_sub(1) } else { a };
+            text.drain(from..b);
+            (caret, changed) = (from, from < b);
         }
-        Key::Text(s) if !(ev.mods.cmd || ev.mods.ctrl) => {
-            for c in s.chars().filter(|c| !c.is_control()) {
-                text.insert(caret, c);
-                caret += 1;
+        Key::Text(s) if command => {
+            if !s.eq_ignore_ascii_case("a") {
+                return false;
+            }
+            (anchor, caret, extend) = (0, text.len(), true);
+        }
+        Key::Text(s) => {
+            let new: Vec<char> = s.chars().filter(|c| !c.is_control()).collect();
+            if !new.is_empty() {
+                (caret, changed) = (a + new.len(), true);
+                text.splice(a..b, new);
             }
         }
         other => {
             let name = debug_text!(other).unwrap_or_default();
             let line_start = text[..caret].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
             let line_end = text[caret..].iter().position(|c| *c == '\n').map_or(text.len(), |i| caret + i);
+            extend = ev.mods.shift;
             match name.trim_start_matches("Arrow") {
+                "Left" if a < b && !extend => caret = a,
+                "Right" if a < b && !extend => caret = b,
                 "Left" => caret = caret.saturating_sub(1),
                 "Right" => caret = (caret + 1).min(text.len()),
                 "Up" | "Down" => {
@@ -174,8 +203,10 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
                 }
                 "Home" => caret = line_start,
                 "End" => caret = line_end,
-                "Delete" if caret < text.len() => {
-                    text.remove(caret);
+                "Delete" => {
+                    let to = if a == b { (b + 1).min(text.len()) } else { b };
+                    text.drain(a..to);
+                    (caret, changed, extend) = (a, a < to, false);
                 }
                 _ => return false,
             }
@@ -183,8 +214,9 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
     }
     if let Some(t) = &mut st.tools.type_.typing {
         t.caret = caret;
+        t.anchor = if extend { anchor } else { caret };
     }
-    if text.len() != before || matches!(ev.key, Key::Text(_)) {
+    if changed {
         let s = st.session_mut();
         if let Some(spec) = s.type_specs.get_mut(&id) {
             spec.text = text.into_iter().collect();
@@ -217,6 +249,32 @@ fn line_left(spec: &TypeLayerSpec, line: &str) -> f32 {
             TextAlign::Center => w * 0.5,
             TextAlign::Right => w,
         }
+}
+
+/// The box around all lines of a text, with a smallest width.
+fn text_box(spec: &TypeLayerSpec, smallest: f32) -> Rect {
+    let rows = spec.text.split('\n').count() as f32;
+    let widest = spec.text.split('\n').map(|l| advance(spec, l)).fold(smallest, f32::max);
+    let left = spec.text.split('\n').map(|l| line_left(spec, l)).fold(f32::MAX, f32::min);
+    Rect::new(left, spec.y as f32, widest, rows * line_step(spec))
+}
+
+/// The parts of the lines between two positions in the text: the center of the left edge, and the width.
+fn selected_parts(spec: &TypeLayerSpec, a: usize, b: usize) -> Vec<([f32; 2], f32)> {
+    let mut start = 0;
+    let mut out = Vec::new();
+    for (row, line) in spec.text.split('\n').enumerate() {
+        let n = line.chars().count();
+        let (from, to) = (a.max(start), b.min(start + n));
+        // A selected line end is a narrow bar, so that empty lines are visible too.
+        let end = if b > start + n && a <= start + n { spec.size_px * 0.25 } else { 0.0 };
+        if from <= to && (from < to || end > 0.0) {
+            let x = |k: usize| line_left(spec, line) + advance(spec, &line.chars().take(k - start).collect::<String>());
+            out.push(([x(from), spec.y as f32 + row as f32 * line_step(spec) + spec.size_px * 0.59], x(to) - x(from) + end));
+        }
+        start += n + 1;
+    }
+    out
 }
 
 /// The document position of the top of the caret, and its height.
@@ -275,16 +333,15 @@ pub fn set_once(st: &mut AppState, label: &str, change: impl Fn(&mut TypeLayerSp
     st.edit_type(label, Edit::End, &change);
 }
 
-pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
+pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     let Some(t) = &ui.s.tools.type_.typing else { return shape };
     let Some(spec) = ui.s.session().type_specs.get(&t.layer) else { return shape };
     let (top, h) = caret_place(spec, t.caret);
     // The line below the text shows where the layer is while it is empty.
-    let rows = spec.text.split('\n').count() as f32;
-    let widest = spec.text.split('\n').map(|l| advance(spec, l)).fold(24.0 / xf.zoom, f32::max);
-    let left = spec.text.split('\n').map(|l| line_left(spec, l)).fold(f32::MAX, f32::min);
-    let r = Rect::new(left, spec.y as f32, widest, rows * line_step(spec));
-    let q = xf.quad(r.inset(-4.0 / xf.zoom));
+    let q = xf.quad(text_box(spec, 24.0 / xf.zoom).inset(-4.0 / xf.zoom));
+    for (p, w) in selected_parts(spec, t.caret.min(t.anchor), t.caret.max(t.anchor)) {
+        shape = shape.line(xf.to_stage(p), xf.to_stage([p[0] + w, p[1]]), h * xf.zoom, LineCap::Butt, alpha(ui.t.accent, 0.4));
+    }
     let shape = handles::frame(shape, &q, true);
     let (a, b) = (xf.to_stage(top), xf.to_stage([top[0], top[1] + h]));
     shape.line(a, b, 3.0, LineCap::Butt, handles::DARK).line(a, b, 1.5, LineCap::Butt, handles::LIGHT)
@@ -309,7 +366,7 @@ mod tests {
 
     fn typing(s: &mut AppState) -> u32 {
         let id = s.session_mut().add_type_layer(String::new(), 40, 40, 32.0);
-        s.tools.type_.typing = Some(Typing { layer: id, caret: 0 });
+        s.tools.type_.typing = Some(Typing { layer: id, caret: 0, anchor: 0 });
         id
     }
 
@@ -328,6 +385,38 @@ mod tests {
         assert!(press(&mut s, Key::Escape));
         assert!(!s.is_typing_text());
         assert!(!press(&mut s, Key::Escape), "nothing to end");
+    }
+
+    #[test]
+    fn a_new_letter_replaces_the_selected_text() {
+        let mut s = AppState::new(true);
+        let id = typing(&mut s);
+        press(&mut s, Key::Text("one".into()));
+        press(&mut s, Key::Enter);
+        press(&mut s, Key::Text("two".into()));
+        let all = KeyEvent { key: Key::Text("a".into()), mods: Mods { ctrl: true, ..Default::default() } };
+        assert!(key(&mut s, &all));
+        let parts = selected_parts(&s.session().type_specs[&id], 0, 7);
+        assert_eq!(parts.len(), 2, "one bar for each line");
+        press(&mut s, Key::Text("x".into()));
+        assert_eq!(s.session().type_specs[&id].text, "x");
+        key(&mut s, &all);
+        press(&mut s, Key::Backspace);
+        assert_eq!(s.session().type_specs[&id].text, "");
+        assert!(press(&mut s, Key::Backspace), "nothing to remove is no error");
+    }
+
+    #[test]
+    fn a_drag_on_the_text_selects_letters() {
+        let mut s = AppState::new(true);
+        s.set_tool(Tool::Type);
+        let id = typing(&mut s);
+        press(&mut s, Key::Text("Rattle".into()));
+        let spec = s.session().type_specs[&id].clone();
+        let y = spec.y as f32 + 10.0;
+        super::super::simulate(&mut s, &[[spec.x as f32 + 1.0, y], [spec.x as f32 + 900.0, y]]);
+        let t = s.tools.type_.typing.as_ref().unwrap();
+        assert_eq!((t.anchor, t.caret), (0, 6));
     }
 
     #[test]

@@ -113,8 +113,7 @@ pub fn source_overlay(ui: &Ui, xf: &ViewXform, shape: Shape) -> Shape {
 }
 
 pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
-    let shape = if tool == Tool::CloneStamp { source_overlay(ui, xf, shape) } else { shape };
-    paint::tip_outline(ui, tool, xf, shape)
+    if tool == Tool::CloneStamp { source_overlay(ui, xf, shape) } else { shape }
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
