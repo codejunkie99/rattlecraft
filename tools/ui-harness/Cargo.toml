@@ -1,0 +1,34 @@
+# Test harness for the desktop UI in `rune-app/`.
+#
+# `rune` and `rune-kit` in this workspace are test doubles. They are not the Rune framework.
+# They were written only from the way `rune-app/src` uses the API.
+
+[workspace]
+resolver = "3"
+members = ["rune", "rune-kit", "app"]
+default-members = ["app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+# The profiles are equal to the profiles in `rust-engine/Cargo.toml`.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# The rasterizer runs for every pixel of every screenshot.
+[profile.dev.package.rune]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+strip = true
