@@ -11,6 +11,7 @@ use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
 pub mod ai;
+pub mod blend;
 pub mod color;
 pub mod compositor;
 pub mod deep;
@@ -19,6 +20,7 @@ pub mod filters;
 pub mod formats;
 pub mod motion;
 pub mod neural;
+pub mod outline;
 pub mod params;
 pub mod photo;
 pub mod print;

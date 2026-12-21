@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::codecs_io::{ExportFormat, encode_surface_format, open_document_bytes, open_document_file, save_document_file};
+use crate::codecs_io::{ExportFormat, encode_surface_format, open_document_bytes};
 use crate::io_policy::IoPolicy;
 use crate::studio5::{SaveRequest, Studio5State};
 use crate::rt_core::algo::{
@@ -503,7 +503,7 @@ impl StudioSession {
             proof_profile: crate::studio_pro3::ColorProfile::Srgb,
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
+            autosave_path: std::env::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
             timeline,
             scene_3d: crate::studio_pro4::Scene3DState::default(),
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
@@ -749,7 +749,7 @@ impl StudioSession {
             proof_profile: crate::studio_pro3::ColorProfile::Srgb,
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
+            autosave_path: std::env::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
             timeline,
             scene_3d: crate::studio_pro4::Scene3DState::default(),
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
@@ -953,6 +953,28 @@ impl StudioSession {
             },
         };
         crate::studio5::after_encode(self, request, bytes)
+    }
+
+    /// The output path of a command: the `path` parameter, or `default_name` in the default
+    /// output directory of the file policy.
+    pub fn output_path(&self, params: &Value, default_name: &str) -> PathBuf {
+        match params.get("path").and_then(|v| v.as_str()) {
+            Some(p) => PathBuf::from(p),
+            None => self.io.default_output(default_name),
+        }
+    }
+
+    /// The output path of a command with a saved setting: the `path` parameter, or the setting.
+    /// A confined session uses the file name of the setting inside the write root.
+    pub fn configured_path(&self, params: &Value, setting: &str) -> PathBuf {
+        if let Some(p) = params.get("path").and_then(|v| v.as_str()) {
+            return PathBuf::from(p);
+        }
+        let configured = PathBuf::from(setting);
+        match configured.file_name().and_then(|n| n.to_str()) {
+            Some(name) if self.io.is_confined() => self.io.default_output(name),
+            _ => configured,
+        }
     }
 
     /// Encodes the document and writes it through the file policy. Returns the path and the
@@ -1744,13 +1766,9 @@ impl StudioSession {
             }
             "file.revert" => {
                 let Some(p) = self.path.clone() else { return Err("Document has no saved path".into()); };
-                let doc = open_document_file(&p)?;
-                self.doc = doc;
-                self.dirty = false;
-                self.past.clear();
-                self.future.clear();
+                self.open_path(&p)?;
                 self.history_labels = vec![format!("Revert {}", self.title)];
-                Ok(json!({"ok": true}))
+                Ok(json!({"ok": true, "path": p.display().to_string()}))
             }
             "file.scripts.deleteAllEmptyLayers" => {
                 self.push_history("Delete Empty Layers");
@@ -2086,30 +2104,30 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "presets.exportAco" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.aco");
+                let p = self.output_path(params, "rattlecraft.aco");
                 let bytes = encode_aco(&self.swatches);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportAbr" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.abr");
+                let p = self.output_path(params, "rattlecraft.abr");
                 let bytes = encode_abr(&self.brushes);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportPat" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.pat");
+                let p = self.output_path(params, "rattlecraft.pat");
                 let pat = self.patterns.first().ok_or("No pattern")?;
                 let bytes = encode_pat_preset(pat);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportGrd" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.grd");
+                let p = self.output_path(params, "rattlecraft.grd");
                 let grd = self.gradients.first().ok_or("No gradient")?;
                 let bytes = encode_grd_preset(grd);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "filter.plugin.ortonGlow" => { self.apply_plugin_id("orton_glow"); Ok(json!({"ok": true})) }
             "filter.plugin.filmGrain" => { self.apply_plugin_id("film_grain"); Ok(json!({"ok": true})) }
@@ -2139,7 +2157,7 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "file.print" => {
-                let out_path = params.get("path").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| self.print_settings.out_path.clone());
+                let out_path = self.configured_path(params, &self.print_settings.out_path).display().to_string();
                 let bytes = self.export_pdf_print(&out_path)?;
                 Ok(json!({"ok": true, "path": out_path, "bytes": bytes}))
             }
@@ -2147,7 +2165,7 @@ impl StudioSession {
                 let p = params.get("path").and_then(|v| v.as_str()).ok_or("missing path")?;
                 let ev = params.get("ev").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
                 let warmth = params.get("warmth").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                let raw = std::fs::read(p).map_err(|e| e.to_string())?;
+                let raw = self.io.read(p)?;
                 let surf = decode_raw_bytes(&raw, ev, warmth)?;
                 let mut d = Document::new(surf.w, surf.h, Rgba8::black());
                 d.layers[0].pixels = surf;
@@ -2195,8 +2213,8 @@ impl StudioSession {
                 Ok(json!({"ok": true, "guides": 0}))
             }
             "image.variables.exportAll" => {
-                let out_dir = params.get("dir").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft_datasets");
-                let files = self.export_all_data_sets(out_dir)?;
+                let out_dir = get_str("dir").map(PathBuf::from).unwrap_or_else(|| self.io.default_output("rattlecraft_datasets"));
+                let files = self.export_all_data_sets(&out_dir)?;
                 Ok(json!({"ok": true, "count": files.len(), "files": files}))
             }
             "edit.contentAwareFill" => {
@@ -2338,12 +2356,12 @@ impl StudioSession {
                 Ok(json!({"ok": true, "command": cmd_id}))
             }
             "actions.exportJson" => {
-                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let path = self.output_path(params, "rattlecraft_actions.json").display().to_string();
                 let bytes = self.export_actions_json(&path)?;
                 Ok(json!({"ok": true, "path": path, "bytes": bytes}))
             }
             "actions.importJson" => {
-                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let path = self.output_path(params, "rattlecraft_actions.json").display().to_string();
                 let count = self.import_actions_json(&path)?;
                 Ok(json!({"ok": true, "path": path, "actions": count}))
             }
@@ -2510,10 +2528,10 @@ impl StudioSession {
                 Ok(json!({"ok": true, "op": op.label()}))
             }
             "file.export.exportSvg" => {
-                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_paths.svg".into());
+                let p = self.output_path(params, "rattlecraft_paths.svg");
                 let svg = crate::studio_pro3::export_svg_paths(self.doc.w, self.doc.h, &self.paths);
-                std::fs::write(&p, svg.as_bytes()).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": svg.len()}))
+                let p = self.io.write(&p, svg.as_bytes())?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": svg.len()}))
             }
             // Phase 3: Warp Cage, Blur/Lens Gallery, Filters, Color Lab, HDR/Focus/Pano
             "edit.warpCage" => Ok(json!({"ui_action": "warpCage"})),
@@ -2580,15 +2598,15 @@ impl StudioSession {
             }
             // Phase 4: OpenRaster .ora, Web Slices, Symmetry, Autosave
             "file.export.exportOra" => {
-                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_export.ora".into());
+                let p = self.output_path(params, "rattlecraft_export.ora");
                 let bytes = crate::studio_pro3::export_ora_bytes(&self.doc);
-                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "file.export.webSlices" => {
                 if let Some(dir) = get_str("dir") {
                     let flat = self.composite_rgba();
-                    let files = crate::studio_pro3::export_web_slices(&flat, &self.web_slices, &dir)?;
+                    let files = crate::studio_pro3::export_web_slices(&flat, &self.web_slices, &dir, &self.io)?;
                     Ok(json!({"ok": true, "count": files.len(), "files": files}))
                 } else {
                     Ok(json!({"ui_action": "webSlices"}))
@@ -2599,26 +2617,28 @@ impl StudioSession {
                 Ok(json!({"ok": true, "mode": self.symmetry_mode.label()}))
             }
             "file.autosave" => {
-                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
-                let b = crate::studio_pro3::write_autosave(&self.doc, &p)?;
-                Ok(json!({"ok": true, "path": p, "bytes": b}))
+                let p = self.configured_path(params, &self.autosave_path);
+                let bin = crate::rt_core::format::encode_rcraft(&self.doc);
+                let b = bin.len();
+                let p = self.io.write(&p, &bin)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": b}))
             }
             // Studio v4: Restore Autosave, Timeline/GIF, 3D Studio, Local AI Studio, Shader VM, Print Queue, Pressure, Quick Select
             "file.restoreAutosave" => {
-                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
-                let restored = crate::studio_pro3::load_autosave(&p)?;
+                let p = self.configured_path(params, &self.autosave_path);
+                let restored = crate::rt_core::format::decode_rcraft(&self.io.read(&p)?).ok_or("Corrupt autosave")?;
                 self.push_history("Restore Autosave");
                 self.doc = restored;
                 self.timeline = crate::studio_pro4::TimelineState::from_doc(&self.doc);
                 self.dirty = true;
-                Ok(json!({"ok": true, "path": p, "w": self.doc.w, "h": self.doc.h}))
+                Ok(json!({"ok": true, "path": p.display().to_string(), "w": self.doc.w, "h": self.doc.h}))
             }
             "window.timeline" => Ok(json!({"ui_action": "timeline"})),
             "file.export.exportGif" => {
-                let p = get_str("path").unwrap_or_else(|| self.timeline.out_path.clone());
+                let p = self.configured_path(params, &self.timeline.out_path);
                 let max_w = get_i32("max_w", 640).clamp(64, 1920) as u32;
                 let bytes = crate::studio_pro4::export_animated_gif(&self.doc, &self.timeline, max_w)?;
-                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+                let p = self.io.write(&p, &bytes)?.display().to_string();
                 self.timeline.out_path = p.clone();
                 Ok(json!({"ok": true, "path": p, "bytes": bytes.len(), "frames": self.timeline.frames.len()}))
             }
@@ -2690,7 +2710,7 @@ impl StudioSession {
                     self.print_queue.copies = c.clamp(1, 99) as u8;
                 }
                 let flat = self.composite_rgba();
-                let job = self.print_queue.submit_pdf_job(&flat, &self.title, &self.print_settings)?;
+                let job = self.print_queue.submit_pdf_job(&flat, &self.title, &self.print_settings, &self.io)?;
                 Ok(json!({"ok": true, "id": job.id, "path": job.spool_path, "bytes": job.bytes, "copies": job.copies}))
             }
             "view.cyclePressureCurve" => {
@@ -2878,12 +2898,12 @@ impl StudioSession {
 
     pub fn export_actions_json(&self, path: &str) -> Result<usize, String> {
         let bytes = serde_json::to_vec_pretty(&self.action_sets).map_err(|e| e.to_string())?;
-        std::fs::write(path, &bytes).map_err(|e| format!("Failed writing {path}: {e}"))?;
+        self.io.write(path, &bytes)?;
         Ok(bytes.len())
     }
 
     pub fn import_actions_json(&mut self, path: &str) -> Result<usize, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("Failed reading {path}: {e}"))?;
+        let bytes = self.io.read(path)?;
         let parsed: Vec<NamedAction> = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid actions JSON: {e}"))?;
         let n = parsed.len();
         if n > 0 {
@@ -2894,9 +2914,8 @@ impl StudioSession {
         Ok(n)
     }
 
-    pub fn export_all_data_sets(&mut self, out_dir: &str) -> Result<Vec<String>, String> {
-        let dir = std::path::Path::new(out_dir);
-        std::fs::create_dir_all(dir).map_err(|e| format!("Failed creating {out_dir}: {e}"))?;
+    pub fn export_all_data_sets(&mut self, out_dir: impl AsRef<std::path::Path>) -> Result<Vec<String>, String> {
+        let dir = self.io.create_dir_all(out_dir)?;
         let count = self.data_sets.len();
         if count == 0 {
             return Err("No Data Sets defined".into());
@@ -2911,7 +2930,7 @@ impl StudioSession {
                 .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
                 .collect();
             let path = dir.join(format!("{slug}.png"));
-            save_document_file(&self.doc, &path, 92)?;
+            let (path, _) = self.save_path(&path, &json!({}))?;
             written.push(path.to_string_lossy().into_owned());
         }
         self.apply_data_set_idx(saved_idx);
@@ -3294,7 +3313,7 @@ impl StudioSession {
         let mut cfg = self.print_settings.clone();
         cfg.out_path = out_path.to_string();
         let bytes = export_print_pdf(&flat, &cfg)?;
-        std::fs::write(out_path, &bytes).map_err(|e| format!("Failed writing PDF: {e}"))?;
+        self.io.write(out_path, &bytes)?;
         Ok(bytes.len())
     }
 

@@ -260,7 +260,8 @@ mod tests {
         s.dispatch("filter.stylize.halftone", &json!({"cell": 6})).unwrap();
 
         // Actions CRUD & JSON save/load
-        let path = "/tmp/rc_test_actions.json";
+        let path = std::env::temp_dir().join(format!("rc_test_actions_{}.json", std::process::id()));
+        let path = path.to_str().unwrap();
         s.dispatch("actions.new", &json!({"name": "Test Macro"})).unwrap();
         s.dispatch("actions.addStep", &json!({"command": "image.autoTone"})).unwrap();
         s.dispatch("actions.play", &json!({})).unwrap();
@@ -339,15 +340,17 @@ mod tests {
         assert_eq!((back.w, back.h), (64, 48));
         assert!(!back.layers.is_empty());
         assert_eq!(studio_pro3::symmetry_points(studio_pro3::SymmetryMode::Radial8, 10.0, 10.0, 64, 48).len(), 8);
-        let slice_dir = "/tmp/rc_slices_test";
-        let files = studio_pro3::export_web_slices(&s.composite_rgba(), &s.web_slices, slice_dir).unwrap();
+        let slice_dir = std::env::temp_dir().join(format!("rc_slices_test_{}", std::process::id()));
+        let slice_dir = slice_dir.to_str().unwrap();
+        let io = io_policy::IoPolicy::unrestricted();
+        let files = studio_pro3::export_web_slices(&s.composite_rgba(), &s.web_slices, slice_dir, &io).unwrap();
         assert_eq!(files.len(), 3);
         let _ = std::fs::remove_dir_all(slice_dir);
-        let as_path = "/tmp/rc_autosave_test.rcraft";
-        studio_pro3::write_autosave(&s.doc, as_path).unwrap();
-        let rec = studio_pro3::load_autosave(as_path).unwrap();
+        let as_path = std::env::temp_dir().join(format!("rc_autosave_test_{}.rcraft", std::process::id()));
+        s.dispatch("file.autosave", &json!({"path": as_path})).unwrap();
+        let rec = rt_core::format::decode_rcraft(&std::fs::read(&as_path).unwrap()).unwrap();
         assert_eq!((rec.w, rec.h), (64, 48));
-        let _ = std::fs::remove_file(as_path);
+        let _ = std::fs::remove_file(&as_path);
     }
 
     #[test]
@@ -390,7 +393,7 @@ mod tests {
         assert!(vm_out.get_pixel(32, 24).r >= s.doc.layers[0].pixels.get_pixel(32, 24).r);
 
         // 5. Local Print Queue PDF Spooler & Pressure Curve
-        let job = s.print_queue.submit_pdf_job(&s.composite_rgba(), "v4", &s.print_settings).unwrap();
+        let job = s.print_queue.submit_pdf_job(&s.composite_rgba(), "v4", &s.print_settings, &s.io).unwrap();
         assert!(job.bytes > 100 && std::path::Path::new(&job.spool_path).exists());
         let _ = std::fs::remove_file(&job.spool_path);
         s.print_queue.cancel_job(job.id);

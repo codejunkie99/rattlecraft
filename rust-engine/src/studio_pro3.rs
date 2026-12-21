@@ -1572,8 +1572,8 @@ pub fn default_web_slices(w: u32, h: u32) -> Vec<WebSlice> {
     ]
 }
 
-pub fn export_web_slices(flat: &Surface, slices: &[WebSlice], out_dir: &str) -> Result<Vec<String>, String> {
-    std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
+pub fn export_web_slices(flat: &Surface, slices: &[WebSlice], out_dir: &str, io: &crate::io_policy::IoPolicy) -> Result<Vec<String>, String> {
+    let out_dir = io.create_dir_all(out_dir)?;
     let mut written = Vec::new();
     for sl in slices {
         let rw = sl.w.min(flat.w.saturating_sub(sl.x)).max(1);
@@ -1584,10 +1584,14 @@ pub fn export_web_slices(flat: &Surface, slices: &[WebSlice], out_dir: &str) -> 
                 crop.set_pixel(x, y, flat.get_pixel(sl.x + x, sl.y + y));
             }
         }
-        let path = format!("{out_dir}/{}.png", sl.name.replace(' ', "_"));
+        // A slice name is user text. Keep only characters that are safe in a file name.
+        let mut name: String = sl.name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+        if name.is_empty() {
+            name = format!("slice_{}", written.len() + 1);
+        }
         let png = crate::rt_core::format::encode_png_rgba(&crop);
-        std::fs::write(&path, png).map_err(|e| e.to_string())?;
-        written.push(path);
+        let path = io.write(out_dir.join(format!("{name}.png")), &png)?;
+        written.push(path.display().to_string());
     }
     Ok(written)
 }
@@ -1827,15 +1831,4 @@ pub fn composite_document_fast(
         }
     }
     out
-}
-
-pub fn write_autosave(doc: &Document, path: &str) -> Result<usize, String> {
-    let bin = crate::rt_core::format::encode_rcraft(doc);
-    std::fs::write(path, &bin).map_err(|e| e.to_string())?;
-    Ok(bin.len())
-}
-
-pub fn load_autosave(path: &str) -> Result<Document, String> {
-    let bin = std::fs::read(path).map_err(|e| e.to_string())?;
-    crate::rt_core::format::decode_rcraft(&bin).ok_or_else(|| "Corrupt autosave".into())
 }

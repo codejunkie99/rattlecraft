@@ -100,7 +100,7 @@ impl TimelineState {
             active_frame: 0,
             playing: false,
             loop_forever: true,
-            out_path: "/tmp/rattlecraft_anim.gif".into(),
+            out_path: std::env::temp_dir().join("rattlecraft_anim.gif").display().to_string(),
         }
     }
 
@@ -769,17 +769,16 @@ pub struct PrintQueueState {
 
 impl PrintQueueState {
     pub fn new() -> Self {
-        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: "/tmp/rattlecraft_spool".into() }
+        Self { jobs: Vec::new(), next_id: 1, copies: 1, spool_dir: std::env::temp_dir().join("rattlecraft_spool").display().to_string() }
     }
 
-    pub fn submit_pdf_job(&mut self, flat: &Surface, doc_title: &str, cfg: &PrintSettings) -> Result<PrintJob, String> {
-        std::fs::create_dir_all(&self.spool_dir).map_err(|e| e.to_string())?;
+    pub fn submit_pdf_job(&mut self, flat: &Surface, doc_title: &str, cfg: &PrintSettings, io: &crate::io_policy::IoPolicy) -> Result<PrintJob, String> {
         let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let id = self.next_id;
-        self.next_id += 1;
         let pdf = export_print_pdf(flat, cfg)?;
-        let spool_path = format!("{}/job_{id}_{ts}.pdf", self.spool_dir);
-        std::fs::write(&spool_path, &pdf).map_err(|e| e.to_string())?;
+        let dir = if io.is_confined() { io.default_output("spool") } else { std::path::PathBuf::from(&self.spool_dir) };
+        let id = self.next_id;
+        let spool_path = io.write(dir.join(format!("job_{id}_{ts}.pdf")), &pdf)?.display().to_string();
+        self.next_id += 1;
         let job = PrintJob {
             id,
             doc_title: doc_title.into(),

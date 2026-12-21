@@ -16,6 +16,7 @@ path = "src/bin/rattlecraft_cli.rs"
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "tga", "gif", "tiff", "ico", "qoi", "pnm", "hdr"] }
 fontdue = "0.9"
+ttf-parser = "0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rayon = "1"

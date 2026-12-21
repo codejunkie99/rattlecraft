@@ -258,7 +258,7 @@ impl Default for PrintSettings {
             scale_pct: 100,
             dpi: 300,
             crop_marks: true,
-            out_path: "/tmp/rattlecraft_print.pdf".into(),
+            out_path: std::env::temp_dir().join("rattlecraft_print.pdf").display().to_string(),
         }
     }
 }
