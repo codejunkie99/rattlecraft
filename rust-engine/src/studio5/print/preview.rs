@@ -221,7 +221,6 @@ impl Canvas {
 mod tests {
     use super::super::layout::{Art, Info, single};
     use super::super::marks::{Bars, PageText};
-    use super::super::raster::luminance8;
     use super::super::setup::{PageSetup, PaperSize, ScaleMode};
     use super::super::shape::Edges;
     use super::*;
@@ -308,9 +307,7 @@ mod tests {
         let o = PreviewOptions { max_w: 288, max_h: 144, paper: [250, 240, 200], margins: true, boxes: true };
         let s = draw(&p, &[&quarters()], &o).unwrap().image;
         assert_eq!(at(&s, 40, 20), [250, 240, 200, 255]);
-        let c = at(&s, 90, 50);
-        assert_eq!(c[0], (220.0f64 * 250.0 / 255.0).round() as u8);
-        assert!(luminance8([c[0], c[1], c[2]]) < 90);
+        assert_eq!(at(&s, 90, 50), [216, 19, 24, 255], "the ink and the paper multiply");
     }
 
     #[test]

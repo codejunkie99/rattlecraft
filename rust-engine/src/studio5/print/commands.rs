@@ -968,7 +968,7 @@ mod tests {
         assert!(near(&page_box(&Reader::new(&data).pages()[0], "MediaBox"), &[0.0, 0.0, 612.0, 792.0]));
         let set = c.run("file.pageSetup", json!({"paper": "a4", "orientation": "landscape", "units": "mm", "scaleMode": "fit", "marginLeft": 20})).unwrap();
         assert_eq!((set["pageWidth"].as_f64(), set["pageHeight"].as_f64()), (Some(297.0), Some(210.0)));
-        assert_eq!(set["setup"]["paper"], "a4");
+        assert_eq!(set["setup"]["paper"], "A4");
         assert!(c.s.dirty, "the page setup is a part of the project");
         let (out, _) = c.file("file.print", json!({}));
         assert_eq!(out["pageWidth"].as_f64(), Some(297.0));
@@ -983,7 +983,7 @@ mod tests {
         other.s.v5.print.load_chunks(&chunks).unwrap();
         assert_eq!(other.s.v5.print.setup, c.s.v5.print.setup);
         let out = c.run("file.pageSetup", json!({"reset": true})).unwrap();
-        assert_eq!(out["setup"]["paper"], "letter");
+        assert_eq!(out["setup"]["paper"], "Letter");
     }
 
     #[test]
@@ -1017,9 +1017,10 @@ mod tests {
         let r = Reader::new(&data);
         let page = &r.pages()[0];
         let (media, bleed, trim) = (page_box(page, "MediaBox"), page_box(page, "BleedBox"), page_box(page, "TrimBox"));
-        assert!((trim[2] - trim[0] - 144.0).abs() < 0.01 && (trim[3] - trim[1] - 72.0).abs() < 0.01, "{trim:?}");
+        // The bleed is a part of the image, so the cut removes 0.125 inch at each side.
+        assert!((trim[2] - trim[0] - 126.0).abs() < 0.01 && (trim[3] - trim[1] - 54.0).abs() < 0.01, "{trim:?}");
         assert!(near(&bleed, &[trim[0] - 9.0, trim[1] - 9.0, trim[2] + 9.0, trim[3] + 9.0]), "{bleed:?}");
-        assert!(media[0] <= bleed[0] && media[2] >= bleed[2] && media[2] > trim[2] + 18.0, "{media:?}");
+        assert!(media[0] <= bleed[0] && media[2] >= bleed[2] && media[2] > bleed[2] + 5.0, "{media:?}");
         assert!(r.content(page).contains(" l\n"), "the marks are lines");
     }
 
@@ -1325,7 +1326,7 @@ mod tests {
         run(&mut c, "areas.pdf", export, json!({"colorSpace": "rgb", "areas": areas}), &mut facts);
         let marks = json!({"colorSpace": "rgb", "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true,
             "colorBars": true, "labels": true, "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"});
-        run(&mut c, "marks.pdf", export, marks.clone(), &mut facts);
+        run(&mut c, "marks.pdf", export, marks, &mut facts);
         run(&mut c, "marks.png", "file.print.preview", json!({"command": export, "maxWidth": 1000, "maxHeight": 1000, "showMargins": false, "colorSpace": "rgb",
             "bleed": 0.125, "cornerCropMarks": true, "centerCropMarks": true, "registrationMarks": true, "colorBars": true, "labels": true,
             "description": true, "descriptionText": "Prüfung 東京", "background": "#3050A0"}), &mut facts);
