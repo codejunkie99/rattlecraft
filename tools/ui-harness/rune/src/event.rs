@@ -82,7 +82,7 @@ pub struct Drag {
     /// Position of the pointer from the top left corner of the element.
     pub x: f32,
     pub y: f32,
-    /// Distance from the previous event of this drag.
+    /// Distance from the press, in points of the window.
     pub dx: f32,
     pub dy: f32,
     pub phase: Phase,
@@ -200,6 +200,12 @@ impl ClipboardContent {
 }
 
 impl Tx {
+    /// Shows this change without motion. No effect here.
+    pub fn instant(&mut self) {}
+
+    /// Shows this change with motion, also when no input caused it. No effect here.
+    pub fn animated(&mut self) {}
+
     /// Asks for a call of `poll` after this time. The harness has no clock, so it only keeps the request.
     pub fn wake_after(&mut self, duration: std::time::Duration) {
         self.wakes.push(duration);

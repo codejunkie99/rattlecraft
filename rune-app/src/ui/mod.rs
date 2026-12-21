@@ -4,6 +4,7 @@ pub mod bar;
 pub mod icons;
 pub mod kit;
 pub mod measure;
+pub mod motion;
 pub mod number;
 pub mod tokens;
 
