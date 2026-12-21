@@ -1,0 +1,612 @@
+//! Connects the AnTT definitions and theorems in `verification/src` with the engine functions.
+//!
+//! `vectors_agree_with_the_engine` compares values of the AnTT definitions with the engine.
+//! `tools/check_proofs.py --write-vectors` calculates these values from the `.antt` files.
+//! The other tests check the conclusion of each theorem on the engine function itself. The
+//! comment above each test names the theorems. These tests are not proofs.
+
+use rattlecraft_engine::io_policy::IoPolicy;
+use rattlecraft_engine::rt_core::algo::{apply_invert_pixel, apply_posterize_ch, apply_threshold_pixel};
+use rattlecraft_engine::rt_core::color::{BlendMode, Rgba8, blend_channel, clamp_u8_u32, lerp_u8, luma_u8};
+use rattlecraft_engine::rt_core::doc::{Document, Layer};
+use rattlecraft_engine::rt_core::engine::HistoryStack;
+use rattlecraft_engine::rt_core::format::{
+    bmp_row_stride, decode_rcraft, encode_bmp24, encode_png_rgba, encode_rcraft,
+};
+use rattlecraft_engine::rt_core::geom::{
+    Anchor, MAX_DIM, Rect, TILE_SIZE, canvas_resize_offset, clamp_u32, intersect_rect, max_u32, min_u32,
+    tile_of_pixel, tiles_needed,
+};
+use rattlecraft_engine::rt_core::psd::{encode_psd, packbits_decode, packbits_encode_row};
+use rattlecraft_engine::rt_core::raster::{Surface, rgba_index};
+use rattlecraft_engine::rt_core::retouch::{solarize_channel, stretch_channel_u8};
+use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::edit::mix;
+use rattlecraft_engine::studio5::{SaveRequest, zip};
+
+const VECTORS: &str = include_str!("../../verification/vectors.tsv");
+
+/// Definitions whose engine function is in another branch. Connect them after the merge.
+const WAITING: [&str; 4] =
+    ["StudioV5Time.df_label", "StudioV5Time.df_frame", "StudioV5Time.df60_label", "StudioV5Time.df60_frame"];
+
+/// A repeatable sequence of numbers (xorshift).
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    /// A number from 0 to `limit`.
+    fn to(&mut self, limit: u64) -> u64 {
+        self.next() % (limit + 1)
+    }
+}
+
+fn blend(mode: BlendMode, a: &[u64]) -> Option<u64> {
+    Some(blend_channel(mode, a[0] as u8, a[1] as u8) as u64)
+}
+
+/// The engine value of a definition. `None` means that the definition has no value there.
+fn engine(name: &str, a: &[u64]) -> Option<u64> {
+    let b = |i: usize| a[i] as u8;
+    let n = |i: usize| a[i] as u32;
+    Some(match name {
+        "Geom.TILE_SIZE" => TILE_SIZE as u64,
+        "Geom.min_n" => min_u32(n(0), n(1)) as u64,
+        "Geom.max_n" => max_u32(n(0), n(1)) as u64,
+        "Geom.clamp_n" => clamp_u32(n(0), n(1), n(2)) as u64,
+        "Color.lerp_u8" => lerp_u8(b(0), b(1), b(2)) as u64,
+        "Color.luma_u8" => luma_u8(b(0), b(1), b(2)) as u64,
+        "Color.blend_multiply" => return blend(BlendMode::Multiply, a),
+        "Color.blend_screen" => return blend(BlendMode::Screen, a),
+        "Color.blend_diff" => return blend(BlendMode::Difference, a),
+        "Color.blend_linear_dodge" => return blend(BlendMode::LinearDodge, a),
+        "Color.blend_linear_burn" => return blend(BlendMode::LinearBurn, a),
+        "Color.blend_negation" => return blend(BlendMode::Negation, a),
+        "StudioV5Color.blend_exclusion" => return blend(BlendMode::Exclusion, a),
+        "Raster.MAX_DIM" => MAX_DIM as u64,
+        "Raster.rgba_index" => rgba_index(n(0), n(1), n(2)) as u64,
+        "Algo.clamp_u8" => clamp_u8_u32(n(0)) as u64,
+        "Algo.invert_u8" => apply_invert_pixel(Rgba8::new(b(0), 0, 0, 255)).r as u64,
+        // A gray pixel has its own value as luma, because the three weights have the sum 256.
+        "Algo.threshold_u8" => apply_threshold_pixel(Rgba8::new(b(0), b(0), b(0), 255), b(1)).r as u64,
+        "Algo.posterize_u8" => apply_posterize_ch(b(0), b(1)) as u64,
+        "Format.bmp_row_stride" => bmp_row_stride(n(0)) as u64,
+        "ProParity.solarize_u8" => solarize_channel(b(0), b(1)) as u64,
+        "StudioV5Raster.meet_len" => {
+            // Two rectangles with the height 1. An empty result has the width 0.
+            intersect_rect(Rect::new(n(0), 0, n(1), 1), Rect::new(n(2), 0, n(3), 1)).w as u64
+        }
+        "StudioV5Color.mix_color" => {
+            let (c, d) = (Rgba8::new(b(0), b(0), b(0), b(2)), Rgba8::new(b(1), b(1), b(1), b(3)));
+            // The definition divides by the sum of the two weights. The engine then gives a
+            // transparent color, or one of the two colors at the ends.
+            if a[2] * (255 - a[4]) + a[3] * a[4] == 0 {
+                return None;
+            }
+            mix(c, d, b(4)).r as u64
+        }
+        _ => panic!("{name} has no engine function in this test"),
+    })
+}
+
+/// Definitions in all nine old files and in StudioV5Raster, StudioV5Color.
+#[test]
+fn vectors_agree_with_the_engine() {
+    let (mut samples, mut tables, mut waiting) = (0, 0, 0);
+    for line in VECTORS.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+        let field: Vec<&str> = line.split('\t').collect();
+        let name = field[0];
+        if WAITING.contains(&name) {
+            waiting += 1;
+            continue;
+        }
+        if let Some(axes) = field[1].strip_prefix("table ") {
+            let axes: Vec<(u64, u64)> = axes
+                .split(' ')
+                .map(|a| a.split_once('/').unwrap())
+                .map(|(l, s)| (l.parse().unwrap(), s.parse().unwrap()))
+                .collect();
+            let (mut point, mut count, mut hash) = (vec![0; axes.len()], 0u64, 0xCBF2_9CE4_8422_2325u64);
+            loop {
+                hash = (hash ^ engine(name, &point).unwrap_or(u64::MAX)).wrapping_mul(0x100_0000_01B3);
+                count += 1;
+                // The last argument changes first.
+                let Some(i) = (0..axes.len()).rev().find(|&i| point[i] + axes[i].1 <= axes[i].0) else { break };
+                point[i] += axes[i].1;
+                point[i + 1..].fill(0);
+            }
+            assert_eq!(count, field[2].parse::<u64>().unwrap(), "{name}");
+            assert_eq!(hash, field[3].parse::<u64>().unwrap(), "{name}: a value of the table is different");
+            tables += count;
+        } else {
+            let a: Vec<u64> = field[1].split_whitespace().map(|v| v.parse().unwrap()).collect();
+            if name == "Geom.clamp_n" && a[1] > a[2] {
+                continue; // The theorems need lo <= hi. Without it, the engine gives `hi`.
+            }
+            assert_eq!(engine(name, &a), Some(field[2].parse().unwrap()), "{name} {a:?}");
+            samples += 1;
+        }
+    }
+    assert!(samples > 300 && tables > 500_000 && waiting > 0, "{samples} {tables} {waiting}");
+}
+
+/// clamp_keeps_value, clamp_idempotent, clamp_keeps_order
+#[test]
+fn clamp_theorems() {
+    for lo in 0..12u32 {
+        for hi in lo..12 {
+            let mut last = 0;
+            for v in 0..14 {
+                let c = clamp_u32(v, lo, hi);
+                assert!(lo <= c && c <= hi && c >= last);
+                assert_eq!(clamp_u32(c, lo, hi), c);
+                assert!(v < lo || v > hi || c == v);
+                last = c;
+            }
+        }
+    }
+}
+
+/// tile_count_256, tile_exists, tile_contains_pixel, tile_is_unique, tile_not_empty,
+/// tiles_touch, last_tile_ends_at_edge
+#[test]
+fn tiles_cover_each_pixel_one_time() {
+    for dim in (1..=1100).chain([4095, 4096, 4097, MAX_DIM - 1, MAX_DIM]) {
+        let count = tiles_needed(dim);
+        assert_eq!(count, (dim + 255) / 256);
+        let mut next = 0;
+        for tile in 0..count {
+            let (start, end) = (tile * TILE_SIZE, min_u32((tile + 1) * TILE_SIZE, dim));
+            assert_eq!(start, next, "tile {tile} of {dim} starts at the end of the tile before it");
+            assert!(start < end && end - start <= TILE_SIZE);
+            for x in start..end {
+                assert_eq!(tile_of_pixel(x, 0).tx, tile);
+                assert_eq!(tile_of_pixel(0, x).ty, tile);
+            }
+            next = end;
+        }
+        assert_eq!(next, dim, "the last tile ends at the edge");
+    }
+    assert_eq!(tiles_needed(0), 0);
+}
+
+/// region_tiles_cover, pixel_index_one_to_one, rows_are_separate, region_index_in_bounds
+#[test]
+fn region_and_pixel_indices() {
+    let mut numbers = Numbers(1);
+    for _ in 0..20_000 {
+        let (x, w) = (numbers.to(16_000) as u32, 1 + numbers.to(383) as u32);
+        let p = x + numbers.to(w as u64 - 1) as u32;
+        let (first, last) = (tile_of_pixel(x, 0).tx, tile_of_pixel(x + w - 1, 0).tx);
+        assert!((first..=last).contains(&tile_of_pixel(p, 0).tx));
+    }
+    let (w, h) = (13u32, 7u32);
+    let mut used = vec![false; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = rgba_index(w, x, y);
+            for channel in &mut used[i..i + 4] {
+                assert!(!*channel, "two pixels use one byte");
+                *channel = true;
+            }
+        }
+        assert!(rgba_index(w, w - 1, y) + 4 <= rgba_index(w, 0, y + 1));
+    }
+    assert!(used.iter().all(|u| *u));
+
+    let mut surface = Surface::new(w, h, Rgba8::black());
+    for y in 0..h {
+        for x in 0..w {
+            surface.set_pixel(x, y, Rgba8::new(x as u8, y as u8, 9, 255));
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            for rh in 1..=h - y {
+                for rw in 1..=w - x {
+                    let part = surface.crop(Rect::new(x, y, rw, rh));
+                    assert_eq!((part.w, part.h), (rw, rh));
+                    for v in 0..rh {
+                        for u in 0..rw {
+                            let source = rgba_index(w, x + u, y + v);
+                            assert!(source + 4 <= surface.data.len());
+                            assert_eq!(part.get_pixel(u, v), surface.get_pixel(x + u, y + v));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// meet_is_inside, meet_is_symmetric, meet_covers_common
+#[test]
+fn intersection_has_exactly_the_common_pixels() {
+    for a in 0..6 {
+        for m in 0..6 {
+            for b in 0..6 {
+                for n in 0..6 {
+                    let (p, q) = (Rect::new(a, 0, m, 1), Rect::new(b, 0, n, 1));
+                    let r = intersect_rect(p, q);
+                    let s = intersect_rect(q, p);
+                    assert_eq!((r.x, r.w), (s.x, s.w));
+                    for x in 0..14 {
+                        let both = a <= x && x < a + m && b <= x && x < b + n;
+                        assert_eq!(both, r.x <= x && x < r.x + r.w, "{p:?} {q:?} {x}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// center_anchor_inside, center_anchor_margins
+#[test]
+fn center_anchor_keeps_the_margins_equal() {
+    let middle = Anchor { ax: 1, ay: 1 };
+    for old in 1..60u32 {
+        for new in old..90 {
+            let p = canvas_resize_offset(old, old, new, new, middle);
+            assert_eq!(p.x, p.y);
+            let left = p.x as u32;
+            assert!(left + old <= new);
+            let right = new - (left + old);
+            assert!(left <= right && right <= left + 1);
+        }
+    }
+}
+
+/// export_100_keeps_size, export_200_has_no_limit
+#[test]
+fn export_scale_gives_the_expected_size() {
+    let none = serde_json::Value::Null;
+    for (w, h) in [(1, 1), (37, 21), (64, 5)] {
+        let session = StudioSession::new_blank("scale", w, h, Rgba8::white());
+        for (pct, factor) in [(100, 1), (200, 2)] {
+            let bytes = session.encode_document(&SaveRequest { ext: "bmp", quality: 90, scale_pct: pct, params: &none });
+            let bytes = bytes.unwrap();
+            let side = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()).unsigned_abs();
+            assert_eq!((side(18), side(22)), (w * factor, h * factor));
+        }
+    }
+    // Twice the largest document side is the limit in `encode_document`.
+    assert_eq!(MAX_DIM * 2, 32768);
+}
+
+/// mix_at_0, mix_at_255, mix_equal_colors, mix_only_first, mix_only_second, mix_lower,
+/// mix_upper, mix_fits_u8, mix_weights_limit, mix_sum_fits_u32
+#[test]
+fn mix_stays_between_the_two_colors() {
+    let mut numbers = Numbers(2);
+    let levels = [0u8, 1, 2, 64, 127, 128, 254, 255];
+    let check = |x: u8, y: u8, aa: u8, ba: u8, t: u8| {
+        let (a, b) = (Rgba8::new(x, x, y, aa), Rgba8::new(y, x, x, ba));
+        let c = mix(a, b, t);
+        if t == 0 {
+            assert_eq!(c, a);
+        } else if t == 255 && a != b {
+            assert_eq!(c, b);
+        }
+        let (wa, wb) = (aa as u32 * (255 - t as u32), ba as u32 * t as u32);
+        assert!(wa + wb <= 65_025, "a weight needs 16 bits, so the sum fits in 32 bits");
+        if wa + wb > 0 || a == b {
+            assert!(x.min(y) <= c.r && c.r <= x.max(y), "{a:?} {b:?} {t}");
+            assert_eq!(c.g, x, "equal channels stay equal");
+            if t != 0 && t != 255 && wb == 0 {
+                assert_eq!((c.r, c.b), (a.r, a.b), "only the first color is visible");
+            }
+            if t != 0 && t != 255 && wa == 0 {
+                assert_eq!((c.r, c.b), (b.r, b.b), "only the second color is visible");
+            }
+        }
+        assert!(aa.min(ba) <= c.a && c.a <= aa.max(ba));
+    };
+    for x in levels {
+        for y in levels {
+            for aa in levels {
+                for ba in levels {
+                    for t in levels {
+                        check(x, y, aa, ba, t);
+                    }
+                }
+            }
+        }
+    }
+    for _ in 0..200_000 {
+        let v = numbers.next().to_le_bytes();
+        check(v[0], v[1], v[2], v[3], v[4]);
+    }
+}
+
+/// lerp_lower, lerp_upper
+#[test]
+fn lerp_stays_between_the_two_values() {
+    for d in 0..=255u8 {
+        for s in 0..=255u8 {
+            for a in (0..=255u8).step_by(15) {
+                let v = lerp_u8(d, s, a);
+                assert!(d.min(s) <= v && v <= d.max(s), "{d} {s} {a}");
+            }
+        }
+    }
+}
+
+/// screen_stays_above_zero, hard_light_stays_above_zero, hard_light_dark_fits_u8,
+/// exclusion_stays_above_zero, exclusion_fits_u8
+///
+/// A test build stops at an unsigned subtraction below zero. So this test shows that the
+/// formulas never go below zero. Soft Light goes below zero for a base value up to 63 with a
+/// blend value of 128 or more: `soft_light_base_goes_below_zero`. The function is in
+/// `crates/color/src/lib.rt`. The page `docs/studio5/verification.md` gives the correct order
+/// of the terms. This test leaves out these 8192 pairs.
+#[test]
+fn blend_formulas_do_not_go_below_zero() {
+    for mode in (0..=33).map(BlendMode::from_u8) {
+        for d in 0..=255u8 {
+            for s in 0..=255u8 {
+                if mode == BlendMode::SoftLight && d <= 63 && s >= 128 {
+                    continue;
+                }
+                std::hint::black_box(blend_channel(mode, d, s));
+            }
+        }
+    }
+    let exclusion = |d: u8, s: u8| blend_channel(BlendMode::Exclusion, d, s);
+    let hard_light = |d: u8, s: u8| blend_channel(BlendMode::HardLight, d, s);
+    for v in 0..=255u8 {
+        assert_eq!((exclusion(v, 0), exclusion(v, 255)), (v, 255 - v));
+        assert_eq!((hard_light(v, 0), hard_light(v, 255)), (0, 255));
+    }
+}
+
+/// posterize_needs_no_limit, stretch_needs_no_limit, stretch_black, stretch_white
+#[test]
+fn posterize_and_stretch_ends() {
+    for levels in 0..=255u8 {
+        assert_eq!(apply_posterize_ch(0, levels), 0);
+        assert_eq!(apply_posterize_ch(255, levels), 255, "white stays white with {levels} levels");
+    }
+    for lo in 0..=255u8 {
+        for hi in lo.saturating_add(1)..=255 {
+            if lo < hi {
+                assert_eq!((stretch_channel_u8(lo, lo, hi), stretch_channel_u8(hi, lo, hi)), (0, 255));
+            }
+        }
+    }
+}
+
+/// A document whose size gives the number of the state.
+fn numbered(k: u32) -> Document {
+    Document::new(k + 1, 1, Rgba8::white())
+}
+
+/// undo_limit, undo_push_length, undo_newest_is_last, undo_full_push_moves, undo_push_keeps,
+/// undo_keeps_order, undo_has_newest, undo_has_only_newest
+#[test]
+fn undo_stacks_keep_the_newest_states_in_order() {
+    for limit in [4usize, 5, 9] {
+        let mut stack = HistoryStack::new(numbered(0), limit);
+        for pushes in 1..=30u32 {
+            stack.push_snapshot();
+            stack.doc = numbered(pushes);
+            let expected: Vec<u32> = (pushes.saturating_sub(limit as u32)..pushes).collect();
+            let found: Vec<u32> = stack.past.iter().map(|d| d.w - 1).collect();
+            assert_eq!(found, expected, "limit {limit}, {pushes} pushes");
+        }
+    }
+    let mut session = StudioSession::new_blank("undo", 1, 1, Rgba8::white());
+    for pushes in 1..=80u32 {
+        session.push_history(format!("step {pushes}"));
+        session.doc = numbered(pushes);
+        let expected: Vec<u32> = (pushes.saturating_sub(32)..pushes).collect();
+        let found: Vec<u32> = session.past.iter().map(|(_, d, _)| d.w - 1).collect();
+        assert_eq!(found, expected, "{pushes} pushes");
+    }
+}
+
+/// jump_reaches_target, jump_keeps_all_states, labels_after_push
+#[test]
+fn history_jump_keeps_all_states() {
+    let mut session = StudioSession::new_blank("jump", 1, 1, Rgba8::white());
+    for pushes in 1..=40u32 {
+        session.push_history(format!("step {pushes}"));
+        session.doc = numbered(pushes);
+        assert_eq!(session.history_labels.len(), session.past.len() + 1);
+    }
+    let states = session.past.len() + session.future.len();
+    let mut numbers = Numbers(3);
+    for _ in 0..300 {
+        let target = numbers.to(states as u64) as usize;
+        assert!(session.jump_to_history(target));
+        assert_eq!(session.past.len(), target);
+        assert_eq!(session.past.len() + session.future.len(), states);
+        assert_eq!(session.doc.w as usize, 40 - states + target + 1, "the state at {target}");
+    }
+}
+
+/// layer_insert_keeps_rule, layer_ids_increase, load_keeps_ids_free
+#[test]
+fn layer_ids_stay_unique() {
+    let mut numbers = Numbers(4);
+    let mut doc = Document::new(2, 2, Rgba8::white());
+    let mut newest = doc.layers[0].id;
+    for step in 0..300 {
+        if step % 3 == 2 && doc.layers.len() > 1 {
+            doc.layers.remove(numbers.to(doc.layers.len() as u64 - 1) as usize);
+        } else {
+            let at = doc.add_layer(Layer::new_raster(0, b"x", 1, 1, Rgba8::black()));
+            assert!(doc.layers[at].id > newest, "a new id is larger than all ids before it");
+            newest = doc.layers[at].id;
+        }
+        assert!(doc.layers.iter().all(|l| l.id < doc.next_layer_id));
+        let mut ids: Vec<u32> = doc.layers.iter().map(|l| l.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), doc.layers.len());
+    }
+    let mut loaded = decode_rcraft(&encode_rcraft(&doc)).unwrap();
+    assert!(loaded.layers.iter().all(|l| l.id < loaded.next_layer_id));
+    let at = loaded.add_layer(Layer::new_raster(0, b"y", 1, 1, Rgba8::black()));
+    let id = loaded.layers[at].id;
+    assert_eq!(loaded.layers.iter().filter(|l| l.id == id).count(), 1);
+}
+
+/// path_component_source, path_pop_below_root, path_pop_at_root, path_balance
+#[test]
+fn confined_paths_stay_below_the_root() {
+    let root = std::env::temp_dir().join(format!("rattlecraft-verification-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("a/a/a")).unwrap();
+    let io = IoPolicy::confined(&root, &root).unwrap();
+    // All lists of up to six components. `a` is a directory in the first three levels.
+    for length in 0..=6u32 {
+        for code in 0..3u32.pow(length) {
+            let parts: Vec<&str> = (0..length).map(|i| ["a", "..", "."][(code / 3u32.pow(i) % 3) as usize]).collect();
+            // The depth below the root. `None` after a step above the root.
+            let depth = parts.iter().try_fold(0i32, |d, p| match *p {
+                "a" => Some(d + 1),
+                ".." if d == 0 => None,
+                ".." => Some(d - 1),
+                _ => Some(d),
+            });
+            let path = root.join(parts.join("/"));
+            for found in [io.resolve_write(&path), io.resolve_read(&path)] {
+                match found {
+                    Ok(p) => assert!(p.starts_with(io.write_root().unwrap()), "{parts:?} gives {p:?}"),
+                    Err(e) => {
+                        let deep = parts.iter().scan(0i32, |d, p| {
+                            *d += match *p { "a" => 1, ".." => -1, _ => 0 };
+                            Some(*d)
+                        });
+                        let missing = deep.max().unwrap_or(0) > 3;
+                        assert!(depth.is_none() || missing, "{parts:?}: {e}");
+                    }
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// dib_stride_fits, dib_stride_is_least, dib_stride_24, bmp_size_fits_u32
+#[test]
+fn bmp_rows_and_sizes() {
+    for w in 0..=MAX_DIM {
+        let stride = bmp_row_stride(w);
+        assert_eq!(stride, (w * 24).div_ceil(32) * 4);
+        assert!(stride >= w * 3 && stride < w * 3 + 4 && stride % 4 == 0);
+    }
+    assert!(54 + bmp_row_stride(MAX_DIM) as u64 * MAX_DIM as u64 <= u32::MAX as u64);
+    for (w, h) in [(1, 1), (2, 3), (3, 2), (4, 5), (257, 3)] {
+        let bytes = encode_bmp24(&Surface::new(w, h, Rgba8::white()));
+        assert_eq!(bytes.len() as u32, 54 + bmp_row_stride(w) * h);
+        assert_eq!(u32::from_le_bytes(bytes[2..6].try_into().unwrap()) as usize, bytes.len());
+    }
+}
+
+/// png_data_fits
+#[test]
+fn png_data_length() {
+    let stored = |w: u64, h: u64| {
+        let raw = h * (1 + 4 * w);
+        2 + raw + 5 * raw.div_ceil(65535) + 4
+    };
+    assert!(stored(MAX_DIM as u64, MAX_DIM as u64) <= 2_147_483_647);
+    for (w, h) in [(1, 1), (7, 3), (300, 55), (128, 200)] {
+        let bytes = encode_png_rgba(&Surface::new(w, h, Rgba8::white()));
+        let at = bytes.windows(4).position(|b| b == b"IDAT").unwrap();
+        let length = u32::from_be_bytes(bytes[at - 4..at].try_into().unwrap()) as u64;
+        assert_eq!(length, stored(w as u64, h as u64), "{w} x {h}");
+        assert_eq!(bytes.len() as u64, 8 + 25 + (12 + length) + 12);
+    }
+}
+
+/// packbits_full_packet, packbits_packet_and_run, packbits_last_packet, packbits_run,
+/// packbits_fits_u16
+#[test]
+fn packbits_rows_stay_below_the_limit() {
+    let mut numbers = Numbers(5);
+    let mut largest = 0.0f64;
+    let mut check = |row: &[u8]| {
+        let mut packed = Vec::new();
+        packbits_encode_row(row, 0, row.len(), &mut packed);
+        let limit = row.len() + row.len().div_ceil(128);
+        assert!(packed.len() <= limit, "{} bytes give {}", row.len(), packed.len());
+        assert_eq!(packbits_decode(&packed, 0, packed.len(), row.len()), row);
+        largest = largest.max(packed.len() as f64 / limit.max(1) as f64);
+    };
+    // All rows with up to nine bytes from two values.
+    for length in 0..=9u32 {
+        for code in 0..2u32.pow(length) {
+            check(&(0..length).map(|i| (code >> i & 1) as u8).collect::<Vec<_>>());
+        }
+    }
+    for round in 0..3000 {
+        let length = numbers.to(700) as usize;
+        let values = [1, 2, 3, 255][round % 4];
+        let mut row: Vec<u8> = Vec::new();
+        while row.len() < length {
+            let run = 1 + numbers.to([0, 2, 4, 200][round / 4 % 4]) as usize;
+            row.extend(std::iter::repeat_n(numbers.to(values) as u8, run));
+        }
+        row.truncate(length);
+        check(&row);
+    }
+    check(&(0..65026u32).map(|i| (i * 7) as u8).collect::<Vec<_>>());
+    assert_eq!(largest, 1.0, "a row without runs needs exactly the limit");
+    assert!(65026 + 65026usize.div_ceil(128) <= 65535 && 65027 + 65027usize.div_ceil(128) > 65535);
+}
+
+/// pad4_range, psd_channel_fits_u32
+#[test]
+fn psd_layer_names_have_padding() {
+    for length in 0..9usize {
+        let mut doc = Document::new(3, 2, Rgba8::white());
+        doc.layers[0].name = b"abcdefgh"[..length].to_vec();
+        let bytes = encode_psd(&doc);
+        let at = bytes.windows(4).position(|b| b == b"8BIM").unwrap();
+        assert!(at > 0, "the file has a layer record");
+        // The name has one length byte. The padding gives a multiple of 4.
+        let padded = (1 + length).div_ceil(4) * 4;
+        assert!(padded > length && padded < length + 5);
+        let mut name = vec![length as u8];
+        name.extend_from_slice(&b"abcdefgh"[..length]);
+        name.resize(padded, 0);
+        assert!(bytes.windows(padded).any(|b| b == name), "a name of {length} bytes uses {padded} bytes");
+    }
+    assert!(2 + 30_000u64 * 2 + 30_000 * 65_535 <= u32::MAX as u64);
+}
+
+/// zip_file_adds, zip_end_is_found, zip_end_is_inside
+#[test]
+fn zip_sizes_and_end_record() {
+    let names = ["a", "folder/file.txt", "x.bin"];
+    let bodies: [&[u8]; 3] = [b"", b"hello", &[7; 300]];
+    let mut entries = Vec::new();
+    let mut size = 22;
+    assert_eq!(zip::write(&entries).unwrap().len(), size);
+    for (name, body) in names.iter().zip(bodies) {
+        entries.push((*name, body, true));
+        size += (30 + name.len() + body.len()) + (46 + name.len());
+        assert_eq!(zip::write(&entries).unwrap().len(), size);
+    }
+    let archive = zip::write(&entries).unwrap();
+    for comment in [0usize, 1, 21, 22, 300, 65_534, 65_535] {
+        let mut bytes = archive.clone();
+        let at = bytes.len() - 2;
+        bytes[at..].copy_from_slice(&(comment as u16).to_le_bytes());
+        bytes.resize(bytes.len() + comment, b'c');
+        let found = zip::read(&bytes).unwrap_or_else(|e| panic!("comment of {comment} bytes: {e}"));
+        assert_eq!(found.len(), 3);
+        assert!(found.iter().zip(names).zip(bodies).all(|((f, n), b)| f.name == n && f.data == b));
+    }
+    // A file that is shorter than the end record gives an error, not a stop of the program.
+    for length in 0..22 {
+        assert!(zip::read(&archive[..length]).is_err());
+    }
+}
