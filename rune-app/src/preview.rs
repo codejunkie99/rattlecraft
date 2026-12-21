@@ -141,7 +141,14 @@ impl AppState {
                     (st.quick.exact, st.quick.over) = (true, None);
                     st.touch();
                 }
-                Err(e) => st.error(e),
+                Err(e) => {
+                    // The command cannot give the fast picture, for example because the layer is locked. The normal preview
+                    // of the next value shows the reason in the window.
+                    st.quick.failed = true;
+                    st.quick_stop();
+                    st.touch();
+                    st.error(e);
+                }
             }
         });
     }
@@ -232,6 +239,7 @@ mod tests {
     use rattlecraft_engine::color::Rgba8;
     use rattlecraft_engine::doc::Layer;
     use rattlecraft_engine::studio_pro3::ColorProfile;
+    use rattlecraft_engine::studio5::adjust::model::Adjustment;
     use serde_json::json;
 
     use super::*;
@@ -330,6 +338,26 @@ mod tests {
             assert!(st.flat().data == shown, "OK must not change the colors on the stage, command: {command}");
             assert!(st.session().composite_output().data != shown, "the soft proof is visible, command: {command}");
         }
+    }
+
+    #[test]
+    fn a_command_that_fails_leaves_no_fast_picture() {
+        const LEVELS: &str = "image.adjustments.levels";
+        let mut st = AppState::new(true);
+        st.add_doc(below(Rgba8::new(0, 0, 255, 128)));
+        st.session_mut().doc.layers[0].flags.locked_all = true;
+        st.headless = false;
+        let params = json!({ "model": Adjustment::new("levels").unwrap().to_json(), "direct": true });
+        assert!(st.quick_preview(LEVELS, &params, false));
+        // Only the copy, without the exact picture of the first value.
+        st.quick.waits = None;
+        wait(&mut st);
+        assert!(st.quick_preview(LEVELS, &params, true));
+        assert!(st.quick.over.is_some(), "the fast picture does not know that the layer is locked");
+        wait(&mut st);
+        assert!(st.quick.over.is_none() && st.override_view.is_none(), "the stage shows the document again");
+        assert!(!st.quick_preview(LEVELS, &params, true), "the normal preview shows the reason");
+        assert!(st.preview(LEVELS, &params).unwrap_err().contains("locked"));
     }
 
     #[test]
