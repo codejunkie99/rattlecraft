@@ -28,6 +28,7 @@ tests ran and their results. The pages of the areas can be older than this repor
 The [index of the areas](docs/studio5/README.md) has one page for each area, with its commands,
 parameters, file formats and limits. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) shows how the
 parts work together. [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) describes the window.
+[`docs/PARITY.md`](docs/PARITY.md) compares the functions with the public statements about PhotoCraft.
 
 ## Build and run
 
