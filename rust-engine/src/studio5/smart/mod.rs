@@ -5,6 +5,10 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod geom;
+mod hash;
+pub mod resample;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
