@@ -90,6 +90,8 @@ const EXPORT: &[ParamSpec] = &[
     ParamSpec::color("matte", "Matte", [255, 255, 255]),
     ParamSpec::choice("resampling", "Resampling", resample::Filter::NAMES, 0),
     ParamSpec::bool("embedProfile", "Embed Color Profile", true),
+    ParamSpec::choice("metadata", "Metadata", &["all", "copyright", "none"], 0),
+    ParamSpec::bool("removeGps", "Remove the Location", false),
     ParamSpec::file("path", "File", IMAGE_FILES, true),
 ];
 const FADE: &[ParamSpec] = &[

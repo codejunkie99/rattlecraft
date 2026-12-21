@@ -23,6 +23,7 @@ use rattlecraft_engine::rt_core::retouch::{solarize_channel, stretch_channel_u8}
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::edit::mix;
 use rattlecraft_engine::studio5::{SaveRequest, zip};
+use rattlecraft_engine::studio_pro3::Lut3D;
 
 const VECTORS: &str = include_str!("../../verification/vectors.tsv");
 
@@ -341,18 +342,12 @@ fn lerp_stays_between_the_two_values() {
 /// exclusion_stays_above_zero, exclusion_fits_u8
 ///
 /// A test build stops at an unsigned subtraction below zero. So this test shows that the
-/// formulas never go below zero. Soft Light goes below zero for a base value up to 63 with a
-/// blend value of 128 or more: `soft_light_base_goes_below_zero`. The function is in
-/// `crates/color/src/lib.rt`. The page `docs/studio5/verification.md` gives the correct order
-/// of the terms. This test leaves out these 8192 pairs.
+/// formulas never go below zero.
 #[test]
 fn blend_formulas_do_not_go_below_zero() {
     for mode in (0..=33).map(BlendMode::from_u8) {
         for d in 0..=255u8 {
             for s in 0..=255u8 {
-                if mode == BlendMode::SoftLight && d <= 63 && s >= 128 {
-                    continue;
-                }
                 std::hint::black_box(blend_channel(mode, d, s));
             }
         }
@@ -363,6 +358,48 @@ fn blend_formulas_do_not_go_below_zero() {
         assert_eq!((exclusion(v, 0), exclusion(v, 255)), (v, 255 - v));
         assert_eq!((hard_light(v, 0), hard_light(v, 255)), (0, 255));
     }
+}
+
+/// soft_light_dark_stays_above_zero, soft_light_curve_limit, soft_light_curve_above_input,
+/// soft_light_product_fits_u32, soft_light_bright_fits_u8, soft_light_removed_fits
+#[test]
+fn soft_light_agrees_with_the_real_formula() {
+    for d in 0..=255u8 {
+        for s in 0..=255u8 {
+            let (b, c) = (d as f64 / 255.0, s as f64 / 255.0);
+            let curve = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
+            let real = if c <= 0.5 { b - (1.0 - 2.0 * c) * b * (1.0 - b) } else { b + (2.0 * c - 1.0) * (curve - b) };
+            let got = blend_channel(BlendMode::SoftLight, d, s) as f64;
+            assert!((got - real * 255.0).abs() < 0.51, "{d} {s}: {got} and {}", real * 255.0);
+        }
+    }
+}
+
+/// cube_table_limit
+#[test]
+fn a_color_cube_has_2_to_256_points() {
+    for size in ["0", "1", "257", "4194304", "18446744073709551615"] {
+        assert!(Lut3D::parse_cube(&format!("LUT_3D_SIZE {size}\n0 0 0\n")).is_err(), "{size}");
+    }
+}
+
+/// load_id_stays_below_limit, repaired_id_is_new, repaired_ids_leave_room
+#[test]
+fn a_file_with_bad_layer_ids_gives_new_ids() {
+    let mut doc = Document::new(2, 2, Rgba8::white());
+    for id in [u32::MAX, 5, 5, 0, u32::MAX - (1 << 20), 7] {
+        let mut layer = Layer::new_raster(0, b"x", 1, 1, Rgba8::black());
+        layer.id = id;
+        doc.layers.push(layer);
+    }
+    let mut loaded = decode_rcraft(&encode_rcraft(&doc)).unwrap();
+    loaded.add_layer(Layer::new_raster(0, b"y", 1, 1, Rgba8::black()));
+    let mut ids: Vec<u32> = loaded.layers.iter().map(|l| l.id).collect();
+    assert_eq!((ids[0], ids[2], ids[6]), (1, 5, 7), "good ids do not change");
+    assert!(ids.iter().all(|id| *id < loaded.next_layer_id));
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 8);
 }
 
 /// posterize_needs_no_limit, stretch_needs_no_limit, stretch_black, stretch_white

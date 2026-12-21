@@ -86,14 +86,22 @@ pub struct Drag {
     pub dx: f32,
     pub dy: f32,
     pub phase: Phase,
+    /// 2 for a double press, 3 for a triple press.
+    pub clicks: u32,
     pub(crate) cancelled: bool,
     pub(crate) metrics: Option<PointerMetrics>,
+    pub(crate) press_mods: Mods,
 }
 
 impl Drag {
     /// The data of the pen, if a pen makes this drag.
     pub fn metrics(&self) -> Option<PointerMetrics> {
         self.metrics
+    }
+
+    /// The modifier keys that were down at the start of the drag. [`Tx::mods`] has the keys that are down now.
+    pub fn press_mods(&self) -> Mods {
+        self.press_mods
     }
 
     /// True for a `Phase::Up` that the system sent because the drag stopped without a release.
@@ -160,6 +168,7 @@ pub struct Tx {
     pub(crate) wakes: Vec<std::time::Duration>,
     pub(crate) clipboard_write: Option<ClipboardContent>,
     pub(crate) clipboard_reads: Vec<ClipboardCallback>,
+    pub(crate) mods: Mods,
 }
 
 type ClipboardCallback = Box<dyn FnOnce(&mut dyn Any, &ClipboardContent, &mut Tx)>;
@@ -200,6 +209,11 @@ impl ClipboardContent {
 }
 
 impl Tx {
+    /// The modifier keys that are down while this handler runs.
+    pub fn mods(&self) -> Mods {
+        self.mods
+    }
+
     /// Shows this change without motion. No effect here.
     pub fn instant(&mut self) {}
 

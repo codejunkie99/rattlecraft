@@ -494,7 +494,7 @@ fn new_layer(s: &mut StudioSession, name: &str, scene: Scene, label: &str) -> Re
 
 /// Opens a model file as a new document with a white background and one 3D layer.
 pub fn open_model(s: &mut StudioSession, name: &str, bytes: &[u8]) -> Result<(), String> {
-    let base = Path::new(name).parent().unwrap_or(Path::new("")).to_path_buf();
+    let base = s.open_folder.clone().unwrap_or_else(|| Path::new(name).parent().unwrap_or(Path::new("")).to_path_buf());
     let io = s.io.clone();
     let model = import::read(name, bytes, &|file: &str| io.read(base.join(file)))?;
     let stem = Path::new(name).file_stem().map_or("Model".to_string(), |n| n.to_string_lossy().into_owned());

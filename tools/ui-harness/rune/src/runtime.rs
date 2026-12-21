@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use crate::el::{El, PressFn};
-use crate::event::{ClipboardContent, Drag, FileDialogResult, Key, KeyEvent, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
+use crate::event::{ClipboardContent, Drag, FileDialogResult, Key, KeyEvent, Mods, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -59,6 +59,8 @@ pub(crate) struct Core {
     pub files: VecDeque<PathBuf>,
     /// The pen that makes the next pointer events.
     pen: Option<PointerMetrics>,
+    /// The modifier keys that are down.
+    mods: Mods,
     /// The clipboard of the system.
     clipboard: ClipboardContent,
 }
@@ -66,6 +68,7 @@ pub(crate) struct Core {
 /// The element that got the last press, until the release.
 struct Pressed {
     id: String,
+    mods: Mods,
     start: (f32, f32),
     last: (f32, f32),
 }
@@ -86,6 +89,7 @@ impl<S: 'static> Runtime<S> {
                 clock: 0.0,
                 files: VecDeque::new(),
                 clipboard: ClipboardContent::default(),
+                mods: Mods::default(),
                 pen: None,
             },
         }
@@ -111,6 +115,11 @@ impl<S: 'static> Runtime<S> {
         let result = change(&mut self.state, &mut tx);
         self.finish(tx);
         result
+    }
+
+    /// The harness only: the modifier keys that are down for the next pointer events.
+    pub fn set_mods(&mut self, mods: Mods) {
+        self.core.mods = mods;
     }
 
     /// The harness only: the clipboard of the system.
@@ -160,7 +169,7 @@ impl<S: 'static> Runtime<S> {
         let item = &tree.items[index];
         let id = item.id.clone();
         self.core.focus = item.handlers.edit.is_some().then(|| id.clone());
-        self.core.pressed = Some(Pressed { id, start: (x, y), last: (x, y) });
+        self.core.pressed = Some(Pressed { id, mods: self.core.mods, start: (x, y), last: (x, y) });
         self.drag(x, y, Phase::Down, false);
     }
 
@@ -201,16 +210,17 @@ impl<S: 'static> Runtime<S> {
         let Some(pressed) = &mut self.core.pressed else { return };
         let (dx, dy) = (x - pressed.start.0, y - pressed.start.1);
         pressed.last = (x, y);
+        let press_mods = pressed.mods;
         let tree = &self.core.tree;
         let Some(index) = tree.by_id(&pressed.id) else { return };
         let item = &tree.items[index];
         let Some(handler) = item.handlers.drag.clone() else { return };
-        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, cancelled, metrics };
+        let mut drag = Drag { x: x - item.rect.x, y: y - item.rect.y, dx, dy, phase, clicks: 1, cancelled, metrics, press_mods };
         self.call(|state, tx| handler(state, &mut drag, tx));
     }
 
     fn call(&mut self, run: impl FnOnce(&mut dyn Any, &mut Tx)) {
-        let mut tx = Tx::default();
+        let mut tx = Tx { mods: self.core.mods, ..Tx::default() };
         run(&mut self.state, &mut tx);
         self.finish(tx);
     }

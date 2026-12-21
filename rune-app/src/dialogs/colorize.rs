@@ -2,9 +2,10 @@
 //!
 //! A press on the picture sets a hint. The engine spreads the color of each hint to the neighbors with a similar lightness.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rattlecraft_engine::color::Rgba8;
+use rune::time::Instant;
 use rune::{El, LineCap, Shape, col, el, row};
 use serde_json::{Value, json};
 

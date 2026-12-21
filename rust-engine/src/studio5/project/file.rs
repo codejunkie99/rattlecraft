@@ -17,7 +17,7 @@ use crate::studio_pro3::default_web_slices;
 use crate::studio_pro4::{PrintQueueState, TimelineState};
 
 /// The file formats of `file.export.exportAs`.
-pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ppm", "pdf", "psd", "rcraft"];
+pub const FORMATS: &[&str] = &["png", "jpg", "webp", "bmp", "tga", "tiff", "qoi", "ppm", "pgm", "pdf", "psd", "rcraft"];
 
 /// True for formats that keep the layers.
 fn keeps_layers(ext: &str) -> bool {
@@ -60,6 +60,8 @@ impl StudioSession {
         next.web_slices = default_web_slices(doc.w.max(1), doc.h.max(1));
         next.doc = doc;
         next.path = path;
+        // The areas can still need the folder after they replaced the document.
+        next.open_folder = self.open_folder.take();
         next.clipboard = self.clipboard.take();
         next.foreground = self.foreground;
         next.background = self.background;
@@ -100,7 +102,8 @@ impl StudioSession {
     /// Opens a file from memory. `name` gives the title and the format hint. When the file is
     /// not valid, the open document stays.
     pub fn open_bytes(&mut self, name: &str, bytes: &[u8], path: Option<PathBuf>) -> Result<(), String> {
-        self.transaction("Open", |s| {
+        self.open_folder = path.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+        let result = self.transaction("Open", |s| {
             match studio5::open(s, name, bytes) {
                 Some(result) => result?,
                 None => {
@@ -119,7 +122,9 @@ impl StudioSession {
             s.rebase_pending(None);
             s.mark_clean();
             Ok(())
-        })
+        });
+        self.open_folder = None;
+        result
     }
 
     /// Opens a file through the file policy of the session.

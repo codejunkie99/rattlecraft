@@ -225,11 +225,6 @@ mod tests {
                 if *mode == BlendMode::VividLight && [s.r, s.g, s.b].iter().any(|v| *v < 40 || *v > 215) {
                     continue;
                 }
-                // The byte formula of Soft Light has an integer overflow for a bright color over
-                // a dark color.
-                if *mode == BlendMode::SoftLight && [(d.r, s.r), (d.g, s.g), (d.b, s.b)].iter().any(|(d, s)| *d < 64 && *s > 127) {
-                    continue;
-                }
                 if matches!(mode, BlendMode::DarkerColor | BlendMode::LighterColor) && (luma(rgb(px(d))) - luma(rgb(px(s)))).abs() < 0.005 {
                     continue;
                 }

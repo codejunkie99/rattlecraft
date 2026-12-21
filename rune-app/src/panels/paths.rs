@@ -1,9 +1,9 @@
 //! The Paths panel: the vector paths of the document with their actions.
 
-use std::time::Instant;
 
 use rattlecraft_engine::pro_tools::{BezierNode, VectorPath};
 use rattlecraft_engine::session::StudioSession;
+use rune::time::Instant;
 use rune::{Color, El, Icon, LineCap, Shape, canvas, col, el, row, text};
 use serde_json::json;
 

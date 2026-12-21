@@ -183,6 +183,8 @@ pub(super) fn save(session: &StudioSession, request: &SaveRequest) -> Option<Res
     let plain = mode_of(session) == Mode::Rgb && depth_of(session) == BitDepth::U8 && !request.params.get("bits").is_some_and(|b| b.as_u64() != Some(8));
     match request.ext {
         "png" | "pnm" | "ppm" | "pgm" if plain => None,
+        // The formats area changes a document with colors to gray.
+        "pgm" if mode_of(session) != Mode::Gray => None,
         "png" | "tif" | "tiff" | "exr" | "hdr" | "pfm" | "pnm" | "ppm" | "pgm" | "pbm" | "pam" => Some(encode(session, request)),
         _ => None,
     }
