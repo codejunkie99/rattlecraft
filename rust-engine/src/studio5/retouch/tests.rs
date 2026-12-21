@@ -248,10 +248,13 @@ fn pattern_stamp_repeats_the_pattern_from_the_document_corner() {
     assert!(e.contains("nö") && e.contains("Carbon Weave"), "{e}");
 }
 
+const RED: &str = "retouch.redEye";
+
 /// Parameters that make each stroke tool change the test picture.
 pub fn tool_params(id: &str) -> Value {
     match id {
-        "retouch.cloneStamp" => json!({"source": [15, 12]}),
+        "retouch.cloneStamp" | "retouch.healingBrush" => json!({"source": [15, 12]}),
+        "retouch.patch" => json!({"region": [[28, 26], [50, 27], [49, 42], [30, 40]]}),
         _ => json!({}),
     }
 }
@@ -450,4 +453,250 @@ fn strokes_on_a_layer_mask_change_only_the_mask() {
     let e = s.dispatch("retouch.historyBrush", &json!({"points": [[5, 5]], "target": "mask"})).unwrap_err();
     assert!(e.contains("mask"));
     assert_eq!(BYTE[255], 1.0);
+}
+
+/// A gradient that is different in each channel, with a bad spot.
+fn spotted(w: u32, h: u32, spot: impl Fn(f32, f32) -> bool) -> (StudioSession, Surface) {
+    let mut s = session(w, h, Rgba8::white());
+    let p = &mut s.doc.layers[0].pixels;
+    for y in 0..h {
+        for x in 0..w {
+            let c = Rgba8::new((60 + x) as u8, (200 - y) as u8, (90 + x / 2 + y / 2) as u8, 255);
+            p.set_pixel(x, y, c);
+        }
+    }
+    let clean = p.clone_surface();
+    for y in 0..h {
+        for x in 0..w {
+            if spot(x as f32 + 0.5, y as f32 + 0.5) {
+                p.set_pixel(x, y, Rgba8::new(20, 10, 200, 255));
+            }
+        }
+    }
+    (s, clean)
+}
+
+fn largest_error(a: &Surface, b: &Surface) -> (u8, u64) {
+    a.data.iter().zip(&b.data).fold((0, 0), |(m, n), (a, b)| (m.max(a.abs_diff(*b)), n + a.abs_diff(*b) as u64))
+}
+
+#[test]
+fn healing_a_spot_on_a_gradient_gives_the_gradient_back() {
+    let spot = |x: f32, y: f32| (x - 60.0).hypot(y - 50.0) < 7.0;
+    for diffusion in [5, 7] {
+        let (mut s, clean) = spotted(120, 100, spot);
+        run(&mut s, "retouch.healingBrush", json!({"points": [[60, 50]], "source": [92, 30], "size": 22, "hardness": 100, "diffusion": diffusion}));
+        let (max, sum) = largest_error(&s.doc.layers[0].pixels, &clean);
+        println!("healing brush, diffusion {diffusion}: largest error {max}, sum {sum}");
+        assert!(max <= 1, "{diffusion}: {max}");
+    }
+    for kind in ["proximityMatch", "contentAware", "createTexture"] {
+        let (mut s, clean) = spotted(120, 100, spot);
+        run(&mut s, "retouch.spotHealing", json!({"points": [[60, 50]], "size": 22, "hardness": 100, "type": kind}));
+        let (max, sum) = largest_error(&s.doc.layers[0].pixels, &clean);
+        println!("spot healing, {kind}: largest error {max}, sum {sum}");
+        assert!(max <= 3, "{kind}: {max}");
+    }
+}
+
+#[test]
+fn healing_at_the_canvas_corner_and_beside_an_edge_stays_clean() {
+    let (mut s, clean) = spotted(120, 100, |x, y| x < 9.0 && y < 8.0);
+    run(&mut s, "retouch.healingBrush", json!({"points": [[4, 4]], "source": [60, 50], "size": 26, "hardness": 100, "diffusion": 7}));
+    let (max, _) = largest_error(&s.doc.layers[0].pixels, &clean);
+    assert!(max <= 1, "corner: {max}");
+    // A black object touches the healed area.
+    let heal = |protect: bool| {
+        let (mut s, mut clean) = spotted(120, 100, |x, y| (x - 60.0).hypot(y - 50.0) < 5.0);
+        for y in 0..100 {
+            for x in 68..72 {
+                s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::black());
+                clean.set_pixel(x, y, Rgba8::black());
+            }
+        }
+        run(&mut s, "retouch.healingBrush", json!({"points": [[60, 50]], "source": [30, 30], "size": 18, "hardness": 100, "protectEdges": protect}));
+        let mut max = 0;
+        for y in 45..55 {
+            for x in 55..65 {
+                let (a, b) = (px(&s, 0, x, y), clean.get_pixel(x as u32, y as u32));
+                max = max.max(a.r.abs_diff(b.r)).max(a.g.abs_diff(b.g));
+            }
+        }
+        max
+    };
+    let (with, without) = (heal(true), heal(false));
+    println!("healing beside a black edge: error {with} with protection, {without} without");
+    assert!(with <= 4 && without > with, "{with} {without}");
+}
+
+#[test]
+fn patch_replaces_the_region_and_joins_the_border() {
+    for p in [json!({"offset": [35, -12]}), json!({"offset": [30, 5], "patch": "contentAware", "color": 10, "structure": 5})] {
+        let (mut s, clean) = spotted(140, 110, |x, y| (x - 50.0).abs() < 8.0 && (y - 50.0).abs() < 6.0);
+        let base = json!({"region": [[36, 38], [64, 38], [64, 62], [36, 62]], "diffusion": 7});
+        let r = run(&mut s, "retouch.patch", with(&base.to_string(), p.clone()));
+        let (max, _) = largest_error(&s.doc.layers[0].pixels, &clean);
+        assert!(max <= 3, "{p}: {max} {r}");
+    }
+    // The destination mode copies the region to another place.
+    let (mut s, _) = spotted(140, 110, |x, y| (x - 50.0).abs() < 3.0 && (y - 50.0).abs() < 3.0);
+    run(&mut s, "retouch.patch", json!({"region": [[40, 40], [60, 40], [60, 60], [40, 60]], "offset": [50, 10], "mode": "destination", "diffusion": 7}));
+    let c = px(&s, 0, 100, 60);
+    assert!(c.r < 90 && c.b > 200, "{c:?}");
+    let e = s.dispatch("retouch.patch", &json!({"offset": [5, 5]})).unwrap_err();
+    assert!(e.contains("Missing `region`"), "{e}");
+}
+
+#[test]
+fn red_eye_makes_the_pupil_neutral_and_keeps_the_rest() {
+    let mut s = session(80, 60, Rgba8::new(224, 172, 140, 255));
+    let p = &mut s.doc.layers[0].pixels;
+    for y in 0..60 {
+        for x in 0..80 {
+            let r = (x as f32 - 40.0).hypot(y as f32 - 30.0);
+            if r < 7.0 {
+                p.set_pixel(x, y, Rgba8::new(190, 30, 40, 255));
+            }
+            if (x as f32 - 38.0).hypot(y as f32 - 28.0) < 1.5 {
+                p.set_pixel(x, y, Rgba8::new(250, 245, 245, 255));
+            }
+        }
+    }
+    let r = run(&mut s, RED, json!({"points": [[47, 33]]}));
+    assert_eq!(r["eyes"].as_array().unwrap().len(), 1);
+    let c = px(&s, 0, 42, 32);
+    assert!(c.r == c.g && c.g == c.b && c.r < 30, "{c:?}");
+    assert!(px(&s, 0, 38, 28).r > 230, "the reflection stays");
+    assert_eq!(px(&s, 0, 60, 30), Rgba8::new(224, 172, 140, 255));
+    let old = fingerprint(&s);
+    let e = s.dispatch(RED, &json!({"points": [[5, 5]], "searchRadius": 10})).unwrap_err();
+    assert!(e.contains("no red eye"), "{e}");
+    assert_eq!(fingerprint(&s), old);
+}
+
+#[test]
+fn smudge_and_blur_on_a_constant_color_change_nothing() {
+    for id in ["retouch.smudge", "retouch.blur", "retouch.sharpen"] {
+        let mut s = session(90, 60, Rgba8::new(77, 130, 201, 255));
+        let r = run(&mut s, id, json!({"points": [[-10, 20], [50, 30], [95, 70]], "size": 24, "strength": 90}));
+        assert_eq!(r["changedPixels"], 0, "{id}");
+        assert!(s.past.is_empty() && !s.dirty);
+    }
+}
+
+#[test]
+fn smudge_moves_color_in_the_direction_of_the_stroke() {
+    let mut s = session(100, 40, Rgba8::white());
+    s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(0, 0, 40, 40), Rgba8::black());
+    run(&mut s, "retouch.smudge", json!({"points": [[30, 20], [60, 20]], "size": 12, "strength": 90}));
+    let row: Vec<u8> = (38..70).map(|x| px(&s, 0, x, 20).r).collect();
+    assert!(row[4] < 80 && row[14] < 220 && row[31] == 255, "{row:?}");
+    assert_eq!(px(&s, 0, 45, 35), Rgba8::white());
+}
+
+#[test]
+fn dodge_and_burn_strokes_change_the_tones() {
+    let paint = |id: &str, c: Rgba8, p: Value| {
+        let mut s = session(40, 40, c);
+        run(&mut s, id, with(&p.to_string(), json!({"points": [[20, 20]], "size": 20, "hardness": 100})));
+        px(&s, 0, 20, 20)
+    };
+    let gray = Rgba8::new(128, 128, 128, 255);
+    assert!(paint("retouch.dodge", gray, json!({})).r > 140 && paint("retouch.burn", gray, json!({})).r < 116);
+    for range in ["shadows", "midtones", "highlights"] {
+        for id in ["retouch.dodge", "retouch.burn"] {
+            for c in [Rgba8::black(), Rgba8::white()] {
+                assert_eq!(paint(id, c, json!({"range": range, "exposure": 100})), c, "{id} {range}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bucket_fills_exactly_the_connected_region() {
+    // Two white areas that touch only at a corner, and a third one apart.
+    let map = ["....####", "....####", "####....", "###.....", "########", "..######"];
+    let mut s = session(8, 6, Rgba8::black());
+    for (y, row) in map.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            if c == '.' {
+                s.doc.layers[0].pixels.set_pixel(x as u32, y as u32, Rgba8::white());
+            }
+        }
+    }
+    let red = Rgba8::new(255, 0, 0, 255);
+    let r = run(&mut s, "retouch.paintBucket", json!({"x": 1, "y": 0, "color": "#ff0000"}));
+    assert_eq!((r["regionPixels"].as_u64(), r["changedPixels"].as_u64()), (Some(8), Some(8)));
+    for (y, row) in map.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            let want = if c == '#' { Rgba8::black() } else if y < 2 { red } else { Rgba8::white() };
+            assert_eq!(px(&s, 0, x as i32, y as i32), want, "{x} {y}");
+        }
+    }
+    run(&mut s, "retouch.paintBucket", json!({"x": 6, "y": 2, "color": "#00ff00", "contiguous": false}));
+    assert_eq!(px(&s, 0, 0, 5), Rgba8::new(0, 255, 0, 255));
+    assert_eq!(px(&s, 0, 0, 0), red);
+}
+
+#[test]
+fn the_bucket_has_a_tolerance_and_smooth_edges() {
+    let mut s = session(9, 1, Rgba8::white());
+    for (x, v) in [100, 110, 120, 131, 200, 200, 0, 0, 0].into_iter().enumerate() {
+        s.doc.layers[0].pixels.set_pixel(x as u32, 0, Rgba8::new(v, v, v, 255));
+    }
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let blue = json!({"x": 0, "y": 0, "tolerance": 30, "antiAlias": false, "color": [0, 0, 255]});
+    assert_eq!(run(&mut s, "retouch.paintBucket", blue)["changedPixels"], 3);
+    // A gray pixel between black and white is half black.
+    s.doc.layers[0].pixels = old;
+    for (x, v) in [0, 0, 128, 255, 255, 255, 255, 255, 255].into_iter().enumerate() {
+        s.doc.layers[0].pixels.set_pixel(x as u32, 0, Rgba8::new(v, v, v, 255));
+    }
+    run(&mut s, "retouch.paintBucket", json!({"x": 0, "y": 0, "color": [255, 0, 0]}));
+    let c = px(&s, 0, 2, 0);
+    assert!((c.r as i32 - 191).abs() < 4 && (c.g as i32 - 64).abs() < 4, "{c:?}");
+    assert_eq!(px(&s, 0, 3, 0), Rgba8::white());
+}
+
+#[test]
+fn the_magic_eraser_clears_the_region_and_keeps_the_rest() {
+    let mut s = session(20, 10, Rgba8::white());
+    s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(10, 0, 10, 10), Rgba8::black());
+    run(&mut s, "retouch.magicEraser", json!({"x": 2, "y": 2}));
+    assert_eq!(s.doc.layers[0].pixels.data.chunks(4).filter(|c| c[3] == 0).count(), 100);
+    assert_eq!(px(&s, 0, 10, 5), Rgba8::black());
+    s.undo();
+    s.doc.layers[0].flags.alpha_lock = true;
+    s.background = Rgba8::new(9, 8, 7, 255);
+    run(&mut s, "retouch.magicEraser", json!({"x": 2, "y": 2}));
+    assert_eq!(px(&s, 0, 2, 2), Rgba8::new(9, 8, 7, 255));
+}
+
+#[test]
+fn the_background_eraser_removes_the_background_from_an_edge() {
+    let (sky, tree) = (Rgba8::new(100, 160, 240, 255), Rgba8::new(40, 60, 20, 255));
+    let mut s = session(60, 40, sky);
+    for y in 0..40 {
+        s.doc.layers[0].pixels.set_pixel(30, y, Rgba8::new(70, 110, 130, 255));
+        for x in 31..60 {
+            s.doc.layers[0].pixels.set_pixel(x, y, tree);
+        }
+    }
+    run(&mut s, "retouch.backgroundEraser", json!({"points": [[24, 10], [24, 30]], "size": 24, "tolerance": 60, "spacing": 10}));
+    assert_eq!(px(&s, 0, 25, 20).a, 0);
+    assert_eq!(px(&s, 0, 33, 20), tree);
+    let edge = px(&s, 0, 30, 20);
+    assert!(edge.a < 255 && edge.b < 110, "the edge pixel loses the sky color: {edge:?}");
+}
+
+#[test]
+fn color_replacement_changes_the_color_and_keeps_the_light() {
+    let mut s = session(40, 40, Rgba8::new(180, 60, 60, 255));
+    s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(20, 0, 20, 40), Rgba8::new(30, 200, 30, 255));
+    run(&mut s, "retouch.colorReplacement", json!({"points": [[10, 20]], "size": 30, "color": "#2040ff"}));
+    let c = px(&s, 0, 12, 20);
+    assert!(c.b > c.r && c.b > c.g, "{c:?}");
+    let y = |c: Rgba8| crate::rt_core::color::luma_u8(c.r, c.g, c.b) as i32;
+    assert!((y(c) - y(Rgba8::new(180, 60, 60, 255))).abs() <= 1);
+    assert_eq!(px(&s, 0, 22, 20), Rgba8::new(30, 200, 30, 255));
 }
