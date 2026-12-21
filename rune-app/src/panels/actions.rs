@@ -3,7 +3,9 @@
 //! The engine area `automate` has the list. The panel shows it and sends commands. The panel remembers only what is open,
 //! what kind of line is selected, and why an action waits or stopped.
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -17,11 +19,12 @@ use serde_json::{Map, Value, json};
 
 use super::W;
 use crate::app::AppState;
-use crate::dialogs::batch::Files;
+use crate::dialogs::batch::{Files, Run};
 use crate::dialogs::{Dialog, Place};
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Edit, Look, Num, Ui, icons, measure};
+use crate::widgets::{adjust, params};
 
 const LINE_H: f32 = 32.0;
 /// A longer action shows only its first steps, because each line is an element of the window.
@@ -51,6 +54,8 @@ pub struct State {
     fields: Vec<TextEdit>,
     /// The folder, the name and the format in the windows that write many files.
     pub files: Files,
+    /// The batch that runs beside the window, or its result while nobody saw it.
+    pub batch: Option<Rc<Run>>,
 }
 
 /// An action that waits for the person.
@@ -512,12 +517,15 @@ fn after_play(st: &mut AppState, result: Option<Value>) {
 /// Opens the window for a step that waits for its values.
 fn ask_values(st: &mut AppState) {
     let Some(p) = st.panels.actions.pause.clone().filter(|p| p.reason == Reason::Values) else { return };
+    if StepWindow::open(st, command_label(&p.command), "actions.resume", json!({}), &p.command, &p.params) {
+        return;
+    }
     let fields = fields_of(&p.command, &p.params);
     if fields.is_empty() {
         resume(st, json!({}));
         return;
     }
-    Form { title: command_label(&p.command), confirm: "Run step", command: "actions.resume", fixed: json!({}), inside: Some("params"), fields, note: None, problem: None }.open(st);
+    Form { title: command_label(&p.command), confirm: "Run step", command: "actions.resume", fixed: json!({"params": p.params}), inside: Some("params"), fields, note: None, problem: None }.open(st);
 }
 
 /// Opens the window with the values of the selected step.
@@ -527,6 +535,12 @@ fn edit_step(st: &mut AppState) {
     let path = st.session().v5.automate.cursor.clone();
     let Some(step) = lib.get(at).and_then(|a| step_at(&a.steps, &path)) else { return };
     let mut params = step.params_json();
+    let fixed = json!({"index": flat, "step": path.to_json(), "params": params});
+    let title = format!("Step {}, {}", path.label(), step.label());
+    let title = measure::fit(&title, 320.0, 13.0, 600.0);
+    if StepWindow::open(st, title.clone(), "actions.editStep", fixed.clone(), step.id(), &params) {
+        return;
+    }
     if let Some(map) = params.as_object_mut() {
         // The lists of a condition or a loop are lines of the tree.
         map.retain(|_, v| !v.is_array());
@@ -536,9 +550,6 @@ fn edit_step(st: &mut AppState) {
         st.info(format!("“{}” has no values to change.", step.label()));
         return;
     }
-    let title = format!("Step {}, {}", path.label(), step.label());
-    let title = measure::fit(&title, 320.0, 13.0, 600.0);
-    let fixed = json!({"index": flat, "step": path.to_json()});
     Form { title, confirm: "Save", command: "actions.editStep", fixed, inside: Some("params"), fields, note: None, problem: None }.open(st);
 }
 
@@ -1234,7 +1245,12 @@ impl Form {
         }
         let mut out = self.fixed.clone();
         match self.inside {
-            Some(key) => out[key] = Value::Object(values),
+            // The engine replaces all values of a step, so the values without a control go back unchanged.
+            Some(key) => {
+                let mut all = out[key].as_object().cloned().unwrap_or_default();
+                all.extend(values);
+                out[key] = Value::Object(all);
+            }
             None => {
                 for (k, v) in values {
                     out[k] = v;
@@ -1328,6 +1344,109 @@ impl Dialog for Form {
                 }
                 true
             }
+            Err(e) => {
+                self.problem = Some(e);
+                false
+            }
+        }
+    }
+}
+
+/// The values of a step while its window is open. The controls keep a reference to them, because the color picker takes the
+/// place of the window while it is open.
+struct StepValues {
+    map: Map<String, Value>,
+    /// The complete parameters of an image adjustment. They replace `map`.
+    model: Option<adjust::Model>,
+}
+
+/// The controls of a command for one step of an action. There is no preview, because the command does not run on the
+/// picture now.
+struct StepWindow {
+    title: String,
+    command: &'static str,
+    /// Parameters that the person does not see.
+    fixed: Value,
+    specs: &'static [ParamSpec],
+    values: Rc<RefCell<StepValues>>,
+    problem: Option<String>,
+}
+
+impl StepWindow {
+    const W: f32 = 320.0;
+
+    /// The result is false if the command `id` has no controls of its own.
+    fn open(st: &mut AppState, title: String, command: &'static str, fixed: Value, id: &str, given: &Value) -> bool {
+        let specs = studio5::params(id);
+        let model = adjust::kind_of_command(id).and_then(|_| adjust::from_command_params(given));
+        if id.starts_with("actions.") || (specs.is_empty() && model.is_none()) {
+            return false;
+        }
+        let map = given.as_object().cloned().unwrap_or_default();
+        st.open_dialog(Self { title, command, fixed, specs, values: Rc::new(RefCell::new(StepValues { map, model })), problem: None });
+        true
+    }
+}
+
+impl Dialog for StepWindow {
+    fn title(&self, _st: &AppState) -> String {
+        self.title.clone()
+    }
+
+    fn place(&self, st: &AppState) -> Place {
+        let content = match &self.values.borrow().model {
+            Some(m) => adjust::height(st, m, false),
+            None => params::height(self.specs, Self::W),
+        };
+        let room = (st.win.get()[1] - 260.0).max(160.0);
+        Place::Inspector { w: Self::W, h: (content + if self.problem.is_some() { 48.0 } else { 0.0 }).clamp(36.0, 520.0).min(room) }
+    }
+
+    fn confirm_label(&self) -> &str {
+        if self.command == "actions.resume" { "Run step" } else { "Save" }
+    }
+
+    fn view(&self, ui: &Ui) -> El {
+        let v = self.values.borrow();
+        let values = self.values.clone();
+        let mut out = col().w(Self::W).gap(12.0);
+        if let Some(e) = &self.problem {
+            out = out.child(ui.paragraph(e, Self::W));
+        }
+        out.child(match &v.model {
+            Some(m) => adjust::editor(ui, "step", m, Self::W, None, move |_, phase, change| {
+                if phase != Edit::Begin
+                    && let Some(m) = &mut values.borrow_mut().model
+                {
+                    change(m);
+                }
+            }),
+            None => {
+                // A value that the step does not name has the default of the command. The step stays without it.
+                let mut shown = params::defaults(self.specs);
+                shown.extend(v.map.clone());
+                params::controls(ui, "step", self.specs, &Value::Object(shown), Self::W, move |_, key, v, phase| {
+                    if phase != Edit::Begin {
+                        values.borrow_mut().map.insert(key.to_string(), v);
+                    }
+                })
+            }
+        })
+    }
+
+    fn confirm(&mut self, st: &mut AppState) -> bool {
+        let mut given = self.fixed.clone();
+        given["params"] = match &*self.values.borrow() {
+            StepValues { model: Some(m), .. } => adjust::command_params(m),
+            StepValues { map, .. } => Value::Object(map.clone()),
+        };
+        if self.command == "actions.resume" {
+            // The window closes first, because the next step can open it again.
+            resume(st, given);
+            return true;
+        }
+        match st.session_mut().dispatch(self.command, &given) {
+            Ok(_) => true,
             Err(e) => {
                 self.problem = Some(e);
                 false
@@ -1550,14 +1669,17 @@ mod tests {
         let radius = |st: &AppState| step_at(&action(st).steps, &StepPath(vec![1])).and_then(|s| s.params_json()["radius"].as_f64());
         let mut st = state(scene_step);
         let steps = st.session().past.len();
-        let field = |st: &AppState| st.dialog_ref::<Form>().and_then(|d| d.fields.iter().position(|f| f.key == "radius")).expect("the step has a radius");
-        let i = field(&st);
-        Form::set(&mut st, i, json!(8));
+        let set = |st: &mut AppState| {
+            assert!(st.dialog_ref::<StepWindow>().is_some_and(|d| d.specs.iter().any(|p| p.key == "radius")), "the window has the controls of the command");
+            st.with_dialog::<StepWindow>(|d, _| {
+                d.values.borrow_mut().map.insert("radius".into(), json!(8));
+            });
+        };
+        set(&mut st);
         st.cancel_dialog();
         assert_eq!(radius(&st), Some(3.0));
         edit_step(&mut st);
-        let i = field(&st);
-        Form::set(&mut st, i, json!(8));
+        set(&mut st);
         st.confirm_dialog();
         assert!(st.dialog.is_none());
         assert_eq!(radius(&st), Some(8.0));

@@ -8,7 +8,7 @@ control. The values come from the code. If a value here and a value in the code 
 1. **The picture is the most important part.** All surfaces are neutral gray, so that they do not change how a person sees
    colors. Only data has other colors, for example swatches and the color of an action.
 2. **The frequency of use decides about motion.** An operation that a person does many times each hour has no motion.
-   An operation that starts with a key has no motion. This version has no timed motion at all (see section 9).
+   An operation that starts with a key has no motion. Section 9 has the values.
 3. **There is one accent.** It marks selection, focus, switches and slider values. The main button of a view is not in the
    accent color. It is light on dark palettes and dark on light palettes.
 4. **Text is easy to read.** The contrast between text and its surface is at least 4.5:1. The accent has at least 3:1
@@ -245,16 +245,70 @@ cargo test --offline --manifest-path tools/ui-harness/Cargo.toml --workspace
 
 `tools/ui-harness/README.md` describes how a test sends pointer and key events.
 
-## 9. Limits
+## 9. Motion, time and long work
 
-- **The framework is a stand-in.** The source of Rune is not in this repository. The interface was compiled and tested only
-  against the test doubles in `tools/ui-harness/rune` and `tools/ui-harness/rune-kit`. They are not the Rune framework. Build
-  and test the program with the real framework before a release.
-- **Only proven functions.** The interface uses only the functions in `tools/ui-harness/API.md`. The real framework can have
-  more.
-- **No timed motion.** No function for animation, transition or a timer is proven. All changes are immediate.
-- **Pen data is not proven.** The proven API has no function for the pressure or the tilt of a pen.
-- **No window for folders.** The proven file window selects files. A field for a folder accepts text, and its button takes the
-  folder of a file.
-- **Long work stops the window.** A repaint without an input event is not proven. A batch runs until its end, and then the
-  window shows the results.
+### State of these parts
+
+| Part | Where | State |
+| --- | --- | --- |
+| Playback clock | `AppState::poll`, `panels/timeline.rs` | In the program |
+| Background jobs | `jobs.rs` | In the program. Batch is the first window that uses it |
+| Window of the system for a file to open | `AppState::pick_file` | In the program |
+| Windows of the system for folders and for Save | Separate change | Not in this text's version of the program |
+| Motion | Separate change | Not in this text's version of the program. The rules below apply to it |
+| Canvas on the graphics processor | Separate change | Not in this text's version of the program |
+| Web build | Separate change | **Not compiled yet** |
+
+Change this table when a part arrives.
+
+### Motion
+
+| Moment | Value |
+| --- | --- |
+| Button while the pointer is down | Scale 0.97 |
+| Popover, dialog or message that comes or goes | 160 to 200 ms |
+| Curve | Strong ease-out: a fast start and a slow end |
+| Action from a key, also from the command search | No motion |
+| The system asks for reduced motion | No scale and no movement. The end state shows at once |
+
+- Motion never delays an operation. The new state of the program is valid at the start of the motion.
+- The picture, the overlays of tools, sliders and number fields follow the pointer directly. They have no motion.
+- Use the shared values. Do not write a duration or a curve in a panel or a dialog.
+
+### Playback clock
+
+`AppState::poll(now, tx)` runs at the start of a frame. `now` is the clock of the framework in seconds. The timeline calculates
+the time of the playback from the difference between `now` and the start. Thus a slow frame skips pictures, and the playback
+keeps its speed. `tx.wake_after(time)` asks for the next frame. Ask only when something changes: a picture of the timeline, the
+end of a message, or a job. The window does not draw when nothing changes.
+
+### Background jobs
+
+Work that can take longer than one second runs beside the window.
+
+1. Read all input in the thread of the window. The work must own its data. `jobs::copy` gives a copy of the document.
+2. Start it with `jobs::start` (the result is a message) or `jobs::start_with` (a function of the window gets the result).
+3. Call `progress.step(done, total)` after each part. The result `false` means that the person pressed Cancel.
+4. The status bar shows the name, the progress and Cancel. A window can show more.
+5. Cancel stops the work after the part that runs now. Files that are complete stay.
+6. In tests and scenes the work is complete when `start` returns.
+
+Batch is the example for a window. It shows the file that runs now, the number of complete files and the number of errors.
+**Cancel batch** stops the work and shows the list. **Hide window** lets the work go on, and the menu command opens the window
+again. At the end, the window lists each file with its new name or its error.
+
+### Files
+
+`st.pick_file(|st, path| ..)` and then `st.flush(tx)` open the window of the system for one file. `dialogs/path.rs` is the
+window of the program for a place and a name. All file operations go through the file limits of the session.
+
+## 10. Limits
+
+- **The tests use a test double of the framework.** It is in `tools/ui-harness/rune` and `tools/ui-harness/rune-kit`. The
+  screenshots come from the double too, so text and shadows can look different in the program.
+- **The parts in the table of section 9 that are not in the program are not tested together.**
+- **Motion has no test.** The double has no clock. It draws only the end state.
+- **Pen data is not proven.** The program has no proven function for the pressure or the tilt of a pen.
+- **A field for a folder accepts text.** Its button takes the folder of a file that the person selects.
+- **One batch at a time.** The Batch window shows the batch that runs until it ends or until the person cancels it.
+- **The export of layer comps and data sets waits.** These two windows still run in the thread of the window.
