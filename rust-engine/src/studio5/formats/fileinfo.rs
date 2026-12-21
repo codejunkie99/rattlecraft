@@ -120,8 +120,9 @@ pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result
 
 /// Reads the metadata of a file that is open now, and turns the picture upright.
 pub fn after_open(session: &mut StudioSession, name: &str, bytes: &[u8]) {
-    // The PSD reader takes the metadata and the resolution from the resources of the file.
-    if bytes.starts_with(b"8BPS") {
+    // The PSD reader takes the metadata and the resolution from the resources of the file. A project file has its own block
+    // for them.
+    if bytes.starts_with(b"8BPS") || bytes.starts_with(crate::studio5::project::container::BASE_MAGIC) {
         return;
     }
     let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
@@ -238,6 +239,19 @@ mod tests {
             gps: vec![ascii(1, "S"), rational(2, &[(33, 1), (30, 1), (36, 1)]), ascii(3, "E"), rational(4, &[(151, 1), (0, 1), (0, 1)])],
             interop: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_project_file_keeps_the_metadata() {
+        let mut s = session();
+        s.doc.ppi = 240;
+        s.v5.formats.metadata = Arc::new(Metadata { exif: camera(), ..Metadata::default() });
+        s.dispatch("file.fileInfo", &json!({"title": "Title", "copyright": "\u{a9} 2026"})).unwrap();
+        let bytes = s.encode_document(&SaveRequest { ext: "rcraft", quality: 95, scale_pct: 100, params: &json!({}) }).unwrap();
+        let mut t = StudioSession::new_blank("t", 1, 1, Rgba8::white());
+        t.open_bytes("a.rcraft", &bytes, None).unwrap();
+        assert_eq!(*t.v5.formats.metadata, *s.v5.formats.metadata);
+        assert_eq!((t.v5.formats.metadata.info().title, t.doc.ppi), ("Title".to_string(), 240));
     }
 
     #[test]
