@@ -97,22 +97,24 @@ fn retouch_command(st: &AppState, tool: Tool, at: [f32; 2]) -> Option<(&'static 
     };
     p.insert("pressureControls".into(), json!(control));
     let strength = tip.opacity.max(1.0);
+    let alt = st.tools.keys.press.alt;
     let source = st.tools.stamp.offset.map(|d| json!([at[0] + d[0], at[1] + d[1]]));
     let mut set = |key: &str, v: Value| {
         p.insert(key.into(), v);
     };
     let id = match tool {
-        Tool::Blur | Tool::Sharpen | Tool::Smudge => {
+        Tool::Smudge => {
             set("strength", json!(strength));
-            match tool {
-                Tool::Blur => "retouch.blur",
-                Tool::Sharpen => "retouch.sharpen",
-                _ => "retouch.smudge",
-            }
+            "retouch.smudge"
+        }
+        // Alt changes to the opposite tool for one stroke. The tip stays the same.
+        Tool::Blur | Tool::Sharpen => {
+            set("strength", json!(strength));
+            if (tool == Tool::Blur) != alt { "retouch.blur" } else { "retouch.sharpen" }
         }
         Tool::Dodge | Tool::Burn => {
             set("exposure", json!(strength));
-            if tool == Tool::Dodge { "retouch.dodge" } else { "retouch.burn" }
+            if (tool == Tool::Dodge) != alt { "retouch.dodge" } else { "retouch.burn" }
         }
         Tool::Sponge => {
             set("strength", json!(strength));
@@ -257,8 +259,21 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
         stop(st);
         let free = st.quick_mask && paints_masks(tool) || st.tools.paint.on_mask && paints_masks(tool);
         let problem = if free { None } else { super::paint::blocked(st.active_layer()).map(String::from) };
-        match problem.map_or_else(|| begin(st, tool, e), Err) {
-            Ok(live) => st.tools.paint.live = Some(live),
+        // With Shift, a straight line comes from the end of the last stroke.
+        let from = st.tools.paint.last_end.filter(|(doc, _)| st.tools.keys.press.shift && *doc == st.active).map(|(_, p)| p);
+        let first = from.map_or(*e, |p| StageInput { doc: p, last: p, ..*e });
+        match problem.map_or_else(|| begin(st, tool, &first), Err) {
+            Ok(mut live) => {
+                if from.is_some()
+                    && let Err(why) = add(st, &mut live, &first)
+                {
+                    cancel(st, live);
+                    st.tools.gesture = None;
+                    st.error(why);
+                    return false;
+                }
+                st.tools.paint.live = Some(live);
+            }
             Err(why) => {
                 st.tools.gesture = None;
                 st.error(why);
@@ -276,7 +291,10 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
             st.tools.paint.live = Some(live);
             Ok(())
         }
-        (Ok(()), true) => finish(st, live),
+        (Ok(()), true) => {
+            st.tools.paint.last_end = Some((st.active, e.doc));
+            finish(st, live)
+        }
         (Err(why), _) => {
             cancel(st, live);
             Err(why)

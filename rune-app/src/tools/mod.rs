@@ -613,4 +613,61 @@ mod tests {
         simulate(&mut s, &[[250.0, 20.0]]);
         assert_eq!(s.session().paths.len(), paths + 2);
     }
+
+    #[test]
+    fn shift_paints_a_straight_line_from_the_last_stroke() {
+        let mut s = state(Tool::Pencil);
+        s.tools.paint.pressure_size = false;
+        let dark = |s: &AppState, x: u32, y: u32| s.flat().get_pixel(x, y).r < 100;
+        simulate(&mut s, &[[20.0, 20.0], [30.0, 20.0]]);
+        let steps = s.session().past.len();
+        with_keys(&mut s, SHIFT, 1, &[[30.0, 220.0]]);
+        assert!((25..215).step_by(10).all(|y| dark(&s, 30, y)), "the line has no gap");
+        assert_eq!(s.session().past.len(), steps + 1);
+        // Without Shift there is no line.
+        simulate(&mut s, &[[300.0, 220.0]]);
+        assert!(!dark(&s, 160, 220));
+    }
+
+    #[test]
+    fn alt_takes_a_color_and_paints_nothing() {
+        for tool in [Tool::Brush, Tool::Pencil, Tool::Gradient] {
+            let before = pixels(&state(tool));
+            let s = in_window(state(tool), ALT, ALT, [150.0, 120.0], [152.0, 122.0]);
+            let c = s.session().foreground;
+            assert_eq!((c.r, c.g, c.b), (200, 40, 40), "{tool:?}");
+            assert!(pixels(&s) == before, "{tool:?}");
+        }
+        let mut s = state(Tool::Eyedropper);
+        with_keys(&mut s, ALT, 1, &[[150.0, 120.0]]);
+        let (f, b) = (s.session().foreground, s.session().background);
+        assert_eq!(((f.r, f.g), (b.r, b.g)), ((0, 60), (200, 40)));
+    }
+
+    #[test]
+    fn alt_sets_the_source_of_the_clone_stamp() {
+        let mut s = state(Tool::CloneStamp);
+        with_keys(&mut s, ALT, 1, &[[150.0, 120.0]]);
+        assert_eq!(s.tools.stamp.source, Some([150.0, 120.0]));
+        let before = pixels(&s);
+        simulate(&mut s, &[[40.0, 40.0], [44.0, 40.0]]);
+        assert_eq!(s.flat().get_pixel(40, 40).g, 40, "a copy of the red square");
+        with_keys(&mut s, ALT, 1, &[[10.0, 200.0]]);
+        assert_eq!((s.tools.stamp.source, s.tools.stamp.offset), (Some([10.0, 200.0]), None));
+        s.cmd("edit.undo");
+        assert!(pixels(&s) == before, "a new source makes no undo step");
+    }
+
+    #[test]
+    fn alt_changes_dodge_to_burn_and_back() {
+        let light = |tool, keys| {
+            let mut s = state(tool);
+            with_keys(&mut s, keys, 1, &[[130.0, 120.0], [150.0, 120.0], [170.0, 120.0]]);
+            let c = s.flat().get_pixel(150, 120);
+            c.r as i32 + c.g as i32 + c.b as i32
+        };
+        let none = Mods::default();
+        assert!(light(Tool::Dodge, none) > 280 && light(Tool::Dodge, ALT) < 280);
+        assert!(light(Tool::Burn, none) < 280 && light(Tool::Burn, ALT) > 280);
+    }
 }

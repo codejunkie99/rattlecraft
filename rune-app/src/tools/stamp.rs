@@ -25,7 +25,8 @@ impl Default for State {
 /// Handles the source point at the start of a stroke. The result is the distance from the target to the source, or
 /// `None` if this press only set the source.
 pub fn start(st: &mut AppState, e: &StageInput) -> Option<[f32; 2]> {
-    let Some(source) = st.tools.stamp.source else {
+    // Alt sets a new source point.
+    let Some(source) = st.tools.stamp.source.filter(|_| !st.tools.keys.press.alt) else {
         st.tools.stamp.source = Some(e.doc);
         st.tools.stamp.offset = None;
         st.tools.gesture = None;
@@ -52,7 +53,7 @@ pub fn source_button<'u, 'a>(ui: &Ui<'a>, bar: Bar<'u, 'a>) -> Bar<'u, 'a> {
         st.tools.stamp.source = None;
         st.tools.stamp.offset = None;
     });
-    if waiting { bar.note("Press the picture to set the source point.") } else { bar }
+    if waiting { bar.note("Press the picture to set the source point. Later, use Alt and a press.") } else { bar }
 }
 
 pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {

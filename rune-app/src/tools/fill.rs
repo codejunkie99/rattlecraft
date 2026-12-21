@@ -29,6 +29,9 @@ impl Default for State {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    if st.tools.keys.press.alt {
+        return super::sample::pick(st, e, false);
+    }
     if e.down()
         && let Some(why) = paint::blocked(st.active_layer())
     {
