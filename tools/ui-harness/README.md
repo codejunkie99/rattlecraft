@@ -24,6 +24,49 @@ $B tree default                                  # one JSON object for each elem
 
 The scenes come from `AppSpec::scenes` in `rune-app/src/main.rs`.
 
+## Scripts
+
+A script is a text file with one JSON object for each line. Each object is one action, and `shot`
+writes a picture after the action.
+
+```sh
+$B script steps.jsonl --out out --scene default --scale 2
+```
+
+```json
+{"press": "btn-export", "shot": "export"}
+{"key": "Escape"}
+{"key": "x", "mods": ["cmd", "shift"], "shot": "liquify"}
+{"hover": "Layers", "shot": "hover"}
+{"drag": "canvas-artboard", "at": [100, 100], "by": [80, 40], "steps": 8}
+{"wheel": "layers-scroll", "dy": 120}
+{"press": "field"}
+{"type": "some text"}
+{"wait": 0.5}
+{"file": "examples/sierra_dusk.png"}
+```
+
+A label is a key, then a visible text, then a help text. `at` is a position in the element; the
+default is its center. `[x, y]` instead of a label is a position in the window. `file` prepares the
+answer of the next file dialog. `"cancel": true` ends a drag without a release.
+
+## Layout report
+
+```sh
+$B report all --size 1440x900 --json report.json
+```
+
+| Check | Finding |
+| --- | --- |
+| `text-fit` | A text needs more space than its box has, or it is cut at the right side. |
+| `outside-parent` | An element is outside its parent. Absolute children are not checked. |
+| `overlap` | Two neighbors in a row or a column cover each other. |
+| `small-target` | A target for the pointer is smaller than 24x24 px. |
+| `contrast` | The contrast between a text and the picture below it is lower than 4.5:1. |
+| `no-label` | A target has no text and no `help`. |
+| `duplicate-key` | Two elements have the same key. |
+| `missing-glyph` | The fonts in `assets/fonts` do not have a character. |
+
 ## Directories
 
 | Path | Content |

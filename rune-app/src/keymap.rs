@@ -245,6 +245,8 @@ fn digit(st: &mut AppState, d: u8) {
 
 #[cfg(test)]
 mod tests {
+    use rune::Mods;
+
     use super::*;
 
     fn press(s: &mut AppState, key: Key, mods: Mods) -> bool {
