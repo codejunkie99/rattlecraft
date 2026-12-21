@@ -467,7 +467,7 @@ impl StudioSession {
 
         // Layer 8: Subtitle Type Layer
         let sub_spec = TypeLayerSpec {
-            text: "Pure Rattle core · 63 AnTT proofs · Native Rune GPU".into(),
+            text: "Pure Rattle core · 80 AnTT proofs · Native Rune GPU".into(),
             font: TypeFont::JetBrainsMono,
             size_px: 13.5,
             color: Rgba8::new(125, 211, 252, 235),
@@ -1839,8 +1839,75 @@ impl StudioSession {
                 self.dirty = true;
                 Ok(json!({"ok": true, "w": self.doc.w, "h": self.doc.h}))
             }
+            "filter.liquify" => Ok(json!({"ui_action": "liquify"})),
+            "layer.layerStyle.dialog" => Ok(json!({"ui_action": "layerStyle"})),
+            "edit.colorPicker" => Ok(json!({"ui_action": "colorPicker"})),
+            "view.toggleGuides" => Ok(json!({"ui_action": "toggleGuides"})),
+            "view.toggleSnap" => Ok(json!({"ui_action": "toggleSnap"})),
+            "view.toggleCompare" => Ok(json!({"ui_action": "toggleCompare"})),
+            "view.toggleNavigator" => Ok(json!({"ui_action": "toggleNavigator"})),
+            "help.shortcuts" => Ok(json!({"ui_action": "shortcuts"})),
+            "select.colorRange" => {
+                let fuzz = params.get("fuzziness").and_then(|v| v.as_u64()).unwrap_or(45) as u8;
+                let inv = params.get("invert").and_then(|v| v.as_bool()).unwrap_or(false);
+                if params.get("fuzziness").is_some() || params.get("r").is_some() {
+                    let r = params.get("r").and_then(|v| v.as_u64()).unwrap_or(self.foreground.r as u64) as u8;
+                    let g = params.get("g").and_then(|v| v.as_u64()).unwrap_or(self.foreground.g as u64) as u8;
+                    let b = params.get("b").and_then(|v| v.as_u64()).unwrap_or(self.foreground.b as u64) as u8;
+                    self.push_history("Color Range");
+                    let flat = self.composite_rgba();
+                    self.doc.selection = crate::studio_fx::color_range_mask(&flat, Rgba8::new(r, g, b, 255), fuzz, inv);
+                    self.doc.has_selection = true;
+                    Ok(json!({"ok": true, "fuzziness": fuzz, "invert": inv}))
+                } else {
+                    Ok(json!({"ui_action": "colorRange"}))
+                }
+            }
+            "view.addGuideH" => {
+                let pos = params.get("pos").and_then(|v| v.as_i64()).unwrap_or((self.doc.h / 2) as i64) as i32;
+                self.doc.guides.push(crate::rt_core::doc::Guide { horizontal: true, pos_px: pos });
+                Ok(json!({"ok": true, "guides": self.doc.guides.len()}))
+            }
+            "view.addGuideV" => {
+                let pos = params.get("pos").and_then(|v| v.as_i64()).unwrap_or((self.doc.w / 2) as i64) as i32;
+                self.doc.guides.push(crate::rt_core::doc::Guide { horizontal: false, pos_px: pos });
+                Ok(json!({"ok": true, "guides": self.doc.guides.len()}))
+            }
+            "view.clearGuides" => {
+                self.doc.guides.clear();
+                Ok(json!({"ok": true, "guides": 0}))
+            }
+            "image.variables.exportAll" => {
+                let out_dir = params.get("dir").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft_datasets");
+                let files = self.export_all_data_sets(out_dir)?;
+                Ok(json!({"ok": true, "count": files.len(), "files": files}))
+            }
             _ => Err(format!("Unknown command id: {id}")),
         }
+    }
+
+    pub fn export_all_data_sets(&mut self, out_dir: &str) -> Result<Vec<String>, String> {
+        let dir = std::path::Path::new(out_dir);
+        std::fs::create_dir_all(dir).map_err(|e| format!("Failed creating {out_dir}: {e}"))?;
+        let count = self.data_sets.len();
+        if count == 0 {
+            return Err("No Data Sets defined".into());
+        }
+        let saved_idx = self.active_data_set;
+        let mut written = Vec::with_capacity(count);
+        for i in 0..count {
+            self.apply_data_set_idx(i);
+            let raw_name = self.data_sets[i].name.clone();
+            let slug: String = raw_name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                .collect();
+            let path = dir.join(format!("{slug}.png"));
+            save_document_file(&self.doc, &path, 92)?;
+            written.push(path.to_string_lossy().into_owned());
+        }
+        self.apply_data_set_idx(saved_idx);
+        Ok(written)
     }
 
     pub fn apply_lasso_selection(&mut self, pts: &[(f32, f32)]) {

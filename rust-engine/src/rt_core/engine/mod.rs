@@ -1,5 +1,5 @@
 // AUTO-GENERATED from crates/engine (.rt) by tools/rattle_to_rust.py
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unreachable_patterns, clippy::all)]
+#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unreachable_patterns, clippy::all)]
 
 
 /// Pure Rattle L5 command engine & history stack for RattleCraft.
@@ -12,11 +12,18 @@ use crate::rt_core::algo::{
     unsharp_mask, vignette_filter,
 };
 use std::vec::Vec;
-use crate::rt_core::color::{BlendMode, Rgba8};
+use crate::rt_core::color::{BlendMode, ColorMode, Rgba8};
+use crate::rt_core::colormode::convert_surface_mode;
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{AdjustmentParams, Document, FillSpec, Layer};
 use crate::rt_core::geom::{Anchor, Rect};
+use crate::rt_core::presets::{fill_pattern_surface, make_procedural_pattern, run_plugin_kernel};
+use crate::rt_core::protools::{red_eye_remove, spot_healing_stroke};
 use crate::rt_core::raster::Mask8;
+use crate::rt_core::retouch::{
+    auto_color_surface, auto_contrast_surface, equalize_surface, median_filter_3x3,
+    motion_blur_filter, radial_blur_filter, solarize_filter, spherize_or_pinch_filter,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandOp {
@@ -64,6 +71,20 @@ pub enum CommandOp {
     AddAdjustmentLayer { adj: AdjustmentParams },
     AddFillLayer { fill: FillSpec },
     FillSelection { color: Rgba8 },
+    SpotHeal { x: i32, y: i32, radius: u32 },
+    RedEye { x: i32, y: i32, radius: u32, darken_pct: u8 },
+    MotionBlur { distance: u32, angle_deg: i32 },
+    RadialBlur { strength: u32 },
+    Spherize { strength_pct: i32 },
+    Solarize { threshold: u8 },
+    Median3x3,
+    AutoContrast,
+    AutoColor,
+    Equalize,
+    ConvertMode { mode: ColorMode },
+    RunPlugin { kind_id: u8, param_x100: i32 },
+    ReorderLayer { from: usize, to: usize },
+    FillPattern { pattern_idx: u8, opacity: u8 },
     Undo,
     Redo,
 }
@@ -507,6 +528,122 @@ pub fn apply_command(doc: &mut Document, op: CommandOp) -> bool {
                     }
                     y += 1;
                 }
+            }
+            true
+        }
+        CommandOp::SpotHeal { x, y, radius } => {
+            if doc.layers[idx].has_pixels {
+                spot_healing_stroke(&mut doc.layers[idx].pixels, x, y, radius, doc.has_selection, &doc.selection);
+            }
+            true
+        }
+        CommandOp::RedEye { x, y, radius, darken_pct } => {
+            if doc.layers[idx].has_pixels {
+                red_eye_remove(&mut doc.layers[idx].pixels, x, y, radius, darken_pct);
+            }
+            true
+        }
+        CommandOp::MotionBlur { distance, angle_deg } => {
+            if doc.layers[idx].has_pixels {
+                doc.layers[idx].pixels = motion_blur_filter(&doc.layers[idx].pixels, distance, angle_deg);
+            }
+            true
+        }
+        CommandOp::RadialBlur { strength } => {
+            if doc.layers[idx].has_pixels {
+                doc.layers[idx].pixels = radial_blur_filter(&doc.layers[idx].pixels, strength);
+            }
+            true
+        }
+        CommandOp::Spherize { strength_pct } => {
+            if doc.layers[idx].has_pixels {
+                doc.layers[idx].pixels = spherize_or_pinch_filter(&doc.layers[idx].pixels, strength_pct);
+            }
+            true
+        }
+        CommandOp::Solarize { threshold } => {
+            if doc.layers[idx].has_pixels {
+                doc.layers[idx].pixels = solarize_filter(&doc.layers[idx].pixels, threshold);
+            }
+            true
+        }
+        CommandOp::Median3x3 => {
+            if doc.layers[idx].has_pixels {
+                doc.layers[idx].pixels = median_filter_3x3(&doc.layers[idx].pixels);
+            }
+            true
+        }
+        CommandOp::AutoContrast => {
+            if doc.layers[idx].has_pixels {
+                auto_contrast_surface(&mut doc.layers[idx].pixels);
+            }
+            true
+        }
+        CommandOp::AutoColor => {
+            if doc.layers[idx].has_pixels {
+                auto_color_surface(&mut doc.layers[idx].pixels);
+            }
+            true
+        }
+        CommandOp::Equalize => {
+            if doc.layers[idx].has_pixels {
+                equalize_surface(&mut doc.layers[idx].pixels);
+            }
+            true
+        }
+        CommandOp::ConvertMode { mode } => {
+            doc.mode = mode;
+            let mut li: usize = 0;
+            while li < doc.layers.len() {
+                if doc.layers[li].has_pixels {
+                    let _ = convert_surface_mode(&mut doc.layers[li].pixels, mode);
+                }
+                li += 1;
+            }
+            true
+        }
+        CommandOp::RunPlugin { kind_id, param_x100 } => {
+            if doc.layers[idx].has_pixels {
+                run_plugin_kernel(&mut doc.layers[idx].pixels, kind_id, param_x100);
+            }
+            true
+        }
+        CommandOp::ReorderLayer { from, to } => {
+            let n = doc.layers.len();
+            if from >= n || to >= n || from == to {
+                return false;
+            }
+            let mut next: Vec<Layer> = Vec::with_capacity(n);
+            let moved = doc.layers[from].clone_layer(doc.layers[from].id);
+            let mut i: usize = 0;
+            while i < n {
+                if i != from {
+                    next.push(doc.layers[i].clone_layer(doc.layers[i].id));
+                }
+                i += 1;
+            }
+            let mut final_layers: Vec<Layer> = Vec::with_capacity(n);
+            let mut inserted = false;
+            let mut j: usize = 0;
+            while j < next.len() {
+                if !inserted && j == to {
+                    final_layers.push(moved.clone_layer(moved.id));
+                    inserted = true;
+                }
+                final_layers.push(next[j].clone_layer(next[j].id));
+                j += 1;
+            }
+            if !inserted {
+                final_layers.push(moved);
+            }
+            doc.layers = final_layers;
+            doc.active_layer = to;
+            true
+        }
+        CommandOp::FillPattern { pattern_idx, opacity } => {
+            if doc.layers[idx].has_pixels {
+                let pat = make_procedural_pattern(pattern_idx);
+                fill_pattern_surface(&mut doc.layers[idx].pixels, pat.w, pat.h, pat.data.as_slice(), opacity);
             }
             true
         }

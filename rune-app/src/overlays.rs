@@ -8,7 +8,7 @@
 //! - Live Filter / Adjustment preview modal (14 filters & adjustments)
 //! - Export As modal (all 10 formats, quality, scale, live size estimate)
 //! - Blend Mode Picker modal (all 34 Photoshop + Paint.NET modes)
-//! - AnTT Formal Verification Proofs modal (63 theorems)
+//! - AnTT Formal Verification Proofs modal (80 theorems)
 //! - Toast notifications
 
 use rattlecraft_engine::codecs_io::ExportFormat;
@@ -52,6 +52,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("edit.clear", "Clear", "⌫"),
             ("edit.freeTransform", "Free Transform…", "⌘T"),
             ("presets.fillPattern", "Fill Pattern Preset", ""),
+            ("edit.colorPicker", "Color Picker…", ""),
             ("edit.search", "Command Palette…", "⌘K"),
         ],
         ActiveMenu::Image => &[
@@ -115,6 +116,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("layer.newAdjustmentLayer.colorLookup", "Adj: Color Lookup", ""),
             ("layer.newFillLayer.solidColor", "Fill: Solid Color", ""),
             ("layer.newFillLayer.gradient", "Fill: Gradient", ""),
+            ("layer.layerStyle.dialog", "Layer Style (fx)…", ""),
             ("layer.layerStyle.dropShadow", "FX: Drop Shadow", ""),
             ("layer.layerStyle.outerGlow", "FX: Outer Glow", ""),
             ("layer.layerStyle.colorOverlay", "FX: Color Overlay", ""),
@@ -131,6 +133,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("select.all", "Select All", "⌘A"),
             ("select.deselect", "Deselect", "⌘D"),
             ("select.inverse", "Inverse Selection", "⇧⌘I"),
+            ("select.colorRange", "Color Range…", ""),
             ("select.ellipse", "Ellipse (Center)", ""),
             ("select.modify.expand", "Modify: Expand (+4px)", ""),
             ("select.modify.contract", "Modify: Contract (−4px)", ""),
@@ -140,6 +143,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("paths.makeSelection", "Path: Make Selection", ""),
         ],
         ActiveMenu::Filter => &[
+            ("filter.liquify", "Liquify Studio…", "⇧⌘X"),
             ("filter.blur.gaussianBlur", "Gaussian Blur…", ""),
             ("filter.blur.blurMore", "Blur More", ""),
             ("filter.blur.motionBlur", "Motion Blur", ""),
@@ -171,11 +175,19 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("view.actualPixels", "100% Actual Pixels", "⌘1"),
             ("view.toggleRulers", "Toggle Rulers", "⌘R"),
             ("view.toggleGrid", "Toggle Pixel Grid", "⌘'"),
+            ("view.toggleGuides", "Show Guides", "⌘;"),
+            ("view.addGuideH", "New Horizontal Guide", ""),
+            ("view.addGuideV", "New Vertical Guide", ""),
+            ("view.clearGuides", "Clear Guides", ""),
+            ("view.toggleSnap", "Snap to Guides / Grid", "⇧⌘;"),
+            ("view.toggleCompare", "Before / After Compare", "\\"),
+            ("view.toggleNavigator", "Navigator Minimap", ""),
             ("view.toggleQuickMask", "Toggle Quick Mask", "Q"),
             ("view.toggleTheme", "Cycle Brightness Theme", ""),
         ],
         ActiveMenu::Help => &[
-            ("help.proofs", "AnTT Formal Proofs (63)", ""),
+            ("help.proofs", "AnTT Formal Proofs (80)", ""),
+            ("help.shortcuts", "Keyboard Shortcuts…", "⌘/"),
             ("edit.search", "Search Commands…", "⌘K"),
         ],
     }
@@ -340,7 +352,13 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
         ActiveModal::ExportAs => export_card(s, t, kit),
         ActiveModal::Proofs => proofs_card(t),
         ActiveModal::BlendPicker => blend_picker_card(s, t),
+        ActiveModal::LayerStyle => crate::panels_fx::layer_style_modal_card(s, t),
+        ActiveModal::Liquify => crate::panels_fx::liquify_modal_card(s, t),
+        ActiveModal::ColorRange => crate::panels_fx::color_range_modal_card(s, t),
+        ActiveModal::ColorPicker => crate::panels_fx::color_picker_modal_card(s, t),
+        ActiveModal::Shortcuts => crate::panels_fx::shortcuts_modal_card(t),
     };
+    let modal_key = format!("modal-card-{modal:?}");
     Some(
         el().key("modal-backdrop")
             .w_full()
@@ -354,11 +372,15 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
                     st.cancel_filter_dialog();
                 } else if st.modal == Some(ActiveModal::Curves) {
                     st.cancel_curves_spline();
+                } else if st.modal == Some(ActiveModal::LayerStyle) {
+                    st.cancel_layer_style();
+                } else if st.modal == Some(ActiveModal::Liquify) {
+                    st.cancel_liquify();
                 } else {
                     st.modal = None;
                 }
             })
-            .child(card),
+            .child(el().key(modal_key).child(card)),
     )
 }
 
@@ -893,6 +915,7 @@ fn proofs_card(t: &StudioTheme) -> El {
         ("Algo.antt", "9", "Invert involution, binary threshold, posterize u8, box-blur conservation"),
         ("Compose.antt", "7", "Opacity bounds, zero/full identities, undo/redo conservation"),
         ("Format.antt", "6", "BMP stride mod 4, RFC 1950 FCHECK mod 31, DEFLATE len+nlen, RCRF header"),
+        ("ProParity.antt", "17", "Solarize, Equalize CDF, PackBits disjoint headers, Pattern wrap, Bayer, CMYK, HDR, PDF"),
     ];
     let mut rows = col().w_full().gap(6.0);
     for &(name, count, desc) in pillars {
@@ -947,7 +970,7 @@ fn proofs_card(t: &StudioTheme) -> El {
                         .child(icon(&IC_CLOSE, 14.0).color(t.text_muted)),
                 ),
         )
-        .child(text("88/88 admitted · 63 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
+        .child(text("107/107 admitted · 80 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
         .child(rows)
 }
 

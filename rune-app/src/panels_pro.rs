@@ -375,10 +375,18 @@ pub fn variables_panel(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
                 .w_full()
                 .gap(4.0)
                 .child(TextInput::new(&s.dataset_name_edit).placeholder("Set name").on_edit(|st: &mut AppState| &mut st.dataset_name_edit).build(kit).key("ds-name-input"))
-                .child(row().w_full().justify_end().child(chip("ds-add", "+ Add Data Set", false, t).on_press(|st: &mut AppState| {
-                    let nm = st.dataset_name_edit.text.clone();
-                    st.dispatch("image.variables.addDataSet", json!({"name": nm}));
-                }))),
+                .child(
+                    row()
+                        .w_full()
+                        .justify_between()
+                        .child(chip("ds-export-all", "Export All PNGs", false, t).on_press(|st: &mut AppState| {
+                            st.dispatch("image.variables.exportAll", json!({"dir": "/tmp/rattlecraft_datasets"}));
+                        }))
+                        .child(chip("ds-add", "+ Add Data Set", false, t).on_press(|st: &mut AppState| {
+                            let nm = st.dataset_name_edit.text.clone();
+                            st.dispatch("image.variables.addDataSet", json!({"name": nm}));
+                        })),
+                ),
         )
 }
 

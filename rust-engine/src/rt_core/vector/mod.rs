@@ -1,5 +1,5 @@
 // AUTO-GENERATED from crates/vector (.rt) by tools/rattle_to_rust.py
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unreachable_patterns, clippy::all)]
+#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unreachable_patterns, clippy::all)]
 
 
 /// Pure Rattle L2 vector shape rasterizer (Rectangle, Rounded Rect, Ellipse, Triangle, Polygon, Star, Line).

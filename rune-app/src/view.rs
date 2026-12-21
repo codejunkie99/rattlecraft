@@ -172,7 +172,7 @@ fn top_menu_bar(s: &AppState, t: &StudioTheme) -> El {
                 .hit()
                 .on_press(|st: &mut AppState| st.modal = Some(ActiveModal::Proofs))
                 .child(icon(&IC_SHIELD, 12.0).color(t.success))
-                .child(text("63 Proofs").font(TY_TINY).color(t.success)),
+                .child(text("80 Proofs").font(TY_TINY).color(t.success)),
         )
         .child(
             row()
@@ -735,11 +735,36 @@ fn doc_overlay_shape(s: &AppState, disp_w: f32, disp_h: f32) -> Shape {
         }
     }
 
+    if s.show_guides {
+        let guide_col = rgba(56, 224, 255, 0.82);
+        for g in &s.session().doc.guides {
+            if g.horizontal {
+                let gy = g.pos_px as f32 * sy;
+                if gy >= 0.0 && gy <= disp_h {
+                    sh = sh.line([0.0, gy], [disp_w, gy], 1.0, LineCap::Butt, guide_col);
+                }
+            } else {
+                let gx = g.pos_px as f32 * sx;
+                if gx >= 0.0 && gx <= disp_w {
+                    sh = sh.line([gx, 0.0], [gx, disp_h], 1.0, LineCap::Butt, guide_col);
+                }
+            }
+        }
+    }
+
     if s.session().doc.has_selection {
-        sh = sh.line([1.0, 1.0], [disp_w - 1.0, 1.0], 1.5, LineCap::Butt, rgba(56, 189, 248, 0.85));
-        sh = sh.line([disp_w - 1.0, 1.0], [disp_w - 1.0, disp_h - 1.0], 1.5, LineCap::Butt, rgba(56, 189, 248, 0.85));
-        sh = sh.line([disp_w - 1.0, disp_h - 1.0], [1.0, disp_h - 1.0], 1.5, LineCap::Butt, rgba(56, 189, 248, 0.85));
-        sh = sh.line([1.0, disp_h - 1.0], [1.0, 1.0], 1.5, LineCap::Butt, rgba(56, 189, 248, 0.85));
+        let stride = (s.session().doc.w.max(s.session().doc.h) / 140).max(2);
+        let segs = rattlecraft_engine::studio_fx::extract_selection_contour_segments(&s.session().doc.selection, stride);
+        for (i, (x0, y0, x1, y1)) in segs.into_iter().enumerate() {
+            let col = if i % 2 == 0 { Color::WHITE } else { rgba(15, 23, 42, 0.92) };
+            sh = sh.line([x0 as f32 * sx, y0 as f32 * sy], [x1 as f32 * sx, y1 as f32 * sy], 1.5, LineCap::Butt, col);
+        }
+    }
+
+    if s.show_compare {
+        let cx = (disp_w * s.compare_split.clamp(0.05, 0.95)).round();
+        sh = sh.line([cx, 0.0], [cx, disp_h], 2.0, LineCap::Butt, Color::WHITE);
+        sh = sh.rect([cx - 6.0, disp_h * 0.5 - 14.0, 12.0, 28.0], rgba(56, 189, 248, 0.95));
     }
 
     // Freehand Lasso preview
@@ -1412,6 +1437,57 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                     .child(text("px").font(TY_TINY).color(t.text_muted)),
             );
     }
+
+    if s.show_compare {
+        stage = stage.child(
+            row()
+                .key("compare-bar")
+                .absolute((art_x + 12.0).max(28.0), (art_y + 12.0).max(28.0))
+                .gap(6.0)
+                .px(8.0)
+                .h(26.0)
+                .radius(13.0)
+                .items_center()
+                .fill(rgba(20, 24, 32, 0.90))
+                .border(1.0, t.border_strong)
+                .child(text("BEFORE / AFTER").font(TY_TINY).color(t.accent))
+                .child(chip("cmp-l", "◀", false, t).on_press(|st: &mut AppState| { st.compare_split = (st.compare_split - 0.1).clamp(0.05, 0.95); st.recomposite(); }))
+                .child(text(format!("{:.0}%", s.compare_split * 100.0)).font(TY_MONO).color(Color::WHITE))
+                .child(chip("cmp-r", "▶", false, t).on_press(|st: &mut AppState| { st.compare_split = (st.compare_split + 0.1).clamp(0.05, 0.95); st.recomposite(); }))
+                .child(chip("cmp-close", "✕", false, t).on_press(|st: &mut AppState| { st.show_compare = false; st.recomposite(); })),
+        );
+    }
+
+    if s.session().doc.has_selection && s.modal.is_none() {
+        stage = stage.child(
+            row()
+                .key("contextual-task-bar")
+                .absolute((stage_w * 0.5 - 235.0).max(28.0), (stage_h - 46.0).max(28.0))
+                .h(34.0)
+                .px(10.0)
+                .gap(5.0)
+                .radius(8.0)
+                .items_center()
+                .fill(rgba(30, 30, 34, 0.94))
+                .border(1.0, t.border_strong)
+                .shadow(10.0, 24.0, t.shadow)
+                .child(chip("ctb-inv", "Invert", false, t).on_press(|st: &mut AppState| st.dispatch("select.inverse", json!({}))))
+                .child(chip("ctb-fth", "Feather", false, t).on_press(|st: &mut AppState| st.dispatch("select.modify.feather", json!({"radius": 5}))))
+                .child(chip("ctb-cr", "Color Range", false, t).on_press(|st: &mut AppState| st.open_color_range()))
+                .child(chip("ctb-fill", "Fill FG", false, t).on_press(|st: &mut AppState| st.dispatch("edit.fill", json!({}))))
+                .child(chip("ctb-msk", "Mask", false, t).on_press(|st: &mut AppState| st.dispatch("layer.layerMask.revealAll", json!({}))))
+                .child(chip("ctb-tf", "Transform", false, t).on_press(|st: &mut AppState| st.dispatch("edit.freeTransform", json!({}))))
+                .child(chip("ctb-clr", "Deselect", false, t).on_press(|st: &mut AppState| st.dispatch("select.deselect", json!({})))),
+        );
+    }
+
+    if s.show_navigator {
+        stage = stage.child(
+            el().absolute((stage_w - 200.0).max(24.0), 28.0)
+                .child(crate::panels_fx::navigator_card(s, t)),
+        );
+    }
+
     stage
 }
 
@@ -1547,7 +1623,16 @@ fn color_panel(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
                 .w_full()
                 .items_center()
                 .gap(8.0)
-                .child(el().size(32.0, 32.0).radius(6.0).fill(to_rune_color(cur)).border(1.5, Color::WHITE))
+                .child(
+                    el().key("col-open-picker")
+                        .size(32.0, 32.0)
+                        .radius(6.0)
+                        .fill(to_rune_color(cur))
+                        .border(1.5, Color::WHITE)
+                        .hit()
+                        .help("Open 2D Color Picker")
+                        .on_press(|st: &mut AppState| st.open_color_picker(st.edit_bg_color)),
+                )
                 .child(
                     row()
                         .w(244.0)
@@ -2130,8 +2215,9 @@ fn layers_panel(s: &AppState, t: &StudioTheme) -> El {
                 )
                 .child(
                     row()
-                        .gap(6.0)
+                        .gap(4.0)
                         .items_center()
+                        .child(chip("ly-fx-dlg", "fx", false, t).on_press(|st: &mut AppState| st.open_layer_style()))
                         .child(chip("ly-flat", "Flatten", false, t).on_press(|st: &mut AppState| st.dispatch("layer.flattenImage", json!({}))))
                         .child(text(format!("{}", sess.doc.layers.len())).font(TY_MONO).color(t.text_muted)),
                 ),

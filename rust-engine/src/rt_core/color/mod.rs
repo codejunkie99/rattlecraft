@@ -1,5 +1,5 @@
 // AUTO-GENERATED from crates/color (.rt) by tools/rattle_to_rust.py
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unreachable_patterns, clippy::all)]
+#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unreachable_patterns, clippy::all)]
 
 
 /// Color formats, pixel conversions, and all 34 Photoshop + Paint.NET blend modes (L0).

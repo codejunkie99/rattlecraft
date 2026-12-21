@@ -1,5 +1,5 @@
 // AUTO-GENERATED from crates/raster (.rt) by tools/rattle_to_rust.py
-#![allow(dead_code, unused_imports, unused_variables, unused_mut, unreachable_patterns, clippy::all)]
+#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unreachable_patterns, clippy::all)]
 
 
 /// Bounded RGBA8 pixel surface and 8-bit grayscale mask storage with safe
@@ -58,7 +58,7 @@ impl Surface {
         let w = clamp_u32(raw_w, 1, MAX_DIM);
         let h = clamp_u32(raw_h, 1, MAX_DIM);
         let total: usize = (w as usize) * (h as usize) * 4;
-        let mut data: Vec<u8> = vec![0u8; total];
+        let mut data: Vec<u8> = vec![0; total];
         if bg.r != 0 || bg.g != 0 || bg.b != 0 || bg.a != 0 {
             fill_rgba_span(data.as_mut_slice(), 0, total, bg);
         }
@@ -343,7 +343,7 @@ impl Mask8 {
         let w = clamp_u32(raw_w, 1, MAX_DIM);
         let h = clamp_u32(raw_h, 1, MAX_DIM);
         let total = (w as usize) * (h as usize);
-        let mut data: Vec<u8> = vec![0u8; total];
+        let mut data: Vec<u8> = vec![0; total];
         if val != 0 {
             fill_bytes(data.as_mut_slice(), val);
         }

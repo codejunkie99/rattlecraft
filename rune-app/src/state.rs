@@ -281,6 +281,11 @@ pub enum ActiveModal {
     ExportAs,
     Proofs,
     BlendPicker,
+    LayerStyle,
+    Liquify,
+    ColorRange,
+    ColorPicker,
+    Shortcuts,
 }
 
 #[derive(Clone, Debug)]
@@ -389,6 +394,32 @@ pub struct AppState {
     pub heal_pick_mode: bool,
     pub heal_offset: Option<(i32, i32)>,
     pub stroke_seed: u64,
+    // Flagship Studio features: Guides, Snap, Compare, Navigator, Layer Style, Liquify, Color Range, Color Picker
+    pub show_guides: bool,
+    pub snap_enabled: bool,
+    pub show_compare: bool,
+    pub compare_split: f32,
+    pub show_navigator: bool,
+    pub before_rgba: Vec<u8>,
+    pub nav_pixels: Pixels,
+    pub layer_style_backup: Option<Document>,
+    pub liquify_mode: rattlecraft_engine::studio_fx::LiquifyMode,
+    pub liquify_radius: u32,
+    pub liquify_strength: u8,
+    pub liquify_surf: Option<rattlecraft_engine::raster::Surface>,
+    pub liquify_orig: Option<rattlecraft_engine::raster::Surface>,
+    pub liquify_pixels: Pixels,
+    pub liquify_drag_last: Option<(f32, f32)>,
+    pub cr_target: Rgba8,
+    pub cr_fuzziness: u8,
+    pub cr_invert: bool,
+    pub cr_preview_pixels: Pixels,
+    pub cp_hue: f32,
+    pub cp_sat: f32,
+    pub cp_val: f32,
+    pub cp_sv_pixels: Pixels,
+    pub cp_hue_pixels: Pixels,
+    pub cp_for_bg: bool,
     pub toasts: Vec<Toast>,
     #[allow(dead_code)]
     pub headless: bool,
@@ -485,6 +516,31 @@ impl AppState {
             heal_pick_mode: true,
             heal_offset: None,
             stroke_seed: 1,
+            show_guides: true,
+            snap_enabled: true,
+            show_compare: false,
+            compare_split: 0.5,
+            show_navigator: false,
+            before_rgba: Vec::new(),
+            nav_pixels: Pixels::new(),
+            layer_style_backup: None,
+            liquify_mode: rattlecraft_engine::studio_fx::LiquifyMode::ForwardWarp,
+            liquify_radius: 48,
+            liquify_strength: 65,
+            liquify_surf: None,
+            liquify_orig: None,
+            liquify_pixels: Pixels::new(),
+            liquify_drag_last: None,
+            cr_target: Rgba8::new(251, 146, 60, 255),
+            cr_fuzziness: 65,
+            cr_invert: false,
+            cr_preview_pixels: Pixels::new(),
+            cp_hue: 199.0,
+            cp_sat: 0.77,
+            cp_val: 0.97,
+            cp_sv_pixels: Pixels::new(),
+            cp_hue_pixels: Pixels::new(),
+            cp_for_bg: false,
             toasts: Vec::new(),
             headless,
         };
@@ -574,7 +630,28 @@ impl AppState {
                 }
             }
         }
+        if self.before_rgba.len() != rgba.len() {
+            self.before_rgba = rgba.clone();
+        }
+        let nav_src = rgba.clone();
+        if self.show_compare && self.before_rgba.len() == rgba.len() {
+            let split_x = (flat.w as f32 * self.compare_split.clamp(0.05, 0.95)).round() as u32;
+            rgba = rattlecraft_engine::studio_fx::apply_before_after_split(&rgba, &self.before_rgba, flat.w, flat.h, split_x);
+        }
         self.canvas_pixels = Pixels::from_rgba(flat.w, flat.h, rgba);
+        // Compact 172px-wide thumbnail for Navigator minimap
+        let tw = 172u32;
+        let th = ((flat.h as u64 * tw as u64) / flat.w.max(1) as u64).clamp(16, 160) as u32;
+        let mut thumb = Vec::with_capacity((tw * th * 4) as usize);
+        for y in 0..th {
+            let sy = ((y as u64 * flat.h as u64) / th as u64).min(flat.h.saturating_sub(1) as u64) as usize;
+            for x in 0..tw {
+                let sx = ((x as u64 * flat.w as u64) / tw as u64).min(flat.w.saturating_sub(1) as u64) as usize;
+                let o = (sy * flat.w as usize + sx) * 4;
+                thumb.extend_from_slice(&nav_src[o..o + 4]);
+            }
+        }
+        self.nav_pixels = Pixels::from_rgba(tw, th, thumb);
         self.last_render_ms = t0.elapsed().as_secs_f32() * 1000.0;
     }
 
@@ -699,6 +776,46 @@ impl AppState {
             }
             "file.openRaw" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
                 self.modal = Some(ActiveModal::RawOpen);
+                return;
+            }
+            "filter.liquify" => {
+                self.open_liquify();
+                return;
+            }
+            "select.colorRange" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.open_color_range();
+                return;
+            }
+            "layer.layerStyle.dialog" => {
+                self.open_layer_style();
+                return;
+            }
+            "edit.colorPicker" => {
+                self.open_color_picker(self.edit_bg_color);
+                return;
+            }
+            "view.toggleGuides" => {
+                self.show_guides = !self.show_guides;
+                self.toast(if self.show_guides { "Guides ON" } else { "Guides OFF" }, false);
+                return;
+            }
+            "view.toggleSnap" => {
+                self.snap_enabled = !self.snap_enabled;
+                self.toast(if self.snap_enabled { "Snap to Guides ON" } else { "Snap to Guides OFF" }, false);
+                return;
+            }
+            "view.toggleCompare" => {
+                self.show_compare = !self.show_compare;
+                self.recomposite();
+                self.toast(if self.show_compare { "Before/After Compare ON" } else { "Before/After Compare OFF" }, false);
+                return;
+            }
+            "view.toggleNavigator" => {
+                self.show_navigator = !self.show_navigator;
+                return;
+            }
+            "help.shortcuts" => {
+                self.modal = Some(ActiveModal::Shortcuts);
                 return;
             }
             "filter.blur.gaussianBlur" if params.get("direct").is_none() => {
@@ -1136,5 +1253,174 @@ impl AppState {
             }
             Err(e) => self.toast(e, true),
         }
+    }
+
+    pub fn open_layer_style(&mut self) {
+        self.layer_style_backup = Some(self.session().doc.clone_doc());
+        self.modal = Some(ActiveModal::LayerStyle);
+    }
+
+    pub fn commit_layer_style(&mut self) {
+        if let Some(bk) = self.layer_style_backup.take() {
+            let modified = self.session().doc.clone_doc();
+            self.session_mut().doc = bk;
+            self.session_mut().push_history("Layer Style (fx)");
+            self.session_mut().doc = modified;
+            self.recomposite();
+            self.toast("Applied Layer Style (fx)", false);
+        }
+        self.modal = None;
+    }
+
+    pub fn cancel_layer_style(&mut self) {
+        if let Some(bk) = self.layer_style_backup.take() {
+            self.session_mut().doc = bk;
+            self.recomposite();
+        }
+        self.modal = None;
+    }
+
+    pub fn open_liquify(&mut self) {
+        let flat = self.session().composite_rgba();
+        self.liquify_orig = Some(flat.clone_surface());
+        self.liquify_pixels = Pixels::from_rgba(flat.w, flat.h, flat.data.clone());
+        self.liquify_surf = Some(flat);
+        self.liquify_drag_last = None;
+        self.modal = Some(ActiveModal::Liquify);
+    }
+
+    pub fn liquify_stroke_at(&mut self, ax_norm: f32, ay_norm: f32, bx_norm: f32, by_norm: f32) {
+        let mode = self.liquify_mode;
+        let radius = self.liquify_radius;
+        let strength = self.liquify_strength;
+        if let (Some(surf), Some(orig)) = (self.liquify_surf.as_mut(), self.liquify_orig.as_ref()) {
+            let (w, h) = (surf.w as f32, surf.h as f32);
+            rattlecraft_engine::studio_fx::liquify_brush_stroke(
+                surf,
+                orig,
+                ax_norm * w,
+                ay_norm * h,
+                bx_norm * w,
+                by_norm * h,
+                radius,
+                strength,
+                mode,
+            );
+            self.liquify_pixels = Pixels::from_rgba(surf.w, surf.h, surf.data.clone());
+        }
+    }
+
+    pub fn reset_liquify(&mut self) {
+        if let Some(orig) = self.liquify_orig.as_ref() {
+            let s = orig.clone_surface();
+            self.liquify_pixels = Pixels::from_rgba(s.w, s.h, s.data.clone());
+            self.liquify_surf = Some(s);
+        }
+    }
+
+    pub fn commit_liquify(&mut self) {
+        if let Some(surf) = self.liquify_surf.take() {
+            self.session_mut().push_history("Liquify");
+            let idx = self.session().active_layer_idx();
+            let nid = self.session().doc.next_layer_id;
+            if self.session().doc.layers.get(idx).map_or(false, |l| l.has_pixels) {
+                self.session_mut().doc.layers[idx].pixels = surf;
+                self.session_mut().doc.layers[idx].offset_x = 0;
+                self.session_mut().doc.layers[idx].offset_y = 0;
+            } else {
+                let mut l = rattlecraft_engine::doc::Layer::new_raster(nid, b"Liquified", 1, 1, Rgba8::transparent());
+                l.pixels = surf;
+                l.has_pixels = true;
+                self.session_mut().doc.add_layer(l);
+            }
+            self.recomposite();
+            self.toast("Applied Liquify mesh", false);
+        }
+        self.liquify_orig = None;
+        self.liquify_drag_last = None;
+        self.modal = None;
+    }
+
+    pub fn cancel_liquify(&mut self) {
+        self.liquify_surf = None;
+        self.liquify_orig = None;
+        self.liquify_drag_last = None;
+        self.modal = None;
+    }
+
+    pub fn open_color_range(&mut self) {
+        self.modal = Some(ActiveModal::ColorRange);
+        self.refresh_color_range_preview();
+    }
+
+    pub fn refresh_color_range_preview(&mut self) {
+        let flat = self.session().composite_rgba();
+        let mask = rattlecraft_engine::studio_fx::color_range_mask(&flat, self.cr_target, self.cr_fuzziness, self.cr_invert);
+        let mut rgba = Vec::with_capacity((mask.w * mask.h * 4) as usize);
+        for &m in &mask.data {
+            rgba.extend_from_slice(&[m, m, m, 255]);
+        }
+        self.cr_preview_pixels = Pixels::from_rgba(mask.w, mask.h, rgba);
+    }
+
+    pub fn apply_color_range(&mut self) {
+        let flat = self.session().composite_rgba();
+        let mask = rattlecraft_engine::studio_fx::color_range_mask(&flat, self.cr_target, self.cr_fuzziness, self.cr_invert);
+        self.session_mut().push_history("Color Range");
+        self.session_mut().doc.selection = mask;
+        self.session_mut().doc.has_selection = true;
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied Color Range selection", false);
+    }
+
+    pub fn open_color_picker(&mut self, for_bg: bool) {
+        self.cp_for_bg = for_bg;
+        let cur = if for_bg { self.session().background } else { self.session().foreground };
+        let (h, s, v) = rattlecraft_engine::studio_fx::rgba_to_hsv(cur);
+        self.cp_hue = h;
+        self.cp_sat = s;
+        self.cp_val = v;
+        let hue_rgba = rattlecraft_engine::studio_fx::render_hue_bar_rgba(24, 240);
+        self.cp_hue_pixels = Pixels::from_rgba(24, 240, hue_rgba);
+        self.refresh_color_picker_sv();
+        self.modal = Some(ActiveModal::ColorPicker);
+    }
+
+    pub fn refresh_color_picker_sv(&mut self) {
+        let sv = rattlecraft_engine::studio_fx::render_sv_square_rgba(self.cp_hue, 128);
+        self.cp_sv_pixels = Pixels::from_rgba(128, 128, sv);
+    }
+
+    pub fn apply_color_picker(&mut self) {
+        let c = rattlecraft_engine::studio_fx::hsv_to_rgba(self.cp_hue, self.cp_sat, self.cp_val);
+        self.edit_bg_color = self.cp_for_bg;
+        self.set_active_color(c);
+        self.modal = None;
+        self.toast(format!("Picked #{:02X}{:02X}{:02X}", c.r, c.g, c.b), false);
+    }
+
+    #[allow(dead_code)]
+    pub fn snap_doc_coord(&self, x: i32, y: i32) -> (i32, i32) {
+        if !self.snap_enabled {
+            return (x, y);
+        }
+        let mut sx = x;
+        let mut sy = y;
+        let thresh = 8;
+        for g in &self.session().doc.guides {
+            if g.horizontal && (y - g.pos_px).abs() <= thresh {
+                sy = g.pos_px;
+            } else if !g.horizontal && (x - g.pos_px).abs() <= thresh {
+                sx = g.pos_px;
+            }
+        }
+        if self.show_grid {
+            let gx = ((x + 16) / 32) * 32;
+            let gy = ((y + 16) / 32) * 32;
+            if (x - gx).abs() <= thresh { sx = gx; }
+            if (y - gy).abs() <= thresh { sy = gy; }
+        }
+        (sx, sy)
     }
 }

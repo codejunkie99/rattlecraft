@@ -34,6 +34,12 @@ pub from rattlecraft.Format use
     RCRF_HEADER_LEN, bmp_row_stride, bmp_stride_aligned, bmp_stride_ge_rgb,
     png_scanline_covers_rgba, png_stored_len_nlen, png_zlib_fcheck_mod31,
     rcraft_header_accepts_payload
+pub from rattlecraft.ProParity use
+    bayer_avg2_fits_bp, bayer_avg4_fits_bp, cmyk_black_key_full, cmyk_ch_to_rgb_fits_u8,
+    curves_lut_fits_u8, equalize_cdf_fits_u8, flatten_white_fits_u8,
+    packbits_headers_disjoint, packbits_lit_header_range, packbits_run_header_range,
+    pat_wrap_in_bounds, pdf_avail_min_32pt, solarize_above_involution, solarize_fits_u8,
+    solarize_u8, stretch_fits_u8, tonemap_reinhard_fits_bp, transform_scale_pos
 
 pub record RattleCraftProofSuite : Type 0 where
   pub p1_clamp : (v lo hi : ℕ) → lo ≤ hi → (lo ≤ clamp_n v lo hi) × (clamp_n v lo hi ≤ hi)
@@ -66,6 +72,16 @@ pub record RattleCraftProofSuite : Type 0 where
   pub p6_bmp_align : (w : ℕ) → bmp_row_stride w % 4 ≡ 0
   pub p6_zlib_fcheck : (120 * 256 + 1) % 31 ≡ 0
   pub p6_stored_len : (len : ℕ) → len ≤ 65535 → len + (65535 - len) ≡ 65535
+  pub p7_solarize : (v thr : ℕ) → v ≤ 255 → solarize_u8 v thr ≤ 255
+  pub p7_equalize : (acc total : ℕ) → acc ≤ total → 0 < total → (acc * 255) / total ≤ 255
+  pub p7_packbits_disjoint : (r l : ℕ) → 3 ≤ r → r ≤ 128 → 1 ≤ l → l ≤ 128 → l - 1 < 257 - r
+  pub p7_pat_wrap : (coord dim : ℕ) → 0 < dim → coord % dim < dim
+  pub p7_bayer_avg4 : (a b c d : ℕ) → a ≤ 10000 → b ≤ 10000 → c ≤ 10000 → d ≤ 10000 →
+    (a + b + c + d) / 4 ≤ 10000
+  pub p7_cmyk_rgb : (c k : ℕ) → c ≤ 10000 → k ≤ 10000 →
+    ((10000 - c) * (10000 - k) * 255 + 50000000) / 100000000 ≤ 255
+  pub p7_tonemap : (v : ℕ) → (v * 10000) / (10000 + v) ≤ 10000
+  pub p7_flatten : (c a : ℕ) → c ≤ 255 → a ≤ 255 → (c * a + 255 * (255 - a) + 127) / 255 ≤ 255
 
 pub rattlecraft_verified_suite : RattleCraftProofSuite
 rattlecraft_verified_suite = record {
@@ -93,4 +109,12 @@ rattlecraft_verified_suite = record {
   p6_bmp_align = bmp_stride_aligned;
   p6_zlib_fcheck = png_zlib_fcheck_mod31;
   p6_stored_len = png_stored_len_nlen;
+  p7_solarize = solarize_fits_u8;
+  p7_equalize = equalize_cdf_fits_u8;
+  p7_packbits_disjoint = packbits_headers_disjoint;
+  p7_pat_wrap = pat_wrap_in_bounds;
+  p7_bayer_avg4 = bayer_avg4_fits_bp;
+  p7_cmyk_rgb = cmyk_ch_to_rgb_fits_u8;
+  p7_tonemap = tonemap_reinhard_fits_bp;
+  p7_flatten = flatten_white_fits_u8;
 }

@@ -1,6 +1,6 @@
 # RattleCraft Architecture
 
-RattleCraft is a full-fledged layered photo editor inspired by `storytold/photocraft`, authored with its pure core written in Anthropic's **Rattle** (`.rt`), core mathematical invariants proved in **AnTT** (`.antt`), layered codecs/MCP/CLI compiled at native `-O3` via mechanical 1:1 transpilation (`tools/rattle_to_rust.py`), and a native GPU desktop UI built with **`anomalyco/rune`** (Rune by OpenCode).
+RattleCraft is a full-fledged layered photo editor inspired by `storytold/photocraft`, authored with its core engine written in Anthropic's **Rattle** (`.rt`), core mathematical invariants proved in **AnTT** (`.antt`), layered codecs/MCP/CLI compiled at native `-O3` via mechanical 1:1 transpilation (`tools/rattle_to_rust.py`), and a native GPU desktop UI built with **`anomalyco/rune`** (Rune by OpenCode).
 
 ## Layered Architecture (L0–L7)
 
@@ -9,30 +9,46 @@ L7  rune-app/            Native GPU desktop UI (`anomalyco/rune`, #![forbid(unsa
                          35 tools, 10 inspector tabs, 9 menus (161 commands), 4 Photoshop 2026 palettes,
                          editable cubic Bézier Pen, Free Transform gizmo, inline canvas Type editing,
                          interactive Curves Spline modal, Print/PDF 1.4 modal, RAW/DNG modal,
+                         Layer Style (fx) modal, Liquify Studio modal, Color Range modal, 2D HSV Color Picker,
+                         Keyboard Shortcuts/Command Palette modal, cyan Guides & Snap, real contour Marching Ants,
+                         Contextual Task Bar, Before/After Split Compare wipe bar, Navigator Minimap,
                          layer drag-and-drop reorder, native `tx.open_file`, Quick Mask, rulers, grid
+    rune-app/panels_fx   Dedicated flagship FX/dialog & navigator cards (LayerStyle, Liquify, ColorRange,
+                         ColorPicker, Shortcuts, Navigator)
 L6  rust-engine/bin/     Native CLI (`rattlecraft-cli`: commands, demo, info, run, batch, mcp)
     rust-engine/src/mcp  Root-confined stdio JSON-RPC 2.0 MCP server (requires explicit R/W roots)
-L5  crates/engine/       CommandOp, HistoryStack, apply_command (pure Rattle, #![total])
+L5  crates/engine/       CommandOp (incl. 14 pro ops), HistoryStack, apply_command (pure Rattle, #![total])
     rust-engine/session  StudioSession, 161 PhotoCraft-compatible CommandIds, Actions recorder,
-                         Variables/Data Sets, Smart Objects/Filters, Channels, Paths, rayon compositor
+                         Variables/Data Sets (+ batch `export_all_data_sets`), Smart Objects/Filters,
+                         Channels, Paths, Guides/Snap, Liquify/Color Range/FX dialog commands
 L4  rust-engine/text     Embedded SIL OFL TrueType type engine (`fontdue`: Inter + JetBrains Mono)
 L3  crates/compose/      Document compositor: blend modes, fills, adjustments, shapes, masks, FX
     crates/format/       `.rcraft` (`RCRF` v1), PPM, BMP24, RFC 1950/1951 stored-block PNG
-    rust-engine/psd      Clean-room layered Adobe Photoshop `8BPS` v1 reader/writer (PackBits RLE)
+    crates/psd/          Clean-room layered Adobe Photoshop `8BPS` v1 reader/writer (28 blend keys,
+                         PackBits RLE, `0x03ED` DPI, Pascal + UTF-16BE `luni` names) [pure Rattle]
+    crates/presets/      `.aco` v1+v2 codec, gradient renderer, 5 procedural patterns, `8BPT` `.pat` codec,
+                         `RCRAW` 16-bit RGGB Bayer demosaic, PDF RGB-on-white flatten & fit layout,
+                         5 safe deterministic plugin pixel kernels [pure Rattle]
     rust-engine/codecs   Unified I/O across 10 formats (.rcraft, .psd, PNG, JPG, WebP, BMP, TGA, TIFF, QOI, PPM)
-    rust-engine/formats_pro `.aco`/`.grd`/`.pat`/`.abr` preset loaders/writers, RGGB RAW/DNG demosaic,
-                         valid PDF 1.4 Print export, safe deterministic Plugin ABI (5 built-in plugins)
+    rust-engine/formats_pro Thin safe-Rust adapter over `rt_core::presets` + PDF 1.4/TIFF/DNG/.abr/.grd wrappers
 L2  crates/algo/         16 adjustments, separable O(W·H) box/Gaussian blur, unsharp mask, high pass,
                          mosaic, emboss, find edges, noise, twirl, vignette, clouds, histogram, selections
     crates/paint/        Brush, Pencil, Eraser, Dodge, Burn, Paint Bucket, 4 Gradient modes
     crates/vector/       Shape rasterizer: Rect, RoundedRect, Ellipse, Triangle, n-gon, 5-pt Star, Line
-    rust-engine/tools_ext Lasso/Pen polygon mask/fill/stroke, Clone Stamp, Blur/Sharpen/Smudge/Sponge,
-                         Magic Eraser flood, selection modify, Motion/Radial Blur, Spherize/Pinch, Solarize, Median
-    rust-engine/pro_tools Spot Healing, Healing Brush, Patch, Red Eye, Mixer Brush, Art History,
-                         Color Replacement, Magnetic Lasso (Sobel snap), Brush Dynamics, Free Transform,
-                         editable cubic Bézier `VectorPath`, monotone cubic Hermite Curves Spline LUT
-    rust-engine/color_modes RGB/Gray/CMYK/CIE Lab D65/Indexed/Bitmap (Floyd-Steinberg), 8/16/32F HDR
-                         (ACES/Reinhard tonemap), channel solo/visibility, Smart Objects & Filters, Variables
+    crates/retouch/      x16 scanline polygon fill/stroke, Clone Stamp, Blur/Sharpen/Smudge/Sponge brush,
+                         Magic Eraser flood, selection Expand/Contract/Feather, Motion/Radial Blur,
+                         Spherize/Pinch, Solarize, Median 3×3, Auto Contrast, Auto Color, Equalize [pure Rattle]
+    crates/protools/     64-bit LCG Rng, BrushDynamicsFp, Spot Healing, Healing Brush, Patch Tool,
+                         Red Eye, Mixer Brush, Art History, Color Replacement, Magnetic Lasso Sobel snap,
+                         TransformParamsFp bilinear inverse map, BezierNodeFp cubic Bézier,
+                         Fritsch-Carlson monotone cubic Hermite Curves LUT [pure Rattle]
+    crates/colormode/    RGB/Gray/CMYK/CIE Lab D65 (17-knot sRGB IEC 61966-2-1)/Indexed/Bitmap
+                         (Floyd-Steinberg), 8/16/32F HDR (ACES/Reinhard tonemap), channel views [pure Rattle]
+    rust-engine/studio_fx Interactive Liquify warp engine (5 brush modes), Color Range fuzziness mask,
+                         stride-aware contour segment extractor (Marching Ants), 2D HSV picker buffers,
+                         Before/After split composite helper
+    rust-engine/tools_ext, pro_tools, color_modes, psd
+                         Thin safe-Rust adapters delegating core pixel math/codecs to `rt_core::*`
 L1  crates/doc/          Document, Layer, 7 LayerKinds, 16 AdjustmentParams, FillSpec, ShapeStyle,
                          LayerEffects, LayerFlags, Guide
 L0  crates/geom/         Fixed-point geometry, rect clamp, tiles, Bhaskara trig, cubic Bezier, resampling
@@ -43,9 +59,9 @@ L0  crates/geom/         Fixed-point geometry, rect clamp, tiles, Bhaskara trig,
 
 ## Single Source of Truth & Dual Compilation
 
-1. **Pure Rattle Core (`crates/*.rt`, 4,691 LOC)**: authored with `#![total]`, zero libc, zero `std`/`String`. `crates/cli/src/main.rt` links against `crates/os` and compiles directly via the Stage-0 Rattle compiler (`stage0.sh --unproved`) to a standalone **984 KB** x86-64 Linux ELF (`bin/rattle-craft`, `0` functions uncompiled, `0` NEEDED shared libraries / zero libc).
-2. **AnTT Formal Proofs (`verification/src/*.antt`, 502 LOC)**: 63 machine-checked theorems across 6 pillars verified by `antt check` (88/88 admitted, 0 holes, 0 warnings) and `antt-core --kernel both` (`passed`, 1,388 kernel items, `axioms: none`).
-3. **Transpiled Core + Safe-Rust Pro Extensions (`rust-engine/`, `rune-app/`)**: `tools/rattle_to_rust.py` mechanically emits `rust-engine/src/rt_core/*.rs`. All engine/codec/pro extensions (`psd.rs`, `codecs_io.rs`, `text_engine.rs`, `tools_ext.rs`, `pro_tools.rs`, `color_modes.rs`, `formats_pro.rs`, `session.rs`, `mcp.rs`) and the Rune GPU UI enforce `#![forbid(unsafe_code)]`.
+1. **Pure Rattle Core (`crates/**/*.rt`, `8,834` LOC across `17` crates)**: authored with `#![total]`, zero libc, zero `std`/`String`/floats (integer fixed-point throughout). `crates/cli/src/main.rt` (v`0.2.0`) links against `crates/os` and compiles directly via the Stage-0 Rattle compiler (`stage0.sh --unproved`) to a standalone **`1.7 MB`** x86-64 Linux ELF (`bin/rattle-craft`, `0` functions uncompiled, `0` NEEDED shared libraries / zero libc).
+2. **AnTT Formal Proofs (`verification/src/*.antt`, `618` LOC across `9` modules)**: **`80` machine-checked theorems across 7 pillars** (including `ProParity.antt`) verified by `antt check` (`107/107` admitted, `0` rejected, `0` holes, `0` warnings) and `antt-core --kernel both --allow-native-ext nat` (`passed`, `1,426` kernel items, `170` native `nat` answers, `axioms: none`).
+3. **Transpiled Core + Safe-Rust Pro Extensions (`rust-engine/`, `rune-app/`)**: `tools/rattle_to_rust.py` mechanically emits `rust-engine/src/rt_core/*.rs` (`8,358` LOC generated, `16` files). Hand-written safe Rust engine adapters + `studio_fx.rs` + `session.rs` + `mcp.rs` total `4,633` LOC (`12` files), and the Rune GPU UI totals `7,595` LOC (`7` files) — **65.6%** of the engine (`8,834 / 13,467`) and **41.9%** of the full app (`8,834 / 21,062`) are pure Rattle (`.rt`).
 
 ## Platform Compatibility (macOS / Linux / Windows)
 
@@ -61,5 +77,5 @@ L0  crates/geom/         Fixed-point geometry, rect clamp, tiles, Bhaskara trig,
 ## Honest Architecture Notes
 
 - `storytold/photocraft` spans `5,280` `.rs` files / `1,455,861` LOC across 24 crates (including niche subsystems such as video timeline, 3D, IPP hardware printing, and arbitrary native plugin loading). RattleCraft delivers the full interactive layered photo editor workflow cleanly end-to-end with **161 live commands (0 missing)** and **35 interactive tools**.
-- The standalone Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`); the 63 mathematical invariants are proved separately in AnTT.
-- Pure `.rt` covers the L0–L5 core (`4,691` LOC); advanced float/codec/UI/pro extensions (`pro_tools.rs`, `color_modes.rs`, `formats_pro.rs`, `psd.rs`, `codecs_io.rs`, `text_engine.rs`, `tools_ext.rs`, `session.rs`, `mcp.rs`, and `rune-app/`) are safe Rust (`#![forbid(unsafe_code)]`).
+- The standalone Stage-0 ELF binary is compiled with `--unproved` (`rattle/reference/stage0/stage0.sh --unproved`); the 80 mathematical invariants are proved separately in AnTT.
+- Pure `.rt` covers the L0–L5 core plus retouch, pro tools, color modes, PSD, and presets (`8,834` LOC); interactive studio FX (`studio_fx.rs`), thin Rust/codec/font/session/MCP adapters (`4,633` LOC), and the Rune GPU UI (`7,595` LOC) are safe Rust (`#![forbid(unsafe_code)]`).

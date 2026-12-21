@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod overlays;
+mod panels_fx;
 mod panels_pro;
 mod state;
 mod theme;
@@ -35,6 +36,10 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
                 s.cancel_filter_dialog();
             } else if s.modal == Some(ActiveModal::Curves) {
                 s.cancel_curves_spline();
+            } else if s.modal == Some(ActiveModal::LayerStyle) {
+                s.cancel_layer_style();
+            } else if s.modal == Some(ActiveModal::Liquify) {
+                s.cancel_liquify();
             } else if s.tool == Tool::FreeTransform {
                 s.cancel_free_transform();
             } else if s.inline_type_active {
@@ -113,6 +118,26 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         }
         Key::Command('p') => {
             s.dispatch("file.print", json!({}));
+            true
+        }
+        Key::Command('x') if ev.mods.shift => {
+            s.dispatch("filter.liquify", json!({}));
+            true
+        }
+        Key::Command(';') => {
+            if ev.mods.shift {
+                s.dispatch("view.toggleSnap", json!({}));
+            } else {
+                s.dispatch("view.toggleGuides", json!({}));
+            }
+            true
+        }
+        Key::Command('/') => {
+            s.dispatch("help.shortcuts", json!({}));
+            true
+        }
+        Key::Text(ch) if ch == "\\" && s.modal.is_none() && !s.inline_type_active && !ev.mods.cmd && !ev.mods.ctrl => {
+            s.dispatch("view.toggleCompare", json!({}));
             true
         }
         Key::Command('z') => {
@@ -360,6 +385,40 @@ fn main() {
                 s.inline_type_id = Some(7);
                 s.select_layer(6);
                 s.right_tab = RightTab::Props;
+            }),
+            ("layer_style", |s: &mut AppState| {
+                s.select_layer(5);
+                s.open_layer_style();
+            }),
+            ("liquify", |s: &mut AppState| {
+                s.open_liquify();
+                s.liquify_mode = rattlecraft_engine::studio_fx::LiquifyMode::TwirlCw;
+                s.liquify_stroke_at(0.5, 0.35, 0.5, 0.35);
+                s.liquify_stroke_at(0.52, 0.36, 0.54, 0.38);
+            }),
+            ("color_range", |s: &mut AppState| {
+                s.cr_target = rattlecraft_engine::color::Rgba8::new(251, 146, 60, 255);
+                s.cr_fuzziness = 120;
+                s.open_color_range();
+            }),
+            ("color_picker", |s: &mut AppState| {
+                s.open_color_picker(false);
+            }),
+            ("compare_nav", |s: &mut AppState| {
+                s.select_layer(4);
+                s.dispatch("image.adjustments.invert", json!({"direct": true}));
+                s.show_compare = true;
+                s.compare_split = 0.48;
+                s.show_navigator = true;
+                s.zoom = 1.4;
+                s.recomposite();
+            }),
+            ("guides_ants", |s: &mut AppState| {
+                s.dispatch("view.addGuideH", json!({"pos": 300}));
+                s.dispatch("view.addGuideV", json!({"pos": 480}));
+                s.dispatch("select.ellipse", json!({"x": 260, "y": 100, "w": 440, "h": 340}));
+                s.show_guides = true;
+                s.recomposite();
             }),
         ],
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
@@ -881,6 +940,72 @@ mod tests {
         key_press(&mut rt, Key::Text("!".into()));
         key_press(&mut rt, Key::Escape);
         assert!(!rt.state.inline_type_active);
+
+        // 16. Flagship Studio modals & overlays: Layer Style, Liquify, Color Range, Color Picker, Guides, Compare, Navigator, Shortcuts, Contextual Task Bar, Batch Data Sets
+        click(&mut rt, "ly-fx-dlg");
+        assert_eq!(rt.state.modal, Some(ActiveModal::LayerStyle));
+        click(&mut rt, "fx-ds-on");
+        click(&mut rt, "fx-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, tx| {
+            let ev = KeyEvent { key: Key::Command('x'), mods: Mods { shift: true, ..Mods::default() } };
+            assert!(on_key(s, &ev, tx));
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::Liquify));
+        click(&mut rt, "liq-m-Bloat");
+        let (lx, ly) = rt.find("liquify-canvas").unwrap();
+        rt.pointer_down(lx, ly);
+        rt.pointer_move(lx + 24.0, ly + 12.0);
+        rt.pointer_up(lx + 24.0, ly + 12.0);
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "liq-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_color_range());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::ColorRange));
+        click(&mut rt, "cr-fuzz-i");
+        assert_eq!(rt.state.modal, Some(ActiveModal::ColorRange), "cr-fuzz-i closed ColorRange modal! fuzz={}", rt.state.cr_fuzziness);
+        click(&mut rt, "cr-ok");
+        assert!(rt.state.session().doc.has_selection);
+        assert_eq!(rt.state.modal, None);
+        // Contextual Task Bar must appear for active selection
+        click(&mut rt, "ctb-clr");
+        assert!(!rt.state.session().doc.has_selection);
+
+        click(&mut rt, "rtab-Color");
+        click(&mut rt, "col-open-picker");
+        assert_eq!(rt.state.modal, Some(ActiveModal::ColorPicker));
+        click(&mut rt, "cp-ok");
+        assert_eq!(rt.state.modal, None);
+
+        // Guides + Snap + Before/After Compare + Navigator + Shortcuts
+        rt.update(|s, _| {
+            s.dispatch("view.addGuideH", json!({"pos": 200}));
+            s.dispatch("view.addGuideV", json!({"pos": 400}));
+            s.dispatch("view.toggleNavigator", json!({}));
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.session().doc.guides.len(), 2);
+        assert!(rt.state.show_navigator);
+        key_press(&mut rt, Key::Text("\\".into()));
+        assert!(rt.state.show_compare);
+        click(&mut rt, "cmp-r");
+        click(&mut rt, "cmp-close");
+        assert!(!rt.state.show_compare);
+        key_press(&mut rt, Key::Command('/'));
+        assert_eq!(rt.state.modal, Some(ActiveModal::Shortcuts));
+        click(&mut rt, "sc-ok");
+        assert_eq!(rt.state.modal, None);
+
+        // Batch Data Sets export
+        let ds_dir = format!("{tmp_dir}/datasets");
+        rt.update(|s, _| {
+            s.dispatch("image.variables.exportAll", json!({"dir": ds_dir}));
+        });
+        assert!(std::path::Path::new(&ds_dir).exists());
 
         let _ = std::fs::remove_dir_all(tmp_dir);
     }

@@ -7,4 +7,5 @@ pub mod Raster
 pub mod Algo
 pub mod Compose
 pub mod Format
+pub mod ProParity
 pub mod All

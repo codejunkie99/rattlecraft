@@ -12,6 +12,7 @@ pub mod pro_tools;
 pub mod psd;
 pub mod rt_core;
 pub mod session;
+pub mod studio_fx;
 pub mod text_engine;
 pub mod tools_ext;
 

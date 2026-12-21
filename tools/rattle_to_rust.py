@@ -14,7 +14,23 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CRATES_IN = os.path.join(ROOT, "crates")
 OUT_BASE = os.path.join(ROOT, "rust-engine", "src", "rt_core")
 
-CRATES = ["geom", "color", "raster", "doc", "algo", "paint", "vector", "compose", "format", "engine"]
+CRATES = [
+    "geom",
+    "color",
+    "raster",
+    "doc",
+    "algo",
+    "retouch",
+    "protools",
+    "colormode",
+    "paint",
+    "vector",
+    "compose",
+    "format",
+    "psd",
+    "presets",
+    "engine",
+]
 
 
 def strip_braced_clause(src: str, keyword: str) -> str:
@@ -68,7 +84,7 @@ def transpile_rt(code: str, crate_name: str, is_root: bool) -> str:
     code = re.sub(r'\balloc::vec::Vec\b', 'std::vec::Vec', code)
     # 7. Map Rattle-specific alloc/slice shims to Rust std
     code = code.replace(".extend_from_bytes(", ".extend_from_slice(")
-    code = re.sub(r'\bVec::zeroed\(([^)]+)\)', r'vec![0u8; \1]', code)
+    code = re.sub(r'\bVec::zeroed\(([^)]+)\)', r'vec![0; \1]', code)
     code = code.replace(
         "use core::slice::{copy_run, fill_bytes};",
         "use crate::rt_core::shims::{copy_run, fill_bytes};",
@@ -80,7 +96,7 @@ def transpile_rt(code: str, crate_name: str, is_root: bool) -> str:
     # 8. Derive Clone/Debug/PartialEq on key enums where helpful via header allow
     header = (
         f"// AUTO-GENERATED from crates/{crate_name} (.rt) by tools/rattle_to_rust.py\n"
-        f"#![allow(dead_code, unused_imports, unused_variables, unused_mut, unreachable_patterns, clippy::all)]\n\n"
+        f"#![allow(dead_code, unused_imports, unused_variables, unused_mut, unused_assignments, unreachable_patterns, clippy::all)]\n\n"
         if is_root
         else "// AUTO-GENERATED from Rattle .rt source by tools/rattle_to_rust.py\n\n"
     )

@@ -11,13 +11,17 @@
 static HEAP: bump::PerThread = bump::PerThread;
 
 use algo::compute_histogram;
-use color::{BlendMode, Rgba8};
+use color::{BlendMode, ColorMode, Rgba8};
+use colormode::{convert_surface_mode, rgb_to_cmyk_bp, rgb_to_lab_x100};
 use compose::composite_document;
 use doc::{AdjustmentParams, Document, FillSpec, Layer, LayerKind, ShapeKind, ShapeStyle};
 use engine::{CommandOp, HistoryStack};
 use format::{decode_rcraft, encode_bmp24, encode_png_rgba, encode_ppm, encode_rcraft};
 use os::{bytes_eq, exit_group, get_args, push_u32_dec, write_file, write_stderr, write_stdout};
 use paint::{BrushParams, GradientKind, render_gradient, stroke_segment};
+use presets::{decode_pat_raw, encode_aco_raw, decode_aco_raw, encode_pat_raw, make_procedural_pattern};
+use protools::{TransformParamsFp, apply_free_transform, build_curves_lut};
+use psd::{decode_psd, encode_psd};
 use raster::Mask8;
 
 fn build_demo_doc(w: u32, h: u32) -> Document {
@@ -107,12 +111,81 @@ fn run_self_test() -> u8 {
         write_stderr(b"FAIL: InvertColors 2\n");
         return 1;
     }
+    if !hist.dispatch(CommandOp::Solarize { threshold: 128 }) {
+        write_stderr(b"FAIL: Solarize\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::Undo) {
+        write_stderr(b"FAIL: Undo solarize\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::SpotHeal { x: 32, y: 24, radius: 6 }) {
+        write_stderr(b"FAIL: SpotHeal\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::Undo) {
+        write_stderr(b"FAIL: Undo spotheal\n");
+        return 1;
+    }
     let flat = composite_document(&hist.doc);
     let h = compute_histogram(&flat);
     if h.total_pixels != (128u64 * 96u64) {
         write_stderr(b"FAIL: histogram count\n");
         return 1;
     }
+    // Verify pure-Rattle PSD roundtrip
+    let psd_bytes = encode_psd(&hist.doc);
+    let psd_doc = match decode_psd(psd_bytes.as_slice()) {
+        Some(d) => d,
+        None => {
+            write_stderr(b"FAIL: psd roundtrip\n");
+            return 1;
+        }
+    };
+    if psd_doc.w != 128 || psd_doc.h != 96 {
+        write_stderr(b"FAIL: psd dims\n");
+        return 1;
+    }
+    // Verify pure-Rattle Curves LUT, Free Transform, CMYK/Lab, ACO, and PAT codecs
+    let cx = [0u8, 128u8, 255u8];
+    let cy = [0u8, 128u8, 255u8];
+    let lut = build_curves_lut(&cx, &cy);
+    if lut.len() != 256 || lut[0] != 0 || lut[255] != 255 {
+        write_stderr(b"FAIL: curves lut\n");
+        return 1;
+    }
+    let tf_out = apply_free_transform(&flat, 64, 48, TransformParamsFp::identity());
+    if tf_out.w != 64 || tf_out.h != 48 {
+        write_stderr(b"FAIL: free transform\n");
+        return 1;
+    }
+    let (_c, _m, _y, k_black) = rgb_to_cmyk_bp(Rgba8::new(0, 0, 0, 255));
+    let (l_white, _la, _lb) = rgb_to_lab_x100(Rgba8::new(255, 255, 255, 255));
+    if k_black != 10000 || l_white < 9800 {
+        write_stderr(b"FAIL: cmyk/lab\n");
+        return 1;
+    }
+    let mut gray_surf = flat.clone_surface();
+    let _ = convert_surface_mode(&mut gray_surf, ColorMode::Gray);
+    let sw_cols = [Rgba8::new(56, 189, 248, 255)];
+    let sw_offs = [0usize];
+    let sw_lens = [4usize];
+    let aco_bytes = encode_aco_raw(&sw_cols, b"Cyan", &sw_offs, &sw_lens);
+    let aco_out = decode_aco_raw(aco_bytes.as_slice());
+    if aco_out.colors.len() != 1 {
+        write_stderr(b"FAIL: aco roundtrip\n");
+        return 1;
+    }
+    let pat_s = make_procedural_pattern(0);
+    let pat_bytes = encode_pat_raw(b"Grid", pat_s.w, pat_s.h, pat_s.data.as_slice());
+    match decode_pat_raw(pat_bytes.as_slice()) {
+        Some(_) => {}
+        None => {
+            write_stderr(b"FAIL: pat roundtrip\n");
+            return 1;
+        }
+    }
+
     let encoded = encode_rcraft(&hist.doc);
     let decoded = match decode_rcraft(encoded.as_slice()) {
         Some(d) => d,
@@ -135,6 +208,8 @@ fn run_self_test() -> u8 {
     push_u32_dec(&mut msg, decoded.layers.len() as u32);
     msg.extend_from_bytes(b", png_bytes=");
     push_u32_dec(&mut msg, png.len() as u32);
+    msg.extend_from_bytes(b", psd_bytes=");
+    push_u32_dec(&mut msg, psd_bytes.len() as u32);
     msg.extend_from_bytes(b", rcraft_bytes=");
     push_u32_dec(&mut msg, encoded.len() as u32);
     msg.extend_from_bytes(b")\n");
@@ -153,16 +228,16 @@ fn ends_with(s: &[u8], suffix: &[u8]) -> bool {
 fn main() -> u8 {
     let args = get_args();
     if args.len() < 2 {
-        write_stdout(b"rattle-craft 0.1.0 (Rattle Stage-0 zero-libc ELF)\nUsage: rattle-craft --version | --help | --self-test | demo <out.{png,ppm,bmp,rcraft}>\n");
+        write_stdout(b"rattle-craft 0.2.0 (Rattle Stage-0 zero-libc ELF)\nUsage: rattle-craft --version | --help | --self-test | demo <out.{png,ppm,bmp,psd,rcraft}>\n");
         exit_group(0);
     }
     let cmd = args[1];
     if bytes_eq(cmd, b"--version") {
-        write_stdout(b"rattle-craft 0.1.0 (pure Rattle, 0 libc deps)\n");
+        write_stdout(b"rattle-craft 0.2.0 (pure Rattle, 0 libc deps)\n");
         exit_group(0);
     }
     if bytes_eq(cmd, b"--help") || bytes_eq(cmd, b"-h") {
-        write_stdout(b"RattleCraft pure Rattle CLI\n  --version\n  --help\n  --self-test\n  demo <out.{png,ppm,bmp,rcraft}>\n");
+        write_stdout(b"RattleCraft pure Rattle CLI\n  --version\n  --help\n  --self-test\n  demo <out.{png,ppm,bmp,psd,rcraft}>\n");
         exit_group(0);
     }
     if bytes_eq(cmd, b"--self-test") {
@@ -174,6 +249,8 @@ fn main() -> u8 {
         let doc = build_demo_doc(320, 200);
         let bytes = if ends_with(out_path, b".rcraft") {
             encode_rcraft(&doc)
+        } else if ends_with(out_path, b".psd") {
+            encode_psd(&doc)
         } else {
             let flat = composite_document(&doc);
             if ends_with(out_path, b".ppm") {
