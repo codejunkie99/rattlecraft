@@ -110,7 +110,11 @@ enum Place {
 
 /// The original state of a target that changed its size or its meaning at the start.
 enum Original {
-    Layer { pixels: Surface, x: i32, y: i32 },
+    Layer {
+        pixels: Surface,
+        x: i32,
+        y: i32,
+    },
     /// The document had no selection. Its old mask can have a different size.
     NoSelection(Mask8),
 }

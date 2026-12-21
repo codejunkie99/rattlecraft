@@ -610,7 +610,9 @@ fn contact_sheet() {
 #[test]
 #[ignore = "measures the time"]
 fn stroke_speed() {
-    for (name, brush) in [("60 px round", Brush { spacing: 10.0, ..Brush::round(60.0, 100.0) }), ("500 px soft", Brush { spacing: 10.0, ..Brush::round(500.0, 0.0) })] {
+    for (name, brush) in
+        [("60 px round", Brush { spacing: 10.0, ..Brush::round(60.0, 100.0) }), ("500 px soft", Brush { spacing: 10.0, ..Brush::round(500.0, 0.0) })]
+    {
         let mut s = session(1920, 1080, Rgba8::white());
         let mut stroke = Stroke::begin(&mut s, Arc::new(brush), StrokeOptions { live: true, ..StrokeOptions::default() }).unwrap();
         let mut times = Vec::new();
@@ -675,7 +677,8 @@ fn a_deep_layer_shows_the_paint_before_the_stroke_ends() {
 #[test]
 fn a_stroke_keeps_the_exact_deep_values_outside_the_paint() {
     let blend = |m| (PaintMode::Blend(m), false);
-    let modes = [blend(BlendMode::Normal), blend(BlendMode::Multiply), blend(BlendMode::Dissolve), (PaintMode::Clear, false), (blend(BlendMode::Normal).0, true)];
+    let modes =
+        [blend(BlendMode::Normal), blend(BlendMode::Multiply), blend(BlendMode::Dissolve), (PaintMode::Clear, false), (blend(BlendMode::Normal).0, true)];
     for depth in [BitDepth::U16, BitDepth::F32] {
         for (mode, mixer) in modes {
             let name = format!("{depth:?} {mode:?} {mixer}");

@@ -442,12 +442,7 @@ impl Tile {
             }
             w
         });
-        let cover = Cover {
-            mask: zero_plane(),
-            dual: setup.dual.map(|_| zero_plane()),
-            color: setup.color_per_dab.then(|| Box::new([[0.0; 3]; CELLS])),
-            wet,
-        };
+        let cover = Cover { mask: zero_plane(), dual: setup.dual.map(|_| zero_plane()), color: setup.color_per_dab.then(|| Box::new([[0.0; 3]; CELLS])), wet };
         Box::new(Self { base, cover, saved: None, preview: IRect::default(), dirty: IRect::default() })
     }
 
@@ -636,7 +631,17 @@ impl Tile {
 impl Tile {
     /// The same as [`Tile::result`] with high precision. `at` is the position in the tile.
     #[allow(clippy::too_many_arguments)]
-    fn result_deep(&self, s: &Setup, depth: BitDepth, at: (usize, usize), doc: (i32, i32), selection: Option<&Mask8>, base: &[f32], out: &mut [f32], bytes: &mut [u8]) {
+    fn result_deep(
+        &self,
+        s: &Setup,
+        depth: BitDepth,
+        at: (usize, usize),
+        doc: (i32, i32),
+        selection: Option<&Mask8>,
+        base: &[f32],
+        out: &mut [f32],
+        bytes: &mut [u8],
+    ) {
         let n = out.len() / 4;
         let mut a = [0.0f32; TILE];
         let a = &mut a[..n];
