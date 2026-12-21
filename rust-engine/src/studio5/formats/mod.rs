@@ -254,6 +254,8 @@ impl Area for Module {
             "ora" if request.scale_pct != 100 => Some(Err("An OpenRaster file keeps the document size. Set `scale` to 100.".into())),
             "ora" => Some(ora::export(session).map(|e| e.bytes)),
             "pgm" => Some(writers::encode_pnm(session, request)),
+            "ico" if request.scale_pct != 100 => Some(Err("An ICO file has fixed sizes. Set `scale` to 100.".into())),
+            "ico" => Some(assets::encode_ico(session)),
             ext => encoder_missing(ext).map(|format| Err(format!("This program has no encoder for {format} files. Use PNG, TIFF, WebP or JPEG."))),
         }
     }

@@ -1355,13 +1355,16 @@ pub(super) mod tests {
         s.bit_depth = BitDepth::U16;
         let v: Vec<f32> = (0..40).map(|i| (i * 1601) as f32 / 65535.0).collect();
         s.v5.deep.layers.insert(1, DeepBuffer { w: 5, h: 2, rgba: Arc::new(v.clone()) });
-        s.v5.color.document_profile = Some(Arc::new(vec![9; 300]));
+        // The color area keeps only a profile that it can read.
+        use crate::studio5::color::builtin;
+        let profile = builtin::get(builtin::DISPLAY_P3).bytes.clone();
+        s.v5.color.document_profile = Some(profile.clone());
         let bytes = export(&s).unwrap().bytes;
         let mut t = StudioSession::new_blank("u", 1, 1, Rgba8::white());
         t.open_bytes("deep.ora", &bytes, None).unwrap();
         assert_eq!((t.bit_depth, t.doc.depth), (BitDepth::U16, BitDepth::U16));
         assert_eq!(*t.v5.deep.layer(1).unwrap().rgba, v);
-        assert_eq!(t.v5.color.document_profile.as_deref(), Some(&vec![9; 300]));
+        assert_eq!(t.v5.color.document_profile, Some(profile));
     }
 
     /// Files that were written by hand from the specification. The expected pictures come

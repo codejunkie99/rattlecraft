@@ -189,6 +189,21 @@ fn square(s: &Surface, size: u32) -> Surface {
     out
 }
 
+/// The document as an ICO file in sRGB. It has all usual sizes that are not larger than the
+/// document.
+pub fn encode_ico(session: &StudioSession) -> Result<Vec<u8>, String> {
+    let mut flat = session.composite_output();
+    crate::studio5::color::to_srgb(session, &mut flat)?;
+    let largest = flat.w.max(flat.h);
+    let mut list = Vec::new();
+    for size in [16u32, 24, 32, 48, 64, 128, 256] {
+        if size == 16 || size <= largest {
+            list.push((size, png::encode_surface(&square(&flat, size), Effort::Best, Vec::new())?));
+        }
+    }
+    Ok(write_ico(&list))
+}
+
 /// An ICO file with one PNG picture for each size.
 pub fn write_ico(pictures: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();

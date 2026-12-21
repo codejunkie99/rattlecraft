@@ -307,11 +307,16 @@ impl Gradient {
         let mut out: Vec<(f32, [f32; 4])> = Vec::new();
         for w in cuts.windows(2) {
             let (a, len) = (w[0], w[1] - w[0]);
+            // The value just before the end. The next part can start with another color.
+            let end = f32::from_bits(w[1].to_bits() - 1);
             let first = out.len();
             for k in 0..=steps {
-                let u = k as f32 / steps as f32;
-                let c = self.color_at(a + len * u.clamp(1e-4, 1.0 - 1e-4), tools);
-                out.push((a + len * u, c));
+                let pos = if k == steps { w[1] } else { a + len * k as f32 / steps as f32 };
+                let c = self.color_at(pos.min(end), tools);
+                if k > 0 && steps > 1 {
+                    self.refine(&mut out, (pos, c), 14, tools);
+                }
+                out.push((pos, c));
             }
             // Join the parts where the color does not jump.
             if first > 0 && near(&out[first - 1].1, &out[first].1) {
@@ -319,6 +324,22 @@ impl Gradient {
             }
         }
         simplify(&out)
+    }
+
+    /// Adds stops between the last one and `end` where a straight line is not good enough.
+    fn refine(&self, out: &mut Vec<(f32, [f32; 4])>, end: (f32, [f32; 4]), depth: u32, tools: &ToolColors) {
+        let Some(&(pos, start)) = out.last() else { return };
+        let mid = (pos + end.0) * 0.5;
+        if depth == 0 || out.len() > 8192 || mid <= pos || mid >= end.0 {
+            return;
+        }
+        let c = self.color_at(mid, tools);
+        if near(&c, &std::array::from_fn(|i| lerp(start[i], end.1[i], 0.5))) {
+            return;
+        }
+        self.refine(out, (mid, c), depth - 1, tools);
+        out.push((mid, c));
+        self.refine(out, end, depth - 1, tools);
     }
 
     pub fn thumbnail(&self, w: u32, h: u32, tools: &ToolColors) -> Surface {
