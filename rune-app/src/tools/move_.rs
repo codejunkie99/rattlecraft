@@ -319,9 +319,8 @@ mod tests {
         assert_eq!(at(&rt, 3), [x, start[1]], "the layer stays");
         assert!(at(&rt, 4)[0] > x, "the copy moves");
 
-        // The layer with the number 5 covers the lower part of the picture.
-        let under = layers::at(&rt.state.session().doc, [480, 590]).expect("a layer");
-        drag(&mut rt, [480.0, 590.0], [480.0, 590.0], rune::Mods { ctrl: true, ..none });
+        let under = layers::at(&rt.state.session().doc, [120, 520]).expect("a layer");
+        drag(&mut rt, [120.0, 520.0], [120.0, 520.0], rune::Mods { ctrl: true, ..none });
         assert_eq!(rt.state.session().active_layer_idx(), under);
     }
 

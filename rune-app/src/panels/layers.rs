@@ -594,7 +594,7 @@ fn press(st: &mut AppState, lines: &[Line], k: usize, id: u32, at: [f32; 2], mod
     let on_mask = pictures.mask.is_some_and(on);
     if command(mods) && (on_mask || on(pictures.layer)) {
         let source = if on_mask { "select.layerMask" } else { "select.layerTransparency" };
-        st.run(source, json!({"layer": id.to_string(), "mode": way(mods)}));
+        st.run(source, json!({"layerId": id, "mode": way(mods)}));
         return;
     }
     if on_mask && mods.shift {

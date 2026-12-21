@@ -356,7 +356,7 @@ pub fn header(ui: &Ui) -> Option<El> {
             }))
             .child(ui.icon_btn_sm("lib-export", &icons::EXPORT, help, Look::Idle).on_press(move |st: &mut AppState, tx: &mut Tx| {
                 st.commit_typing();
-                crate::dialogs::path::ask_new(st, tab.kind(), tab.name(), tab.formats()[0], Box::new(move |st: &mut AppState, path: PathBuf| export_file(st, tab, path)));
+                crate::dialogs::path::ask_new(st, tab.name(), tab.name(), tab.formats()[0], Box::new(move |st: &mut AppState, path: PathBuf| export_file(st, tab, path)));
                 st.flush(tx);
             })),
     )
