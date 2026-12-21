@@ -5,7 +5,7 @@
 use std::cell::{Ref, RefCell};
 use std::path::PathBuf;
 
-use rune::{El, Icon, Key, KeyEvent, TextEdit, Tx, WheelEvent, col, el, row, text};
+use rune::{El, Icon, Key, KeyEvent, TextEdit, Tx, WheelEvent, col, row, text};
 
 use super::path::{edit_of, file_name, key_name, stem, text_field};
 use super::preferences::short_folder;

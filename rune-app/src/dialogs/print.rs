@@ -97,12 +97,12 @@ pub fn open(st: &mut AppState) {
     if st.home {
         return;
     }
-    let (printers, _) = list_printers(st);
+    let (printers, usual) = list_printers(st);
     let mut d = Print {
         kind: 0,
         values: Map::new(),
         printers,
-        target: 0,
+        target: usual.map_or(0, |i| i + 1),
         copies: 1,
         name: TextEdit::new(stem(&st.session().title)),
         folder: TextEdit::new(default_folder(st).display().to_string()),
