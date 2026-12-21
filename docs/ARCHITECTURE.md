@@ -83,11 +83,14 @@ root, and does not start without them. The command-line program has the same lim
 `--read-root` and `--write-root`. The policy resolves links and `..` before it permits a path. A
 session with roots does not start other programs. The policy is not a sandbox for the process.
 
-## Programs from users
+## Shaders, plug-ins and other programs
 
-The shader language in the area `shader` has its own compiler and runs in the engine. It cannot use
-files or the network. A plug-in package can also start another program. The page
-[shader](studio5/shader.md) describes the rules for this case.
+The shader language in the area `shader` has its own compiler and runs in the engine. Three areas can
+also start another program, but only in a session without roots:
+
+- `shader` runs the program of a plug-in package. The page [shader](studio5/shader.md) has the rules.
+- `motion` uses `ffmpeg` for some video formats.
+- `print` uses the print system of the computer. It can also connect to a print server.
 
 ## The window
 
