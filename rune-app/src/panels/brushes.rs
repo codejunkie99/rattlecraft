@@ -74,23 +74,16 @@ fn select(st: &mut AppState, i: usize) {
 }
 
 /// The brush engine keeps imported brushes in its own library. The panel needs a simple copy of each brush.
-pub fn copy_library(st: &mut AppState) {
+pub fn copy_from_engine(st: &mut AppState, names: &[String]) {
     let s = st.session_mut();
     let Ok(list) = s.dispatch("brush.list", &json!({})) else { return };
-    let mut names: Vec<String> = Vec::new();
-    for g in list["groups"].as_array().into_iter().flatten() {
-        names.extend(g["brushes"].as_array().into_iter().flatten().filter_map(|b| b["name"].as_str().map(String::from)));
-    }
     for name in names {
-        if s.brushes.iter().any(|b| b.name == name) {
-            continue;
-        }
         let Ok(r) = s.dispatch("brush.select", &json!({"brush": name})) else { continue };
         let number = |key: &str, default: f64| r["brush"][key].as_f64().unwrap_or(default);
         s.brushes.push(BrushPreset {
-            name,
+            name: name.clone(),
             radius: (number("size", 24.0) * 0.5).round().max(1.0) as u32,
-            hardness: number("hardness", 100.0).clamp(0.0, 100.0) as u8,
+            hardness: r["brush"]["tip"]["hardness"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0) as u8,
             spacing_pct: number("spacing", 25.0).round().max(1.0) as u32,
             roundness_pct: number("roundness", 100.0).round().max(1.0) as u32,
             scatter_px: 0,
