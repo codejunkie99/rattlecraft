@@ -92,7 +92,7 @@ table.
 | `image.variables.importDataSets` | `path` file csv, tsv, txt, json; `encoding` one of auto, utf-8, utf-16le, utf-16be, windows-1252 (auto); `separator` one of auto, comma, semicolon, tab, bar (auto); `nameColumn` text (blank); `replace` true or false (true) | Read data sets from a CSV, TSV or JSON file |
 | `image.variables.list` | None | Return the variables and the data sets |
 | `image.variables.nextDataSet` | None | Apply the data set after the active one |
-| `image.variables.preview` | `index` 0 to 99999 (0); `name` text (blank); `path` file png, jpg | Show a data set without a change in the history, or write it to a file |
+| `image.variables.preview` | `index` 0 to 99999 (0); `name` text (blank); `path` file png, jpg | Show a data set as one undo step until the preview ends, or write it to a file |
 | `image.variables.previousDataSet` | None | Apply the data set before the active one |
 | `image.variables.remove` | `name` text (blank); `layer` text (blank); `all` true or false (false) | Remove a variable from its layers |
 | `image.variables.renameDataSet` | `newName` text (blank); `index` 0 to 99999 (0); `name` text (blank) | Change the name of a data set |
@@ -119,6 +119,9 @@ Keys without a `ParamSpec`:
 - `values`: an object with one text for each variable, for `image.variables.addDataSet`.
 - `outputDir`: a folder for all pages of `file.scripts.contactSheet`. Without it, the command opens
   one page as a document.
+- Contact Sheet, Picture Package, Load Files into Stack and Statistics make a new document as one
+  undo step. The new document has no file, so a save does not write over the old file. After an
+  undo, the old document comes back, but its title and its file name do not.
 
 ### Actions
 
@@ -186,7 +189,7 @@ Application state (stays on a new document): `library`, `active`, `cursor`, `spe
 | `batch::{plan, plan_processor}`, `batch::run(job, progress)` | A batch on a thread of the UI |
 | `batch::Progress::{counts, cancel, is_cancelled, reset}` | Done, failed and total; cancel |
 | `batch::{count_inputs, folder_exists, format_extension}` | Checks for the batch dialog |
-| `variables::end_preview(session)` | Ends the preview of a data set |
+| `variables::leave_preview(session)` | Ends the preview of a data set and takes its undo step back |
 | `comps::{to_json, from_json, psd_resource, read_psd_resource, psd_layer_data}` | Files |
 | `sheets::{PAPERS, PACKAGE_NAMES, STATISTICS, default_folder}` | Lists for the dialogs |
 

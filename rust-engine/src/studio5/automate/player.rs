@@ -595,25 +595,6 @@ fn state_entry(session: &StudioSession, label: String) -> Option<HistoryEntry> {
     copy.past.pop()
 }
 
-/// Keeps the changes of the running command without an undo step, for a preview. The lists for
-/// undo and redo stay.
-pub(super) fn keep_without_step(session: &mut StudioSession) {
-    if session.v5.automate.depth > 0 {
-        // The undo step of the action also contains the steps before the preview.
-        return;
-    }
-    let Some(entry) = state_entry(session, String::new()) else { return };
-    let (labels, dirty) = (session.history_labels.clone(), session.dirty);
-    let future = std::mem::replace(&mut session.future, vec![entry]);
-    // After this call, the running command starts from the current state.
-    if session.jump_to_history(session.past.len() + 1) {
-        session.past.pop();
-    }
-    session.future = future;
-    session.history_labels = labels;
-    session.dirty = dirty;
-}
-
 /// Runs a playback outside a command, for example in a batch. The result is one undo step. With
 /// `OnError::Undo` an error gives `Err`, and the session is the same as before. A file that a
 /// step wrote stays.

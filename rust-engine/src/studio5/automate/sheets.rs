@@ -109,6 +109,45 @@ fn caption(name: &str, size: f32, width: u32, color: Rgba8) -> Surface {
     }
 }
 
+/// Shows a new document as one undo step, so the user can return to the old document. The new
+/// document has no file, so a save does not write over the file of the old document.
+fn show(s: &mut StudioSession, step: &str, doc: Document, title: impl Into<String>) {
+    let mut new = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
+    new.replace_document(doc, title, None);
+    s.push_history(step);
+    macro_rules! take {
+        ($($field:ident),+ $(,)?) => { $(std::mem::swap(&mut s.$field, &mut new.$field);)+ };
+    }
+    take!(
+        doc,
+        path,
+        title,
+        type_specs,
+        color_mode,
+        bit_depth,
+        hdr_ev_stops,
+        hdr_aces,
+        hdr_buffers,
+        indexed_palette,
+        channel_vis,
+        solo_channel,
+        smart_objects,
+        paths,
+        active_path_idx,
+        variables,
+        data_sets,
+        active_data_set,
+        art_history_snap,
+        ext_styles,
+        vector_masks,
+        alpha_channels,
+        web_slices,
+        timeline,
+        scene_3d,
+    );
+    s.v5.restore_from(&new.v5);
+}
+
 fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let files = image_list(s, p)?;
     if files.is_empty() {
@@ -181,8 +220,7 @@ fn contact_sheet(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         return Ok(json!({"ok": true, "pages": pages, "files": written, "images": files.len(), "width": w, "height": h, "warnings": warnings}));
     }
     let sheet = draw_page(s, page, &mut warnings);
-    s.replace_document(flat_document(sheet, ppi, "Contact Sheet"), format!("Contact Sheet {page:03}"), None);
-    s.dirty = true;
+    show(s, "Contact Sheet", flat_document(sheet, ppi, "Contact Sheet"), format!("Contact Sheet {page:03}"));
     Ok(
         json!({"ok": true, "pages": pages, "page": page, "images": files.len(), "width": w, "height": h, "cellWidth": cw, "cellHeight": ch - title, "warnings": warnings}),
     )
@@ -226,8 +264,7 @@ fn picture_package(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         }
     }
     let (w, h) = (page.w, page.h);
-    s.replace_document(flat_document(page, ppi, "Picture Package"), "Picture Package", None);
-    s.dirty = true;
+    show(s, "Picture Package", flat_document(page, ppi, "Picture Package"), "Picture Package");
     Ok(json!({"ok": true, "layout": name, "pictures": cells.len(), "width": w, "height": h, "ppi": ppi}))
 }
 
@@ -272,8 +309,7 @@ fn stack(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         doc.add_layer(l);
     }
     let count = doc.layers.len();
-    s.replace_document(doc, "Stack", None);
-    s.dirty = true;
+    show(s, "Load Files into Stack", doc, "Stack");
     if align {
         match ALIGN.iter().find(|id| super::expr::command_exists(id)) {
             Some(id) => {
@@ -400,7 +436,7 @@ fn statistics(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let count = images.len();
     let title = format!("Statistics {name}");
     if from_files {
-        s.replace_document(flat_document(out, 72, &title), title, None);
+        show(s, "Statistics", flat_document(out, 72, &title), title);
     } else {
         let mut l = Layer::new_raster(0, title.as_bytes(), 1, 1, Rgba8::transparent());
         l.pixels = out;
