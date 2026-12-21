@@ -15,6 +15,7 @@ use rayon::prelude::*;
 use rune::{ImageFilter, Pixels};
 
 use crate::app::AppState;
+use crate::display;
 use crate::geometry::{Rect, ViewXform};
 
 /// The gray levels of the transparency grid, and the size of a square on the screen.
@@ -66,7 +67,8 @@ impl Tiles {
         for [y, h, from_y, rows] in spans(s.h) {
             for [x, w, from_x, cols] in spans(s.w) {
                 let texture = [from_x, from_y, cols, rows];
-                list.push(Tile { px: Pixels::from_rgba(cols, rows, crop(s, texture).into_owned()), at: [x, y, w, h], texture });
+                let px = Pixels::from_rgba(cols, rows, display::tile(crop(s, texture)).into_owned());
+                list.push(Tile { px, at: [x, y, w, h], texture });
             }
         }
         Self { size: [s.w, s.h], list }
@@ -80,7 +82,7 @@ impl Tiles {
         }
         for t in &self.list {
             if let Some(part) = changed(old, new, t.texture) {
-                t.px.update_rects(t.texture[2], t.texture[3], &crop(new, t.texture), &[part]);
+                t.px.update_rects(t.texture[2], t.texture[3], &display::tile(crop(new, t.texture)), &[part]);
             }
         }
     }
@@ -88,10 +90,11 @@ impl Tiles {
     /// Sends the pixels of one rectangle again. `x` and `y` are the first position and the end in the document.
     fn send(&self, new: &Surface, x: [u32; 2], y: [u32; 2]) {
         for t in &self.list {
-            let [tx, ty, w, h] = t.at;
+            // The border that a tile shares with its neighbours also needs the new pixels.
+            let [tx, ty, w, h] = t.texture;
             let ([x0, x1], [y0, y1]) = ([x[0].max(tx), x[1].min(tx + w)], [y[0].max(ty), y[1].min(ty + h)]);
             if x0 < x1 && y0 < y1 {
-                t.px.update_rects(w, h, &crop(new, t.at), &[[x0 - tx, y0 - ty, x1 - x0, y1 - y0]]);
+                t.px.update_rects(w, h, &display::tile(crop(new, t.texture)), &[[x0 - tx, y0 - ty, x1 - x0, y1 - y0]]);
             }
         }
     }

@@ -365,8 +365,9 @@ pub fn render_frames(
     size: Option<(u32, u32)>,
     mut sink: impl FnMut(usize, Surface) -> Result<(), String>,
 ) -> Result<(), String> {
-    if crate::studio5::clock::IN_BROWSER {
-        // A web page has one thread for the engine.
+    // A web page has one thread for the engine. A thread of the pool must not wait for other threads, because these
+    // threads need the pool for the layers, and all threads of the pool can wait at the same time.
+    if crate::studio5::clock::IN_BROWSER || rayon::current_thread_index().is_some() {
         let mut r = Renderer::new(session);
         for (i, at) in frames.iter().enumerate() {
             let s = r.frame(session, *at)?;

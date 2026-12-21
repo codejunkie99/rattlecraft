@@ -8,6 +8,7 @@ use rune::{App, AppSpec, ColorScheme};
 mod app;
 mod commands;
 mod dialogs;
+mod display;
 #[cfg(test)]
 mod e2e;
 mod geometry;
@@ -33,6 +34,7 @@ fn init() -> AppState {
     let mut s = AppState::new(headless);
     if !headless {
         prefs::load(&mut s);
+        display::apply(&mut s);
         // Files on the command line open as documents. The tools of the framework use other arguments.
         for a in std::env::args_os().skip(1).filter(|a| std::path::Path::new(a).is_file()) {
             s.open_file(a);

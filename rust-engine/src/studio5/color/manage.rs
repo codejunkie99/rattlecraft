@@ -14,7 +14,7 @@ use crate::rt_core::doc::{AdjustmentParams, FillSpec};
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, LayerStyle};
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -129,8 +129,22 @@ impl ColorMap {
 
     /// Pixels, styles, fills, shapes, text, adjustment colors and smart objects.
     fn document(&self, session: &mut StudioSession) -> Result<(), String> {
+        // With 16 or 32 bits, the area `deep` has the exact pixels and makes the 8-bit image from them. It takes
+        // another 8-bit image for an edit, so a change of both would convert the colors two times.
+        let mut exact = Vec::new();
+        if !self.identity {
+            let ids: Vec<u32> = session.doc.layers.iter().filter(|l| l.has_pixels).map(|l| l.id).collect();
+            for id in ids {
+                if let Some(mut b) = deep::resolve(session, id) {
+                    self.deep(&mut b)?;
+                    exact.push((id, b));
+                }
+            }
+        }
         for l in &mut session.doc.layers {
-            self.surface(&mut l.pixels)?;
+            if !exact.iter().any(|(id, _)| *id == l.id) {
+                self.surface(&mut l.pixels)?;
+            }
             let e = &mut l.effects;
             for c in [&mut e.drop_shadow_color, &mut e.outer_glow_color, &mut e.stroke_color, &mut e.color_overlay_color] {
                 self.color(c);
@@ -165,8 +179,8 @@ impl ColorMap {
         for f in session.v5.compositor.fills.values_mut() {
             self.fill(f)?;
         }
-        for b in session.v5.deep.layers.values_mut() {
-            self.deep(b)?;
+        for (id, b) in exact {
+            deep::store(session, id, b)?;
         }
         let ids: Vec<u32> = session.hdr_buffers.keys().copied().collect();
         for id in ids {
@@ -223,7 +237,8 @@ pub fn convert(session: &mut StudioSession, to: &Loaded, o: &Options) -> Result<
     }
     let indexed = matches!(session.color_mode, ColorMode::Indexed | ColorMode::Bitmap);
     let o = Options { dither: o.dither && !indexed, ..*o };
-    let map = ColorMap::new(&from.profile, target, &o, session.bit_depth == BitDepth::F32)?;
+    let linear = matches!(session.bit_depth, BitDepth::F16 | BitDepth::F32);
+    let map = ColorMap::new(&from.profile, target, &o, linear)?;
 
     if o.flatten && session.doc.layers.len() > 1 {
         // The flatten command makes the undo step.

@@ -6,6 +6,7 @@
 pub mod builtin;
 pub mod commands;
 pub mod curve;
+pub mod display;
 pub mod embed;
 pub mod gamut;
 pub mod icc;
