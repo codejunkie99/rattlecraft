@@ -20,7 +20,7 @@ use super::model::{
 };
 use super::path::{PathData, split_name};
 use super::pattern::{self, Patterns};
-use super::{placed, type_layer};
+use super::{placed, shape, type_layer};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
@@ -32,6 +32,7 @@ use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
 use crate::studio5::formats::metadata::{Metadata, write_iptc};
 use crate::studio5::typography::{self, model::CharStyle};
+use crate::studio5::vector::geom::Matrix;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -454,6 +455,8 @@ impl Writer<'_> {
                         rec.blocks.set_block(b"TySh", type_layer::write(old.as_deref(), m, |s| self.font_name(s))?, wide);
                     } else if let Some((o, source)) = object {
                         placed::write_layer(&mut rec, o, source, wide);
+                    } else if self.write_shape(&mut rec, l)? {
+                        // The blocks of the shape are new.
                     } else if live && ch.pixels {
                         rec.blocks.retain(|b| !LIVE.contains(&&b.key));
                         warning = Some(format!("The layer \"{name}\" has new pixels, so the file has it as a pixel layer."));
@@ -597,6 +600,22 @@ impl Writer<'_> {
             rec.blocks.set_block(key, data, self.wide);
         }
         Ok(())
+    }
+
+    /// Writes the data of a shape layer that is new or different. `false`: there is no such data.
+    fn write_shape(&self, rec: &mut LayerRecord, l: &Layer) -> Result<bool, String> {
+        let Some(new) = self.s.v5.vector.shapes.get(&l.id) else { return Ok(false) };
+        let mut new = (**new).clone();
+        let d = (l.offset_x.saturating_sub(new.offset.0), l.offset_y.saturating_sub(new.offset.1));
+        if d != (0, 0) {
+            new.transform(Matrix::translate(d.0 as f64, d.1 as f64))?;
+            new.offset = (l.offset_x, l.offset_y);
+        }
+        // The same data with other pixels: the user painted on the layer.
+        if self.base.and_then(|b| b.shapes.get(&l.id)).is_some_and(|b| **b == new) {
+            return Ok(false);
+        }
+        shape::write(rec, &new, (self.s.doc.w, self.s.doc.h), self.wide)
     }
 
     /// The PostScript name of a font. The name of a missing font comes from the file.

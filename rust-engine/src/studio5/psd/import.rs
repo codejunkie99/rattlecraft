@@ -3,7 +3,7 @@
 //! The export calls the same function for the original file and compares the result with the
 //! current document. So a part of the file gets new bytes only when the user changed it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use rayon::prelude::*;
@@ -18,7 +18,7 @@ use super::mask::{MaskInfo, flags};
 use super::model::{Blocks, File, LayerRecord, Mode, Rect};
 use super::path::PathData;
 use super::pattern::Patterns;
-use super::{placed, type_layer};
+use super::{placed, shape, type_layer};
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
@@ -37,6 +37,7 @@ use crate::studio5::formats::metadata::{Exif, Metadata, read_iptc};
 use crate::studio5::formats::xml;
 use crate::studio5::layout::artboards::Artboard;
 use crate::studio5::smart::interchange::{PlacedLayer, PlacedSource};
+use crate::studio5::vector::layer::ShapeLayer;
 use crate::studio5::{AreaState, Chunk, smart, typography};
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec};
 
@@ -64,6 +65,8 @@ pub struct Import {
     /// The smart objects after the file is open.
     pub smart: smart::State,
     pub artboards: Vec<Artboard>,
+    /// Shapes with a stroke. A shape without a stroke is a fill layer with a vector mask.
+    pub shapes: BTreeMap<u32, Arc<ShapeLayer>>,
     pub metadata: Arc<Metadata>,
     pub alpha_channels: Vec<AlphaChannel>,
     pub paths: Vec<VectorPath>,
@@ -339,6 +342,7 @@ struct Part {
     adjustment: Option<Adjustment>,
     text: Option<String>,
     typed: Option<TextModel>,
+    shape: Option<ShapeLayer>,
     options: Option<BlendOptions>,
     masks: Option<MaskOptions>,
     warning: Option<String>,
@@ -512,8 +516,16 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         vector = Some(m);
     }
     // The pixels of a shape with a stroke already have the edge of the path.
-    if layer.has_pixels && fill_block(rec).is_some() {
+    let mut shape = None;
+    if layer.has_pixels
+        && let Some((key, data)) = fill_block(rec)
+    {
         vector = None;
+        if key == *b"SoCo"
+            && let Some((path, false)) = vector_path(rec)
+        {
+            shape = shape::read(rec, &path, &data, (layer.offset_x, layer.offset_y), (cx.w, cx.h));
+        }
     }
     let options = Some(blend_options(rec)).filter(|o| !o.is_default());
     let masks = Some(mask_options(rec)).filter(|m| *m != MaskOptions::default());
@@ -522,7 +534,7 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         layer.effects = effects::to_base(s);
     }
     let typed = rec.blocks.block(b"TySh").filter(|_| layer.kind == LayerKind::Text).and_then(|d| type_layer::read(d));
-    Ok(Part { layer, deep, style, fill, vector, adjustment, text, typed, options, masks, warning })
+    Ok(Part { layer, deep, style, fill, vector, adjustment, text, typed, shape, options, masks, warning })
 }
 
 fn vector_block(rec: &LayerRecord) -> Option<&Blob> {
@@ -591,6 +603,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         placed: Default::default(),
         smart: Default::default(),
         artboards: Vec::new(),
+        shapes: BTreeMap::new(),
         metadata: Arc::new(metadata_of(file)),
         alpha_channels: Vec::new(),
         paths: Vec::new(),
@@ -677,6 +690,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         out.adjustments.extend(p.adjustment.map(|v| (id, v)));
         out.text.extend(p.text.map(|v| (id, v)));
         out.types.extend(p.typed.map(|v| (id, v)));
+        out.shapes.extend(p.shape.map(|v| (id, Arc::new(v))));
         out.options.extend(p.options.map(|v| (id, v)));
         out.masks.extend(p.masks.map(|v| (id, v)));
         out.warnings.extend(p.warning);
@@ -797,6 +811,7 @@ impl Import {
         session.v5.psd.warnings = take(&mut self.warnings);
         add_types(session, &take(&mut self.types));
         session.v5.layout.content.artboards = take(&mut self.artboards);
+        session.v5.vector.shapes = take(&mut self.shapes);
         session.v5.formats.metadata = self.metadata.clone();
         let (sources, layers) = take(&mut self.placed);
         if !layers.is_empty() {
@@ -822,6 +837,7 @@ impl Import {
         self.comps = v5.automate.comps;
         self.smart = v5.smart;
         self.artboards = v5.layout.content.artboards;
+        self.shapes = v5.vector.shapes;
         self.metadata = v5.formats.metadata;
         self.deep = v5.deep.layers;
         self.profile = v5.color.document_profile;

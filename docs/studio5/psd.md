@@ -4,7 +4,7 @@
 
 This area opens and saves Adobe Photoshop files (PSD and PSB). The writer keeps the bytes of each part that the user did not change.
 
-**Status:** The code before the last change compiles with no errors. The last change (blending options, mask options, global light, layer comps, type layers, smart objects, artboards, metadata, comparison after the work of all areas, and the test `psd::corpus`) is not compiled and not tested.
+**Status:** The code before the last change compiles with no errors. The last change (blending options, mask options, global light, layer comps, type layers, smart objects, artboards, live shapes, metadata, comparison after the work of all areas, and the test `psd::corpus`) is not compiled and not tested.
 
 ## Commands
 
@@ -37,6 +37,7 @@ A file also sets these fields of other areas, and the export writes them back wh
 | Text model of `studio5/typography` | Block `TySh`: text, runs, paragraphs, text box, transform, warp, anti-aliasing |
 | `session.v5.smart` | Blocks `SoLd`, `SoLE`, `PlLd`, and the files in `lnk2`, `lnkD`, `lnk3`, `lnkE` |
 | `session.v5.layout.content.artboards` | Blocks `artb`, `artd`, `abdd` |
+| `session.v5.vector.shapes` | Blocks `vstk`, `vscg`, `vogk`, and the path in `vmsk` or `vsms` |
 | `session.v5.formats.metadata` (only to the file) | Resources 1060 (XMP), 1058 (EXIF), 1028 (IPTC) |
 | `session.v5.automate.comps` | Resource 1065, and the entry `cmls` in the layer block `shmd` |
 
@@ -54,7 +55,7 @@ Decisions:
 - If the color settings convert the colors when a file opens, a changed document gets no parts of the original file.
 - If the document did not change, the writer gives the original bytes. Then the options have no effect.
 - If the user paints on a type layer or a shape, the file has a pixel layer. This is also true for a smart object with new smart filters.
-- A new type layer or smart object goes into the file as an editable layer. A new shape goes into the file as a pixel layer.
+- A new type layer or smart object goes into the file as an editable layer. A new shape with solid colors goes into the file as an editable shape. A shape with a gradient or a pattern goes into the file as a pixel layer.
 - A type layer keeps the pixels of the file until its text changes. A font that is not installed keeps its PostScript name.
 - A smart object keeps the pixels of the file until its place or its content changes. New content goes into the block `lnk2`.
 - `auto` selects PSB if a side is larger than 30,000 pixels or if the file is larger than 2 GB.
@@ -88,7 +89,7 @@ Not measured.
 - The content of a new smart object that is a RattleCraft document stays a RattleCraft document in the file. Other programs cannot open this content.
 - The guides of an artboard, slices, the grid, print data, the copyright flag and the URL are only kept.
 - XMP, EXIF and IPTC data go into the file when the user changes them. The session does not show the data of the opened file yet, because `Metadata::read` does not read PSD files. `psd::import::metadata_of` has the data.
-- The parameters of live shapes are only kept.
+- A shape with a solid fill and a solid stroke is an editable shape. A shape without a stroke is a fill layer with a vector mask. A shape with a stroke and a gradient or a pattern keeps the pixels of the file. The parameters of a rectangle (with 4 radii) and an ellipse are read. Other shapes use their path.
 - Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
 - The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.
 - The texture of a bevel is only kept.

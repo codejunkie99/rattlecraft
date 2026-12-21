@@ -13,6 +13,7 @@ pub mod model;
 pub mod path;
 pub mod pattern;
 pub mod placed;
+pub mod shape;
 pub mod type_layer;
 #[cfg(test)]
 mod corpus;
