@@ -277,7 +277,7 @@ mod tests {
             (7, (4, 6), (5, 3)),
             (8, (4, 6), (5, 0)),
         ] {
-            let exif = Exif { image: vec![Entry { tag: 0x0112, kind: 3, count: 1, data: vec![0, o] }], ..Exif::default() };
+            let exif = Exif { image: vec![ascii(0x010F, "Maker"), Entry { tag: 0x0112, kind: 3, count: 1, data: vec![0, o] }], ..Exif::default() };
             let bytes = Metadata { exif, ..Metadata::default() }.embed(plain.clone()).unwrap();
             let mut t = StudioSession::new_blank("t", 1, 1, Rgba8::white());
             t.open_bytes("a.png", &bytes, None).unwrap();

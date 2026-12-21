@@ -216,8 +216,10 @@ fn directory_bytes(entries: &[Entry], at: u32, little: bool) -> Vec<u8> {
 }
 
 impl Exif {
+    /// Orientation and resolution alone do not count, because the pixels and the header of a
+    /// file hold them after the file is open.
     pub fn is_empty(&self) -> bool {
-        self.image.is_empty() && self.photo.is_empty() && self.gps.is_empty()
+        self.image.iter().all(|e| matches!(e.tag, 0x0112 | 0x011A | 0x011B | 0x0128)) && self.photo.is_empty() && self.gps.is_empty()
     }
 
     /// Reads a TIFF structure, which is also the content of an EXIF block.
