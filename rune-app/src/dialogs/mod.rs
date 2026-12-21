@@ -167,5 +167,15 @@ pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
         content_fill::scenes(),
         warp::scenes(),
         blur_gallery::scenes(),
+        crate::shell::home::scenes(),
+        path::scenes(),
+        close::scenes(),
+        new_document::scenes(),
+        export::scenes(),
+        palette::scenes(),
+        shortcuts::scenes(),
+        preferences::scenes(),
+        about::scenes(),
+        print::scenes(),
     ]
 }

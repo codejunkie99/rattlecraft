@@ -115,6 +115,8 @@ pub struct AppState {
     pub hover: Option<[f32; 2]>,
     pub toasts: Vec<Toast>,
     pub recent: Vec<PathBuf>,
+    /// Values from the Preferences window that have no other place.
+    pub settings: crate::dialogs::preferences::Settings,
 
     /// Increases with each change that the canvas must show.
     pub revision: u64,
@@ -155,6 +157,7 @@ impl AppState {
             hover: None,
             toasts: Vec::new(),
             recent: Vec::new(),
+            settings: Default::default(),
             revision: 1,
             render: RefCell::default(),
             override_view: None,
@@ -209,8 +212,9 @@ impl AppState {
     }
 
     /// Shows a session in a new tab.
-    pub fn add_doc(&mut self, session: StudioSession) {
+    pub fn add_doc(&mut self, mut session: StudioSession) {
         self.leave_document();
+        self.settings.apply_to(&mut session);
         if self.home {
             self.docs.clear();
             self.home = false;
@@ -513,9 +517,10 @@ impl AppState {
 
     // ---- Autosave ----
 
-    /// Writes recovery files at the end of a gesture or a command, at most one time each minute.
+    /// Writes recovery files at the end of a gesture or a command. The interval is a setting, zero means never.
     pub fn autosave_if_due(&mut self) {
-        if self.headless || self.home || self.last_autosave.elapsed() < Duration::from_secs(60) {
+        let minutes = self.settings.autosave as u64;
+        if self.headless || self.home || minutes == 0 || self.last_autosave.elapsed() < Duration::from_secs(minutes * 60) {
             return;
         }
         self.last_autosave = Instant::now();
