@@ -316,8 +316,10 @@ mod tests {
         let s = dots(&[(85, 50)]);
         let out = run("filter.lens.chromaticAberration", &s, json!({"strength": 6}));
         let (r, g, b) = (center(&out, 0, 60).0, center(&out, 1, 60).0, center(&out, 2, 60).0);
-        // The dot is at 35 / 71.4 of the half diagonal, so it moves 6 * 0.49 pixels.
-        assert!((g - 85.0).abs() < 0.01 && (r - g - 2.94).abs() < 0.3 && (g - b - 2.94).abs() < 0.3, "{r} {g} {b}");
+        // The dot is 35 pixels from the center, and 6 pixels is the shift at half the diagonal.
+        let k = 6.0 / (101f64.hypot(101.0) / 2.0);
+        let (red, blue) = (35.0 / (1.0 - k) - 35.0, 35.0 - 35.0 / (1.0 + k));
+        assert!((g - 85.0).abs() < 0.01 && (r - g - red).abs() < 0.15 && (g - b - blue).abs() < 0.15, "{r} {g} {b}");
         assert_eq!(run("filter.lens.chromaticAberration", &s, json!({"strength": 0})).data, s.data);
     }
 
@@ -325,10 +327,10 @@ mod tests {
     fn lens_correction_is_neutral_by_default_and_corrects_a_distortion() {
         let s = dots(&[(80, 50)]);
         assert_eq!(run("filter.lens.lensCorrection", &s, json!({})).data, s.data);
-        let barrel = run("filter.distort.lensDistortion", &s, json!({"amount": 40}));
+        let barrel = run("filter.distort.lensDistortion", &s, json!({"amount": 100}));
         let moved = center(&barrel, 1, 0).0;
         assert!(moved < 79.0, "a barrel distortion moves the dot to the center: {moved}");
-        let back = run("filter.lens.lensCorrection", &barrel, json!({"removeDistortion": 40}));
+        let back = run("filter.lens.lensCorrection", &barrel, json!({"removeDistortion": 100}));
         assert!((center(&back, 1, 0).0 - 80.0).abs() < 0.6, "{}", center(&back, 1, 0).0);
         let turned = run("filter.lens.lensCorrection", &s, json!({"angle": 90}));
         let (x, y) = center(&turned, 1, 0);

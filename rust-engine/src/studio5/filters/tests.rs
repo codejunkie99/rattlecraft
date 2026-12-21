@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use serde_json::{Value, json};
 
-use super::registry::PROGRESS_DONE;
+use super::registry::{FilterContext, PROGRESS_DONE};
 use super::*;
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::geom::Rect;

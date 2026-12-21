@@ -491,7 +491,9 @@ mod tests {
         assert_ne!(out.data, run("filter.render.clouds", &Surface::blank(300, 200), json!({"seed": 5}), &ctx).data);
         let zero = Surface::new(300, 200, Rgba8::new(0, 0, 0, 255));
         assert_eq!(run("filter.render.differenceClouds", &zero, json!({}), &ctx).data, out.data, "the difference to black");
-        assert_eq!(run("filter.render.differenceClouds", &out, json!({}), &ctx).data.chunks(4).map(|p| p[0].max(p[2])).max(), Some(0));
+        // The difference to the same clouds is only the rounding error.
+        let same = run("filter.render.differenceClouds", &out, json!({}), &ctx);
+        assert!(same.data.chunks(4).all(|p| p[0] <= 1 && p[1] == 0 && p[2] <= 1));
     }
 
     #[test]

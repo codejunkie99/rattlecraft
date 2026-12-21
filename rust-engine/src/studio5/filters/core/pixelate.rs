@@ -359,7 +359,8 @@ impl Screen {
                 let (cx, cy) = ((cu * self.cos - cv * self.sin) * self.pitch, (cu * self.sin + cv * self.cos) * self.pitch);
                 let val = value(cx, cy).clamp(0.0, 1.0);
                 if val > 0.0 {
-                    let r = self.radius[(val * 256.0 + 0.5) as usize];
+                    // The largest value also fills the corners between four dots.
+                    let r = if val > 0.998 { 0.71 + 1.0 / self.pitch } else { self.radius[(val * 256.0 + 0.5) as usize] };
                     top = top.max(((r - d) * self.pitch + 0.5).clamp(0.0, 1.0));
                 }
             }
@@ -425,7 +426,7 @@ mod tests {
     }
 
     fn gray(v: u8) -> Surface {
-        Surface::new(160, 160, Rgba8::new(v, v, v, 255))
+        Surface::new(480, 480, Rgba8::new(v, v, v, 255))
     }
 
     fn mean(s: &Surface) -> f64 {

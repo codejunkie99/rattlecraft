@@ -98,7 +98,7 @@ Each filter command also accepts these parameters:
 | Parameter | Values (default) | Function |
 | --- | --- | --- |
 | `target` | `auto`, `layer`, `red`, `green`, `blue`, `transparency`, `mask`, `selection`, `alpha:N` or `alpha:name` (`auto`) | The pixels that change. `auto` is the layer. For a layer without pixels, it is the layer mask. |
-| `edgeMode` | `auto`, `repeat`, `transparent` (`auto`) | What is outside the layer: the repeated edge pixel, or transparency. `auto` uses transparency for a layer that is smaller than the canvas and for a layer that the filter can extend. |
+| `edgeMode` | `auto`, `repeat`, `transparent` (`auto`) | What a blur reads outside the layer: the repeated edge pixel, or transparency. With `auto`, a side of the layer inside the canvas is transparent, and a side at the edge of the canvas repeats its pixels. Filters that do not move pixels across the bounds of the layer always use the repeated edge pixel. |
 | `extendBounds` | true, false (true) | A blur can make a layer larger. The limit is 256 pixels outside the canvas. |
 | `filterMask` | `none`, `layerMask`, `alpha:N` or `alpha:name` (`none`) | The filter has its full effect where the mask is white. |
 | `filterMaskInvert` | true, false (false) | Invert the filter mask. |
