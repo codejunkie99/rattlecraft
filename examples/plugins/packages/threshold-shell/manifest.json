@@ -1,0 +1,14 @@
+{
+  "id": "rattlecraft.threshold-shell",
+  "name": "Threshold (Shell)",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "RattleCraft",
+  "license": "MIT",
+  "description": "A sample plug-in that is a POSIX shell script. Each channel becomes 0 or 255.",
+  "kind": "filter",
+  "runtime": "process",
+  "command": ["sh", "{package}/threshold.sh"],
+  "categories": ["Samples"],
+  "permissions": ["pixels", "process"]
+}

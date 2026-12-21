@@ -1,0 +1,14 @@
+{
+  "id": "rattlecraft.film-look",
+  "name": "Film Look",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "RattleCraft",
+  "license": "MIT",
+  "description": "Soft light, warm colors, grain and dark corners in one step.",
+  "kind": "filter",
+  "runtime": "shader",
+  "entry": "film-look.rcsl",
+  "categories": ["Film"],
+  "permissions": ["pixels"]
+}

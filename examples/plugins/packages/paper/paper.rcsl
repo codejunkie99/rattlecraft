@@ -1,0 +1,12 @@
+// Generates paper with fibers and light from one side.
+param float scale = 3.0 [1, 40] px "Fiber Size";
+param float relief = 0.6 [0, 3] "Relief";
+param color tone = #f3eee2 "Paper Color";
+
+float surface(vec2 p) {
+    return fbm(p, 4) + 0.5 * snoise(vec2(p.x * 0.3, p.y * 2.0)) + 0.5 * snoise(vec2(p.x * 2.0, p.y * 0.3));
+}
+
+vec2 p = (coord + origin) / scale + hash2(seed) * 100.0;
+float slope = surface(p + vec2(0.3, 0.3)) - surface(p);
+color = vec4(saturate(tone.rgb + slope * relief * 0.12), 1.0);

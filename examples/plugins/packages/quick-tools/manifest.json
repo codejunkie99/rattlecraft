@@ -1,0 +1,13 @@
+{
+  "id": "rattlecraft.quick-tools",
+  "name": "Quick Tools",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "RattleCraft",
+  "license": "MIT",
+  "description": "A panel with buttons for frequent filters.",
+  "kind": "panel",
+  "entry": "panel.json",
+  "categories": ["Panels"],
+  "permissions": []
+}
