@@ -41,7 +41,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("ai.autoTone", "Auto Tone (Exposure Fusion)…", "Image", "Open shadows and keep highlights (exposure fusion with Laplacian pyramids)"),
     cmd("ai.autoCrop", "Suggest Crop", "Image", "Select the best crop: saliency and composition rules"),
     cmd("ai.similarRegions", "Select Similar Regions…", "Select", "Extend the selection to all regions with the same colors (color model on superpixels)"),
-    cmd("ai.colorize", "Colorize from Scribbles", "Image", "Color a gray image from color strokes (weighted least squares on the lightness)"),
+    cmd("ai.colorize", "Colorize…", "Filter", "Color a gray image from color hints (weighted least squares on the lightness)"),
     cmd("ai.reduceJpegArtifacts", "Reduce JPEG Artifacts…", "Filter", "Reduce blocks and ringing (shifted block transforms)"),
     cmd("ai.palette", "Dominant Colors", "Image", "List the main colors of the image with names (k-means)"),
     cmd("ai.fillTransparent", "Fill Transparent Areas", "Edit", "Fill the transparent parts of the canvas, for example after a rotation (patch synthesis)"),
@@ -50,7 +50,9 @@ pub const COMMANDS: &[CommandSpec] = &[
 pub const OVERRIDES: &[&str] = &["edit.contentAwareFill", "image.ai.generativeExpand", "image.ai.autoSubject", "image.ai.denoise"];
 
 const COMBINE: ParamSpec = ParamSpec::choice("mode", "Mode", &["replace", "add", "subtract", "intersect"], 0);
-const MASK_OUTPUT: ParamSpec = ParamSpec::choice("output", "Output", &["selection", "layerMask", "channel"], 0);
+const MASK_OUTPUTS: &[&str] = &["selection", "layerMask", "channel", "newLayer"];
+const MASK_OUTPUT: ParamSpec = ParamSpec::choice("output", "Output To", MASK_OUTPUTS, 0);
+const SOFT_EDGE: ParamSpec = ParamSpec::float("softEdge", "Soft Edge", Unit::Pixels, 0.0, 100.0, 4.0);
 const ALL_LAYERS: ParamSpec = ParamSpec::bool("allLayers", "Sample All Layers", true);
 const RADIUS: ParamSpec = ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 4.0);
 const COLOR: ParamSpec = ParamSpec::choice("colorAdaptation", "Color Adaptation", &["none", "default", "high"], 1);
@@ -62,9 +64,9 @@ const FILL_ALL: ParamSpec = ParamSpec::bool("allLayers", "Sample All Layers", fa
 
 pub fn params(id: &str) -> &'static [ParamSpec] {
     match id {
-        "ai.selectObject" => const { &[RADIUS, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
-        "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, COMBINE, MASK_OUTPUT] },
-        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.selectObject" => const { &[RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
+        "ai.refineObject" => const { &[ParamSpec::bool("add", "Add to Object", true), RADIUS, SOFT_EDGE, COMBINE, MASK_OUTPUT] },
+        "image.ai.autoSubject" => const { &[ParamSpec::int("candidate", "Candidate", Unit::None, 0, 3, 0), SOFT_EDGE, COMBINE, MASK_OUTPUT, ALL_LAYERS] },
         "ai.refineHair" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 1.0, 100.0, 10.0), MASK_OUTPUT, ALL_LAYERS] },
         "ai.removeBackground" => const { &[ParamSpec::float("radius", "Band Radius", Unit::Pixels, 0.0, 100.0, 6.0), ParamSpec::bool("decontaminate", "Remove Background Color", true)] },
         "edit.contentAwareFill" => const { &[
@@ -123,7 +125,7 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         "ai.autoTone" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 60)] },
         "ai.autoCrop" => const { &[ParamSpec::choice("ratio", "Proportions", RATIOS, 0), ParamSpec::int("candidate", "Suggestion", Unit::None, 0, 3, 0)] },
         "ai.similarRegions" => const { &[ParamSpec::int("tolerance", "Tolerance", Unit::Percent, 0, 100, 25), MASK_OUTPUT, ALL_LAYERS] },
-        "ai.colorize" => const { &[ParamSpec::float("radius", "Brush Radius", Unit::Pixels, 0.5, 500.0, 4.0)] },
+        "ai.colorize" => const { &[RADIUS, ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 100)] },
         "ai.reduceJpegArtifacts" => const { &[ParamSpec::int("strength", "Strength", Unit::Percent, 0, 100, 50)] },
         "ai.palette" => const { &[ParamSpec::int("count", "Colors", Unit::None, 1, 16, 6)] },
         _ => &[],
@@ -309,7 +311,7 @@ fn model_of(s: &mut StudioSession, image: Surface) -> Arc<ImageModel> {
 /// Writes a mask to the selection, to the mask of the active layer or to a new channel.
 fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> Result<Value, String> {
     let mode = choice(p, "mode", &["replace", "add", "subtract", "intersect"], 0)?;
-    let output = choice(p, "output", &["selection", "layerMask", "channel"], 0)?;
+    let output = choice(p, "output", MASK_OUTPUTS, 0)?;
     let doc = &s.doc;
     let old = |i: usize| if doc.has_selection { doc.selection.data[i] } else { 0 };
     let mut new = mask.clone_mask();
@@ -326,9 +328,9 @@ fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> R
     let area = bounds(new.w as usize, new.h as usize, |i| new.data[i] >= 128);
     let any = new.data.iter().any(|v| *v > 0);
     let idx = s.active_layer_idx();
-    if output == 1 {
+    if output == 1 || output == 3 {
         let layer = s.doc.layers.get(idx).ok_or("The document has no layer")?;
-        if layer.flags.locked_all {
+        if output == 1 && layer.flags.locked_all {
             return Err("The active layer is locked".into());
         }
     }
@@ -342,13 +344,22 @@ fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> R
             s.doc.layers[idx].has_mask = true;
             s.doc.layers[idx].mask = new;
         }
+        3 => {
+            let mut copy = s.doc.layers[idx].clone_layer(0);
+            copy.has_mask = true;
+            copy.mask = new;
+            copy.flags.visible = true;
+            // Without this, the old layer below fills the hidden parts of the copy again.
+            s.doc.layers[idx].flags.visible = false;
+            insert_above(s, idx, copy);
+        }
         _ => {
             let name = format!("{label} {}", s.alpha_channels.len() + 1);
             s.alpha_channels.push(crate::studio_pro3::AlphaChannel { name, mask: new, visible: false, tint: Rgba8::new(255, 0, 0, 255) });
         }
     }
     s.dirty = true;
-    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": (["selection", "layerMask", "channel"][output])}))
+    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": (MASK_OUTPUTS[output])}))
 }
 
 fn area_json(a: Area2) -> Value {
@@ -362,6 +373,36 @@ fn round3(v: f32) -> f64 {
 // ---------------------------------------------------------------------------------------------
 // Selection
 // ---------------------------------------------------------------------------------------------
+
+/// The last step of an object selection: closed-form matting in a band at the border gives a soft
+/// mask. With the radius 0, the mask keeps the border of the graph cut.
+fn soft_mask(s: &StudioSession, p: &Params, object: &Object) -> Result<Mask8, String> {
+    let radius = p.f32("softEdge", 4.0, 0.0..=100.0)?;
+    let hard = object.mask();
+    if radius > 0.0 {
+        let progress = s.v5.ai.progress.clone();
+        let soft = matting::refine(object.model().image(), hard, radius, &progress.whole().part(0.7, 1.0))?.to_mask();
+        // A thin object can be completely inside of the band. Then the matting has no sure object color.
+        if soft.data.iter().any(|v| *v >= 128) {
+            return Ok(soft);
+        }
+    }
+    Ok(hard.as_ref().clone_mask())
+}
+
+/// True if the selection still shows this object. The soft border can be different.
+fn still_selected(s: &StudioSession, object: &Object) -> bool {
+    let (selection, mask) = (&s.doc.selection, object.mask());
+    if !s.doc.has_selection {
+        return true;
+    }
+    let (mut other, mut area) = (0, 0);
+    for (a, b) in selection.data.iter().zip(&mask.data) {
+        other += ((*a >= 128) != (*b >= 128)) as usize;
+        area += (*b >= 128) as usize;
+    }
+    selection.data.len() == mask.data.len() && other <= 64 + area / 50
+}
 
 fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
@@ -389,7 +430,8 @@ fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let image = source_image(s, p)?;
     let model = model_of(s, image);
     let object = Object::select(model, hints)?;
-    let mut out = write_mask(s, p, "Select Object", object.mask())?;
+    let mask = soft_mask(s, p, &object)?;
+    let mut out = write_mask(s, p, "Select Object", &mask)?;
     out["borderQuality"] = json!(round3(object.border_quality()));
     s.v5.ai.object = Some(Arc::new(object));
     Ok(out)
@@ -400,7 +442,7 @@ fn refine_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
     let list = points(p, "points")?.filter(|l| !l.is_empty()).ok_or("Missing `points`: the clicks or the stroke, as [[x, y], …]")?;
     let object = match &s.v5.ai.object {
-        Some(o) if (o.mask().w, o.mask().h) == (s.doc.w, s.doc.h) => o.clone(),
+        Some(o) if (o.mask().w, o.mask().h) == (s.doc.w, s.doc.h) && still_selected(s, o) => o.clone(),
         _ if s.doc.has_selection => {
             let mask = s.doc.selection.clone_mask();
             let image = s.composite_output();
@@ -409,7 +451,8 @@ fn refine_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         _ => return Err("Select an object first".into()),
     };
     let new = object.correct(Hint::Stroke { points: list.into_iter().map(|p| p.0).collect(), radius, add });
-    let mut out = write_mask(s, p, "Correct Object Selection", new.mask())?;
+    let mask = soft_mask(s, p, &new)?;
+    let mut out = write_mask(s, p, "Correct Object Selection", &mask)?;
     out["borderQuality"] = json!(round3(new.border_quality()));
     s.v5.ai.object = Some(Arc::new(new));
     Ok(out)
@@ -435,7 +478,8 @@ fn auto_subject(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let Some(c) = list.get(k) else {
         return Err(format!("`candidate` must be below {}: the image has {} candidates", list.len(), list.len()));
     };
-    let mut out = write_mask(s, p, "Select Subject", c.object.mask())?;
+    let mask = soft_mask(s, p, &c.object)?;
+    let mut out = write_mask(s, p, "Select Subject", &mask)?;
     out["has_selection"] = json!(s.doc.has_selection);
     out["confidence"] = json!(round3(c.confidence));
     out["candidate"] = json!(k);
@@ -943,6 +987,7 @@ fn similar_regions(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
 /// Reads the strokes as `[{"color": "#rrggbb", "points": [[x, y], …], "radius": 4}, …]`.
 fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
+    let strength = p.u32("strength", 100, 0..=100)?;
     let list = p.array("scribbles")?.filter(|l| !l.is_empty()).ok_or("Missing `scribbles`: a list such as [{\"color\": \"#aa5533\", \"points\": [[10, 20], [30, 40]]}]")?;
     if list.len() > 10_000 {
         return Err("`scribbles` has too many strokes".into());
@@ -961,7 +1006,15 @@ fn colorize(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
         scribbles.push(restore::Scribble { points, radius: q.f32("radius", radius, 0.5..=500.0)?, color: [c.r, c.g, c.b] });
     }
     let progress = s.v5.ai.progress.clone();
-    edit_active(s, "Colorize", |old| restore::colorize(old, &scribbles, &progress.whole()))?;
+    edit_active(s, "Colorize", |old| {
+        let mut new = restore::colorize(old, &scribbles, &progress.whole())?;
+        let t = (strength * 255 / 100) as u8;
+        for (n, o) in new.data.chunks_exact_mut(4).zip(old.data.chunks_exact(4)) {
+            let c = mix(Rgba8::new(o[0], o[1], o[2], o[3]), Rgba8::new(n[0], n[1], n[2], n[3]), t);
+            n.copy_from_slice(&[c.r, c.g, c.b, c.a]);
+        }
+        Ok(new)
+    })?;
     Ok(json!({"scribbles": scribbles.len()}))
 }
 
