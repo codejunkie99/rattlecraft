@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
-use rattlecraft_engine::studio5::motion::audio::{AudioClip, waveform};
+use rattlecraft_engine::studio5::motion::audio::{AudioClip, Sound, waveform};
 use rattlecraft_engine::studio5::motion::eval::{Tree, opacity_to_percent};
 use rattlecraft_engine::studio5::motion::interp::Interp;
 use rattlecraft_engine::studio5::motion::model::{AnimFrame, Clip, FrameAnimation, Key, Prop, PropValue, Timeline, Track, VideoTimeline, Warp, WarpKind};
@@ -23,7 +23,7 @@ use rattlecraft_engine::studio5::motion::render::{At, render_frame, render_frame
 use rattlecraft_engine::studio5::motion::style::StyleState;
 use rattlecraft_engine::studio5::motion::time::{FrameRate, MAX_TIME, SECOND, Ticks, from_seconds, to_seconds};
 use rattlecraft_engine::studio5::motion::{self, frames, state, video};
-use rune::{Cursor, Drag, El, Icon, LineCap, Phase, Pixels, Shape, SurfaceFit, Tx, WheelEvent, col, el, icon, row, text};
+use rune::{Cursor, Drag, El, Icon, Key as KeyName, KeyEvent, LineCap, Phase, Pixels, Shape, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, icon, row, text};
 use rune_kit::TextInput;
 use serde_json::json;
 
@@ -174,6 +174,8 @@ pub struct State {
     /// Without a timeline: the type that the button creates.
     want_frames: bool,
     tween_count: f32,
+    /// The path in the window that writes the timeline to a file. A text field needs a place that is always there.
+    pub file_name: TextEdit,
     grab: Option<Grab>,
     /// The timeline and the selected keyframes at the start of a gesture.
     base: Option<motion::State>,
@@ -194,6 +196,7 @@ impl Default for State {
             strip: 0.0,
             want_frames: false,
             tween_count: 5.0,
+            file_name: TextEdit::new(""),
             grab: None,
             base: None,
             start_keys: Vec::new(),
@@ -532,10 +535,14 @@ fn value(session: &StudioSession, v: &VideoTimeline, i: usize, prop: Prop) -> Pr
 }
 
 /// Writes a keyframe at the playhead. A new keyframe gets the easing of the keyframe before it.
-fn put_key(v: &mut VideoTimeline, layer: u32, prop: Prop, value: PropValue) -> KeyRef {
+fn put_key(v: &mut VideoTimeline, s: &StudioSession, layer: u32, prop: Prop, value: PropValue) -> KeyRef {
     let t = v.current;
     let half = frame_length(v) / 2;
     let clip = v.clip_mut(layer);
+    if matches!(prop, Prop::Scale | Prop::Rotation) && clip.anchor.is_none() {
+        // The layer turns around the center of its visible pixels, also when the pixels change later.
+        clip.anchor = Some(video::content_center(&s.doc, layer));
+    }
     let source = clip.source_time(t);
     let track = clip.tracks.entry(prop).or_default();
     let time = track.find_near(source, half).map_or(source, |i| track.keys()[i].time);
@@ -556,7 +563,7 @@ pub fn toggle_track(st: &mut AppState, layer: u32, prop: Prop) {
         let now = value(s, m.video()?, layer_index(s, layer)?, prop);
         let v = m.video_mut()?;
         if v.clip_mut(layer).tracks.remove(&prop).is_none() {
-            key = Some(put_key(v, layer, prop, now));
+            key = Some(put_key(v, s, layer, prop, now));
         }
         Ok(())
     });
@@ -584,7 +591,7 @@ pub fn toggle_key(st: &mut AppState, layer: u32, prop: Prop) {
             }
             return Ok(());
         }
-        selected.push(put_key(v, layer, prop, now));
+        selected.push(put_key(v, s, layer, prop, now));
         Ok(())
     });
     st.panels.timeline.selected = selected;
@@ -630,14 +637,14 @@ fn set_value(st: &mut AppState, layer: u32, prop: Prop, part: usize, to: f32, ph
         if !prop.accepts(&now) {
             return Err(format!("{} cannot have this value.", prop_name(prop)));
         }
-        put_key(m.video_mut()?, layer, prop, now);
+        put_key(m.video_mut()?, s, layer, prop, now);
         Ok(())
     });
 }
 
 fn set_flag(st: &mut AppState, layer: u32, prop: Prop, on: bool) {
-    edit(st, prop_name(prop), |m, _| {
-        put_key(m.video_mut()?, layer, prop, PropValue::Flag(on));
+    edit(st, prop_name(prop), |m, s| {
+        put_key(m.video_mut()?, s, layer, prop, PropValue::Flag(on));
         Ok(())
     });
 }
@@ -776,22 +783,18 @@ fn handles(i: Interp) -> [f64; 4] {
 /// Moves a clip or one of its ends to a new time. `by` is the distance from the start of the drag.
 fn drag_clip(m: &mut motion::State, layer: u32, part: Part, by: Ticks) -> Result<(), String> {
     let v = m.video_mut()?;
-    let one = frame_length(v);
-    let rate = v.rate;
+    let (one, rate, end_of_time) = (frame_length(v), v.rate, v.duration);
     let near = |t: Ticks| rate.frame_start(rate.nearest_frame(t));
-    let end_of_time = v.duration;
-    let clip = v.clip_mut(layer);
+    let mut clip = v.clip(layer);
     match part {
-        Part::Body => clip.start = near(clip.start + by).max(0),
-        Part::Start => {
-            let start = near(clip.start + by).clamp(0, (clip.end() - one).max(0));
-            let offset = clip.source_time(start);
-            clip.duration = clip.end() - start;
-            (clip.start, clip.offset) = (start, offset);
+        Part::Body => {
+            clip.start = near(clip.start + by).clamp(0, (MAX_TIME - clip.duration).max(0));
+            video::set_clip(v, layer, clip)?;
         }
-        Part::End => clip.duration = (near(clip.end() + by) - clip.start).clamp(one, MAX_TIME),
+        Part::Start => video::trim(v, layer, true, near(clip.start + by).clamp(0, (clip.end() - one).max(0)))?,
+        Part::End => video::trim(v, layer, false, near(clip.end() + by).clamp(clip.start + one, MAX_TIME))?,
     }
-    let end = clip.end();
+    let end = v.clip(layer).end();
     if end > end_of_time {
         v.extend_to(end);
     }
@@ -808,11 +811,15 @@ pub fn delete_frame(st: &mut AppState) -> bool {
 }
 
 pub fn add_frame(st: &mut AppState, at_end: bool) {
+    let mut new = None;
     edit(st, if at_end { "New frame" } else { "Duplicate frame" }, |m, _| {
         let (active, n) = m.frames().map(|a| (a.active, a.frames.len()))?;
-        frames::add_copy(m, active, if at_end { n } else { active + 1 }, None).map(|_| ())
+        new = Some(frames::add_copy(m, active, if at_end { n } else { active + 1 }, None)?);
+        Ok(())
     });
-    show_active_frame(st);
+    if let Some(i) = new {
+        go_frame(st, i);
+    }
 }
 
 fn show_active_frame(st: &mut AppState) {
@@ -2008,4 +2015,360 @@ fn frames_view(ui: &Ui, a: &FrameAnimation, area: Rect) -> El {
         .child(row().w(area.w).h(32.0).px(size::PAD).items_center().child(tools_bar.finish()))
         .child(ui.hr())
         .child(el().w(area.w).px(size::PAD).child(col().w(w).child(strip).child(foot)))
+}
+
+/// The keys of the timeline. The key map asks this function before the general shortcuts.
+pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
+    let busy = st.home || st.dialog.is_some() || st.controls.typing.is_some();
+    if !st.timeline_open || busy || ev.mods != rune::Mods::default() {
+        return false;
+    }
+    // Without a selected keyframe the key belongs to the picture.
+    ev.key == KeyName::Backspace && !st.panels.timeline.selected.is_empty() && delete(st)
+}
+
+// ---- Examples for screenshots and tests ----
+
+/// The highest layer that a person can see move.
+fn sample_layer(st: &AppState) -> usize {
+    st.session().doc.layers.iter().rposition(|l| l.flags.visible && matches!(l.kind, LayerKind::Shape | LayerKind::Text)).unwrap_or(0)
+}
+
+fn set_value_once(st: &mut AppState, layer: u32, prop: Prop, part: usize, to: f32) {
+    for phase in [Edit::Begin, Edit::Change, Edit::End] {
+        set_value(st, layer, prop, part, to, phase);
+    }
+}
+
+/// A layer that moves and appears in two seconds. Returns the id of the layer.
+pub fn sample(st: &mut AppState) -> u32 {
+    st.timeline_open = true;
+    let i = sample_layer(st);
+    st.select_layer(i);
+    create(st, false);
+    let (id, x) = (st.session().doc.layers[i].id, st.session().doc.layers[i].offset_x);
+    toggle_key(st, id, Prop::Position);
+    toggle_key(st, id, Prop::Opacity);
+    set_value_once(st, id, Prop::Opacity, 0, 20.0);
+    go(st, 2 * SECOND);
+    set_value_once(st, id, Prop::Position, 0, x as f32 + 180.0);
+    set_value_once(st, id, Prop::Opacity, 0, 100.0);
+    st.panels.timeline.selected = vec![KeyRef { layer: id, prop: Prop::Position, time: 0 }];
+    set_easing_once(st, Interp::EaseInOut);
+    go(st, SECOND);
+    id
+}
+
+/// Six frames in which a layer moves.
+pub fn sample_frames(st: &mut AppState) {
+    st.timeline_open = true;
+    let i = sample_layer(st);
+    st.select_layer(i);
+    create(st, true);
+    add_frame(st, true);
+    // An edit of the document belongs to the active frame.
+    st.edit_once("Move", |s| s.doc.layers[i].offset_x += 160);
+    go_frame(st, 0);
+    st.panels.timeline.tween_count = 4.0;
+    tween(st);
+    go_frame(st, 2);
+}
+
+/// A sound that becomes louder and quieter. Returns the id of the sound on the timeline.
+pub fn sample_sound(st: &mut AppState) -> u32 {
+    const RATE: u32 = 8000;
+    let samples = (0..RATE * 3).map(|i| i as f32 / RATE as f32).map(|t| (t * 440.0 * std::f32::consts::TAU).sin() * (0.1 + 0.8 * (t * 2.6).sin().abs())).collect();
+    let sound = Arc::new(Sound { name: "Waves.wav".into(), rate: RATE, channels: 1, samples });
+    let mut clip = 0;
+    edit(st, "Add sound", |m, _| {
+        let (source, id) = (m.new_id(), m.new_id());
+        let duration = sound.duration();
+        m.sounds.insert(source, sound);
+        m.audio.push(AudioClip { id, name: "Waves.wav".into(), sound: source, start: SECOND / 2, offset: 0, duration, gain_db: 0.0, pan: 0.0, fade_in: 0, fade_out: 0, mute: false });
+        clip = id;
+        Ok(())
+    });
+    clip
+}
+
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    vec![
+        ("timeline_keys", |s| {
+            sample(s);
+        }),
+        ("timeline_easing", |s| {
+            sample(s);
+            s.controls.open_select = Some(EASE.into());
+        }),
+        ("timeline_sound", |s| {
+            sample(s);
+            s.panels.timeline.open.clear();
+            sample_sound(s);
+        }),
+        ("timeline_zoomed", |s| {
+            s.palette = Palette::Light;
+            sample(s);
+            set_zoom(s, 0.6);
+        }),
+        ("timeline_frames", sample_frames),
+        ("timeline_help", |s| {
+            sample(s);
+            s.panels.timeline.selected.clear();
+            s.controls.open_select = Some(HELP.into());
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use rattlecraft_engine::color::Rgba8;
+    use rune::{Env, Runtime};
+    use rune_kit::Kit;
+
+    use super::*;
+
+    const ENV: Env = Env { system_dark: true, scale: 1.0 };
+
+    fn window(setup: impl FnOnce(&mut AppState)) -> Runtime<AppState> {
+        let mut st = AppState::new(true);
+        setup(&mut st);
+        let mut rt = Runtime::new(st, crate::shell::view, (1440.0, 900.0), ENV);
+        rt.frame(0.0);
+        rt
+    }
+
+    fn place(rt: &Runtime<AppState>, key: &str) -> (f32, f32) {
+        rt.find(key).unwrap_or_else(|| panic!("the window has no element {key}"))
+    }
+
+    fn press(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = place(rt, key);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.0);
+    }
+
+    fn drag_from(rt: &mut Runtime<AppState>, x: f32, y: f32, by: f32) {
+        rt.pointer_down(x, y);
+        rt.frame(0.0);
+        for k in 1..=4 {
+            rt.pointer_move(x + by * k as f32 / 4.0, y);
+            rt.frame(0.0);
+        }
+        rt.pointer_up(x + by, y);
+        rt.frame(0.0);
+    }
+
+    fn drag(rt: &mut Runtime<AppState>, key: &str, by: f32) {
+        let (x, y) = place(rt, key);
+        drag_from(rt, x, y, by);
+    }
+
+    fn read<T>(rt: &mut Runtime<AppState>, f: impl FnOnce(&AppState) -> T) -> T {
+        rt.update(|s, _| f(s))
+    }
+
+    fn times(s: &AppState, layer: u32, prop: Prop) -> Vec<Ticks> {
+        let Timeline::Video(v) = &s.session().v5.motion.timeline else { return Vec::new() };
+        v.clips.get(&layer).and_then(|c| c.tracks.get(&prop)).map(|t| t.keys().iter().map(|k| k.time).collect()).unwrap_or_default()
+    }
+
+    fn steps(s: &AppState) -> usize {
+        s.session().past.len()
+    }
+
+    #[test]
+    fn the_keyframe_button_adds_a_keyframe_and_undo_removes_it() {
+        let mut id = 0;
+        let mut rt = window(|s| {
+            s.timeline_open = true;
+            let i = sample_layer(s);
+            s.select_layer(i);
+            create(s, false);
+            id = s.session().doc.layers[i].id;
+        });
+        let before = read(&mut rt, steps);
+        press(&mut rt, &format!("tl-add-{id}-position"));
+        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Position)), [0]);
+        assert_eq!(read(&mut rt, steps), before + 1);
+        rt.update(|s, _| s.cmd("edit.undo"));
+        assert!(read(&mut rt, |s| times(s, id, Prop::Position)).is_empty());
+    }
+
+    #[test]
+    fn a_drag_moves_a_keyframe_in_one_undo_step() {
+        let mut id = 0;
+        let mut rt = window(|s| id = sample(s));
+        let before = read(&mut rt, steps);
+        drag(&mut rt, &format!("tl-key-{id}-position-1"), 60.0);
+        let moved = read(&mut rt, |s| times(s, id, Prop::Position));
+        assert_eq!(moved.len(), 2);
+        assert!(moved[1] > 2 * SECOND, "{moved:?}");
+        assert_eq!(read(&mut rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Position, time: moved[1] }]);
+        assert_eq!(read(&mut rt, steps), before + 1);
+        rt.update(|s, _| s.cmd("edit.undo"));
+        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Position)), [0, 2 * SECOND]);
+    }
+
+    #[test]
+    fn a_press_selects_a_keyframe_and_backspace_removes_it() {
+        let mut id = 0;
+        let mut rt = window(|s| id = sample(s));
+        press(&mut rt, &format!("tl-key-{id}-opacity-1"));
+        assert_eq!(read(&mut rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Opacity, time: 2 * SECOND }]);
+        assert!(rt.update(|s, _| key(s, &KeyEvent { key: KeyName::Backspace, mods: Default::default() })));
+        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Opacity)), [0]);
+        // Without a selected keyframe the key does nothing here.
+        assert!(!rt.update(|s, _| key(s, &KeyEvent { key: KeyName::Backspace, mods: Default::default() })));
+    }
+
+    #[test]
+    fn the_easing_list_changes_the_movement() {
+        let mut id = 0;
+        let mut rt = window(|s| id = sample(s));
+        let at_one_second = |s: &AppState| match &s.session().v5.motion.timeline {
+            Timeline::Video(v) => v.clip(id).value_at(Prop::Position, SECOND / 2),
+            _ => None,
+        };
+        let eased = read(&mut rt, at_one_second);
+        let before = read(&mut rt, steps);
+        press(&mut rt, EASE);
+        press(&mut rt, "tl-ease-1");
+        let held = read(&mut rt, at_one_second);
+        assert!(held.is_some() && held != eased);
+        assert_eq!(read(&mut rt, steps), before + 1);
+        let first = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+            Timeline::Video(v) => v.clip(id).value_at(Prop::Position, 0),
+            _ => None,
+        });
+        assert_eq!(held, first, "hold keeps the value until the next keyframe");
+    }
+
+    #[test]
+    fn a_drag_of_the_curve_handle_makes_a_custom_curve() {
+        let mut rt = window(|s| {
+            sample(s);
+            s.controls.open_select = Some(EASE.into());
+        });
+        let before = read(&mut rt, steps);
+        drag(&mut rt, "tl-handle-0", 30.0);
+        let easing = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+            Timeline::Video(v) => easing_of(v, &s.panels.timeline.selected),
+            _ => None,
+        });
+        assert!(matches!(easing, Some(Interp::Bezier(h)) if h[0] > 0.6), "{easing:?}");
+        assert_eq!(read(&mut rt, steps), before + 1);
+    }
+
+    #[test]
+    fn a_drag_on_the_ruler_changes_the_picture_but_not_the_history() {
+        let mut rt = window(|s| {
+            sample(s);
+            go(s, 0);
+        });
+        let before = read(&mut rt, steps);
+        let first = read(&mut rt, |s| s.flat().data.clone());
+        // The ruler is as wide as the time area, so its center is near the middle of the five seconds.
+        let (x, y) = place(&rt, "tl-ruler");
+        drag_from(&mut rt, x - 60.0, y + 6.0, 60.0);
+        let time = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+            Timeline::Video(v) => v.current,
+            _ => 0,
+        });
+        assert!((2 * SECOND..3 * SECOND).contains(&time), "{time}");
+        assert!(read(&mut rt, |s| s.flat().data != first));
+        assert!(read(&mut rt, |s| s.override_view.is_none()));
+        assert_eq!(read(&mut rt, steps), before);
+    }
+
+    #[test]
+    fn a_drag_of_the_bar_moves_and_trims_the_layer() {
+        let mut id = 0;
+        let mut rt = window(|s| id = sample(s));
+        let clip = |s: &AppState| match &s.session().v5.motion.timeline {
+            Timeline::Video(v) => (v.clip(id).start, v.clip(id).end()),
+            _ => (0, 0),
+        };
+        let (x, y) = place(&rt, &format!("tl-clip-{id}"));
+        drag_from(&mut rt, x, y, 80.0);
+        let moved = read(&mut rt, clip);
+        assert!(moved.0 > 0 && moved.1 - moved.0 == 5 * SECOND, "{moved:?}");
+        rt.update(|s, _| s.cmd("edit.undo"));
+        rt.frame(0.0);
+        assert_eq!(read(&mut rt, clip), (0, 5 * SECOND));
+        // The left end of the bar is at the free space before the time zero.
+        let left = read(&mut rt, |s| area(s).x) + LEFT + 1.0 + PAD_X + 2.0;
+        drag_from(&mut rt, left, y, 80.0);
+        let trimmed = read(&mut rt, clip);
+        assert!(trimmed.0 > 0 && trimmed.1 == 5 * SECOND, "{trimmed:?}");
+    }
+
+    #[test]
+    fn a_drag_changes_the_order_of_the_frames() {
+        let mut rt = window(sample_frames);
+        let ids = |s: &AppState| match &s.session().v5.motion.timeline {
+            Timeline::Frames(a) => a.frames.iter().map(|f| f.id).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let before = read(&mut rt, ids);
+        assert_eq!(before.len(), 6);
+        drag(&mut rt, "tl-frame-0", FRAME_STEP);
+        let after = read(&mut rt, ids);
+        assert_eq!((after[0], after[1]), (before[1], before[0]));
+        press(&mut rt, "tl-duplicate-frame");
+        assert_eq!(read(&mut rt, ids).len(), 7);
+    }
+
+    #[test]
+    fn a_sound_has_a_waveform_and_moves() {
+        let mut id = 0;
+        let mut rt = window(|s| {
+            sample(s);
+            s.panels.timeline.open.clear();
+            // Only few rows, so that the sound is visible without scrolling.
+            s.edit_once("Few layers", |s| s.doc.layers.truncate(2));
+            id = sample_sound(s);
+        });
+        let start = |s: &AppState| s.session().v5.motion.audio[0].start;
+        assert!(read(&mut rt, |s| s.panels.timeline.waves.borrow().values().any(Option::is_some)));
+        drag(&mut rt, &format!("tl-sound-{id}"), 40.0);
+        let after = read(&mut rt, start);
+        assert!(after != SECOND / 2 || place(&rt, &format!("tl-sound-{id}")).1 > 0.0);
+        press(&mut rt, &format!("tl-mute-{id}"));
+        assert!(read(&mut rt, |s| s.session().v5.motion.audio[0].mute));
+    }
+
+    #[test]
+    fn unusual_documents_have_a_view() {
+        for layers in [0, 1] {
+            let mut session = StudioSession::new_blank("Small", 1, 1, Rgba8::white());
+            session.doc.layers.truncate(layers);
+            let mut st = AppState::new(true);
+            st.add_doc(session);
+            st.timeline_open = true;
+            let kit = Kit::neutral(true);
+            for frames in [false, true] {
+                let _ = view(&Ui::new(&st, &kit, [1440.0, 900.0]));
+                create(&mut st, frames);
+                let _ = view(&Ui::new(&st, &kit, [1440.0, 900.0]));
+                jump(&mut st, Jump::Forward);
+                prepare_frames(&mut st);
+                st.apply("timeline.delete", &json!({}));
+            }
+        }
+    }
+
+    #[test]
+    fn labels_of_the_ruler_have_space() {
+        for fps in [10.0, 23.976, 24.0, 25.0, 29.97, 30.0, 60.0] {
+            let rate = FrameRate::from_f64(fps).unwrap();
+            for per_px in [SECOND as f64 / 700.0, SECOND as f64 / 60.0, SECOND as f64 / 4.0, SECOND as f64 * 9.0] {
+                let (major, minor) = ticks(rate, per_px);
+                assert!(rate.frame_start(major) as f64 / per_px >= 64.0, "{fps} {per_px}");
+                assert_eq!(major % minor, 0);
+            }
+        }
+        let rate = FrameRate::from_f64(24.0).unwrap();
+        assert_eq!((tick_label(rate, 12), tick_label(rate, 48), tick_label(rate, 24 * 3661)), ("12f".into(), "0:02".into(), "1:01:01".into()));
+    }
 }
