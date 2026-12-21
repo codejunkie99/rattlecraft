@@ -301,16 +301,20 @@ impl Engine<'_> {
             lines.push(first..entries.len());
         }
 
-        // Growing entries share the free space of their line.
+        // Growing entries share the space that the other entries of their line leave. Their
+        // content has no influence, so a long list in a growing scroll area stays in its panel.
         for line in &lines {
             let Some(total) = definite[main] else { continue };
-            let used: f32 = entries[line.clone()].iter().map(|e| outer(e, main)).sum::<f32>() + gap * (line.len() - 1) as f32;
             let factors: f32 = entries[line.clone()].iter().map(|e| e.grow).sum();
-            let free = total - used;
-            if free > 0.0 && factors > 0.0 {
+            if factors > 0.0 {
+                let fixed: f32 = entries[line.clone()]
+                    .iter()
+                    .map(|e| outer(e, main) - if e.grow > 0.0 { e.size[main] } else { 0.0 })
+                    .sum();
+                let free = (total - fixed - gap * (line.len() - 1) as f32).max(0.0);
                 for e in &mut entries[line.clone()] {
                     if e.grow > 0.0 {
-                        let size = e.size[main] + free * e.grow / factors.max(1.0);
+                        let size = free * e.grow / factors.max(1.0);
                         e.known[main] = Some(size);
                         let again = self.measure(e.index, Limits { w: e.known[0], h: e.known[1], room: size.min(room) });
                         e.size[cross] = again[cross];
@@ -451,6 +455,16 @@ mod tests {
         assert_eq!(rect(&t, "a"), [0.0, 0.0, 100.0, 20.0]);
         assert_eq!(rect(&t, "b"), [0.0, 30.0, 100.0, 40.0]);
         assert_eq!(rect(&t, "c"), [0.0, 80.0, 100.0, 120.0]);
+    }
+
+    #[test]
+    fn a_long_list_in_growing_panels_stays_in_the_window() {
+        let list = el().key("list").w_full().grow(1.0).scroll(ScrollSpec { stick_bottom: false }).child(el().h(900.0));
+        let panel = col().key("panel").w_full().grow(1.0).child(list).child(el().key("footer").h(20.0));
+        let t = lay(col().w_full().h_full().child(panel).child(el().key("status").h(30.0)));
+        assert_eq!(rect(&t, "list"), [0.0, 0.0, 400.0, 250.0]);
+        assert_eq!(rect(&t, "footer"), [0.0, 250.0, 400.0, 20.0]);
+        assert_eq!(rect(&t, "status"), [0.0, 270.0, 400.0, 30.0]);
     }
 
     #[test]

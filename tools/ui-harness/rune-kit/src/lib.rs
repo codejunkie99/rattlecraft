@@ -61,7 +61,8 @@ impl TextInput {
             .items_center()
             .fill(fill)
             .hit()
-            .child(el().child(text(content).font(TextStyle::new(13.0, 400.0)).color(color)));
+            // The natural line height of Inter puts the text at the pixel row of the reference.
+            .child(el().h(13.0 * 1.21).child(text(content).font(TextStyle::new(13.0, 400.0)).color(color)));
         match self.bind {
             Some(bind) => bind(input),
             None => input,

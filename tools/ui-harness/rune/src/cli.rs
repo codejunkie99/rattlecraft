@@ -31,6 +31,20 @@ fn run<S: 'static>(app: &App<S>, arguments: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
+        Some("tree") => {
+            let wanted = arguments.get(1).ok_or(USAGE)?;
+            for (name, prepare) in app.spec.scenes {
+                if wanted == name {
+                    let mut runtime = start(app, app.spec.__size, 1.0);
+                    prepare(&mut runtime.state);
+                    runtime.frame(0.0);
+                    for i in 0..runtime.core.tree.items.len() {
+                        println!("{}", crate::dump::element(&runtime.core.tree, i));
+                    }
+                }
+            }
+            Ok(())
+        }
         Some("render") => {
             let wanted = arguments.get(1).ok_or(USAGE)?;
             let mut out = PathBuf::from("out");
