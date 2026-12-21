@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion;
+use rattlecraft_engine::studio5::motion::export::run_job;
 use rattlecraft_engine::studio5::motion::model::Timeline;
 use rattlecraft_engine::studio5::motion::time::{FrameRate, to_seconds};
 use rattlecraft_engine::studio5::motion::video::natural_rate;
@@ -359,9 +360,10 @@ impl Dialog for Video {
 }
 
 /// Writes the file. This function runs in the thread of the job. The result is the message for the person.
-fn export(mut session: StudioSession, format: Format, params: Value, progress: &Progress) -> Result<String, String> {
-    progress.step(0, 0);
-    let reply = session.dispatch(format.command(), &params)?;
+fn export(session: StudioSession, format: Format, mut params: Value, progress: &Progress) -> Result<String, String> {
+    // The ending of the file is not sufficient: an animated PNG and a PNG sequence have the same one.
+    params["command"] = json!(format.command());
+    let reply = run_job(session, params, &mut |done, total| progress.step(done, total))?;
     let text = |key: &str| reply.get(key).and_then(Value::as_str).unwrap_or_default();
     Ok(if format == Format::Sequence {
         format!("Saved {} files, from {} to {}", reply["files"], text("first"), text("last"))
