@@ -176,6 +176,7 @@ pub struct Tx {
     pub(crate) clipboard_write: Option<ClipboardContent>,
     pub(crate) clipboard_reads: Vec<ClipboardCallback>,
     pub(crate) mods: Mods,
+    pub(crate) quit: bool,
 }
 
 type ClipboardCallback = Box<dyn FnOnce(&mut dyn Any, &ClipboardContent, &mut Tx)>;
@@ -227,6 +228,11 @@ impl Tx {
     /// Shows this change with motion, also when no input caused it. No effect here.
     pub fn animated(&mut self) {}
 
+    /// Asks the application to end. The harness only keeps the request.
+    pub fn request_quit(&mut self) {
+        self.quit = true;
+    }
+
     /// Asks for a call of `poll` after this time. The harness has no clock, so it only keeps the request.
     pub fn wake_after(&mut self, duration: std::time::Duration) {
         self.wakes.push(duration);
@@ -273,6 +279,14 @@ impl Tx {
     ) {
         self.open_file(options, done);
     }
+}
+
+/// The answer to a request to end the application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuitResponse {
+    Quit,
+    /// The application stays open, for example because it shows a question.
+    Defer,
 }
 
 /// Handlers are stored without the state type, because `El` has no type parameter.

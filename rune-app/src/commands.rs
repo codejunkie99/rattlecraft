@@ -86,6 +86,7 @@ macro_rules! palette_command {
 pub static UI_COMMANDS: &[UiCommand] = &[
     ui("ui.saveAs", "Save As…", "File", Some("Cmd+Shift+S"), "Save the document with a new name", dialogs::path::save_as),
     ui("ui.closeTab", "Close", "File", Some("Cmd+W"), "Close the active document", dialogs::close::ask),
+    ui("ui.quit", "Quit RattleCraft", "File", Some("Cmd+Q"), "Ask about documents with changes, and end the application", |st| st.quitting = true),
     ui("ui.preferences", "Preferences…", "Edit", Some("Cmd+,"), "Change the settings of the application", dialogs::preferences::open),
     switch("ui.rulers", "Rulers", "View", Some("Cmd+R"), "Show rulers at the edges of the stage", |st| st.view.rulers ^= true, |st| st.view.rulers),
     switch("ui.grid", "Grid", "View", Some("Cmd+'"), "Show a grid on the picture", |st| st.view.grid ^= true, |st| st.view.grid),
@@ -177,8 +178,10 @@ pub fn checked(st: &AppState, id: &str) -> bool {
 /// False if a command cannot have an effect now. Menus show it dimmed.
 pub fn enabled(st: &AppState, id: &str) -> bool {
     if st.home {
-        return matches!(id, "file.new" | "file.open" | "file.openRaw" | "edit.search" | "help.shortcuts" | "ui.preferences" | "ui.about")
-            || id.starts_with("ui.palette");
+        return matches!(
+            id,
+            "file.new" | "file.open" | "file.openRaw" | "edit.search" | "help.shortcuts" | "ui.preferences" | "ui.about" | "ui.quit"
+        ) || id.starts_with("ui.palette");
     }
     let s = st.session();
     let selection = s.doc.has_selection;

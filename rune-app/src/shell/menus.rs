@@ -75,6 +75,8 @@ const MENUS: [(&str, &[Fixed]); 10] = [
             Sep,
             C("file.print"),
             G("Print", "file.print"),
+            Sep,
+            C("ui.quit"),
         ],
     ),
     (

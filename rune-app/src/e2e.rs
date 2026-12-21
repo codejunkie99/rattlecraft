@@ -614,7 +614,7 @@ fn a_person_uses_the_complete_window() {
 
 /// Commands that need a person, another program or a device.
 fn needs_a_person(id: &str) -> bool {
-    id.starts_with("file.scripts") || matches!(id, "file.submitPrintJob" | "file.printOneCopy" | "ui.exit" | "file.exit")
+    id.starts_with("file.scripts") || matches!(id, "file.submitPrintJob" | "file.printOneCopy" | "ui.quit")
 }
 
 #[test]

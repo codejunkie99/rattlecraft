@@ -58,7 +58,7 @@ pub fn start() {
         scenes: scenes::all(),
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init, shell::view)
     };
-    let app = App::new(spec).color_scheme(ColorScheme::Dark);
+    let app = App::new(spec).color_scheme(ColorScheme::Dark).on_quit_request(dialogs::close::on_quit_request);
     // Without a window, `rattlecraft-cli control` does the same work.
     #[cfg(not(target_arch = "wasm32"))]
     match control::options(std::env::args_os().skip(1)) {

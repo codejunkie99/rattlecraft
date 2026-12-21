@@ -1,7 +1,7 @@
 //! The application description, and `App::run`, which is the command line tool of the harness.
 
 use crate::el::El;
-use crate::event::Tx;
+use crate::event::{QuitResponse, Tx};
 use crate::runtime::{Cx, KeyFn};
 use crate::style::ColorScheme;
 
@@ -49,6 +49,11 @@ impl<S: 'static> App<S> {
 
     pub fn color_scheme(mut self, scheme: ColorScheme) -> Self {
         self.scheme = Some(scheme);
+        self
+    }
+
+    /// The question before the application ends. The harness never ends by itself, so it does not call the function.
+    pub fn on_quit_request(self, _f: fn(&mut S, &mut Tx) -> QuitResponse) -> Self {
         self
     }
 

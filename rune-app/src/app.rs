@@ -149,6 +149,8 @@ pub struct AppState {
     pub timeline_open: bool,
     pub panels: PanelStates,
     pub dialog: Option<Box<dyn Dialog>>,
+    /// The application ends after the answers to the questions about documents with changes.
+    pub quitting: bool,
     pub quick_mask: bool,
 
     /// Pointer position on the stage.
@@ -214,6 +216,7 @@ impl AppState {
             timeline_open: false,
             panels: PanelStates::default(),
             dialog: None,
+            quitting: false,
             quick_mask: false,
             hover: None,
             toasts: Vec::new(),
@@ -629,6 +632,14 @@ impl AppState {
                 tx.wake_after(next);
             }
         }
+        // The person answered the question about one document. The next question or the end of the application follows.
+        if self.quitting && self.dialog.is_none() {
+            self.quitting = false;
+            if crate::dialogs::close::ask_before_quit(self) {
+                tx.request_quit();
+            }
+            changed = true;
+        }
         // A handler without a `Tx` can leave a request.
         if self.pending_file.is_some() || self.clipboard_request.is_some() {
             self.flush(tx);
@@ -759,8 +770,8 @@ impl AppState {
     }
 }
 
-/// The window closes without a question. So the end of the application writes a copy of each document with changes, and the
-/// next start offers the copies.
+/// The system can end the application without a question. So the end of the application writes a copy of each document with
+/// changes, and the next start offers the copies.
 impl Drop for AppState {
     fn drop(&mut self) {
         // Before the first frame, the copies have no folder yet, and no document has changes.

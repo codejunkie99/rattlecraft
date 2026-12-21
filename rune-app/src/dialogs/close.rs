@@ -1,6 +1,7 @@
-//! The question before a changed document closes.
+//! The question before a changed document closes, and before the application ends.
 
-use rune::{El, col, el, row, text};
+use rattlecraft_engine::session::StudioSession;
+use rune::{El, QuitResponse, Tx, col, el, row, text};
 
 use super::path::{save_then, stem};
 use super::{Dialog, Place};
@@ -22,12 +23,40 @@ pub fn ask(st: &mut AppState) {
     }
 }
 
+/// The application wants to end. Each document with changes asks one after the other, and Cancel in one of these
+/// questions keeps the application open.
+pub fn on_quit_request(st: &mut AppState, _tx: &mut Tx) -> QuitResponse {
+    if st.headless || ask_before_quit(st) { QuitResponse::Quit } else { QuitResponse::Defer }
+}
+
+/// Asks about the next document with changes. The result is true if the application can end. In the other case,
+/// `AppState::poll` calls this function again after the answer.
+pub fn ask_before_quit(st: &mut AppState) -> bool {
+    // The contents of a smart object close without a question if they have no changes. Then the outer document follows.
+    for _ in 0..=2 * st.docs.len() {
+        let Some(i) = st.docs.iter().position(|d| has_changes(&d.session)) else { return true };
+        st.activate(i);
+        ask(st);
+        if st.dialog.is_some() {
+            st.quitting = true;
+            return false;
+        }
+    }
+    false
+}
+
+fn has_changes(s: &StudioSession) -> bool {
+    s.dirty || s.v5.smart.edit.is_some()
+}
+
 /// The tab shows the contents of a smart object. The outer document is behind them and can have changes that are not saved.
 fn shows_contents(st: &AppState) -> bool {
     st.session().v5.smart.edit.is_some()
 }
 
 fn close_without_saving(st: &mut AppState) {
+    // The question goes away without its Cancel, so the end of the application continues.
+    let quitting = st.quitting;
     if shows_contents(st) {
         // Only the contents close. The tab shows the outer document again.
         while st.cancel_dialog() {}
@@ -35,6 +64,7 @@ fn close_without_saving(st: &mut AppState) {
     } else {
         st.close_doc(st.active);
     }
+    st.quitting = quitting;
 }
 
 const W: f32 = 420.0;
@@ -74,7 +104,12 @@ impl Dialog for Close {
         "Save"
     }
 
+    fn cancel(&mut self, st: &mut AppState) {
+        st.quitting = false;
+    }
+
     fn confirm(&mut self, st: &mut AppState) -> bool {
+        let quitting = st.quitting;
         if shows_contents(st) {
             // After an error the contents and the question stay open.
             return st.cmd("layer.smartObjects.commitContents");
@@ -83,11 +118,12 @@ impl Dialog for Close {
         // The dialog of the system answers later. The question is still open then.
         save_then(
             st,
-            Some(Box::new(|st| {
+            Some(Box::new(move |st| {
                 if st.dialog_ref::<Close>().is_some() {
                     st.cancel_dialog();
                 }
                 st.close_doc(st.active);
+                st.quitting = quitting;
             })),
         );
         // After a failed save the question stays, so that no work is lost.
@@ -182,6 +218,41 @@ mod tests {
         st.confirm_dialog();
         assert!(dir.join("Second.rcraft").is_file());
         assert_eq!((st.docs.len(), st.dialog.is_some()), (1, false));
+    }
+
+    #[test]
+    fn the_end_of_the_application_asks_about_each_document_with_changes() {
+        let mut st = two_documents(true);
+        st.docs[0].session.dirty = true;
+        assert!(!ask_before_quit(&mut st) && st.dialog_ref::<Close>().is_some());
+        // Cancel keeps the application and the two documents.
+        st.cancel_dialog();
+        assert!(!st.quitting && st.docs.len() == 2);
+        // "Don't save" goes to the next question, and then the application can end.
+        assert!(!ask_before_quit(&mut st));
+        close_without_saving(&mut st);
+        assert!(st.quitting && st.docs.len() == 1 && st.dialog.is_none());
+        assert!(!ask_before_quit(&mut st));
+        close_without_saving(&mut st);
+        assert!(st.quitting && st.home);
+        assert!(ask_before_quit(&mut st));
+    }
+
+    #[test]
+    fn save_and_quit_writes_each_document() {
+        let dir = path::sample_folder("quit-save");
+        let mut st = two_documents(true);
+        st.docs[0].session.dirty = true;
+        let files = [dir.join("a.rcraft"), dir.join("b.rcraft")];
+        for (d, f) in st.docs.iter_mut().zip(&files) {
+            d.session.path = Some(f.clone());
+        }
+        for left in [1, 0] {
+            assert!(!ask_before_quit(&mut st));
+            st.confirm_dialog();
+            assert!(st.quitting, "{left} documents are left");
+        }
+        assert!(ask_before_quit(&mut st) && files.iter().all(|f| f.is_file()));
     }
 
     #[test]
