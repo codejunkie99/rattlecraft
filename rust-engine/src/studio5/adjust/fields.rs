@@ -380,7 +380,9 @@ fn finish(a: &mut Adjustment, special: &[(&str, Value)], values: &Map<String, Va
     match a {
         Adjustment::PhotoFilter(p) => {
             let named = PHOTO_FILTERS.iter().find(|f| f.0 == p.filter);
-            if get("color").is_some() {
+            // A dialog always sends a color. Its default color does not replace a chosen filter.
+            let name_wins = get("filter").is_some() && p.color == PHOTO_FILTERS[0].1 && p.filter != CUSTOM;
+            if get("color").is_some() && !name_wins {
                 // A color of its own wins over the name.
                 if named.is_none_or(|f| f.1 != p.color) {
                     p.filter = PHOTO_FILTERS.iter().find(|f| f.1 == p.color).map_or(CUSTOM, |f| f.0).into();
