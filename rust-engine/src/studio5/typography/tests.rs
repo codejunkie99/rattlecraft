@@ -39,7 +39,9 @@ fn shaped(font: &Arc<FontInstance>, text: &str, features: &[(&str, u16)]) -> Vec
 
 fn library() -> Library {
     // The tests must not depend on the fonts of the computer.
-    Library { no_system: true, ..Library::default() }
+    let mut l = Library::default();
+    l.no_system = true;
+    l
 }
 
 fn style(size: f32) -> CharStyle {
@@ -315,7 +317,8 @@ fn every_command_works_on_a_type_layer() {
     assert!(s.paths.len() > n);
     assert!(run(&mut s, "type.mask", json!({"text": "Hi", "size": 80}))["selectedPixels"].as_u64().unwrap() > 100);
     run(&mut s, "type.convertToShape", json!({}));
-    assert!(model_of(&s, id).is_err() && s.vector_masks.contains_key(&id));
+    let i = s.doc.find_layer_index(id).unwrap();
+    assert!(model_of(&s, id).is_err() && s.doc.layers[i].has_mask && s.doc.layers[i].mask.data.iter().any(|&v| v == 255));
     s.undo();
     assert!(model_of(&s, id).is_ok());
     run(&mut s, "type.pasteLoremIpsum", json!({"paragraphs": 2}));
@@ -323,6 +326,37 @@ fn every_command_works_on_a_type_layer() {
     assert!(!s.type_specs.contains_key(&id));
     let fonts = run(&mut s, "type.listFonts", json!({"system": false}));
     assert!(fonts["count"].as_u64().unwrap() >= 4);
+}
+
+#[test]
+fn match_font_finds_the_font_of_the_letters() {
+    let mut s = session();
+    for (family, style) in [("JetBrains Mono", "Regular"), ("Inter", "SemiBold")] {
+        run(&mut s, "file.new", json!({"w": 600, "h": 200}));
+        s.v5.typography.no_system_fonts = true;
+        run(&mut s, "type.new", json!({"text": "Rattle", "x": 40, "y": 40, "size": 90, "family": family, "style": style, "color": "#000000"}));
+        run(&mut s, "select.all", json!({}));
+        let r = run(&mut s, "type.matchFont", json!({"text": "Rattle"}));
+        assert_eq!((&r["fonts"][0]["family"], &r["fonts"][0]["style"]), (&json!(family), &json!(style)), "{r}");
+    }
+}
+
+#[test]
+fn a_project_file_contains_a_font_that_permits_it() {
+    let mut s = session();
+    let faces = Library::read_file(TypeFont::JetBrainsMono.font_bytes().to_vec(), super::fonts::Source::User, None).unwrap();
+    let name = faces[0].info.postscript.clone();
+    s.v5.typography.fonts = faces;
+    s.v5.typography.embedded = vec![name.clone()];
+    run(&mut s, "type.new", json!({"text": "x", "family": "JetBrains Mono", "style": "Regular"}));
+    let chunks = s.v5.typography.save_chunks();
+    assert_eq!(chunks.len(), 2);
+    let mut loaded = State::default();
+    loaded.load_chunks(&chunks).unwrap();
+    assert_eq!(loaded.document_fonts[0].info.postscript, name);
+    // Without the option, the file has only the text.
+    s.v5.typography.embedded.clear();
+    assert_eq!(s.v5.typography.save_chunks().len(), 1);
 }
 
 /// Run with `--release -- --ignored`. The limit is 200 ms.

@@ -827,6 +827,11 @@ impl Entry {
         Self { info, coverage, source, path, index, loaded }
     }
 
+    /// The font as a file with one face. `None` for a system font that no layer used.
+    pub fn file(&self) -> Option<Vec<u8>> {
+        self.loaded.get()?.as_ref()?.standalone()
+    }
+
     fn load(&self, io: &IoPolicy) -> Option<Arc<FontFile>> {
         self.loaded
             .get_or_init(|| {

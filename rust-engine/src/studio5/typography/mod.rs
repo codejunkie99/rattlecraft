@@ -48,13 +48,14 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("type.setStyle", "Character and Paragraph…", "Set the character and paragraph style of a range of text"),
     command("type.findReplace", "Find and Replace Text…", "Replace text in one or all type layers"),
     command("type.changeCase", "Change Case…", "Change the case of the letters of a type layer"),
-    command("type.convertToShape", "Convert to Shape", "Change a type layer to a fill layer with a vector mask"),
+    command("type.convertToShape", "Convert to Shape", "Change a type layer to a fill layer with the shape of the letters"),
     command("type.createWorkPath", "Create Work Path", "Make paths from the outlines of the letters"),
     command("type.mask", "Type Mask Selection…", "Make a selection with the shape of text"),
     command("type.transform", "Transform Type…", "Move, scale, rotate or skew a type layer. The text stays editable"),
     command("type.info", "Type Layer Information", "Text, styles, lines, caret, selection and fonts of a type layer"),
     command("type.listFonts", "List Fonts", "List the font families with their styles"),
     command("type.loadFont", "Load Font File…", "Add the fonts of a TrueType or OpenType file to the library"),
+    command("type.matchFont", "Match Font…", "Rank the fonts by their similarity to the letters in the selection"),
     command("type.pasteLoremIpsum", "Paste Lorem Ipsum", "Insert sample text"),
     command("type.saveStylePreset", "Save Type Style…", "Save the style at a position of the text as a preset"),
     command("type.applyStylePreset", "Apply Type Style…", "Apply a saved character or paragraph style"),
@@ -123,7 +124,14 @@ static ON_PATH: &[ParamSpec] = &[
     ParamSpec::float("start", "Start", Unit::Percent, 0.0, 100.0, 0.0),
     ParamSpec::bool("flip", "Other side of the path", false),
 ];
-static LOAD: &[ParamSpec] = &[ParamSpec::file("path", "Font file", &["ttf", "otf", "ttc", "otc"], false)];
+static LOAD: &[ParamSpec] = &[
+    ParamSpec::file("path", "Font file", &["ttf", "otf", "ttc", "otc"], false),
+    ParamSpec::bool("embed", "Save the font in the project file", true),
+];
+static MATCH: &[ParamSpec] = &[
+    ParamSpec::text("text", "Letters in the selection", ""),
+    ParamSpec::int("count", "Number of results", Unit::None, 1, 100, 10),
+];
 static LOREM: &[ParamSpec] = &[ParamSpec::int("paragraphs", "Paragraphs", Unit::None, 1, 20, 1)];
 static FONT_LIST: &[ParamSpec] = &[ParamSpec::bool("system", "System fonts", true)];
 static PRESET: &[ParamSpec] = &[ParamSpec::text("name", "Name", "Style 1")];
@@ -167,6 +175,10 @@ pub struct State {
     pub presets: BTreeMap<String, Preset>,
     /// Fonts that the user opened. They stay when the document changes.
     pub fonts: Vec<Arc<Entry>>,
+    /// PostScript names of the user fonts that the project file must contain.
+    pub embedded: Vec<String>,
+    /// Fonts from the project file.
+    pub document_fonts: Vec<Arc<Entry>>,
     /// Do not search the system font directories.
     pub no_system_fonts: bool,
 }
@@ -192,12 +204,14 @@ impl AreaState for State {
     fn on_document_replaced(&mut self, _doc: &Document) {
         self.layers.clear();
         self.presets.clear();
+        self.document_fonts.clear();
         self.editing = None;
     }
 
     fn restore_from(&mut self, snapshot: &Self) {
         self.layers = snapshot.layers.clone();
         self.presets = snapshot.presets.clone();
+        self.document_fonts = snapshot.document_fonts.clone();
         self.editing = None;
     }
 
@@ -212,7 +226,15 @@ impl AreaState for State {
             return Vec::new();
         }
         let saved = Saved { layers, presets: self.presets.clone() };
-        serde_json::to_vec(&saved).map(|data| vec![Chunk::new("typography", data)]).unwrap_or_default()
+        let mut chunks = serde_json::to_vec(&saved).map(|data| vec![Chunk::new("typography", data)]).unwrap_or_default();
+        // Fonts go into the file only when a layer uses them and their license permits it.
+        let user = self.fonts.iter().filter(|f| self.embedded.contains(&f.info.postscript));
+        for font in user.chain(&self.document_fonts).filter(|f| f.info.embedding.allows_editable_documents() && self.uses_family(&f.info.family)) {
+            if let Some(data) = font.file() {
+                chunks.push(Chunk::new(format!("font{}", chunks.len()), data));
+            }
+        }
+        chunks
     }
 
     fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
@@ -226,12 +248,29 @@ impl AreaState for State {
             p.paragraph.check()?;
         }
         self.presets = saved.presets;
+        // A damaged font does not stop the file. The layers then show a missing font.
+        self.document_fonts = chunks
+            .iter()
+            .filter(|c| c.name.starts_with("font"))
+            .take(256)
+            .filter_map(|c| Library::read_file(c.data.clone(), Source::Document, None).ok())
+            .flatten()
+            .collect();
         self.layers = saved
             .layers
             .into_iter()
             .map(|l| (l.id, vec![Arc::new(Version { spec: simple_spec(&l.model, &Library::default()), model: l.model, hash: l.hash, offset: l.offset })]))
             .collect();
         Ok(())
+    }
+}
+
+impl State {
+    fn uses_family(&self, family: &str) -> bool {
+        self.layers
+            .values()
+            .filter_map(|v| v.last())
+            .any(|v| v.model.base.family == family || v.model.spans.iter().any(|s| s.1.family == family))
     }
 }
 
@@ -249,7 +288,10 @@ fn hash_pixels(s: &Surface) -> u64 {
 /// The fonts that a session can use.
 pub fn library(session: &StudioSession) -> Library {
     let state = &session.v5.typography;
-    let mut l = Library { user: state.fonts.clone(), no_system: state.no_system_fonts, ..Library::default() };
+    let mut l = Library::default();
+    l.user = state.fonts.clone();
+    l.document = state.document_fonts.clone();
+    l.no_system = state.no_system_fonts;
     l.io = session.io.clone();
     l
 }
@@ -387,7 +429,7 @@ pub fn model_of(session: &StudioSession, id: u32) -> Result<TextModel, String> {
     let layer = &session.doc.layers[index];
     let spec = session.type_specs.get(&id).filter(|_| layer.kind == LayerKind::Text).ok_or("The layer is not a type layer")?;
     let offset = (layer.offset_x, layer.offset_y);
-    let versions = session.v5.typography.layers.get(&id).map_or(&[][..], |v| v);
+    let versions = session.v5.typography.layers.get(&id).map_or(&[][..], |v| v.as_slice());
     let hash = hash_pixels(&layer.pixels);
     let found = versions.iter().rev().find(|v| v.hash == hash && same_spec(&v.spec, spec));
     let mut model = match (found, versions.last()) {
@@ -457,7 +499,7 @@ fn draw(session: &StudioSession, model: &TextModel) -> (Layout, render::Raster) 
 fn commit(session: &mut StudioSession, id: u32, model: TextModel, label: &str, continues: bool) -> Result<Value, String> {
     model.check()?;
     let (layout, raster) = draw(session, &model);
-    if !(continues && session.v5.typography.editing == Some(id) && session.history_labels.last().is_some_and(|l| l == label)) {
+    if !(continues && !session.can_redo() && session.v5.typography.editing == Some(id) && session.history_labels.last().is_some_and(|l| l == label)) {
         session.push_history(label);
     }
     let result = summary(id, &model, &layout);
@@ -516,8 +558,20 @@ fn merge<T: Serialize + DeserializeOwned>(value: &T, p: &Params, keys: &[&str]) 
     serde_json::from_value(v).map_err(|e| e.to_string())
 }
 
+/// `"leading": null` and `"leading": "auto"` select automatic leading.
+fn auto_leading(p: &Params) -> bool {
+    p.0.get("leading").is_some_and(|v| v.is_null() || v == "auto")
+}
+
 fn merge_character(style: &CharStyle, p: &Params) -> Result<CharStyle, String> {
-    let mut new = merge(style, p, &CHAR_KEYS)?;
+    let mut new: CharStyle = if auto_leading(p) {
+        // The other keys of the call still apply.
+        let mut v = p.0.clone();
+        v["leading"] = Value::Null;
+        merge(&CharStyle { leading: None, ..style.clone() }, &Params(&v), &CHAR_KEYS)?
+    } else {
+        merge(style, p, &CHAR_KEYS)?
+    };
     if let Some(font) = p.str("font")?
         && !p.has("family")
     {
@@ -630,6 +684,7 @@ impl Area for Module {
             "type.warp" => WARP,
             "type.onPath" => ON_PATH,
             "type.loadFont" => LOAD,
+            "type.matchFont" => MATCH,
             "type.pasteLoremIpsum" => LOREM,
             "type.listFonts" => FONT_LIST,
             "type.saveStylePreset" | "type.applyStylePreset" => PRESET,
@@ -658,6 +713,7 @@ impl Area for Module {
             "type.info" => info(session, &p),
             "type.listFonts" => list_fonts(session, &p),
             "type.loadFont" => load_font(session, &p),
+            "type.matchFont" => match_font(session, &p),
             "type.pasteLoremIpsum" => lorem_ipsum(session, &p),
             "type.saveStylePreset" => save_preset(session, &p),
             "type.applyStylePreset" => apply_preset(session, &p),
@@ -672,20 +728,20 @@ fn edit(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     check_locks(session, id)?;
     let mut m = model_of(session, id)?;
     let n = m.len();
-    let frame = ["width", "height", "x", "y"].iter().any(|k| p.has(k));
+    let frame = ["width", "height", "x", "y"].iter().any(|k| p.0.get(k).is_some());
     if !p.has("text") && !frame {
         return Err("Missing parameter 'text' (or 'width', 'height', 'x', 'y')".into());
     }
     if let Some(text) = p.str("text")? {
         let start = index(p, "start")?;
-        let end = index(p, "end")?.unwrap_or(if start.is_some() { start.unwrap_or(0) } else { n });
+        let end = index(p, "end")?.unwrap_or(start.unwrap_or(n));
         if start.unwrap_or(0) > n || end > n || start.unwrap_or(0) > end {
             return Err(format!("The range is not inside the text. The text has {n} characters"));
         }
         m.replace(start.unwrap_or(0), end, text)?;
     }
     for (key, field) in [("width", &mut m.width), ("height", &mut m.height)] {
-        match p.get(key) {
+        match p.0.get(key) {
             Some(Value::Null) => *field = None,
             Some(_) => *field = optional(p, key, 1.0, 100_000.0)?,
             None => {}
@@ -711,7 +767,7 @@ fn set_style(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     check_locks(session, id)?;
     let mut m = model_of(session, id)?;
     let (start, end) = range(p, &m)?;
-    let character = p.has("color") || p.has("font") || CHAR_KEYS.iter().any(|k| p.has(k));
+    let character = p.has("color") || p.has("font") || auto_leading(p) || CHAR_KEYS.iter().any(|k| p.has(k));
     let paragraph = PARAGRAPH_KEYS.iter().any(|k| p.has(k));
     if !character && !paragraph && !p.has("antiAlias") {
         return Err(format!("Missing parameter: give at least one of {}, color, {}, antiAlias", CHAR_KEYS.join(", "), PARAGRAPH_KEYS.join(", ")));
@@ -896,20 +952,30 @@ fn convert_to_shape(session: &mut StudioSession, p: &Params) -> Result<Value, St
     let name = layer_name(&m.text);
     let paths = contours(&all, &name);
     let (w, h) = (session.doc.w, session.doc.h);
-    let mask = all.fill(w, h, super::outline::FillRule::NonZero);
+    let mut mask = all.fill(w, h, super::outline::FillRule::NonZero);
     session.push_history("Convert Type to Shape");
     let index = session.doc.find_layer_index(id).ok_or("The document has no layer with this id")?;
     let c = shapes[0].color;
     let old = &session.doc.layers[index];
     let mut layer = Layer::new_fill(id, name.as_bytes(), FillSpec::Solid { color: Rgba8::new(c[0], c[1], c[2], c[3]) });
     layer.parent_id = old.parent_id;
-    layer.blend_mode = old.blend_mode;
+    layer.blend = old.blend;
     layer.opacity = old.opacity;
+    layer.fill_opacity = old.fill_opacity;
     layer.flags = old.flags;
     layer.effects = old.effects;
+    if old.has_mask && old.flags.mask_enabled && (old.mask.w, old.mask.h) == (w, h) {
+        for (a, &b) in mask.data.iter_mut().zip(&old.mask.data) {
+            *a = ((u32::from(*a) * u32::from(b) + 127) / 255) as u8;
+        }
+    }
+    // The outline is a layer mask and a set of paths. The undo history restores layer masks,
+    // but it does not restore the list of vector masks.
+    layer.has_mask = true;
+    layer.mask = mask;
+    layer.flags.mask_enabled = true;
     session.doc.layers[index] = layer;
     session.type_specs.remove(&id);
-    session.vector_masks.insert(id, mask);
     let count = paths.len();
     session.active_path_idx = session.paths.len();
     session.paths.extend(paths);
@@ -984,7 +1050,11 @@ fn transform(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
 fn warp(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let kind = p.str("style")?.map_or_else(|| p.str_or("kind", "arc"), Ok)?;
     let bend = p.f32("bend", 45.0, -100.0..=100.0)?;
-    let Ok(id) = target(session, p) else {
+    let found = target(session, p);
+    if p.has("layerId") {
+        found.clone()?;
+    }
+    let Ok(id) = found else {
         // Older callers warp the pixels of any layer with four of the styles.
         let old = match kind {
             "arc" => crate::studio_pro3::TextWarp::Arc,
@@ -1023,7 +1093,7 @@ fn on_path(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let closed = path.closed;
     let mut m = new_model(session, p, "RATTLE CRAFT", 28.0)?;
     // A path has one line of text.
-    m = TextModel { transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], width: None, height: None, ..TextModel::new(&m.text.replace('\n', " "), m.base, m.paragraphs[0].clone()) };
+    m = TextModel { transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], anti_alias: m.anti_alias, ..TextModel::new(&m.text.replace('\n', " "), m.base, m.paragraphs[0].clone()) };
     m.path = Some(PathFrame { points, closed, start: p.f32("start", 0.0, 0.0..=100.0)?, flip: p.bool("flip", false)? });
     add_layer(session, m, "Type on Path")
 }
@@ -1078,14 +1148,119 @@ fn list_fonts(session: &StudioSession, p: &Params) -> Result<Value, String> {
 
 fn load_font(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let path = p.required_str("path")?;
+    let embed = p.bool("embed", true)?;
     let bytes = session.io.read(path)?;
     let faces = Library::read_file(bytes, Source::User, Some(path.into()))?;
-    let names: Vec<Value> = faces.iter().map(|f| json!({"family": f.info.family, "style": f.info.style, "postScriptName": f.info.postscript})).collect();
-    let fonts = &mut session.v5.typography.fonts;
+    let names: Vec<Value> = faces.iter().map(|f| json!({"family": f.info.family, "style": f.info.style, "postScriptName": f.info.postscript, "embedded": embed && f.info.embedding.allows_editable_documents()})).collect();
+    let state = &mut session.v5.typography;
     // A font that is opened again replaces the older one.
-    fonts.retain(|old| !faces.iter().any(|f| f.info.postscript == old.info.postscript));
-    fonts.extend(faces);
+    let is_new = |name: &String| faces.iter().any(|f| f.info.postscript == *name);
+    state.fonts.retain(|old| !is_new(&old.info.postscript));
+    state.embedded.retain(|name| !is_new(name));
+    if embed {
+        state.embedded.extend(faces.iter().map(|f| f.info.postscript.clone()));
+    }
+    state.fonts.extend(faces);
     Ok(json!({"loaded": names, "count": names.len()}))
+}
+
+/// Grid on which `type.matchFont` compares letters.
+const GRID: (usize, usize) = (160, 32);
+
+/// The ink of the selection on the grid, and its width divided by its height.
+fn selected_ink(session: &StudioSession) -> Result<(Vec<f32>, f32), String> {
+    let doc = &session.doc;
+    let image = session.composite_rgba();
+    let selected = |x: u32, y: u32| x < doc.selection.w && y < doc.selection.h && doc.selection.get(x, y) >= 128;
+    let mut area = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..image.h {
+        for x in (0..image.w).filter(|&x| selected(x, y)) {
+            area = (area.0.min(x), area.1.min(y), area.2.max(x + 1), area.3.max(y + 1));
+        }
+    }
+    if !doc.has_selection || area.0 >= area.2 {
+        return Err("Select the letters in the image first".into());
+    }
+    let light = |x: u32, y: u32| {
+        let c = image.get_pixel(x, y);
+        let a = f32::from(c.a) / 255.0;
+        (0.2126 * f32::from(c.r) + 0.7152 * f32::from(c.g) + 0.0722 * f32::from(c.b)) * a + 255.0 * (1.0 - a)
+    };
+    // The median of the pixels at the edge of the area is the background.
+    let mut edge: Vec<f32> = (area.0..area.2).flat_map(|x| [light(x, area.1), light(x, area.3 - 1)]).collect();
+    edge.extend((area.1..area.3).flat_map(|y| [light(area.0, y), light(area.2 - 1, y)]));
+    edge.sort_by(f32::total_cmp);
+    let background = edge[edge.len() / 2];
+    let ink = |x: u32, y: u32| if selected(x, y) { (light(x, y) - background).abs() } else { 0.0 };
+    let most = (area.1..area.3).flat_map(|y| (area.0..area.2).map(move |x| (x, y))).map(|(x, y)| ink(x, y)).fold(0.0f32, f32::max);
+    if most < 16.0 {
+        return Err("The selection has no visible letters".into());
+    }
+    let mut b = (u32::MAX, u32::MAX, 0, 0);
+    for y in area.1..area.3 {
+        for x in (area.0..area.2).filter(|&x| ink(x, y) > most * 0.4) {
+            b = (b.0.min(x), b.1.min(y), b.2.max(x + 1), b.3.max(y + 1));
+        }
+    }
+    let (w, h) = ((b.2 - b.0) as f32, (b.3 - b.1) as f32);
+    // Each cell is the mean of 3 x 3 samples.
+    let mut out = Vec::with_capacity(GRID.0 * GRID.1);
+    for j in 0..GRID.1 {
+        for i in 0..GRID.0 {
+            let mut sum = 0.0;
+            for k in 0..9 {
+                let x = b.0 as f32 + (i as f32 + ((k % 3) as f32 + 0.5) / 3.0) * w / GRID.0 as f32;
+                let y = b.1 as f32 + (j as f32 + ((k / 3) as f32 + 0.5) / 3.0) * h / GRID.1 as f32;
+                sum += ink((x as u32).min(b.2 - 1), (y as u32).min(b.3 - 1)) / most;
+            }
+            out.push(sum / 9.0);
+        }
+    }
+    Ok((out, w / h))
+}
+
+/// Ranks the fonts. The command does not recognize letters: the caller gives them in `text`.
+fn match_font(session: &StudioSession, p: &Params) -> Result<Value, String> {
+    let text = p.required_str("text")?.trim();
+    if text.is_empty() || text.chars().count() > 100 {
+        return Err("'text' must have 1 to 100 characters: the letters in the selection".into());
+    }
+    let count = p.u32("count", 10, 1..=100)? as usize;
+    let (ink, ratio) = selected_ink(session)?;
+    let library = library(session);
+    let faces = library.faces(true);
+    let score = |e: &Arc<Entry>| -> Option<f32> {
+        if !text.chars().all(|c| c.is_whitespace() || e.coverage.contains(c)) {
+            return None;
+        }
+        let style = CharStyle { family: e.info.family.clone(), style: e.info.style.clone(), size: 100.0, ..CharStyle::default() };
+        let m = TextModel::new(text, style, ParagraphStyle::default());
+        let mut all = super::outline::Outline::new();
+        render::shapes(&m, &layout::layout(&m, &library)).iter().for_each(|s| all.append(&s.outline));
+        let b = all.bounds()?;
+        let (w, h) = (b.2 - b.0, b.3 - b.1);
+        if !(w > 0.0 && h > 0.0) {
+            return None;
+        }
+        let grid = all.map(|x, y| ((x - b.0) / w * GRID.0 as f32, (y - b.1) / h * GRID.1 as f32));
+        let mask = grid.fill(GRID.0 as u32, GRID.1 as u32, super::outline::FillRule::NonZero);
+        let (mut difference, mut sum) = (0.0f32, 0.0f32);
+        for (&a, &b) in ink.iter().zip(&mask.data) {
+            let b = f32::from(b) / 255.0;
+            difference += (a - b).abs();
+            sum += a + b;
+        }
+        let shape = 1.0 - difference / sum.max(1e-3);
+        Some(shape * (ratio / (w / h)).min(w / h / ratio).sqrt())
+    };
+    let mut ranked: Vec<(f32, &Arc<Entry>)> = faces.iter().take(2000).filter_map(|e| Some((score(e)?, e))).collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.info.full_name.cmp(&b.1.info.full_name)));
+    let list: Vec<Value> = ranked
+        .iter()
+        .take(count)
+        .map(|(score, e)| json!({"family": e.info.family, "style": e.info.style, "score": (score * 1000.0).round() / 1000.0, "source": e.source.label()}))
+        .collect();
+    Ok(json!({"fonts": list, "compared": ranked.len()}))
 }
 
 const LOREM_TEXT: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.";

@@ -287,7 +287,7 @@ fn add_tracking(cx: &Context, start: usize, piece: &Piece, clusters: &[usize], w
     for &c in clusters[from..].iter().take_while(|&&c| c < piece.end) {
         let extra = extra_space(cx.styles[cx.spans[start + c] as usize]);
         // Characters of one ligature share the first position of the ligature.
-        let at = piece.glyphs.iter().map(|g| g.cluster as usize).filter(|&g| g <= c).max().unwrap_or(c);
+        let at = piece.glyphs.partition_point(|g| g.cluster as usize <= c).checked_sub(1).map_or(c, |i| piece.glyphs[i].cluster as usize);
         widths[at] += extra;
     }
 }
@@ -364,7 +364,7 @@ fn break_lines(p: &Paragraph, text: &[char], style: &ParagraphStyle, width: Opti
         let total = if style.composer == Composer::EveryLine && !has_tab { best_breaks(p, text, &sums, start, part, &room) } else { None };
         match total {
             Some(lines) => out.extend(lines),
-            None => greedy_breaks(p, text, &sums, style, start, part, &room, &mut out),
+            None => greedy_breaks(p, text, style, start, part, &room, &mut out),
         }
         out.push(part);
         start = part;
@@ -373,8 +373,7 @@ fn break_lines(p: &Paragraph, text: &[char], style: &ParagraphStyle, width: Opti
 }
 
 /// Fills each line as far as possible. A word that is wider than the line breaks between letters.
-#[allow(clippy::too_many_arguments)]
-fn greedy_breaks(p: &Paragraph, text: &[char], sums: &[f64], style: &ParagraphStyle, start: usize, end: usize, room: &dyn Fn(bool) -> f32, out: &mut Vec<usize>) {
+fn greedy_breaks(p: &Paragraph, text: &[char], style: &ParagraphStyle, start: usize, end: usize, room: &dyn Fn(bool) -> f32, out: &mut Vec<usize>) {
     let mut line = start;
     while line < end {
         let limit = room(line == 0);
@@ -404,7 +403,6 @@ fn greedy_breaks(p: &Paragraph, text: &[char], sums: &[f64], style: &ParagraphSt
             out.push(line);
         }
     }
-    let _ = sums;
 }
 
 /// Finds the breaks with the smallest sum of penalties for all lines (Knuth and Plass). The
@@ -515,13 +513,14 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
     let first = p.pieces.partition_point(|x| x.end <= start);
     for piece in p.pieces[first..].iter().take_while(|x| x.start < end) {
         let (a, b) = (piece.start.max(start), piece.end.min(end));
-        let own: Vec<ShapedGlyph> = piece.glyphs.iter().filter(|g| (a..b).contains(&(g.cluster as usize))).copied().collect();
-        let cut = |at: usize| at > piece.start && at < piece.end && !piece.glyphs.iter().any(|g| g.cluster as usize == at && !g.unsafe_to_break);
+        // The clusters of the glyphs are in ascending order.
+        let place = |at: usize| piece.glyphs.partition_point(|g| (g.cluster as usize) < at);
+        let cut = |at: usize| at > piece.start && at < piece.end && !piece.glyphs.get(place(at)).is_some_and(|g| g.cluster as usize == at && !g.unsafe_to_break);
         let glyphs = if cut(a) || cut(b) {
             let forms = if piece.script == Script::ARABIC { shape::joining_forms(text) } else { Vec::new() };
             shape_piece(cx, text, p.start, piece, a, b, &forms)
         } else {
-            own
+            piece.glyphs[place(a)..place(b)].to_vec()
         };
         // Spaces at the end of a line can have another level than their piece.
         let mut from = a;
@@ -624,7 +623,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
             let width = widths[head];
             let next = next_head(head);
             // The characters of a ligature share its width.
-            let inner: Vec<usize> = boundaries.iter().copied().filter(|b| (head..next).contains(b)).collect();
+            let inner = &boundaries[boundaries.partition_point(|&b| b < head)..boundaries.partition_point(|&b| b < next)];
             let share = width / inner.len().max(1) as f32;
             for i in head..next {
                 let slot = inner.iter().rposition(|&b| b <= i).unwrap_or(0) as f32;
@@ -632,11 +631,12 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
                 line.edges[i] = (l, l + share, backward);
             }
             let scale = part.piece.scale;
-            let own: Vec<&ShapedGlyph> = part.glyphs.iter().filter(|g| g.cluster as usize - start == head).collect();
+            let place = |at: usize| part.glyphs.partition_point(|g| (g.cluster as usize) < start + at);
+            let own = &part.glyphs[place(head)..place(head + 1)];
             // Extra space goes after the glyphs in the direction of the text.
             let natural: f32 = own.iter().map(|g| g.advance as f32 * scale.0).sum();
             let mut at = if shaped_backward { pen + width - natural } else { pen };
-            let glyphs: Vec<&ShapedGlyph> = if shaped_backward { own.into_iter().rev().collect() } else { own };
+            let glyphs: Vec<&ShapedGlyph> = if shaped_backward { own.iter().rev().collect() } else { own.iter().collect() };
             let mut lead = true;
             for g in glyphs {
                 let advance = g.advance as f32 * scale.0;
