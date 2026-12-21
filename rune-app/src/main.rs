@@ -7,6 +7,7 @@ mod overlays;
 mod panels_fx;
 mod panels_pro;
 mod panels_studio2;
+mod panels_studio3;
 mod state;
 mod theme;
 mod view;
@@ -206,7 +207,11 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             true
         }
         Key::Command('r') => {
-            s.dispatch("view.toggleRulers", json!({}));
+            if ev.mods.alt {
+                s.dispatch("select.selectAndMask", json!({}));
+            } else {
+                s.dispatch("view.toggleRulers", json!({}));
+            }
             true
         }
         Key::Command('\'') => {
@@ -478,6 +483,33 @@ fn main() {
             }),
             ("actions", |s: &mut AppState| {
                 s.right_tab = RightTab::Actions;
+            }),
+            ("select_mask", |s: &mut AppState| {
+                s.dispatch("select.ellipse", json!({"x": 280, "y": 110, "w": 400, "h": 320}));
+                s.sm_params.feather = 6;
+                s.sm_params.view = rattlecraft_engine::studio_pro3::SelectMaskView::Overlay;
+                s.open_select_mask();
+            }),
+            ("warp_cage", |s: &mut AppState| {
+                s.open_warp_cage();
+                s.wc_cage = rattlecraft_engine::studio_pro3::WarpCage::preset(rattlecraft_engine::studio_pro3::WarpPreset::Flag);
+                s.refresh_wc_preview();
+            }),
+            ("blur_gallery", |s: &mut AppState| {
+                s.bg_mode = rattlecraft_engine::studio_pro3::BlurGalleryMode::Iris;
+                s.bg_amount = 14;
+                s.bg_focus_pct = 48;
+                s.open_blur_gallery();
+            }),
+            ("blend_if", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::BlendIf);
+            }),
+            ("color_lab", |s: &mut AppState| {
+                s.session_mut().lut_preset = "Teal & Orange".into();
+                s.open_color_lab();
+            }),
+            ("web_slices", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::WebSlices);
             }),
         ],
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
@@ -1135,6 +1167,58 @@ mod tests {
         assert_eq!(rt.state.session().action_sets.len(), base_sets);
         click(&mut rt, "act-imp");
         assert_eq!(rt.state.session().action_sets.len(), base_sets + 1);
+
+        // 18. Studio v3 (Phases 1–4): Select & Mask, Warp Cage, Blur Gallery, Blend-If, Color Lab, Web Slices, Workspace, Symmetry
+        click(&mut rt, "btn-ws");
+        assert_eq!(rt.state.workspace_preset, 1);
+        click(&mut rt, "btn-sym");
+        assert_eq!(rt.state.session().symmetry_mode, rattlecraft_engine::studio_pro3::SymmetryMode::Vertical);
+
+        rt.update(|s, tx| {
+            let ev = KeyEvent { key: Key::Command('r'), mods: Mods { alt: true, ..Mods::default() } };
+            assert!(on_key(s, &ev, tx));
+        });
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::SelectAndMask));
+        click(&mut rt, "sm-alpha");
+        assert!(!rt.state.session().alpha_channels.is_empty());
+        click(&mut rt, "sm-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_warp_cage());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::WarpCage));
+        click(&mut rt, "wc-p-Arc");
+        click(&mut rt, "wc-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_blur_gallery());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::BlurGallery));
+        click(&mut rt, "bg-m-Spin");
+        click(&mut rt, "bg-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.modal = Some(ActiveModal::BlendIf));
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "ext-bv");
+        click(&mut rt, "bi-ok");
+        assert_eq!(rt.state.modal, None);
+
+        rt.update(|s, _| s.open_color_lab());
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.modal, Some(ActiveModal::ColorLab));
+        click(&mut rt, "cl-lut-Kodak 2383");
+        click(&mut rt, "cl-apply-lut");
+        assert_eq!(rt.state.modal, None);
+
+        let ws_dir = format!("{tmp_dir}/slices");
+        rt.state.slices_dir_edit = TextEdit::new(&ws_dir);
+        rt.update(|s, _| s.modal = Some(ActiveModal::WebSlices));
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "ws-ok");
+        assert_eq!(rt.state.modal, None);
+        assert!(std::path::Path::new(&ws_dir).exists());
 
         let _ = std::fs::remove_dir_all(tmp_dir);
     }

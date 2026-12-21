@@ -39,6 +39,15 @@ impl TypeFont {
             _ => TypeFont::InterRegular,
         }
     }
+
+    pub fn font_bytes(self) -> &'static [u8] {
+        match self {
+            TypeFont::InterRegular => INTER_REGULAR,
+            TypeFont::InterMedium => INTER_MEDIUM,
+            TypeFont::InterSemiBold => INTER_SEMIBOLD,
+            TypeFont::JetBrainsMono => JETBRAINS_MONO,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -300,6 +300,56 @@ pub const COMMAND_CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "actions.addStep", label: "Add Step to Action", menu: "Edit", shortcut: None, description: "Append command step to active Action" },
     CommandSpec { id: "actions.exportJson", label: "Export Actions JSON", menu: "File", shortcut: None, description: "Save named Action sets to JSON file" },
     CommandSpec { id: "actions.importJson", label: "Import Actions JSON", menu: "File", shortcut: None, description: "Load named Action sets from JSON file" },
+    // Phase 0: sync 13 already-wired commands into catalog
+    CommandSpec { id: "filter.liquify", label: "Liquify Studio…", menu: "Filter", shortcut: Some("Shift+Cmd+X"), description: "Interactive warp/bloat/pucker/twirl/reconstruct studio" },
+    CommandSpec { id: "select.colorRange", label: "Color Range…", menu: "Select", shortcut: None, description: "Select color range with live fuzziness mask" },
+    CommandSpec { id: "layer.layerStyle.dialog", label: "Layer Style (fx)…", menu: "Layer", shortcut: None, description: "Interactive Drop Shadow, Glow, Stroke & Overlay dialog" },
+    CommandSpec { id: "edit.colorPicker", label: "Color Picker…", menu: "Edit", shortcut: None, description: "2D HSV color picker with RGB/HSL/CMYK/Lab readouts" },
+    CommandSpec { id: "view.toggleGuides", label: "Show Guides", menu: "View", shortcut: Some("Cmd+;"), description: "Show or hide cyan alignment guides" },
+    CommandSpec { id: "view.addGuideH", label: "New Horizontal Guide", menu: "View", shortcut: None, description: "Add horizontal alignment guide" },
+    CommandSpec { id: "view.addGuideV", label: "New Vertical Guide", menu: "View", shortcut: None, description: "Add vertical alignment guide" },
+    CommandSpec { id: "view.clearGuides", label: "Clear Guides", menu: "View", shortcut: None, description: "Remove all alignment guides" },
+    CommandSpec { id: "view.toggleSnap", label: "Snap to Guides / Grid", menu: "View", shortcut: Some("Shift+Cmd+;"), description: "Toggle magnetic snapping to guides and grid" },
+    CommandSpec { id: "view.toggleCompare", label: "Before / After Compare", menu: "View", shortcut: Some("\\"), description: "Toggle draggable split compare wipe" },
+    CommandSpec { id: "view.toggleNavigator", label: "Navigator Minimap", menu: "View", shortcut: None, description: "Show floating Navigator thumbnail minimap" },
+    CommandSpec { id: "help.shortcuts", label: "Keyboard Shortcuts…", menu: "Help", shortcut: Some("Cmd+/"), description: "Open keyboard shortcuts reference card" },
+    CommandSpec { id: "image.variables.exportAll", label: "Export All Data Sets", menu: "Image", shortcut: None, description: "Batch export PNG for every defined Data Set" },
+    // Phase 1: Select & Mask, Selection ops, Alpha Channels, Vector Masks
+    CommandSpec { id: "select.selectAndMask", label: "Select and Mask…", menu: "Select", shortcut: Some("Alt+Cmd+R"), description: "Refine edge workspace with Smooth/Feather/Contrast/Shift" },
+    CommandSpec { id: "select.grow", label: "Grow Selection", menu: "Select", shortcut: None, description: "Expand selection into adjacent matching pixels" },
+    CommandSpec { id: "select.similar", label: "Similar Colors", menu: "Select", shortcut: None, description: "Select all pixels matching current selection color" },
+    CommandSpec { id: "select.modify.smooth", label: "Modify: Smooth Selection", menu: "Select", shortcut: None, description: "Smooth jagged selection edges" },
+    CommandSpec { id: "select.modify.border", label: "Modify: Border Selection", menu: "Select", shortcut: None, description: "Select edge border band around selection" },
+    CommandSpec { id: "select.saveToAlpha", label: "Save Selection to Channel", menu: "Select", shortcut: None, description: "Store active selection as named Alpha Channel" },
+    CommandSpec { id: "select.loadFromAlpha", label: "Load Alpha Channel", menu: "Select", shortcut: None, description: "Load saved Alpha Channel into active selection" },
+    CommandSpec { id: "layer.vectorMask.fromPath", label: "Vector Mask from Path", menu: "Layer", shortcut: None, description: "Clip active layer using active cubic Bézier path" },
+    CommandSpec { id: "layer.vectorMask.delete", label: "Delete Vector Mask", menu: "Layer", shortcut: None, description: "Remove vector mask from active layer" },
+    CommandSpec { id: "layer.layerMask.invert", label: "Invert Layer Mask", menu: "Layer", shortcut: None, description: "Invert active layer raster mask" },
+    CommandSpec { id: "layer.layerMask.hideSelection", label: "Mask: Hide Selection", menu: "Layer", shortcut: None, description: "Hide selected region in layer mask" },
+    // Phase 2: Extended Layer Style / Blend-If, Text Warp / Path, SVG & Boolean Paths
+    CommandSpec { id: "layer.layerStyle.extended", label: "Blending Options & Blend-If…", menu: "Layer", shortcut: None, description: "Inner Shadow/Glow, Satin, Bevel, Grad/Pattern & Blend-If" },
+    CommandSpec { id: "layer.layerStyle.copy", label: "Copy Layer Style", menu: "Layer", shortcut: None, description: "Copy active layer FX & Blend-If settings" },
+    CommandSpec { id: "layer.layerStyle.paste", label: "Paste Layer Style", menu: "Layer", shortcut: None, description: "Paste copied FX & Blend-If onto active layer" },
+    CommandSpec { id: "type.warp", label: "Warp Type Layer", menu: "Type", shortcut: None, description: "Warp text layer (Arc/Wave/Flag/Bulge)" },
+    CommandSpec { id: "type.onPath", label: "Type on Active Path", menu: "Type", shortcut: None, description: "Render text along active cubic Bézier curve" },
+    CommandSpec { id: "paths.boolean", label: "Boolean Path Operation", menu: "Select", shortcut: None, description: "Unite/Subtract/Intersect/Exclude two paths to selection" },
+    CommandSpec { id: "file.export.exportSvg", label: "Export Vector SVG", menu: "File", shortcut: None, description: "Export cubic Bézier paths to clean SVG file" },
+    // Phase 3: Warp Cage, Blur/Lens Gallery, Filters, 3D LUT, Color Mgmt, HDR/Focus/Pano
+    CommandSpec { id: "edit.warpCage", label: "Warp Transform (4×4 Cage)…", menu: "Edit", shortcut: None, description: "Bicubic 4×4 Warp cage with Arc/Flag/Fish/Inflate" },
+    CommandSpec { id: "filter.blurGallery", label: "Blur & Lens Gallery…", menu: "Filter", shortcut: None, description: "Field, Iris Bokeh, Spin, Path Blur & Lens Correction" },
+    CommandSpec { id: "filter.distort.polar", label: "Polar Coordinates", menu: "Filter", shortcut: None, description: "Wrap rectangular pixels to polar coordinates" },
+    CommandSpec { id: "filter.distort.wave", label: "Wave Distort", menu: "Filter", shortcut: None, description: "Dual-axis sinusoidal ripple distortion" },
+    CommandSpec { id: "filter.stylize.oilPaint", label: "Oil Paint (Kuwahara)", menu: "Filter", shortcut: None, description: "Edge-preserving 4-quadrant painterly filter" },
+    CommandSpec { id: "filter.pixelate.crystallize", label: "Crystallize (Voronoi)", menu: "Filter", shortcut: None, description: "Voronoi polygonal crystal mosaic" },
+    CommandSpec { id: "image.colorLab", label: "3D LUT / Proof / Color Lab…", menu: "Image", shortcut: None, description: "3D .cube LUTs, ICC soft-proof, Replace & Match Color" },
+    CommandSpec { id: "image.hdrMerge", label: "Merge to HDR (Exposure Fusion)", menu: "Image", shortcut: None, description: "Mertens-style exposure fusion of visible raster layers" },
+    CommandSpec { id: "image.focusStack", label: "Focus Stack Layers", menu: "Image", shortcut: None, description: "Keep sharpest local pixels across visible raster layers" },
+    CommandSpec { id: "image.panoramaStitch", label: "Photomerge Panorama Stitch", menu: "Image", shortcut: None, description: "Stitch visible raster layers horizontally with feather seam" },
+    // Phase 4: OpenRaster .ora, Web Slices, Symmetry Painting, Autosave
+    CommandSpec { id: "file.export.exportOra", label: "Export OpenRaster (.ora)", menu: "File", shortcut: None, description: "Save layered OpenRaster ZIP archive" },
+    CommandSpec { id: "file.export.webSlices", label: "Save for Web / Slices…", menu: "File", shortcut: None, description: "Export multi-slice web assets, .ora, or .svg" },
+    CommandSpec { id: "view.cycleSymmetry", label: "Cycle Symmetry Painting", menu: "View", shortcut: None, description: "Toggle Off/V/H/Dual/Radial6/Radial8 brush symmetry" },
+    CommandSpec { id: "file.autosave", label: "Write Crash-Recovery Autosave", menu: "File", shortcut: None, description: "Save recovery snapshot to disk" },
 ];
 
 pub struct StudioSession {
@@ -344,6 +394,17 @@ pub struct StudioSession {
     pub mixer_reservoir: Rgba8,
     pub art_history_snap: Surface,
     pub print_settings: PrintSettings,
+    // Phases 1–4 sidecars (preserving pure Rattle .rcraft wire format compatibility)
+    pub ext_styles: HashMap<u32, crate::studio_pro3::ExtendedLayerStyle>,
+    pub copied_style: Option<(crate::rt_core::doc::LayerEffects, crate::studio_pro3::ExtendedLayerStyle)>,
+    pub vector_masks: HashMap<u32, Mask8>,
+    pub alpha_channels: Vec<crate::studio_pro3::AlphaChannel>,
+    pub web_slices: Vec<crate::studio_pro3::WebSlice>,
+    pub lut_preset: String,
+    pub proof_profile: crate::studio_pro3::ColorProfile,
+    pub gamut_warning: bool,
+    pub symmetry_mode: crate::studio_pro3::SymmetryMode,
+    pub autosave_path: String,
 }
 
 impl StudioSession {
@@ -389,6 +450,16 @@ impl StudioSession {
             mixer_reservoir: Rgba8::new(56, 189, 248, 255),
             art_history_snap: Surface::new(w.max(1), h.max(1), bg),
             print_settings: PrintSettings::default(),
+            ext_styles: HashMap::new(),
+            copied_style: None,
+            vector_masks: HashMap::new(),
+            alpha_channels: Vec::new(),
+            web_slices: crate::studio_pro3::default_web_slices(w.max(1), h.max(1)),
+            lut_preset: "Teal & Orange".into(),
+            proof_profile: crate::studio_pro3::ColorProfile::Srgb,
+            gamut_warning: false,
+            symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
+            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
         }
     }
 
@@ -617,6 +688,16 @@ impl StudioSession {
             mixer_reservoir: Rgba8::new(56, 189, 248, 255),
             art_history_snap,
             print_settings: PrintSettings::default(),
+            ext_styles: HashMap::new(),
+            copied_style: None,
+            vector_masks: HashMap::new(),
+            alpha_channels: Vec::new(),
+            web_slices: crate::studio_pro3::default_web_slices(w, h),
+            lut_preset: "Teal & Orange".into(),
+            proof_profile: crate::studio_pro3::ColorProfile::Srgb,
+            gamut_warning: false,
+            symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
+            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
         }
     }
 
@@ -717,10 +798,13 @@ impl StudioSession {
     }
 
     pub fn composite_rgba(&self) -> Surface {
-        let mut s = composite_document(&self.doc);
+        let mut s = crate::studio_pro3::composite_document_fast(&self.doc, &self.ext_styles, &self.vector_masks);
         if self.bit_depth == BitDepth::F32 && (self.hdr_ev_stops.abs() > 0.01) {
             let hdr = surface_to_hdr(&s);
             s = hdr_to_surface(&hdr, s.w, s.h, self.hdr_ev_stops, self.hdr_aces);
+        }
+        if self.proof_profile != crate::studio_pro3::ColorProfile::Srgb || self.gamut_warning {
+            s = crate::studio_pro3::apply_soft_proof(&s, self.proof_profile, self.gamut_warning);
         }
         apply_channel_view(&mut s, self.color_mode, self.channel_vis, self.solo_channel);
         s
@@ -2108,6 +2192,262 @@ impl StudioSession {
                 let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
                 let count = self.import_actions_json(&path)?;
                 Ok(json!({"ok": true, "path": path, "actions": count}))
+            }
+            // Phase 1: Selection, Select & Mask, Alpha Channels, Vector Masks
+            "select.selectAndMask" => Ok(json!({"ui_action": "selectAndMask"})),
+            "select.grow" => {
+                let tol = get_u32("tolerance", 32).min(255) as u8;
+                self.push_history("Grow Selection");
+                let flat = self.composite_rgba();
+                self.doc.selection = crate::studio_pro3::selection_grow(&flat, &self.doc.selection, tol);
+                self.doc.has_selection = true;
+                Ok(json!({"ok": true}))
+            }
+            "select.similar" => {
+                let tol = get_u32("tolerance", 32).min(255) as u8;
+                self.push_history("Similar Selection");
+                let flat = self.composite_rgba();
+                self.doc.selection = crate::studio_pro3::selection_similar(&flat, &self.doc.selection, tol);
+                self.doc.has_selection = true;
+                Ok(json!({"ok": true}))
+            }
+            "select.modify.smooth" => {
+                let rad = get_u32("radius", 3).clamp(1, 16);
+                self.push_history("Smooth Selection");
+                self.doc.selection = crate::studio_pro3::selection_smooth(&self.doc.selection, rad);
+                Ok(json!({"ok": true}))
+            }
+            "select.modify.border" => {
+                let w = get_u32("width", 6).clamp(1, 24);
+                self.push_history("Border Selection");
+                self.doc.selection = crate::studio_pro3::selection_border(&self.doc.selection, w);
+                Ok(json!({"ok": true}))
+            }
+            "select.saveToAlpha" => {
+                let nm = get_str("name").unwrap_or_else(|| format!("Alpha {}", self.alpha_channels.len() + 1));
+                let m = if self.doc.has_selection { self.doc.selection.clone_mask() } else { Mask8::new(self.doc.w, self.doc.h, 255) };
+                self.alpha_channels.push(crate::studio_pro3::AlphaChannel { name: nm.clone(), mask: m, visible: false, tint: Rgba8::new(235, 45, 75, 160) });
+                Ok(json!({"ok": true, "name": nm, "count": self.alpha_channels.len()}))
+            }
+            "select.loadFromAlpha" => {
+                let i = params.get("index").and_then(|v| v.as_u64()).map(|v| v as usize).unwrap_or(0);
+                if let Some(ch) = self.alpha_channels.get(i) {
+                    self.doc.selection = ch.mask.clone_mask();
+                    self.doc.has_selection = true;
+                    Ok(json!({"ok": true, "name": ch.name}))
+                } else {
+                    Err("No alpha channel at index".into())
+                }
+            }
+            "layer.vectorMask.fromPath" => {
+                if let Some(vp) = self.paths.get(self.active_path_idx) {
+                    let lid = self.doc.layers.get(idx).map(|l| l.id).ok_or("No active layer")?;
+                    let vm = crate::studio_pro3::rasterize_vector_path_mask(self.doc.w, self.doc.h, vp);
+                    self.vector_masks.insert(lid, vm);
+                    self.dirty = true;
+                    Ok(json!({"ok": true, "layerId": lid}))
+                } else {
+                    Err("No active vector path".into())
+                }
+            }
+            "layer.vectorMask.delete" => {
+                if let Some(lid) = self.doc.layers.get(idx).map(|l| l.id) {
+                    self.vector_masks.remove(&lid);
+                    self.dirty = true;
+                }
+                Ok(json!({"ok": true}))
+            }
+            "layer.layerMask.invert" => {
+                self.push_history("Invert Mask");
+                if let Some(l) = self.doc.layers.get_mut(idx) {
+                    if l.has_mask { l.mask.invert(); self.dirty = true; }
+                }
+                Ok(json!({"ok": true}))
+            }
+            "layer.layerMask.hideSelection" => {
+                self.push_history("Mask Hide Selection");
+                let has_sel = self.doc.has_selection;
+                let sel = self.doc.selection.clone_mask();
+                let (dw, dh) = (self.doc.w, self.doc.h);
+                if let Some(l) = self.doc.layers.get_mut(idx) {
+                    if !l.has_mask {
+                        l.mask = Mask8::new(dw, dh, 255);
+                        l.has_mask = true;
+                    }
+                    if has_sel {
+                        for y in 0..dh.min(sel.h).min(l.mask.h) {
+                            for x in 0..dw.min(sel.w).min(l.mask.w) {
+                                let v = l.mask.get(x, y).saturating_sub(sel.get(x, y));
+                                l.mask.set(x, y, v);
+                            }
+                        }
+                    }
+                    self.dirty = true;
+                }
+                Ok(json!({"ok": true}))
+            }
+            // Phase 2: Extended Layer Style / Blend-If, Text Warp / Path, Boolean Paths, SVG
+            "layer.layerStyle.extended" => Ok(json!({"ui_action": "blendIf"})),
+            "layer.layerStyle.copy" => {
+                if let Some(l) = self.doc.layers.get(idx) {
+                    let es = self.ext_styles.get(&l.id).copied().unwrap_or_default();
+                    self.copied_style = Some((l.effects, es));
+                }
+                Ok(json!({"ok": true}))
+            }
+            "layer.layerStyle.paste" => {
+                if let Some((fx, es)) = self.copied_style {
+                    self.push_history("Paste Layer Style");
+                    if let Some(l) = self.doc.layers.get_mut(idx) {
+                        l.effects = fx;
+                        let lid = l.id;
+                        self.ext_styles.insert(lid, es);
+                        self.dirty = true;
+                    }
+                }
+                Ok(json!({"ok": true}))
+            }
+            "type.warp" => {
+                let kind_s = get_str("kind").unwrap_or_else(|| "arc".into());
+                let bend = get_i32("bend", 45);
+                let kind = match kind_s.as_str() {
+                    "wave" => crate::studio_pro3::TextWarp::Wave,
+                    "flag" => crate::studio_pro3::TextWarp::Flag,
+                    "bulge" => crate::studio_pro3::TextWarp::Bulge,
+                    _ => crate::studio_pro3::TextWarp::Arc,
+                };
+                self.push_history("Warp Type");
+                if let Some(l) = self.doc.layers.get_mut(idx) {
+                    if l.has_pixels {
+                        l.pixels = crate::studio_pro3::apply_text_warp(&l.pixels, kind, bend);
+                        self.dirty = true;
+                    }
+                }
+                Ok(json!({"ok": true, "kind": kind.label()}))
+            }
+            "type.onPath" => {
+                let txt = get_str("text").unwrap_or_else(|| "RATTLE CRAFT".into());
+                let size = params.get("size").and_then(|v| v.as_f64()).unwrap_or(28.0) as f32;
+                let path = self.paths.get(self.active_path_idx).cloned().ok_or("No active vector path")?;
+                self.push_history("Type on Path");
+                let mut surf = Surface::blank(self.doc.w, self.doc.h);
+                crate::studio_pro3::render_text_on_path(&mut surf, &txt, &path, self.foreground, size);
+                let nid = self.doc.next_layer_id;
+                let mut l = Layer::new_raster(nid, b"Text on Path", 1, 1, Rgba8::transparent());
+                l.pixels = surf;
+                l.has_pixels = true;
+                self.doc.add_layer(l);
+                Ok(json!({"ok": true}))
+            }
+            "paths.boolean" => {
+                if self.paths.len() < 2 {
+                    return Err("Need at least 2 paths for boolean op".into());
+                }
+                let op_s = get_str("op").unwrap_or_else(|| "unite".into());
+                let op = match op_s.as_str() {
+                    "subtract" => crate::studio_pro3::PathBoolOp::Subtract,
+                    "intersect" => crate::studio_pro3::PathBoolOp::Intersect,
+                    "exclude" => crate::studio_pro3::PathBoolOp::Exclude,
+                    _ => crate::studio_pro3::PathBoolOp::Unite,
+                };
+                self.push_history("Boolean Path");
+                self.doc.selection = crate::studio_pro3::combine_paths_mask(self.doc.w, self.doc.h, &self.paths[0], &self.paths[1], op);
+                self.doc.has_selection = true;
+                Ok(json!({"ok": true, "op": op.label()}))
+            }
+            "file.export.exportSvg" => {
+                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_paths.svg".into());
+                let svg = crate::studio_pro3::export_svg_paths(self.doc.w, self.doc.h, &self.paths);
+                std::fs::write(&p, svg.as_bytes()).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": svg.len()}))
+            }
+            // Phase 3: Warp Cage, Blur/Lens Gallery, Filters, Color Lab, HDR/Focus/Pano
+            "edit.warpCage" => Ok(json!({"ui_action": "warpCage"})),
+            "filter.blurGallery" => Ok(json!({"ui_action": "blurGallery"})),
+            "filter.distort.polar" => {
+                self.push_history("Polar Coordinates");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro3::polar_coordinates(&cur);
+                self.replace_or_add_raster_pixels("Polar", out);
+                Ok(json!({"ok": true}))
+            }
+            "filter.distort.wave" => {
+                self.push_history("Wave Distort");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro3::wave_distort(&cur, 12.0, 64.0);
+                self.replace_or_add_raster_pixels("Wave", out);
+                Ok(json!({"ok": true}))
+            }
+            "filter.stylize.oilPaint" => {
+                let rad = get_u32("radius", 2).clamp(1, 4);
+                self.push_history("Oil Paint");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro3::oil_paint_kuwahara(&cur, rad);
+                self.replace_or_add_raster_pixels("Oil Paint", out);
+                Ok(json!({"ok": true}))
+            }
+            "filter.pixelate.crystallize" => {
+                let cell = get_u32("cell", 14).clamp(6, 48);
+                self.push_history("Crystallize");
+                let cur = self.active_or_composite_surface();
+                let out = crate::studio_pro3::crystallize_voronoi(&cur, cell);
+                self.replace_or_add_raster_pixels("Crystallize", out);
+                Ok(json!({"ok": true}))
+            }
+            "image.colorLab" => Ok(json!({"ui_action": "colorLab"})),
+            "image.hdrMerge" => {
+                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let refs: Vec<&Surface> = rasters.iter().collect();
+                let merged = crate::studio_pro3::hdr_exposure_merge(&refs, self.doc.w, self.doc.h);
+                self.push_history("HDR Exposure Merge");
+                self.replace_or_add_raster_pixels("HDR Merged", merged);
+                Ok(json!({"ok": true, "layers": rasters.len()}))
+            }
+            "image.focusStack" => {
+                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let refs: Vec<&Surface> = rasters.iter().collect();
+                let stacked = crate::studio_pro3::focus_stack_merge(&refs, self.doc.w, self.doc.h);
+                self.push_history("Focus Stack");
+                self.replace_or_add_raster_pixels("Focus Stacked", stacked);
+                Ok(json!({"ok": true, "layers": rasters.len()}))
+            }
+            "image.panoramaStitch" => {
+                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let refs: Vec<&Surface> = rasters.iter().take(4).collect();
+                let pano = crate::studio_pro3::panorama_stitch_horizontal(&refs, 25);
+                self.push_history("Panorama Stitch");
+                let mut d = Document::new(pano.w, pano.h, Rgba8::transparent());
+                d.layers[0].pixels = pano;
+                d.layers[0].has_pixels = true;
+                d.layers[0].name = b"Panorama".to_vec();
+                self.doc = d;
+                self.dirty = true;
+                Ok(json!({"ok": true, "w": self.doc.w, "h": self.doc.h}))
+            }
+            // Phase 4: OpenRaster .ora, Web Slices, Symmetry, Autosave
+            "file.export.exportOra" => {
+                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_export.ora".into());
+                let bytes = crate::studio_pro3::export_ora_bytes(&self.doc);
+                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+            }
+            "file.export.webSlices" => {
+                if let Some(dir) = get_str("dir") {
+                    let flat = self.composite_rgba();
+                    let files = crate::studio_pro3::export_web_slices(&flat, &self.web_slices, &dir)?;
+                    Ok(json!({"ok": true, "count": files.len(), "files": files}))
+                } else {
+                    Ok(json!({"ui_action": "webSlices"}))
+                }
+            }
+            "view.cycleSymmetry" => {
+                self.symmetry_mode = self.symmetry_mode.next();
+                Ok(json!({"ok": true, "mode": self.symmetry_mode.label()}))
+            }
+            "file.autosave" => {
+                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
+                let b = crate::studio_pro3::write_autosave(&self.doc, &p)?;
+                Ok(json!({"ok": true, "path": p, "bytes": b}))
             }
             _ => Err(format!("Unknown command id: {id}")),
         }

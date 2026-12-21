@@ -14,6 +14,7 @@ pub mod rt_core;
 pub mod session;
 pub mod studio_fx;
 pub mod studio_pro2;
+pub mod studio_pro3;
 pub mod text_engine;
 pub mod tools_ext;
 
@@ -267,5 +268,82 @@ mod tests {
         s.dispatch("actions.importJson", &json!({"path": path})).unwrap();
         assert_eq!(s.action_sets.len(), n_before);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn phases_1_to_4_complete_suite() {
+        assert!(session::COMMAND_CATALOG.len() >= 223);
+        let mut s = session::StudioSession::new_blank("p14", 64, 48, rt_core::color::Rgba8::new(60, 110, 180, 255));
+        s.doc.layers[0].pixels.set_pixel(20, 20, rt_core::color::Rgba8::new(240, 80, 40, 255));
+
+        // Phase 1: Select & Mask, Grow/Similar/Smooth/Border, Alpha Channels, Vector Masks
+        s.dispatch("select.rect", &json!({"x": 16, "y": 12, "w": 24, "h": 24})).unwrap();
+        let refined = studio_pro3::refine_selection_mask(&s.doc.selection, studio_pro3::SelectMaskParams::default());
+        assert_eq!((refined.w, refined.h), (64, 48));
+        s.dispatch("select.modify.smooth", &json!({"radius": 2})).unwrap();
+        s.dispatch("select.modify.border", &json!({"width": 3})).unwrap();
+        s.dispatch("select.saveToAlpha", &json!({"name": "Edge"})).unwrap();
+        assert_eq!(s.alpha_channels.len(), 1);
+        s.dispatch("select.loadFromAlpha", &json!({"index": 0})).unwrap();
+        let mut qm = s.doc.selection.clone_mask();
+        studio_pro3::quick_select_stroke(&s.doc.layers[0].pixels, &mut qm, 10, 10, 12, 32, true);
+
+        // Phase 2: Extended Style + Blend-If, Text Warp/Path, Boolean Paths, SVG
+        s.ext_styles.insert(s.doc.layers[0].id, studio_pro3::ExtendedLayerStyle { bevel_on: true, blend_if_this_lo: 10, ..Default::default() });
+        s.dispatch("layer.layerStyle.copy", &json!({})).unwrap();
+        s.dispatch("layer.new.layer", &json!({})).unwrap();
+        s.dispatch("layer.layerStyle.paste", &json!({})).unwrap();
+        s.paths.push(pro_tools::VectorPath {
+            name: "TriA".into(), closed: true,
+            nodes: vec![pro_tools::BezierNode::corner(4.0, 4.0), pro_tools::BezierNode::corner(40.0, 4.0), pro_tools::BezierNode::corner(20.0, 40.0)],
+        });
+        s.paths.push(pro_tools::VectorPath {
+            name: "TriB".into(), closed: true,
+            nodes: vec![pro_tools::BezierNode::corner(20.0, 8.0), pro_tools::BezierNode::corner(56.0, 8.0), pro_tools::BezierNode::corner(38.0, 44.0)],
+        });
+        s.dispatch("layer.vectorMask.fromPath", &json!({})).unwrap();
+        s.dispatch("paths.boolean", &json!({"op": "unite"})).unwrap();
+        s.dispatch("type.onPath", &json!({"text": "HI", "size": 16.0})).unwrap();
+        s.dispatch("type.warp", &json!({"kind": "arc", "bend": 35})).unwrap();
+        let svg = studio_pro3::export_svg_paths(64, 48, &s.paths);
+        assert!(svg.contains("<svg") && svg.contains("<path"));
+
+        // Phase 3: Warp Cage, Blur Gallery, Filters, .cube 3D LUT, Soft-Proof, Replace/Match, HDR/Focus/Pano
+        let cage = studio_pro3::WarpCage::preset(studio_pro3::WarpPreset::Arc);
+        assert_eq!(studio_pro3::apply_warp_cage(&s.doc.layers[0].pixels, &cage).w, 64);
+        assert_eq!(studio_pro3::apply_blur_gallery(&s.doc.layers[0].pixels, studio_pro3::BlurGalleryMode::Iris, 3, 45).h, 48);
+        s.dispatch("filter.distort.polar", &json!({})).unwrap();
+        s.dispatch("filter.distort.wave", &json!({})).unwrap();
+        s.dispatch("filter.stylize.oilPaint", &json!({"radius": 1})).unwrap();
+        s.dispatch("filter.pixelate.crystallize", &json!({"cell": 8})).unwrap();
+        let lut = studio_pro3::Lut3D::preset("Teal & Orange");
+        let cube = lut.export_cube();
+        let lut2 = studio_pro3::Lut3D::parse_cube(&cube).unwrap();
+        assert_eq!(lut2.size, lut.size);
+        let _ = studio_pro3::apply_lut3d(&s.doc.layers[0].pixels, &lut2);
+        let _ = studio_pro3::apply_soft_proof(&s.doc.layers[0].pixels, studio_pro3::ColorProfile::DisplayP3, true);
+        let _ = studio_pro3::replace_color_shift(&s.doc.layers[0].pixels, rt_core::color::Rgba8::new(60, 110, 180, 255), 50, 90, 0);
+        let _ = studio_pro3::match_color_transfer(&s.doc.layers[0].pixels, &s.doc.layers[0].pixels);
+        let refs = [&s.doc.layers[0].pixels];
+        assert_eq!(studio_pro3::hdr_exposure_merge(&refs, 64, 48).w, 64);
+        assert_eq!(studio_pro3::focus_stack_merge(&refs, 64, 48).h, 48);
+        assert!(studio_pro3::panorama_stitch_horizontal(&[&s.doc.layers[0].pixels, &s.doc.layers[0].pixels], 25).w > 64);
+
+        // Phase 4: OpenRaster (.ora) roundtrip, Web Slices, Symmetry, Autosave
+        let ora = studio_pro3::export_ora_bytes(&s.doc);
+        assert_eq!(&ora[0..2], b"PK");
+        let back = studio_pro3::import_ora_bytes(&ora).expect("ORA decode");
+        assert_eq!((back.w, back.h), (64, 48));
+        assert!(!back.layers.is_empty());
+        assert_eq!(studio_pro3::symmetry_points(studio_pro3::SymmetryMode::Radial8, 10.0, 10.0, 64, 48).len(), 8);
+        let slice_dir = "/tmp/rc_slices_test";
+        let files = studio_pro3::export_web_slices(&s.composite_rgba(), &s.web_slices, slice_dir).unwrap();
+        assert_eq!(files.len(), 3);
+        let _ = std::fs::remove_dir_all(slice_dir);
+        let as_path = "/tmp/rc_autosave_test.rcraft";
+        studio_pro3::write_autosave(&s.doc, as_path).unwrap();
+        let rec = studio_pro3::load_autosave(as_path).unwrap();
+        assert_eq!((rec.w, rec.h), (64, 48));
+        let _ = std::fs::remove_file(as_path);
     }
 }

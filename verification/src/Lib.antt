@@ -8,4 +8,5 @@ pub mod Algo
 pub mod Compose
 pub mod Format
 pub mod ProParity
+pub mod StudioV2
 pub mod All

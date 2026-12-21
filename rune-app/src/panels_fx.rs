@@ -596,17 +596,17 @@ pub fn shortcuts_modal_card(t: &StudioTheme) -> El {
         ("P / U / T", "Pen / Shape / Inline Type"),
     ];
     let right: &[(&str, &str)] = &[
-        ("⌘K", "Command Palette (178 cmds)"),
+        ("⌘K", "Command Palette (223 cmds)"),
         ("⌘T", "Free Transform Gizmo"),
         ("⌘⇧A", "Camera Raw Filter Studio"),
         ("⌘⇧X", "Liquify Warp Studio"),
+        ("⌥⌘R", "Select & Mask Workspace"),
         ("⇧⌫", "Content-Aware Fill"),
         ("⌘⇧M", "Curves Spline Editor"),
         ("⌘P", "Print / PDF 1.4 Export"),
         ("⌘;", "Toggle Cyan Guides"),
         ("⌘⇧;", "Toggle Snap to Guides/Grid"),
         ("\\", "Before / After Split Compare"),
-        ("⌘Z / ⇧⌘Z", "Undo / Redo"),
         ("⌘/", "Keyboard Shortcuts Card"),
     ];
     let build_col = |items: &[(&str, &str)]| {

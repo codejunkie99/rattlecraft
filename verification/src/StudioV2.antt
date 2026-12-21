@@ -1,0 +1,54 @@
+-- Pillar 8: Studio v2 & v3 Proofs (Symmetry, Blend-If, Vector Masks, Boolean Paths, 3D LUTs)
+-- Machine-checked safety invariants covering vertical/horizontal symmetry involution,
+-- Blend-If full-range identity, triple opacity/mask/gate u8 bounds, selection borders,
+-- boolean path ops, and 3D LUT cube size bounds.
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Path use ◌≡◌
+
+-- 1. Vertical symmetry reflection is an involution on [0, w-1]
+pub symmetry_reflect_involution : (w x : ℕ) → x < w →
+  (w - 1) - ((w - 1) - x) ≡ x
+symmetry_reflect_involution w x h = omega h
+
+-- 2. Vertical symmetry reflection lands strictly inside [0, w-1]
+pub symmetry_reflect_in_bounds : (w x : ℕ) → x < w →
+  (w - 1) - x < w
+symmetry_reflect_in_bounds w x h = omega h
+
+-- 3. Dual symmetry canvas area is strictly positive for nonzero dimensions
+pub dual_sym_area_pos : (w h : ℕ) → 0 < w → 0 < h → 0 < w * h
+dual_sym_area_pos w h hw hh = grind (hw, hh)
+
+-- 4. Blend-If full-range [0, 255] gate preserves every opacity/luma value
+pub blend_if_full_range_gate : (l : ℕ) → l ≤ 255 → (255 * l) / 255 ≡ l
+blend_if_full_range_gate l hl = grind hl
+
+-- 5. Combined opacity * mask * blend_if_gate stays inside u8 [0, 255]
+pub triple_opacity_fits_u8 : (op m g : ℕ) →
+  op ≤ 255 → m ≤ 255 → g ≤ 255 → (op * m * g) / (255 * 255) ≤ 255
+triple_opacity_fits_u8 op m g ho hm hg = grind (ho, hm, hg)
+
+-- 6. Vector mask multiplication with raster mask fits inside u8 [0, 255]
+pub vector_mask_mul_fits_u8 : (m vm : ℕ) →
+  m ≤ 255 → vm ≤ 255 → (m * vm) / 255 ≤ 255
+vector_mask_mul_fits_u8 m vm hm hv = grind (hm, hv)
+
+-- 7. Selection border (outer - inner) fits inside u8 [0, 255]
+pub selection_border_fits_u8 : (outer inner : ℕ) →
+  outer ≤ 255 → outer - inner ≤ 255
+selection_border_fits_u8 outer inner ho = omega ho
+
+-- 8. Boolean path Unite (max) fits inside u8 [0, 255]
+pub bool_unite_fits_u8 : (a b : ℕ) →
+  a ≤ 255 → b ≤ 255 → max a b ≤ 255
+bool_unite_fits_u8 a b ha hb = omega (ha, hb)
+
+-- 9. Boolean path Intersect (min) fits inside u8 [0, 255]
+pub bool_intersect_fits_u8 : (a b : ℕ) →
+  a ≤ 255 → min a b ≤ 255
+bool_intersect_fits_u8 a b ha = omega ha
+
+-- 10. 3D LUT trilinear cube always holds >= 8 entries for grid size >= 2
+pub lut3d_min_entries : (n : ℕ) → 2 ≤ n → 8 ≤ n * n * n
+lut3d_min_entries n hn = grind hn

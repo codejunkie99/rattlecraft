@@ -6,12 +6,12 @@ All core mathematical invariants for **RattleCraft** are machine-checked using A
 
 | Metric | Verified Result |
 | --- | --- |
-| Proof modules | `9` (`Lib`, `Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`, `ProParity`, `All`) |
-| Admitted declarations | `107 / 107` (`0` rejected, `0` holes, `0` warnings) |
-| Exported theorems | `80` theorems across 7 verification pillars |
-| Dependencies | `20` elaborated stdlib/native modules (`3` libraries checked together: `130` modules, `3,708` declarations admitted in `3.79 s`) |
+| Proof modules | `10` (`Lib`, `Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`, `ProParity`, `StudioV2`, `All`) |
+| Admitted declarations | `117 / 117` (`0` rejected, `0` holes, `0` warnings) |
+| Exported theorems | `90` theorems across 8 verification pillars |
+| Dependencies | `20` elaborated stdlib/native modules (`3` libraries checked together: `131` modules, `3,718` declarations admitted in `3.02 s`) |
 | Kernel double-check | `antt-core --kernel both --allow-native-ext nat --show rattlecraft.All.rattlecraft_verified_suite` → **`passed`** |
-| Dependency cone | `1,426` kernel items checked (`170` answered by native `nat` extension) |
+| Dependency cone | `1,435` kernel items checked (`176` answered by native `nat` extension) |
 | Axioms | **`none`** |
 
 ## Proof Pillars
@@ -54,6 +54,11 @@ All core mathematical invariants for **RattleCraft** are machine-checked using A
 - `pat_wrap_in_bounds`, `bayer_avg4_fits_bp`, `bayer_avg2_fits_bp`
 - `cmyk_ch_to_rgb_fits_u8`, `cmyk_black_key_full`, `tonemap_reinhard_fits_bp`
 - `flatten_white_fits_u8`, `pdf_avail_min_32pt`, `curves_lut_fits_u8`, `transform_scale_pos`
+
+### Pillar 8 — Studio v2 & v3 Invariants ([`StudioV2.antt`](file:///home/antigravity/rattlecraft/verification/src/StudioV2.antt)) — 10 theorems
+- `symmetry_reflect_involution`, `symmetry_reflect_in_bounds`, `dual_sym_area_pos`
+- `blend_if_full_range_gate`, `triple_opacity_fits_u8`, `vector_mask_mul_fits_u8`
+- `selection_border_fits_u8`, `bool_unite_fits_u8`, `bool_intersect_fits_u8`, `lut3d_min_entries`
 
 ## Reproduce
 

@@ -292,6 +292,12 @@ pub enum ActiveModal {
     CameraRaw,
     GradientMapDialog,
     SelectiveColorDialog,
+    SelectAndMask,
+    WarpCage,
+    BlurGallery,
+    BlendIf,
+    ColorLab,
+    WebSlices,
 }
 
 #[derive(Clone, Debug)]
@@ -456,6 +462,20 @@ pub struct AppState {
     pub sc_preview_pixels: Pixels,
     pub action_name_edit: TextEdit,
     pub action_json_path_edit: TextEdit,
+    // Studio v3 (Phases 1–4)
+    pub sm_params: rattlecraft_engine::studio_pro3::SelectMaskParams,
+    pub sm_preview_pixels: Pixels,
+    pub wc_cage: rattlecraft_engine::studio_pro3::WarpCage,
+    pub wc_drag: Option<(usize, usize)>,
+    pub wc_preview_pixels: Pixels,
+    pub bg_mode: rattlecraft_engine::studio_pro3::BlurGalleryMode,
+    pub bg_amount: i32,
+    pub bg_focus_pct: u8,
+    pub bg_preview_pixels: Pixels,
+    pub cl_hue_shift: i32,
+    pub cl_preview_pixels: Pixels,
+    pub slices_dir_edit: TextEdit,
+    pub workspace_preset: u8,
     pub toasts: Vec<Toast>,
     #[allow(dead_code)]
     pub headless: bool,
@@ -606,6 +626,19 @@ impl AppState {
             sc_preview_pixels: Pixels::new(),
             action_name_edit: TextEdit::new("My Action"),
             action_json_path_edit: TextEdit::new("/tmp/rattlecraft_actions.json"),
+            sm_params: rattlecraft_engine::studio_pro3::SelectMaskParams::default(),
+            sm_preview_pixels: Pixels::new(),
+            wc_cage: rattlecraft_engine::studio_pro3::WarpCage::default(),
+            wc_drag: None,
+            wc_preview_pixels: Pixels::new(),
+            bg_mode: rattlecraft_engine::studio_pro3::BlurGalleryMode::Iris,
+            bg_amount: 10,
+            bg_focus_pct: 55,
+            bg_preview_pixels: Pixels::new(),
+            cl_hue_shift: 0,
+            cl_preview_pixels: Pixels::new(),
+            slices_dir_edit: TextEdit::new("/tmp/rattlecraft_slices"),
+            workspace_preset: 0,
             toasts: Vec::new(),
             headless,
         };
@@ -905,6 +938,30 @@ impl AppState {
             }
             "image.adjustments.selectiveColorDialog" => {
                 self.open_selective_color_dialog();
+                return;
+            }
+            "select.selectAndMask" => {
+                self.open_select_mask();
+                return;
+            }
+            "edit.warpCage" => {
+                self.open_warp_cage();
+                return;
+            }
+            "filter.blurGallery" => {
+                self.open_blur_gallery();
+                return;
+            }
+            "layer.layerStyle.extended" => {
+                self.modal = Some(ActiveModal::BlendIf);
+                return;
+            }
+            "image.colorLab" => {
+                self.open_color_lab();
+                return;
+            }
+            "file.export.webSlices" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.modal = Some(ActiveModal::WebSlices);
                 return;
             }
             "filter.blur.gaussianBlur" if params.get("direct").is_none() => {
@@ -1770,5 +1827,155 @@ impl AppState {
     pub fn cancel_sc_modal(&mut self) {
         self.sc_orig = None;
         self.modal = None;
+    }
+
+    // ---- Phase 1: Select & Mask Workspace ----
+    pub fn open_select_mask(&mut self) {
+        self.modal = Some(ActiveModal::SelectAndMask);
+        self.refresh_sm_preview();
+    }
+
+    pub fn refresh_sm_preview(&mut self) {
+        let src = Self::preview_thumb(&self.session().composite_rgba(), 420);
+        let sess = self.session();
+        let mut m = rattlecraft_engine::raster::Mask8::new(src.w, src.h, 0);
+        if sess.doc.has_selection {
+            for y in 0..src.h {
+                let sy = ((y as u64 * sess.doc.h as u64) / src.h.max(1) as u64) as u32;
+                for x in 0..src.w {
+                    let sx = ((x as u64 * sess.doc.w as u64) / src.w.max(1) as u64) as u32;
+                    m.set(x, y, sess.doc.selection.get(sx, sy));
+                }
+            }
+        } else {
+            for y in (src.h / 5)..(src.h * 4 / 5) {
+                for x in (src.w / 4)..(src.w * 3 / 4) {
+                    m.set(x, y, 255);
+                }
+            }
+        }
+        let refined = rattlecraft_engine::studio_pro3::refine_selection_mask(&m, self.sm_params);
+        let prev = rattlecraft_engine::studio_pro3::render_select_mask_preview(&src, &refined, self.sm_params);
+        self.sm_preview_pixels = Pixels::from_rgba(prev.w, prev.h, prev.data);
+    }
+
+    pub fn apply_sm_modal(&mut self) {
+        let p = self.sm_params;
+        self.session_mut().push_history("Select and Mask");
+        let (w, h) = (self.session().doc.w, self.session().doc.h);
+        if !self.session().doc.has_selection {
+            let mut m = rattlecraft_engine::raster::Mask8::new(w, h, 0);
+            for y in (h / 5)..(h * 4 / 5) {
+                for x in (w / 4)..(w * 3 / 4) { m.set(x, y, 255); }
+            }
+            self.session_mut().doc.selection = m;
+            self.session_mut().doc.has_selection = true;
+        }
+        let refined = rattlecraft_engine::studio_pro3::refine_selection_mask(&self.session().doc.selection, p);
+        self.session_mut().doc.selection = refined;
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied Select & Mask refinement", false);
+    }
+
+    // ---- Phase 3: 4×4 Bicubic Warp Cage ----
+    pub fn open_warp_cage(&mut self) {
+        self.wc_cage = rattlecraft_engine::studio_pro3::WarpCage::default();
+        self.wc_drag = None;
+        self.modal = Some(ActiveModal::WarpCage);
+        self.refresh_wc_preview();
+    }
+
+    pub fn refresh_wc_preview(&mut self) {
+        let src = Self::preview_thumb(&self.session().composite_rgba(), 400);
+        let out = rattlecraft_engine::studio_pro3::apply_warp_cage(&src, &self.wc_cage);
+        self.wc_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+    }
+
+    pub fn apply_wc_modal(&mut self) {
+        let cage = self.wc_cage;
+        self.session_mut().push_history("Warp Cage");
+        let full = self.session().composite_rgba();
+        let warped = rattlecraft_engine::studio_pro3::apply_warp_cage(&full, &cage);
+        self.session_mut().replace_or_add_raster_pixels("Warped", warped);
+        self.modal = None;
+        self.recomposite();
+        self.toast("Applied 4×4 Warp Cage", false);
+    }
+
+    // ---- Phase 3: Blur & Lens Gallery ----
+    pub fn open_blur_gallery(&mut self) {
+        self.modal = Some(ActiveModal::BlurGallery);
+        self.refresh_bg_preview();
+    }
+
+    pub fn refresh_bg_preview(&mut self) {
+        let src = Self::preview_thumb(&self.session().active_or_composite_surface(), 384);
+        let out = rattlecraft_engine::studio_pro3::apply_blur_gallery(&src, self.bg_mode, self.bg_amount, self.bg_focus_pct);
+        self.bg_preview_pixels = Pixels::from_rgba(out.w, out.h, out.data);
+    }
+
+    pub fn apply_bg_modal(&mut self) {
+        let (mode, amt, fp) = (self.bg_mode, self.bg_amount, self.bg_focus_pct);
+        self.session_mut().push_history("Blur Gallery");
+        let full = self.session().active_or_composite_surface();
+        let out = rattlecraft_engine::studio_pro3::apply_blur_gallery(&full, mode, amt, fp);
+        self.session_mut().replace_or_add_raster_pixels("Blur Gallery", out);
+        self.modal = None;
+        self.recomposite();
+        self.toast(format!("Applied {}", mode.label()), false);
+    }
+
+    // ---- Phase 3: Color Lab (.cube 3D LUT / Soft-Proof / Replace Color) ----
+    pub fn open_color_lab(&mut self) {
+        self.modal = Some(ActiveModal::ColorLab);
+        self.refresh_cl_preview();
+    }
+
+    pub fn refresh_cl_preview(&mut self) {
+        let mut src = Self::preview_thumb(&self.session().composite_rgba(), 384);
+        let lut = rattlecraft_engine::studio_pro3::Lut3D::preset(&self.session().lut_preset);
+        src = rattlecraft_engine::studio_pro3::apply_lut3d(&src, &lut);
+        if self.cl_hue_shift != 0 {
+            let fg = self.session().foreground;
+            src = rattlecraft_engine::studio_pro3::replace_color_shift(&src, fg, 90, self.cl_hue_shift, 0);
+        }
+        self.cl_preview_pixels = Pixels::from_rgba(src.w, src.h, src.data);
+    }
+
+    pub fn apply_cl_lut(&mut self) {
+        let lut = rattlecraft_engine::studio_pro3::Lut3D::preset(&self.session().lut_preset);
+        self.session_mut().push_history("Apply 3D LUT");
+        let full = self.session().active_or_composite_surface();
+        let mut out = rattlecraft_engine::studio_pro3::apply_lut3d(&full, &lut);
+        if self.cl_hue_shift != 0 {
+            let fg = self.session().foreground;
+            out = rattlecraft_engine::studio_pro3::replace_color_shift(&out, fg, 90, self.cl_hue_shift, 0);
+        }
+        self.session_mut().replace_or_add_raster_pixels("LUT Grade", out);
+        self.modal = None;
+        self.recomposite();
+        self.toast(format!("Applied 3D LUT: {}", lut.title), false);
+    }
+
+    pub fn export_active_cube(&mut self) {
+        let lut = rattlecraft_engine::studio_pro3::Lut3D::preset(&self.session().lut_preset);
+        let path = format!("/tmp/{}.cube", lut.title.replace(' ', "_").replace('&', "and"));
+        match std::fs::write(&path, lut.export_cube()) {
+            Ok(_) => self.toast(format!("Exported {path}"), false),
+            Err(e) => self.toast(e.to_string(), true),
+        }
+    }
+
+    pub fn cycle_workspace_preset(&mut self) {
+        self.workspace_preset = (self.workspace_preset + 1) % 4;
+        self.right_tab = match self.workspace_preset {
+            0 => RightTab::Props,     // Essentials
+            1 => RightTab::Histogram, // Photography
+            2 => RightTab::Brushes,   // Painting
+            _ => RightTab::Paths,     // Vector/Type
+        };
+        let nm = ["Essentials", "Photography", "Painting", "Vector"][self.workspace_preset as usize];
+        self.toast(format!("Workspace: {nm}"), false);
     }
 }

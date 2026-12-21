@@ -35,6 +35,10 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("file.export.quickExportAsPng", "Quick Export as PNG", ""),
             ("file.export.exportAs", "Export As…", "⇧⌥⌘W"),
             ("file.export.exportPsd", "Export Layered PSD", ""),
+            ("file.export.exportOra", "Export OpenRaster (.ora)", ""),
+            ("file.export.exportSvg", "Export Vector SVG", ""),
+            ("file.export.webSlices", "Save for Web / Slices…", ""),
+            ("file.autosave", "Write Autosave Snapshot", ""),
             ("file.scripts.deleteAllEmptyLayers", "Delete Empty Layers", ""),
             ("file.scripts.flattenAllMasks", "Flatten All Masks", ""),
             ("file.openRaw", "Open RAW / DNG…", ""),
@@ -52,6 +56,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("edit.contentAwareFill", "Content-Aware Fill…", "⇧⌫"),
             ("edit.clear", "Clear", "⌫"),
             ("edit.freeTransform", "Free Transform…", "⌘T"),
+            ("edit.warpCage", "Warp Cage (4×4)…", ""),
             ("edit.perspectiveWarp", "Perspective Warp…", ""),
             ("edit.puppetWarp", "Puppet Warp…", ""),
             ("presets.fillPattern", "Fill Pattern Preset", ""),
@@ -79,6 +84,10 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("image.adjustments.shadowsHighlights", "Shadows / Highlights", ""),
             ("image.adjustments.gradientMapDialog", "Gradient Map Editor…", ""),
             ("image.adjustments.selectiveColorDialog", "Selective Color (9 Ranges)…", ""),
+            ("image.colorLab", "3D LUT / Proof / Color Lab…", ""),
+            ("image.hdrMerge", "HDR Exposure Merge", ""),
+            ("image.focusStack", "Focus Stack Layers", ""),
+            ("image.panoramaStitch", "Panorama Stitch", ""),
             ("image.adjustments.vibrance", "Vibrance…", ""),
             ("image.adjustments.hueSaturation", "Hue / Saturation…", "⌘U"),
             ("image.adjustments.blackAndWhite", "Black & White", ""),
@@ -104,7 +113,11 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("layer.mergeDown", "Merge Down", "⌘E"),
             ("layer.flattenImage", "Flatten Image", ""),
             ("layer.layerMask.revealAll", "Add Layer Mask", ""),
+            ("layer.layerMask.invert", "Invert Layer Mask", ""),
+            ("layer.layerMask.hideSelection", "Mask: Hide Selection", ""),
             ("layer.layerMask.delete", "Delete Layer Mask", ""),
+            ("layer.vectorMask.fromPath", "Vector Mask from Path", ""),
+            ("layer.vectorMask.delete", "Delete Vector Mask", ""),
             ("layer.newAdjustmentLayer.brightnessContrast", "Adj: Brightness/Contrast", ""),
             ("layer.newAdjustmentLayer.levels", "Adj: Levels", ""),
             ("layer.newAdjustmentLayer.curves", "Adj: Curves", ""),
@@ -124,6 +137,9 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("layer.newFillLayer.solidColor", "Fill: Solid Color", ""),
             ("layer.newFillLayer.gradient", "Fill: Gradient", ""),
             ("layer.layerStyle.dialog", "Layer Style (fx)…", ""),
+            ("layer.layerStyle.extended", "Blending & Blend-If…", ""),
+            ("layer.layerStyle.copy", "Copy Layer Style", ""),
+            ("layer.layerStyle.paste", "Paste Layer Style", ""),
             ("layer.layerStyle.dropShadow", "FX: Drop Shadow", ""),
             ("layer.layerStyle.outerGlow", "FX: Outer Glow", ""),
             ("layer.layerStyle.colorOverlay", "FX: Color Overlay", ""),
@@ -134,17 +150,26 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
         ],
         ActiveMenu::Type => &[
             ("type.new", "New Type Layer", "T"),
+            ("type.warp", "Warp Type (Arc)", ""),
+            ("type.onPath", "Type on Active Path", ""),
             ("type.rasterize", "Rasterize Type", ""),
         ],
         ActiveMenu::Select => &[
             ("select.all", "Select All", "⌘A"),
             ("select.deselect", "Deselect", "⌘D"),
             ("select.inverse", "Inverse Selection", "⇧⌘I"),
+            ("select.selectAndMask", "Select and Mask…", "⌥⌘R"),
             ("select.colorRange", "Color Range…", ""),
+            ("select.grow", "Grow Selection", ""),
+            ("select.similar", "Similar Colors", ""),
             ("select.ellipse", "Ellipse (Center)", ""),
             ("select.modify.expand", "Modify: Expand (+4px)", ""),
             ("select.modify.contract", "Modify: Contract (−4px)", ""),
             ("select.modify.feather", "Modify: Feather (5px)", "⇧F6"),
+            ("select.modify.smooth", "Modify: Smooth", ""),
+            ("select.modify.border", "Modify: Border", ""),
+            ("select.saveToAlpha", "Save to Alpha Channel", ""),
+            ("paths.boolean", "Boolean Path (Unite)", ""),
             ("paths.stroke", "Path: Stroke", ""),
             ("paths.fill", "Path: Fill", ""),
             ("paths.makeSelection", "Path: Make Selection", ""),
@@ -152,6 +177,7 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
         ActiveMenu::Filter => &[
             ("filter.cameraRaw", "Camera Raw Filter…", "⇧⌘A"),
             ("filter.liquify", "Liquify Studio…", "⇧⌘X"),
+            ("filter.blurGallery", "Blur & Lens Gallery…", ""),
             ("filter.blur.gaussianBlur", "Gaussian Blur…", ""),
             ("filter.blur.tiltShift", "Tilt-Shift Blur", ""),
             ("filter.blur.blurMore", "Blur More", ""),
@@ -161,15 +187,19 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("filter.sharpen.unsharpMask", "Unsharp Mask…", ""),
             ("filter.other.highPass", "High Pass…", ""),
             ("filter.pixelate.mosaic", "Mosaic…", ""),
+            ("filter.pixelate.crystallize", "Crystallize (Voronoi)", ""),
             ("filter.stylize.emboss", "Emboss", ""),
             ("filter.stylize.findEdges", "Find Edges", ""),
             ("filter.stylize.solarize", "Solarize", ""),
             ("filter.stylize.halftone", "Halftone Screen", ""),
+            ("filter.stylize.oilPaint", "Oil Paint (Kuwahara)", ""),
             ("filter.noise.addNoise", "Add Noise…", ""),
             ("filter.noise.median", "Median (3×3)", ""),
             ("filter.distort.twirl", "Twirl…", ""),
             ("filter.distort.spherize", "Spherize", ""),
             ("filter.distort.pinch", "Pinch", ""),
+            ("filter.distort.polar", "Polar Coordinates", ""),
+            ("filter.distort.wave", "Wave Distort", ""),
             ("filter.lens.chromaticAberration", "Chromatic Aberration", ""),
             ("filter.lens.vignette", "Vignette…", ""),
             ("filter.render.clouds", "Render Clouds", ""),
@@ -191,13 +221,14 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("view.addGuideV", "New Vertical Guide", ""),
             ("view.clearGuides", "Clear Guides", ""),
             ("view.toggleSnap", "Snap to Guides / Grid", "⇧⌘;"),
+            ("view.cycleSymmetry", "Cycle Symmetry Painting", ""),
             ("view.toggleCompare", "Before / After Compare", "\\"),
             ("view.toggleNavigator", "Navigator Minimap", ""),
             ("view.toggleQuickMask", "Toggle Quick Mask", "Q"),
             ("view.toggleTheme", "Cycle Brightness Theme", ""),
         ],
         ActiveMenu::Help => &[
-            ("help.proofs", "AnTT Formal Proofs (80)", ""),
+            ("help.proofs", "AnTT Formal Proofs (90)", ""),
             ("help.shortcuts", "Keyboard Shortcuts…", "⌘/"),
             ("edit.search", "Search Commands…", "⌘K"),
         ],
@@ -374,6 +405,12 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
         ActiveModal::CameraRaw => crate::panels_studio2::camera_raw_modal_card(s, t),
         ActiveModal::GradientMapDialog => crate::panels_studio2::gradient_map_modal_card(s, t),
         ActiveModal::SelectiveColorDialog => crate::panels_studio2::selective_color_modal_card(s, t),
+        ActiveModal::SelectAndMask => crate::panels_studio3::select_mask_modal_card(s, t),
+        ActiveModal::WarpCage => crate::panels_studio3::warp_cage_modal_card(s, t),
+        ActiveModal::BlurGallery => crate::panels_studio3::blur_gallery_modal_card(s, t),
+        ActiveModal::BlendIf => crate::panels_studio3::blend_if_modal_card(s, t),
+        ActiveModal::ColorLab => crate::panels_studio3::color_lab_modal_card(s, t),
+        ActiveModal::WebSlices => crate::panels_studio3::web_slices_modal_card(s, t, kit),
     };
     let modal_key = format!("modal-card-{modal:?}");
     Some(
@@ -945,13 +982,14 @@ fn proofs_card(t: &StudioTheme) -> El {
         ("Compose.antt", "7", "Opacity bounds, zero/full identities, undo/redo conservation"),
         ("Format.antt", "6", "BMP stride mod 4, RFC 1950 FCHECK mod 31, DEFLATE len+nlen, RCRF header"),
         ("ProParity.antt", "17", "Solarize, Equalize CDF, PackBits disjoint headers, Pattern wrap, Bayer, CMYK, HDR, PDF"),
+        ("StudioV2.antt", "10", "Symmetry involution, Blend-If gate, triple opacity, vector mask, boolean paths, 3D LUT"),
     ];
-    let mut rows = col().w_full().gap(6.0);
+    let mut rows = col().w_full().gap(5.0);
     for &(name, count, desc) in pillars {
         rows = rows.child(
             col()
                 .w_full()
-                .padding(10.0)
+                .padding(8.0)
                 .gap(2.0)
                 .radius(7.0)
                 .fill(t.card_bg)
@@ -969,7 +1007,7 @@ fn proofs_card(t: &StudioTheme) -> El {
     col()
         .w(520.0)
         .padding(18.0)
-        .gap(12.0)
+        .gap(10.0)
         .radius(12.0)
         .fill(t.panel_bg)
         .border(1.0, t.border_strong)
@@ -999,7 +1037,7 @@ fn proofs_card(t: &StudioTheme) -> El {
                         .child(icon(&IC_CLOSE, 14.0).color(t.text_muted)),
                 ),
         )
-        .child(text("107/107 admitted · 80 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
+        .child(text("117/117 admitted · 90 theorems · 0 holes · axioms: none · antt-core passed").font(TY_MICRO).color(t.success))
         .child(rows)
 }
 

@@ -172,7 +172,37 @@ fn top_menu_bar(s: &AppState, t: &StudioTheme) -> El {
                 .hit()
                 .on_press(|st: &mut AppState| st.modal = Some(ActiveModal::Proofs))
                 .child(icon(&IC_SHIELD, 12.0).color(t.success))
-                .child(text("80 Proofs").font(TY_TINY).color(t.success)),
+                .child(text("90 Proofs").font(TY_TINY).color(t.success)),
+        )
+        .child(
+            row()
+                .key("btn-ws")
+                .h(24.0)
+                .px(7.0)
+                .radius(4.0)
+                .center()
+                .fill(t.input_bg)
+                .border(1.0, t.border_strong)
+                .hover(t.hover)
+                .hit()
+                .help("Cycle Workspace Layout (Essentials / Photo / Paint / Vector)")
+                .on_press(|st: &mut AppState| st.cycle_workspace_preset())
+                .child(text(["Ess", "Pho", "Pnt", "Vec"][s.workspace_preset as usize % 4]).font(TY_TINY).color(t.text_secondary)),
+        )
+        .child(
+            row()
+                .key("btn-sym")
+                .h(24.0)
+                .px(7.0)
+                .radius(4.0)
+                .center()
+                .fill(if s.session().symmetry_mode != rattlecraft_engine::studio_pro3::SymmetryMode::Off { t.active_tint } else { t.input_bg })
+                .border(1.0, if s.session().symmetry_mode != rattlecraft_engine::studio_pro3::SymmetryMode::Off { t.accent } else { t.border_strong })
+                .hover(t.hover)
+                .hit()
+                .help("Cycle Symmetry Painting (Off/V/H/Dual/R6/R8)")
+                .on_press(|st: &mut AppState| st.dispatch("view.cycleSymmetry", json!({})))
+                .child(text(s.session().symmetry_mode.label()).font(TY_TINY).color(if s.session().symmetry_mode != rattlecraft_engine::studio_pro3::SymmetryMode::Off { t.accent } else { t.text_secondary })),
         )
         .child(
             row()
