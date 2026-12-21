@@ -499,7 +499,9 @@ pub fn draw_spots(s: &StudioSession, img: &mut Surface) {
 
 /// Commands that make a selection from a layer, a mask, a channel, a path or the tones.
 pub fn select_from(s: &mut StudioSession, id: &str, p: &Params) -> Result<Value, String> {
+    // All parameters are read before the layer, so a wrong value always gives its own message.
     let op = Combine::from_params(p)?;
+    let invert = p.bool("invert", false)?;
     let (label, m) = match id {
         "select.layerTransparency" => ("Layer Transparency", sources::layer_transparency(s, sources::layer(s, p)?)?),
         "select.layerMask" => ("Layer Mask", sources::layer_mask(s, sources::layer(s, p)?)?),
@@ -511,6 +513,7 @@ pub fn select_from(s: &mut StudioSession, id: &str, p: &Params) -> Result<Value,
             ("Luminosity Mask", sources::tones(&sources::luminosity(&img), kind, level))
         }
     };
-    let m = if id != "select.fromChannel" && p.bool("invert", false)? { mask::inverse(&m) } else { m };
+    // The function for channels inverts its own result.
+    let m = if invert && id != "select.fromChannel" { mask::inverse(&m) } else { m };
     Ok(mask::commit_combined(s, label, m, op))
 }

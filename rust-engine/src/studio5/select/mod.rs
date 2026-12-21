@@ -212,9 +212,9 @@ impl Area for Module {
             }
             "select.grow" | "select.similar" => {
                 let tolerance = p.u32("tolerance", 32, 0..=255)? as u8;
-                let smooth = p.bool("antiAlias", true)?;
+                let (smooth, all) = (p.bool("antiAlias", true)?, p.bool("sampleAllLayers", true)?);
                 let m = mask::required(s)?;
-                let img = sources::image(s, p.bool("sampleAllLayers", true)?)?;
+                let img = sources::image(s, all)?;
                 Ok(if id == "select.grow" {
                     mask::commit(s, "Grow Selection", wand::grow(&img, &m, tolerance, smooth))
                 } else {
@@ -260,6 +260,8 @@ impl Area for Module {
             "select.layerTransparency" | "select.layerMask" | "select.fromChannel" | "select.luminosity" => channels::select_from(s, id, p),
             "select.fromPath" => {
                 let rule = [FillRule::NonZero, FillRule::EvenOdd][mask::choice(p, "fillRule", catalog::FILL_RULES, 0)?];
+                // A wrong value gives its own message, also in a document without a path.
+                shape_params(p)?;
                 let m = sources::path(s, p, rule)?;
                 shape(s, p, "Selection from Path", m)
             }
@@ -327,11 +329,15 @@ fn out_of_gamut(s: &mut StudioSession, img: &Surface) -> Mask8 {
     mask::fit(&Mask8 { w: with.w, h: with.h, data }, img.w, img.h)
 }
 
+/// Reads the parameters that all shape tools have: `mode`, `feather` and `antiAlias`.
+fn shape_params(p: &Params) -> Result<(Combine, f32, bool), String> {
+    Ok((Combine::from_params(p)?, p.f32("feather", 0.0, 0.0..=1000.0)?, p.bool("antiAlias", true)?))
+}
+
 /// Applies the parameters that all shape tools have, and changes the selection.
 fn shape(s: &mut StudioSession, p: &Params, label: &str, mut m: Mask8) -> Result<Value, String> {
-    let op = Combine::from_params(p)?;
-    let radius = p.f32("feather", 0.0, 0.0..=1000.0)?;
-    if !p.bool("antiAlias", true)? {
+    let (op, radius, anti_alias) = shape_params(p)?;
+    if !anti_alias {
         m = mask::threshold(&m);
     }
     if radius > 0.0 {

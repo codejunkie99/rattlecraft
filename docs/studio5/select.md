@@ -183,9 +183,21 @@ values:
 - Channels, Apply Image, Calculations, Fill, Stroke: known pixel values and undo.
 - All commands: default values, wrong parameters, a document of 1 x 1 pixels, no selection.
 
-The first part (shapes, modify, wand, Color Range, magnetic lasso, outline) ran before the
-other parts were complete: 78 of 80 tests passed. The two causes are corrected (a wrong value in
-a test, and a parameter without a check). The tests of the complete area did not run yet.
+The first complete run passed 99 of 104 tests. These causes are corrected:
+
+- Focus Area measured the blur also next to the center line of an edge, where the rule is wrong.
+- The regions of Quick Selection could end one pixel away from an edge.
+- Quick Selection did not grow in an even area, and its last step could make a small area empty.
+- `select.layerMask` and `select.fromPath` looked for the mask or the path before they read all
+  parameters.
+- One test had a wrong expected value.
+
+After the corrections, the 57 tests of the changed files and of the files that they use passed in
+a small separate program. The complete run did not run again yet. Measured results:
+
+- Matting: the mean absolute error of the opacity is 0.0023 in a band of 10 568 pixels.
+- Focus Area: 97.4 % of the pixels are correct in an image with a sharp circle.
+- Regions: no pixel is on the wrong side of a circle with an edge of 377 pixels.
 
 ## Performance
 

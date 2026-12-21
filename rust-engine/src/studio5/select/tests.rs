@@ -316,6 +316,9 @@ fn quick_selection_grows_to_the_edge_of_the_object() {
     assert!(s.undo());
     let v = run(&mut s, "select.quickSelect", json!({"x": 120, "y": 100, "radius": 10, "mode": "subtract"}));
     assert!(area(&v) < want * 0.05, "{}", area(&v));
+    // A click with a small brush selects the pixels near the pointer.
+    let v = run(&mut s, "select.quickSelect", json!({"x": 30, "y": 100, "radius": 3, "mode": "new"}));
+    assert!(area(&v) > 20.0 && s.doc.selection.get(30, 100) > 0, "{}", area(&v));
     assert!(fails(&mut s, "select.quickSelect", json!({"x": 3})).contains("`points` or `x` and `y`"));
     assert!(fails(&mut s, "select.quickSelect", json!({"x": 3, "y": 3, "mode": "intersect"})).contains("new, add and subtract"));
 }

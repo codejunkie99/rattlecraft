@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
-use super::lab::lab;
+use super::lab::{distance2, lab};
 use crate::rt_core::raster::Surface;
 
 /// Number of values that describe a region: L*, a*, b* and the contrast of the texture.
@@ -68,7 +68,7 @@ impl RegionMap {
         let color = shrink(&image, scale, w, h);
         let soft = blur3(&color, w, h);
         let gradient = gradient(&soft, w, h);
-        let label = watershed(&gradient, w, h);
+        let label = watershed(&soft, &gradient, w, h);
         let texture = texture(&color, w, h);
         let count = label.iter().map(|&l| l as usize + 1).max().unwrap_or(0);
         let mut sums = vec![([0.0f64; FEATURES + 2], 0u32); count];
@@ -179,8 +179,11 @@ fn texture(color: &[[f32; 3]], w: usize, h: usize) -> Vec<f32> {
 
 const FREE: u32 = u32::MAX;
 
-/// Floods the gradient from one marker in each grid cell. All pixels get a region.
-fn watershed(gradient: &[f32], w: usize, h: usize) -> Vec<u32> {
+/// Floods the image from one marker in each grid cell. All pixels get a region.
+///
+/// The level of a step is the difference between the two pixels. The gradient of a pixel has
+/// the same value on both sides of an edge, so it does not tell where the edge is.
+fn watershed(color: &[[f32; 3]], gradient: &[f32], w: usize, h: usize) -> Vec<u32> {
     let (cw, ch) = (w.div_ceil(CELL), h.div_ceil(CELL));
     let mut label = vec![FREE; w * h];
     const LEVELS: usize = 1024;
@@ -227,7 +230,7 @@ fn watershed(gradient: &[f32], w: usize, h: usize) -> Vec<u32> {
         let mut push = |n: usize, nx: usize, ny: usize| {
             if label[n] == FREE {
                 let d = (nx as f32 - center.0).hypot(ny as f32 - center.1);
-                let l = (gradient[n] * 8.0 + d * 1.5) as usize;
+                let l = (distance2(color[i], color[n]).sqrt() * 16.0 + d * 1.5) as usize;
                 lists[l.clamp(level, LEVELS - 1)].push((n as u32, id));
             }
         };

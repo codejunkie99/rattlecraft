@@ -58,20 +58,35 @@ fn sharpness(img: &Surface, noise: Option<f32>) -> Sharpness {
         let (x, y) = (i % w, i / w);
         let gx = v[i + (x + 1 < w) as usize] - v[i - (x > 0) as usize];
         let gy = v[i + if y + 1 < h { w } else { 0 }] - v[i - if y > 0 { w } else { 0 }];
-        gx.hypot(gy) / 2.0
+        (gx / 2.0, gy / 2.0)
+    };
+    let length: Vec<f32> = (0..w * h).into_par_iter().with_min_len(4096).map(|i| slope(&a, i)).map(|(x, y)| x.hypot(y)).collect();
+    // The ratio is correct only at the center line of an edge. Next to the line, the second
+    // blur makes the slope larger, so the edge looks like a very blurred edge.
+    let center = |i: usize, (gx, gy): (f32, f32)| {
+        let (x, y) = (i % w, i / w);
+        // The next pixel in the direction of the gradient is one of the 8 neighbours.
+        let (dx, dy) = ((gx / length[i]).round() as i64, (gy / length[i]).round() as i64);
+        let at = |sign: i64| {
+            let (x, y) = (x as i64 + sign * dx, y as i64 + sign * dy);
+            if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 { 0.0 } else { length[y as usize * w + x as usize] }
+        };
+        length[i] >= at(1) && length[i] >= at(-1)
     };
     let limit = 1.0f32.max(noise * 1.5);
     let (sigma, strength) = (0..w * h)
         .into_par_iter()
         .with_min_len(4096)
         .map(|i| {
-            let s = slope(&a, i);
-            if s < limit {
+            let s = length[i];
+            if s < limit || !center(i, slope(&a, i)) {
                 return (f32::NAN, 0.0);
             }
-            let r = s / slope(&b, i).max(1e-6);
-            // sigma² + first² = REBLUR² / (r² - 1)
-            let v = if r > 1.0001 { (REBLUR * REBLUR / (r * r - 1.0) - first * first).max(0.0).sqrt() } else { 20.0 };
+            let (x, y) = slope(&b, i);
+            let r = s / x.hypot(y).max(1e-6);
+            // sigma² + first² + 1/3 = REBLUR² / (r² - 1). The difference of the pixels on both
+            // sides is a mean over 2 pixels, and 1/3 is the variance of this mean.
+            let v = if r > 1.0001 { (REBLUR * REBLUR / (r * r - 1.0) - first * first - 1.0 / 3.0).max(0.0).sqrt() } else { 20.0 };
             (v.min(20.0), s)
         })
         .unzip();
