@@ -293,6 +293,7 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
             (Some(s), Some(k), None) if (6.0..=400.0).contains(&(s.size_px as f64 * k)) => Some((s.clone(), k)),
             _ => None,
         };
+        let redrawn = retype.is_some();
         if let Some((mut s, k)) = retype {
             // Type has an exact form at each size. Draw it again and do not resample it.
             let p = m.apply(s.x as f64 + l.offset_x as f64, s.y as f64 + l.offset_y as f64);
@@ -311,10 +312,11 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         }
         // A 32-bit document stores light, so its pixels need no conversion.
         let deep_options = Options { linear: job.options.linear && !matches!(session.doc.depth, BitDepth::F16 | BitDepth::F32), ..job.options };
-        if let Some(d) = session.v5.deep.layers.get(&l.id) {
+        // Type that was drawn again has a new size, so its old buffers are not valid.
+        if let Some(d) = session.v5.deep.layers.get(&l.id).filter(|_| !redrawn) {
             n.deep = Some(transform_deep(d, &place, &job.window, &deep_options)?.image);
         }
-        if let Some(v) = session.hdr_buffers.get(&l.id) {
+        if let Some(v) = session.hdr_buffers.get(&l.id).filter(|_| !redrawn) {
             if v.len() >= l.pixels.w as usize * l.pixels.h as usize * 4 {
                 let d = DeepBuffer { w: l.pixels.w, h: l.pixels.h, rgba: Arc::new(v.clone()) };
                 let out = transform_deep(&d, &place, &job.window, &Options { linear: false, ..job.options })?.image;
