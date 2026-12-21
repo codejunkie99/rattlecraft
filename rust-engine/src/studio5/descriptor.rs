@@ -1,5 +1,11 @@
 //! Photoshop action descriptors: the structured data in PSD layer blocks and in the preset
 //! files `.asl`, `.grd` (version 5) and `.abr` (version 6 and later).
+//!
+//! [`Descriptor`] is a simple form of the data. It does not keep some details of the file, for
+//! example the two ways to write an id with 4 characters. [`patch`] changes a descriptor in its
+//! binary form, and all parts without a change keep their bytes.
+
+use std::collections::HashSet;
 
 /// Limits against damaged files.
 const MAX_DEPTH: u32 = 64;
@@ -23,6 +29,11 @@ pub enum Item {
     Alias(Vec<u8>),
     Raw(Vec<u8>),
     Reference(Vec<RefItem>),
+    /// A list of objects in columns: the number of objects, and for each key the values of all
+    /// objects. The mesh of a warp has this form.
+    ObjectArray(u32, Descriptor),
+    /// A file path in the form of the platform.
+    Path(Vec<u8>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +63,14 @@ impl Descriptor {
     pub fn with(mut self, key: &str, item: Item) -> Self {
         self.items.push((key.into(), item));
         self
+    }
+
+    /// Replaces the item with this key, or adds it at the end.
+    pub fn set(&mut self, key: &str, item: Item) {
+        match self.items.iter_mut().find(|(k, _)| k == key) {
+            Some(i) => i.1 = item,
+            None => self.items.push((key.into(), item)),
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<&Item> {
@@ -136,6 +155,117 @@ impl Descriptor {
         out.extend_from_slice(&16u32.to_be_bytes());
         self.write(out);
     }
+}
+
+/// Changes the binary descriptor at the start of `data` by the difference between `base` and
+/// `new`. Items that are equal in both, and items that both do not have, keep their bytes.
+///
+/// A caller that understands only some of the items reads `data` into its own type, and writes
+/// this type into `base` before a change and into `new` after the change.
+pub fn patch(data: &[u8], base: &Descriptor, new: &Descriptor) -> Result<Vec<u8>, String> {
+    let mut r = Reader { data, pos: 0 };
+    let mut out = Vec::with_capacity(data.len());
+    patch_descriptor(&mut r, base, new, &mut out, 0)?;
+    Ok(out)
+}
+
+/// [`patch`] for data that starts with the version number 16.
+pub fn patch_versioned(data: &[u8], base: &Descriptor, new: &Descriptor) -> Result<Vec<u8>, String> {
+    let mut out = 16u32.to_be_bytes().to_vec();
+    if data.get(..4) != Some(&out[..]) {
+        return Err("Unsupported descriptor version".into());
+    }
+    out.extend(patch(&data[4..], base, new)?);
+    Ok(out)
+}
+
+fn patch_descriptor(r: &mut Reader, base: &Descriptor, new: &Descriptor, out: &mut Vec<u8>, depth: u32) -> Result<(), String> {
+    let data = r.data;
+    let mut at = r.pos;
+    r.unicode()?;
+    match base.name == new.name {
+        true => out.extend_from_slice(&data[at..r.pos]),
+        false => unicode(out, &new.name),
+    }
+    at = r.pos;
+    r.id()?;
+    match base.class == new.class {
+        true => out.extend_from_slice(&data[at..r.pos]),
+        false => id(out, &new.class),
+    }
+    let n = r.count(8)?;
+    let count_at = out.len();
+    let mut count = 0u32;
+    out.extend_from_slice(&[0; 4]);
+    let mut seen = HashSet::new();
+    for _ in 0..n {
+        at = r.pos;
+        let key = r.id()?;
+        match (base.get(&key), new.get(&key)) {
+            (a, b) if a == b => {
+                r.item(depth + 1)?;
+                out.extend_from_slice(&data[at..r.pos]);
+                count += 1;
+            }
+            (a, Some(b)) => {
+                out.extend_from_slice(&data[at..r.pos]);
+                patch_item(r, a, b, out, depth + 1)?;
+                count += 1;
+            }
+            (_, None) => {
+                r.item(depth + 1)?;
+            }
+        }
+        seen.insert(key);
+    }
+    for (key, item) in &new.items {
+        if !seen.contains(key) && base.get(key) != Some(item) {
+            id(out, key);
+            write_item(out, item);
+            count += 1;
+        }
+    }
+    out[count_at..count_at + 4].copy_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+fn patch_item(r: &mut Reader, base: Option<&Item>, new: &Item, out: &mut Vec<u8>, depth: u32) -> Result<(), String> {
+    if depth > MAX_DEPTH {
+        return Err("The descriptor is nested too deep".into());
+    }
+    let (data, start) = (r.data, r.pos);
+    let kind: [u8; 4] = r.array()?;
+    match (&kind, base, new) {
+        (b"Objc" | b"GlbO", Some(Item::Descriptor(a)), Item::Descriptor(b)) => {
+            out.extend_from_slice(&kind);
+            return patch_descriptor(r, a, b, out, depth + 1);
+        }
+        (b"VlLs", Some(Item::List(a)), Item::List(b)) if r.count(4)? == a.len() => {
+            out.extend_from_slice(&kind);
+            out.extend_from_slice(&(b.len() as u32).to_be_bytes());
+            for (i, old) in a.iter().enumerate() {
+                let at = r.pos;
+                match b.get(i) {
+                    Some(item) if item != old => patch_item(r, Some(old), item, out, depth + 1)?,
+                    item => {
+                        r.item(depth + 1)?;
+                        if item.is_some() {
+                            out.extend_from_slice(&data[at..r.pos]);
+                        }
+                    }
+                }
+            }
+            for item in b.iter().skip(a.len()) {
+                write_item(out, item);
+            }
+        }
+        _ => {
+            r.pos = start;
+            r.item(depth)?;
+            write_item(out, new);
+        }
+    }
+    Ok(())
 }
 
 struct Reader<'a> {
@@ -248,6 +378,14 @@ impl<'a> Reader<'a> {
                 let n = self.count(1)?;
                 Item::Raw(self.take(n)?.to_vec())
             }
+            b"ObAr" => {
+                let n = self.u32()?;
+                Item::ObjectArray(n, self.descriptor(depth + 1)?)
+            }
+            b"Pth " => {
+                let n = self.count(1)?;
+                Item::Path(self.take(n)?.to_vec())
+            }
             b"obj " => {
                 let n = self.count(4)?;
                 let mut v = Vec::with_capacity(n.min(1024));
@@ -283,10 +421,13 @@ fn unicode(out: &mut Vec<u8>, s: &str) {
     }
 }
 
+/// Names with 4 characters that are not one of the short 4-character codes.
+const LONG_IDS: [&str; 4] = ["warp", "time", "hold", "list"];
+
 fn id(out: &mut Vec<u8>, s: &str) {
     let bytes: Vec<u8> = s.chars().map(|c| c as u32 as u8).collect();
-    // A key of 4 characters has the length 0 in the file.
-    let len = if bytes.len() == 4 { 0 } else { bytes.len() as u32 };
+    // A 4-character code has the length 0 in the file.
+    let len = if bytes.len() == 4 && !LONG_IDS.contains(&s) { 0 } else { bytes.len() as u32 };
     out.extend_from_slice(&len.to_be_bytes());
     out.extend_from_slice(&bytes);
 }
@@ -347,8 +488,17 @@ fn write_item(out: &mut Vec<u8>, item: &Item) {
             unicode(out, n);
             id(out, c);
         }
-        Item::Alias(d) | Item::Raw(d) => {
-            out.extend_from_slice(if matches!(item, Item::Alias(_)) { b"alis" } else { b"tdta" });
+        Item::ObjectArray(n, d) => {
+            out.extend_from_slice(b"ObAr");
+            out.extend_from_slice(&n.to_be_bytes());
+            d.write(out);
+        }
+        Item::Alias(d) | Item::Raw(d) | Item::Path(d) => {
+            out.extend_from_slice(match item {
+                Item::Alias(_) => b"alis",
+                Item::Raw(_) => b"tdta",
+                _ => b"Pth ",
+            });
             out.extend_from_slice(&(d.len() as u32).to_be_bytes());
             out.extend_from_slice(d);
         }
@@ -419,6 +569,12 @@ mod tests {
             .with("raw", Item::Raw(vec![1, 2, 3]))
             .with("pts", Item::UnitList(*b"#Pxl", vec![1.0, 2.0]))
             .with("cls", Item::Class("n".into(), "Lyr ".into()))
+            .with("warp", Item::Bool(false))
+            .with("path", Item::Path(b"txtu".to_vec()))
+            .with(
+                "meshPoints",
+                Item::ObjectArray(2, Descriptor::new("rationalPoint").with("Hrzn", Item::UnitList(*b"#Pxl", vec![0.0, 9.0]))),
+            )
             .with(
                 "ref",
                 Item::Reference(vec![
@@ -440,6 +596,76 @@ mod tests {
         assert_eq!(d.number("Scl "), Some(100.0));
         assert_eq!(d.descriptor("DrSh").unwrap().enumeration("Md  "), Some("Mltp"));
         assert_eq!(d.descriptor("DrSh").unwrap().text("Nm  "), Some("Schätten ☂"));
+    }
+
+    #[test]
+    fn an_id_with_four_characters_has_one_of_two_forms() {
+        let mut b = Vec::new();
+        Descriptor::new("warp").with("Scl ", Item::Bool(true)).write(&mut b);
+        // Name: one unit, a zero. Class: length 4. Key: length 0.
+        assert_eq!(b[..14], [0, 0, 0, 1, 0, 0, 0, 0, 0, 4, b'w', b'a', b'r', b'p']);
+        assert_eq!(b[14..26], [0, 0, 0, 1, 0, 0, 0, 0, b'S', b'c', b'l', b' ']);
+    }
+
+    #[test]
+    fn a_patch_changes_only_the_bytes_of_the_changed_items() {
+        // The global object, the name without a zero at the end, and the long form of the key
+        // `Scl ` are details that the simple form does not keep.
+        let mut data = Vec::new();
+        data.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 4]);
+        data.extend_from_slice(b"null");
+        data.extend_from_slice(&3u32.to_be_bytes());
+        data.extend_from_slice(b"\0\0\0\x04Scl doub\x3f\xf0\0\0\0\0\0\0");
+        data.extend_from_slice(b"\0\0\0\0DrShGlbO");
+        let shadow = Descriptor::new("DrSh")
+            .with("enab", Item::Bool(true))
+            .with("future", Item::Text("x".into()))
+            .with("blur", Item::Unit(*b"#Pxl", 5.0));
+        shadow.write(&mut data);
+        data.extend_from_slice(b"\0\0\0\0listVlLs\0\0\0\x02");
+        for v in [1, 2] {
+            write_item(&mut data, &Item::Int(v));
+        }
+        let end = data.len();
+        data.extend_from_slice(b"after");
+
+        // The caller knows `DrSh.blur`, `DrSh.Md  ` and the list.
+        let known = |blur: f64, list: &[i32]| {
+            Descriptor::new("null")
+                .with(
+                    "DrSh",
+                    Item::Descriptor(
+                        Descriptor::new("DrSh")
+                            .with("blur", Item::Unit(*b"#Pxl", blur))
+                            .with("Md  ", Item::Enum("BlnM".into(), "Mltp".into())),
+                    ),
+                )
+                .with("list", Item::List(list.iter().map(|v| Item::Int(*v)).collect()))
+        };
+        assert_eq!(patch(&data, &known(5.0, &[1, 2]), &known(5.0, &[1, 2])).unwrap(), data[..end]);
+
+        let new = patch(&data, &known(5.0, &[1, 2]), &known(7.0, &[1, 9])).unwrap();
+        assert_eq!(new.len(), end);
+        let changed: Vec<usize> = (0..end).filter(|&i| new[i] != data[i]).collect();
+        // One byte of the number 7.0 and one byte of the integer 9.
+        assert_eq!(changed.len(), 2, "{changed:?}");
+        let (d, _) = Descriptor::parse(&new).unwrap();
+        assert_eq!(d.descriptor("DrSh").unwrap().number("blur"), Some(7.0));
+        assert_eq!(d.descriptor("DrSh").unwrap().text("future"), Some("x"));
+        assert_eq!(d.list("list").unwrap(), [Item::Int(1), Item::Int(9)]);
+
+        // Lists can become longer and shorter, and keys can disappear.
+        for list in [vec![1], vec![], vec![1, 2, 3]] {
+            let new = patch(&data, &known(5.0, &[1, 2]), &known(5.0, &list)).unwrap();
+            let (d, n) = Descriptor::parse(&new).unwrap();
+            assert_eq!((d.list("list").unwrap().len(), n), (list.len(), new.len()));
+        }
+        let new = patch(&data, &known(5.0, &[1, 2]), &Descriptor::new("null").with("x", Item::Int(1))).unwrap();
+        let (d, _) = Descriptor::parse(&new).unwrap();
+        assert_eq!(d.items.iter().map(|i| i.0.as_str()).collect::<Vec<_>>(), ["Scl ", "x"]);
+        for n in 0..end {
+            assert!(patch(&data[..n], &known(5.0, &[1, 2]), &known(7.0, &[2, 2])).is_err());
+        }
     }
 
     #[test]

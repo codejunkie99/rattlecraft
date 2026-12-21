@@ -2,8 +2,13 @@
 
 pub mod bytes;
 pub mod codec;
+pub mod color;
+pub mod effects;
+pub mod gradient;
 pub mod mask;
 pub mod model;
+pub mod path;
+pub mod pattern;
 #[cfg(test)]
 mod tests;
 
