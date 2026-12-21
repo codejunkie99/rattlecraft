@@ -42,7 +42,7 @@ fn fill_path(st: &mut AppState) {
     st.run("paths.fill", json!({}));
 }
 
-/// Draws the path with the foreground color and the size of the brush.
+/// Draws the path with the foreground color and a radius of 3 pixels.
 fn stroke_path(st: &mut AppState) {
     st.run("paths.stroke", json!({"radius": 3}));
 }
