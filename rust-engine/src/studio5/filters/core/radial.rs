@@ -105,8 +105,9 @@ pub fn spin(ctx: &FilterContext, src: &Img, cx: f32, cy: f32, angle: f32, q: Qua
     let angle = angle.clamp(0.0, TAU);
     let s = Sampler { img: src, edge: Edge::Repeat };
     let far = farthest(cx, cy, w, h);
-    let near = |r: f32| r * angle < POLAR;
-    let rings = if q == Quality::Draft || near(far) { 0 } else { far.ceil() as usize + 4 };
+    // Without rings all pixels use single samples, also the ones with a path longer than `DIRECT`.
+    let polar = q != Quality::Draft && far * angle >= POLAR;
+    let rings = if polar { far.ceil() as usize + 4 } else { 0 };
     // The average is smooth, so eight values for each path length are enough.
     let steps = ((TAU / angle.max(1e-6) * 8.0).ceil() as usize).max(32);
     let source = |r: usize| ((TAU * r as f32).ceil() as usize).max(8);
@@ -162,7 +163,7 @@ pub fn spin(ctx: &FilterContext, src: &Img, cx: f32, cy: f32, angle: f32, q: Qua
             let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
             let r = dx.hypot(dy);
             let len = r * angle;
-            let mix = if q == Quality::Draft { 0.0 } else { ((len - DIRECT) / (POLAR - DIRECT)).clamp(0.0, 1.0) };
+            let mix = if polar { ((len - DIRECT) / (POLAR - DIRECT)).clamp(0.0, 1.0) } else { 0.0 };
             let mut a = [0.0; 4];
             if mix < 1.0 {
                 let n = (len.ceil() as usize).clamp(1, if q == Quality::Draft { 6 } else { 16 });
@@ -304,7 +305,8 @@ mod tests {
     fn spin_agrees_with_many_single_samples() {
         let img = waves(90, 70);
         let (cx, cy) = (40.0, 30.5);
-        for angle in [0.05f32, 0.4, 2.5] {
+        // With 0.157 the longest path is between `DIRECT` and `POLAR`.
+        for angle in [0.05f32, 0.157, 0.4, 2.5] {
             let want = slow(&img, |x, y, t| {
                 let (s, c) = (t * angle).sin_cos();
                 (cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c)
@@ -320,11 +322,34 @@ mod tests {
     fn zoom_agrees_with_many_single_samples() {
         let img = waves(120, 80);
         let (cx, cy) = (50.0, 44.0);
-        for amount in [0.02f32, 0.3, 1.0] {
+        for amount in [0.02f32, 0.13, 0.3, 1.0] {
             let want = slow(&img, |x, y, t| (cx + (x - cx) * (1.0 + t * amount), cy + (y - cy) * (1.0 + t * amount)));
             for q in [Quality::Good, Quality::Best] {
                 let d = difference(&zoom(&FilterContext::default(), &img, cx, cy, amount, q).unwrap(), &want);
                 assert!(d < 0.03, "{amount} {q:?}: {d}");
+            }
+        }
+    }
+
+    /// Images without rings or rays, with some, and with all of them, for each length of the path.
+    #[test]
+    fn small_images_accept_each_angle_and_amount() {
+        let ctx = FilterContext::default();
+        for (w, h) in [(1, 1), (1, 40), (40, 1), (24, 16)] {
+            let img = waves(w, h);
+            for (cx, cy) in [(w as f32 / 2.0, h as f32 / 2.0), (0.0, 0.0), (-9.0, 25.0)] {
+                for q in [Quality::Draft, Quality::Good, Quality::Best] {
+                    for i in 0..=60 {
+                        let k = i as f32 / 60.0;
+                        for out in [spin(&ctx, &img, cx, cy, k * TAU, q), zoom(&ctx, &img, cx, cy, k, q)] {
+                            let out = out.unwrap();
+                            assert_eq!((out.w, out.h), (w, h));
+                            // The cubic interpolation can go a little over the values of the image.
+                            let valid = out.px.iter().flatten().all(|v| (-0.2..=1.2).contains(v));
+                            assert!(valid, "{w}x{h}, center {cx} {cy}, {q:?}, {k}");
+                        }
+                    }
+                }
             }
         }
     }
