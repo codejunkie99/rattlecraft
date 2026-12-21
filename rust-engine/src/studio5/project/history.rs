@@ -377,6 +377,7 @@ impl StudioSession {
         let (label, state) = (format!("Snapshot: {}", snapshot.name), snapshot.state.clone());
         self.push_history(label);
         state.restore(self, None);
+        self.update_areas();
         self.dirty = true;
         Ok(())
     }

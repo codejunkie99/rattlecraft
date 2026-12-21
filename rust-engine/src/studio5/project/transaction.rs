@@ -213,6 +213,12 @@ fn attempt<T>(s: &mut StudioSession, start: &Rollback, f: impl FnOnce(&mut Studi
     result
 }
 
+/// Runs the work of another area after a command is complete. A defect there must not end the
+/// program, so a panic only stops this work.
+fn guarded(s: &mut StudioSession, work: impl FnOnce(&mut StudioSession)) {
+    let _ = catch_unwind(AssertUnwindSafe(|| work(s)));
+}
+
 /// Ends the outermost command and adds its undo step. `area` is the Studio v5 area of the
 /// command: when the document fields did not change, the state of this area can have changed.
 fn commit(s: &mut StudioSession, label: &str, merge: Option<String>, area: Option<&str>, view: View) {
@@ -296,10 +302,10 @@ impl StudioSession {
         let (color, depth, palette) = (self.color_mode, self.bit_depth, self.indexed_palette.clone());
         // An error means that a color profile cannot convert the pixels. The 8-bit pixels of the
         // command are correct, and the next change tries again, so the command does not fail.
-        let _ = studio5::deep::sync(self);
+        guarded(self, |s| drop(studio5::deep::sync(s)));
         if (self.color_mode, self.bit_depth) != (color, depth) {
             (self.color_mode, self.bit_depth, self.indexed_palette) = (color, depth, palette);
-            let _ = studio5::deep::sync(self);
+            guarded(self, |s| drop(studio5::deep::sync(s)));
         }
         // This draws all vector masks, so it runs only for a deleted layer or a missing mask.
         let gone = |id: &u32| self.doc.find_layer_index(*id).is_none();
@@ -308,7 +314,7 @@ impl StudioSession {
             || vector.masks.keys().any(|id| gone(id) || !self.vector_masks.contains_key(id))
             || self.vector_masks.keys().any(gone);
         if stale {
-            studio5::vector::refresh(self);
+            guarded(self, studio5::vector::refresh);
         }
     }
 
