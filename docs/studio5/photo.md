@@ -141,9 +141,7 @@ The commands for several photos accept `paths` (a list of files) or `layers` (a 
 | `calibrationBlueHue` | -100 to 100 | 0 |
 | `calibrationBlueSaturation` | -100 to 100 | 0 |
 
-More keys that `develop/params.rs` reads: `preset`, `presetAmount`, `autoTone`, `removeCa`, `fillFrame`, `lensProfile`.
-
-Parameters with a dialog control that is not a slider: `autoTone` (bool), `fillFrame` (bool), `removeCa` (bool), `preset` (choice), `lensProfile` (text).
+Other parameters: `preset` (name), `profile` (`color`, `monochrome`), `whiteBalance` (`manual`, `auto`), `neutralPoint` (`[x, y]`), `autoTone` (bool), `pointCurve`, `pointCurveRed`, `pointCurveGreen`, `pointCurveBlue`, `pointColors` (list), `upright` (`off`, `auto`, `level`, `vertical`, `full`, `guided`), `guides` (list of lines), `lensProfile` (name), `removeCa` (bool), `fillFrame` (bool), `vignetteStyle` (`highlightPriority`, `colorPriority`, `paintOverlay`), `masks` (list), `seed`.
 
 The curves (`pointCurve` and the curves for red, green and blue) are lists of points `[input, output]` from 0 to 255. `masks` is a list of local adjustments. `preset` selects one of the 49 presets.
 
