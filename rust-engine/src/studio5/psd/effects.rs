@@ -805,7 +805,11 @@ pub fn from_base(e: &LayerEffects, x: Option<&ExtendedLayerStyle>) -> Option<Lay
                 contour: Contour::default(),
             });
         }
-        let range = |lo: u8, hi: u8| [lo, lo, hi.max(lo), hi.max(lo)];
+        // The base format has a soft edge of 16 levels outside of the range.
+        let range = |lo: u8, hi: u8| match (lo, hi) {
+            (0, 255) => [0, 0, 255, 255],
+            _ => [lo.saturating_sub(16), lo, hi.max(lo), hi.max(lo).saturating_add(16)],
+        };
         style.blend_if[0] = BlendRange {
             this_layer: range(x.blend_if_this_lo, x.blend_if_this_hi),
             underlying: range(x.blend_if_under_lo, x.blend_if_under_hi),

@@ -4,6 +4,7 @@
 //! 0 is full ink. 32-bit samples are linear light.
 
 use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use super::bytes::{Put, Reader};
 use super::model::Mode;
@@ -65,7 +66,7 @@ fn cmyk_to_srgb(ink: [f32; 4]) -> [f32; 3] {
 }
 
 /// A color with 10 bytes: the color space and 4 values.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileColor {
     pub space: u16,
     pub values: [u16; 4],
@@ -404,8 +405,21 @@ impl Encoder<'_> {
             Mode::Rgb | Mode::Multichannel | Mode::Cmyk => [c[0], c[1], c[2], 0],
             Mode::Lab => {
                 let lab = srgb_to_lab(c.map(|v| v as f32 / 255.0));
-                let v = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-                [v(lab[0] * 2.55), v(lab[1] + 128.0), v(lab[2] + 128.0), 0]
+                let near = [lab[0] * 2.55, lab[1] + 128.0, lab[2] + 128.0].map(|v| v.round().clamp(0.0, 255.0) as i32);
+                let error = |s: [i32; 3]| {
+                    let rgb = lab_to_srgb([s[0] as f32 / 2.55, s[1] as f32 - 128.0, s[2] as f32 - 128.0]).map(to_u8);
+                    rgb.iter().zip(c).map(|(a, b)| (a.abs_diff(b) as u32).pow(2)).sum::<u32>()
+                };
+                let mut best = (error(near), near);
+                if best.0 > 3 {
+                    // The steps of 8-bit Lab are large for dark colors, so a value beside the
+                    // nearest value can give a better color.
+                    for i in 0..27 {
+                        let s = [near[0] + i % 3 - 1, near[1] + i / 3 % 3 - 1, near[2] + i / 9 - 1].map(|v| v.clamp(0, 255));
+                        best = best.min((error(s), s));
+                    }
+                }
+                [best.1[0] as u8, best.1[1] as u8, best.1[2] as u8, 0]
             }
             Mode::Indexed => [self.nearest(c), 0, 0, 0],
             Mode::Bitmap | Mode::Gray | Mode::Duotone => [gray8(c), 0, 0, 0],
