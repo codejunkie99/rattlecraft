@@ -1,0 +1,252 @@
+//! Moves layers. The edges and the center of the layer stick to guides, to the canvas and to other layers.
+
+use std::time::{Duration, Instant};
+
+use rune::{El, Shape};
+use serde_json::json;
+
+use super::{StageInput, Tool, handles};
+use crate::app::AppState;
+use crate::commands;
+use crate::geometry::{Rect, ViewXform};
+use crate::layers;
+use crate::ui::{Bar, Look, Ui, icons};
+
+/// Distance on the stage at which an edge sticks.
+const SNAP: f32 = 6.0;
+/// The size of all layers is needed at the start of a drag. More layers than this would make the start slow.
+const MAX_SNAP_LAYERS: usize = 40;
+
+pub struct State {
+    pub auto_select: bool,
+    pub show_frame: bool,
+    drag: Option<Move>,
+    /// Lines that the layer sticks to now, in document positions.
+    lines: Vec<[[f32; 2]; 2]>,
+    last_nudge: Option<Instant>,
+    artboard: Option<Rect>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, artboard: None }
+    }
+}
+
+struct Move {
+    /// Layer id and position at the start.
+    parts: Vec<(u32, [i32; 2])>,
+    bounds: Option<Rect>,
+    /// Positions of vertical and horizontal lines that attract an edge.
+    targets: [Vec<f32>; 2],
+    changed: bool,
+}
+
+/// The lines that attract edges: canvas, guides, and the edges and centers of other visible layers.
+pub fn snap_targets(st: &AppState, without: &[u32]) -> [Vec<f32>; 2] {
+    let doc = &st.session().doc;
+    let (w, h) = (doc.w as f32, doc.h as f32);
+    let mut t = [vec![0.0, w * 0.5, w], vec![0.0, h * 0.5, h]];
+    if !st.view.snap {
+        return [Vec::new(), Vec::new()];
+    }
+    if st.view.guides {
+        for g in &doc.guides {
+            t[g.horizontal as usize].push(g.pos_px as f32);
+        }
+    }
+    for l in doc.layers.iter().filter(|l| l.flags.visible && !without.contains(&l.id)).take(MAX_SNAP_LAYERS) {
+        if let Some(r) = layers::bounds(doc, l.id) {
+            t[0].extend([r.x, r.x + r.w * 0.5, r.right()]);
+            t[1].extend([r.y, r.y + r.h * 0.5, r.bottom()]);
+        }
+    }
+    t
+}
+
+/// The correction that puts one of the positions on the nearest target, and this target.
+fn stick(positions: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f32)> {
+    positions
+        .iter()
+        .flat_map(|p| targets.iter().map(move |t| (t - p, *t)))
+        .filter(|(d, _)| d.abs() <= reach)
+        .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+}
+
+fn begin(st: &mut AppState, e: &StageInput) {
+    if st.tools.move_.auto_select
+        && let Some(i) = layers::at(&st.session().doc, e.pixel())
+    {
+        st.select_layer(i);
+    }
+    let Some(l) = st.active_layer() else { return };
+    if l.flags.locked_all || l.flags.locked_position {
+        st.error("The position of the layer is locked.");
+        st.tools.gesture = None;
+        return;
+    }
+    let id = l.id;
+    let doc = &st.session().doc;
+    let ids = layers::family(doc, id);
+    let parts = doc.layers.iter().filter(|l| ids.contains(&l.id)).map(|l| (l.id, layers::position(l))).collect();
+    let (bounds, targets) = (layers::bounds(doc, id), snap_targets(st, &ids));
+    st.tools.move_.drag = Some(Move { parts, bounds, targets, changed: false });
+}
+
+pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    if tool == Tool::Artboard {
+        return artboard(st, e);
+    }
+    if e.down() {
+        begin(st, e);
+    }
+    let Some(mut m) = st.tools.move_.drag.take() else { return };
+    st.tools.move_.lines.clear();
+    if e.cancelled {
+        if m.changed {
+            st.session_mut().undo();
+            st.touch();
+        }
+        return;
+    }
+    if e.moved {
+        let d = e.delta();
+        let mut d = [d[0].round(), d[1].round()];
+        if let Some(b) = m.bounds {
+            let reach = SNAP / e.xf.zoom;
+            let r = Rect::new(b.x + d[0], b.y + d[1], b.w, b.h);
+            let x = stick([r.x, r.x + r.w * 0.5, r.right()], &m.targets[0], reach);
+            let y = stick([r.y, r.y + r.h * 0.5, r.bottom()], &m.targets[1], reach);
+            d = [d[0] + x.map_or(0.0, |s| s.0.round()), d[1] + y.map_or(0.0, |s| s.0.round())];
+            let size = st.doc_size().map(|v| v as f32);
+            st.tools.move_.lines.extend(x.map(|(_, at)| [[at, 0.0], [at, size[1]]]));
+            st.tools.move_.lines.extend(y.map(|(_, at)| [[0.0, at], [size[0], at]]));
+        }
+        if !m.changed {
+            m.changed = true;
+            st.session_mut().push_history("Move");
+        }
+        let doc = &mut st.session_mut().doc;
+        for (id, from) in &m.parts {
+            if let Some(i) = doc.find_layer_index(*id) {
+                layers::set_position(&mut doc.layers[i], [from[0] + d[0] as i32, from[1] + d[1] as i32]);
+            }
+        }
+        st.session_mut().dirty = true;
+        st.touch();
+    }
+    if e.up() {
+        st.tools.move_.lines.clear();
+    } else {
+        st.tools.move_.drag = Some(m);
+    }
+}
+
+fn artboard(st: &mut AppState, e: &StageInput) {
+    let r = Rect::from_points(e.start.map(f32::round), e.doc.map(f32::round));
+    st.tools.move_.artboard = (!e.up()).then_some(r);
+    if e.up() && !e.cancelled && e.moved && r.w >= 1.0 && r.h >= 1.0 {
+        st.run(commands::ARTBOARD_NEW, json!({"x": r.x as i32, "y": r.y as i32, "w": r.w as u32, "h": r.h as u32}));
+    }
+}
+
+impl AppState {
+    /// The arrow keys. Steps that follow in a short time make one undo step.
+    pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
+        let Some(l) = self.active_layer() else { return false };
+        if l.flags.locked_all || l.flags.locked_position {
+            return false;
+        }
+        let ids = layers::family(&self.session().doc, l.id);
+        let again = self.tools.move_.last_nudge.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
+        self.tools.move_.last_nudge = Some(Instant::now());
+        if !again {
+            self.session_mut().push_history("Nudge");
+        }
+        for l in self.session_mut().doc.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+            let p = layers::position(l);
+            layers::set_position(l, [p[0] + dx, p[1] + dy]);
+        }
+        self.session_mut().dirty = true;
+        self.touch();
+        true
+    }
+}
+
+pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
+    if tool == Tool::Artboard {
+        return bar.note("Drag to make an artboard.").finish();
+    }
+    let o = &ui.s.tools.move_;
+    let mut bar = bar
+        .check("mv-auto", "Auto-select", o.auto_select, |st, on| st.tools.move_.auto_select = on)
+        .check("mv-frame", "Show frame", o.show_frame, |st, on| st.tools.move_.show_frame = on)
+        .toggle("mv-snap", &icons::MAGNET, "Snap to guides and layers", ui.s.view.snap, |st, on| st.view.snap = on)
+        .sep();
+    for (key, ic, name, id) in commands::ALIGN {
+        let look = Look::enabled(commands::exists(id));
+        bar = bar.icon_button(key, ic, name, look, move |st| {
+            st.cmd(id);
+        });
+    }
+    bar.finish()
+}
+
+pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
+    let o = &ui.s.tools.move_;
+    if let Some(r) = o.artboard {
+        return handles::frame(shape, &xf.quad(r), true);
+    }
+    if tool == Tool::Move
+        && o.show_frame
+        && let Some(r) = ui.s.active_layer_id().and_then(|id| ui.s.layer_bounds(id))
+    {
+        shape = handles::frame(shape, &xf.quad(r), true);
+    }
+    for l in &o.lines {
+        shape = handles::line(shape, xf.to_stage(l[0]), xf.to_stage(l[1]), handles::GUIDE);
+    }
+    shape
+}
+
+pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
+    st.tools.move_.lines.clear();
+    st.tools.move_.artboard = None;
+    if st.tools.move_.drag.take().is_some_and(|m| m.changed) {
+        st.session_mut().undo();
+        st.touch();
+        return true;
+    }
+    false
+}
+
+pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_edge_sticks() {
+        assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 58.0, 200.0], 6.0), Some((-2.0, 58.0)));
+        assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 200.0], 6.0), None);
+    }
+
+    #[test]
+    fn many_arrow_keys_make_one_undo_step() {
+        let mut s = AppState::new(true);
+        s.select_layer(0);
+        s.session_mut().doc.layers[0].flags.locked_all = false;
+        s.session_mut().doc.layers[0].flags.locked_position = false;
+        let steps = s.session().past.len();
+        for _ in 0..5 {
+            assert!(s.nudge(1, 0));
+        }
+        assert_eq!(s.session().past.len(), steps + 1);
+        assert_eq!(layers::position(&s.session().doc.layers[0])[0], 5);
+        s.session_mut().doc.layers[0].flags.locked_position = true;
+        assert!(!s.nudge(1, 0));
+    }
+}

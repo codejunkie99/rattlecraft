@@ -1,0 +1,564 @@
+//! The state of the application, and the functions that change it.
+//!
+//! A view function reads this state and returns elements. A handler of an element calls a function here. The engine does
+//! all work on the document. The user interface only sends commands and shows the result.
+
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use rattlecraft_engine::color::Rgba8;
+use rattlecraft_engine::doc::Layer;
+use rattlecraft_engine::raster::Surface;
+use rattlecraft_engine::session::StudioSession;
+use rune::Tx;
+use serde_json::{Value, json};
+
+use crate::commands;
+use crate::dialogs::Dialog;
+use crate::geometry::{DocView, Fit, ViewXform};
+use crate::panels::{Lower, Panel, PanelStates};
+use crate::preview::PreviewBase;
+use crate::render::Render;
+use crate::shell::{self, MenuState};
+use crate::tools::ToolState;
+use crate::ui::kit::{ControlState, Edit};
+use crate::ui::tokens::Palette;
+
+/// A document and how the stage shows it.
+pub struct DocTab {
+    pub session: StudioSession,
+    pub view: DocView,
+}
+
+impl DocTab {
+    pub fn new(session: StudioSession) -> Self {
+        Self { session, view: DocView::default() }
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        [self.session.doc.w, self.session.doc.h]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Error,
+}
+
+/// A short message above the status bar.
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub created: Instant,
+}
+
+impl Toast {
+    fn life(&self) -> Duration {
+        Duration::from_secs(if self.kind == ToastKind::Error { 8 } else { 4 })
+    }
+}
+
+/// What the stage shows in addition to the picture.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewOptions {
+    pub rulers: bool,
+    pub grid: bool,
+    pub guides: bool,
+    pub snap: bool,
+    pub selection_edges: bool,
+    pub task_bar: bool,
+    pub pixel_grid: bool,
+    /// Position of the line between the previous state (left) and the current state (right), 0 to 1 of the stage width.
+    pub compare: Option<f32>,
+    /// Only the picture: no bars and no panels.
+    pub clean: bool,
+}
+
+impl Default for ViewOptions {
+    fn default() -> Self {
+        Self { rulers: false, grid: false, guides: true, snap: true, selection_edges: true, task_bar: true, pixel_grid: true, compare: None, clean: false }
+    }
+}
+
+type PathFn = Box<dyn FnOnce(&mut AppState, PathBuf)>;
+
+pub struct AppState {
+    /// Never empty. When `home` is true, the start screen is in front of an unused blank document.
+    pub docs: Vec<DocTab>,
+    pub active: usize,
+    pub home: bool,
+
+    pub palette: Palette,
+    pub view: ViewOptions,
+    /// Window size at the last view. Handlers need it to calculate the position of the stage.
+    pub win: Cell<[f32; 2]>,
+
+    pub controls: ControlState,
+    pub tools: ToolState,
+    pub menu: MenuState,
+    /// The panel in the upper part of the dock. None gives the space to the layers.
+    pub panel: Option<Panel>,
+    pub lower: Lower,
+    pub timeline_open: bool,
+    pub panels: PanelStates,
+    pub dialog: Option<Box<dyn Dialog>>,
+    pub quick_mask: bool,
+
+    /// Pointer position on the stage.
+    pub hover: Option<[f32; 2]>,
+    pub toasts: Vec<Toast>,
+    pub recent: Vec<PathBuf>,
+
+    /// Increases with each change that the canvas must show.
+    pub revision: u64,
+    pub render: RefCell<Render>,
+    /// A picture that replaces the composite on the stage, for example the mask view of a workspace.
+    pub override_view: Option<Surface>,
+    pub preview_base: Option<PreviewBase>,
+    open_edit: Option<OpenEdit>,
+
+    pending_file: Option<PathFn>,
+    last_autosave: Instant,
+    pub headless: bool,
+}
+
+struct OpenEdit {
+    pushed: bool,
+}
+
+impl AppState {
+    pub fn new(headless: bool) -> Self {
+        let mut s = Self {
+            docs: vec![DocTab::new(if headless { StudioSession::new_showcase_doc() } else { StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent()) })],
+            active: 0,
+            home: !headless,
+            palette: Palette::default(),
+            view: ViewOptions::default(),
+            win: Cell::new([1440.0, 900.0]),
+            controls: ControlState::default(),
+            tools: ToolState::default(),
+            menu: MenuState::default(),
+            panel: Some(Panel::Properties),
+            lower: Lower::Layers,
+            timeline_open: false,
+            panels: PanelStates::default(),
+            dialog: None,
+            quick_mask: false,
+            hover: None,
+            toasts: Vec::new(),
+            recent: Vec::new(),
+            revision: 1,
+            render: RefCell::default(),
+            override_view: None,
+            preview_base: None,
+            open_edit: None,
+            pending_file: None,
+            last_autosave: Instant::now(),
+            headless,
+        };
+        s.docs[0].session.dirty = false;
+        s
+    }
+
+    // ---- Documents ----
+
+    pub fn tab(&self) -> &DocTab {
+        &self.docs[self.active]
+    }
+
+    pub fn tab_mut(&mut self) -> &mut DocTab {
+        &mut self.docs[self.active]
+    }
+
+    pub fn session(&self) -> &StudioSession {
+        &self.docs[self.active].session
+    }
+
+    pub fn session_mut(&mut self) -> &mut StudioSession {
+        &mut self.docs[self.active].session
+    }
+
+    pub fn doc_size(&self) -> [u32; 2] {
+        self.tab().size()
+    }
+
+    pub fn active_layer(&self) -> Option<&Layer> {
+        let s = self.session();
+        s.doc.layers.get(s.active_layer_idx())
+    }
+
+    pub fn active_layer_id(&self) -> Option<u32> {
+        self.active_layer().map(|l| l.id)
+    }
+
+    /// Selects a layer by its index in the document.
+    pub fn select_layer(&mut self, idx: usize) {
+        if idx < self.session().doc.layers.len() && self.session().doc.active_layer != idx {
+            self.commit_typing();
+            self.session_mut().doc.active_layer = idx;
+            self.touch();
+        }
+    }
+
+    /// Shows a session in a new tab.
+    pub fn add_doc(&mut self, session: StudioSession) {
+        self.leave_document();
+        if self.home {
+            self.docs.clear();
+            self.home = false;
+        }
+        self.docs.push(DocTab::new(session));
+        self.active = self.docs.len() - 1;
+        self.touch();
+    }
+
+    pub fn activate(&mut self, idx: usize) {
+        if idx < self.docs.len() && idx != self.active {
+            self.leave_document();
+            self.active = idx;
+            self.touch();
+        }
+    }
+
+    /// Ends everything that refers to the active document and that is not finished.
+    fn leave_document(&mut self) {
+        self.cancel_dialog();
+        self.commit_typing();
+        crate::tools::cancel(self);
+        self.override_view = None;
+        self.view.compare = None;
+        self.quick_mask = false;
+    }
+
+    pub fn close_doc(&mut self, idx: usize) {
+        if idx >= self.docs.len() {
+            return;
+        }
+        self.leave_document();
+        self.docs.remove(idx);
+        if self.active > idx || self.active >= self.docs.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        if self.docs.is_empty() {
+            self.docs.push(DocTab::new(StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent())));
+            self.docs[0].session.dirty = false;
+            self.active = 0;
+            self.home = true;
+        }
+        self.touch();
+    }
+
+    /// Opens a file in a new tab. If the file is open already, the function shows its tab.
+    pub fn open_file(&mut self, path: impl AsRef<Path>) -> bool {
+        let path = path.as_ref();
+        if let Some(i) = self.docs.iter().position(|d| !self.home && d.session.path.as_deref() == Some(path)) {
+            self.activate(i);
+            return true;
+        }
+        // A new session starts with the application state of the current one: colors, presets and limits.
+        let mut session = StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent());
+        session.foreground = self.session().foreground;
+        session.background = self.session().background;
+        match session.open_path(path) {
+            Ok(()) => {
+                self.remember(path);
+                self.add_doc(session);
+                true
+            }
+            Err(e) => {
+                self.error(format!("Cannot open {}. {e}", path.file_name().unwrap_or_default().to_string_lossy()));
+                false
+            }
+        }
+    }
+
+    /// Puts a file at the start of the list of recent files.
+    pub fn remember(&mut self, path: &Path) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(12);
+        if !self.headless {
+            crate::prefs::save(self);
+        }
+    }
+
+    // ---- Files ----
+
+    /// Asks the person for a file. The dialog of the system opens when the handler of the press or the key returns.
+    pub fn pick_file(&mut self, done: impl FnOnce(&mut AppState, PathBuf) + 'static) {
+        self.pending_file = Some(Box::new(done));
+    }
+
+    /// Handlers that have a [`Tx`] call this after a command.
+    pub fn flush(&mut self, tx: &mut Tx) {
+        if let Some(done) = self.pending_file.take() {
+            tx.open_file(rune::FileDialogOptions::default(), move |st: &mut AppState, res, _| match res {
+                Ok(Some(p)) => done(st, PathBuf::from(p.display().to_string())),
+                Ok(None) => {}
+                // Some systems have no file dialog. The person can type the path.
+                Err(_) => crate::dialogs::path::ask(st, done),
+            });
+        }
+    }
+
+    pub fn has_pending_file(&self) -> bool {
+        self.pending_file.is_some()
+    }
+
+    // ---- Commands ----
+
+    /// Runs a command of a menu, a key or a button. Commands with parameters open their dialog when `params` is empty.
+    pub fn run(&mut self, id: &str, params: Value) -> bool {
+        self.commit_typing();
+        self.controls.open_select = None;
+        self.menu.close();
+        commands::run(self, id, params)
+    }
+
+    /// Runs a command without parameters.
+    pub fn cmd(&mut self, id: &str) -> bool {
+        self.run(id, json!({}))
+    }
+
+    /// The same as [`AppState::cmd`], and opens the file dialog of the system if the command needs one.
+    pub fn cmd_tx(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let ok = self.cmd(id);
+        self.flush(tx);
+        ok
+    }
+
+    /// Sends a command to the engine. An error is shown to the person.
+    pub fn apply(&mut self, id: &str, params: &Value) -> Option<Value> {
+        let result = self.session_mut().dispatch(id, params);
+        self.touch();
+        match result {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.error(e);
+                None
+            }
+        }
+    }
+
+    // ---- Direct edits ----
+
+    /// Changes the document from a control. All changes from `Edit::Begin` to `Edit::End` make one undo step, and no
+    /// undo step is made if nothing changes. `changed` tells if the new value is different from the current value.
+    pub fn edit(&mut self, label: &str, phase: Edit, changed: bool, apply: impl FnOnce(&mut StudioSession)) {
+        if phase == Edit::Begin {
+            self.open_edit = Some(OpenEdit { pushed: false });
+            return;
+        }
+        if changed {
+            let open = self.open_edit.get_or_insert(OpenEdit { pushed: false });
+            if !std::mem::replace(&mut open.pushed, true) {
+                self.session_mut().push_history(label);
+            }
+            apply(self.session_mut());
+            self.session_mut().dirty = true;
+            self.touch();
+        }
+        if phase == Edit::End {
+            self.open_edit = None;
+        }
+    }
+
+    /// One change with its own undo step.
+    pub fn edit_once(&mut self, label: &str, apply: impl FnOnce(&mut StudioSession)) {
+        self.open_edit = None;
+        self.session_mut().push_history(label);
+        apply(self.session_mut());
+        self.touch();
+    }
+
+    /// Changes the active layer from a control. See [`AppState::edit`].
+    pub fn edit_layer(&mut self, label: &str, phase: Edit, changed: bool, apply: impl FnOnce(&mut Layer)) {
+        self.edit(label, phase, changed, |s| {
+            let i = s.active_layer_idx();
+            if let Some(l) = s.doc.layers.get_mut(i) {
+                apply(l);
+            }
+        });
+    }
+
+    /// The canvas must show a change at the next frame.
+    pub fn touch(&mut self) {
+        self.revision += 1;
+    }
+
+    /// True while a person drags on the stage or changes a slider.
+    pub fn gesture_active(&self) -> bool {
+        self.open_edit.is_some() || self.tools.gesture.is_some()
+    }
+
+    // ---- View ----
+
+    /// The size of the stage in logical pixels.
+    pub fn stage_size(&self) -> [f32; 2] {
+        let r = shell::stage_rect(self);
+        [r.w, r.h]
+    }
+
+    /// The view of the active document with the fit modes applied.
+    pub fn doc_view(&self) -> DocView {
+        let mut v = self.tab().view;
+        v.update_fit(self.stage_size(), self.doc_size());
+        v
+    }
+
+    pub fn xform(&self) -> ViewXform {
+        self.doc_view().xform(self.stage_size())
+    }
+
+    /// Changes the view. The closure gets the current view, the stage size and the document size.
+    pub fn change_view(&mut self, f: impl FnOnce(&mut DocView, [f32; 2], [u32; 2])) {
+        let (stage, doc) = (self.stage_size(), self.doc_size());
+        let mut v = self.doc_view();
+        f(&mut v, stage, doc);
+        if v.fit == Fit::Free {
+            v.keep_visible(stage, doc);
+        }
+        self.tab_mut().view = v;
+    }
+
+    /// Zooms in or out by one step around the pointer, or around the center of the stage.
+    pub fn zoom_step(&mut self, larger: bool) {
+        self.change_view(|v, stage, _| v.zoom_at(DocView::next_step(v.zoom, larger), [stage[0] * 0.5, stage[1] * 0.5], stage));
+    }
+
+    // ---- Messages ----
+
+    pub fn info(&mut self, text: impl Into<String>) {
+        self.push_toast(text.into(), ToastKind::Info);
+    }
+
+    pub fn error(&mut self, text: impl Into<String>) {
+        self.push_toast(text.into(), ToastKind::Error);
+    }
+
+    fn push_toast(&mut self, text: String, kind: ToastKind) {
+        self.toasts.retain(|t| t.text != text && t.created.elapsed() < t.life());
+        self.toasts.push(Toast { text, kind, created: Instant::now() });
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub fn visible_toasts(&self) -> impl Iterator<Item = (usize, &Toast)> {
+        self.toasts.iter().enumerate().filter(|(_, t)| t.created.elapsed() < t.life())
+    }
+
+    // ---- Dialogs ----
+
+    pub fn open_dialog(&mut self, d: impl Dialog) {
+        self.cancel_dialog();
+        self.commit_typing();
+        self.dialog = Some(Box::new(d));
+        self.touch();
+    }
+
+    /// Calls `f` with the open dialog if it has the type `D`. The dialog is not in the state during the call.
+    pub fn with_dialog<D: Dialog>(&mut self, f: impl FnOnce(&mut D, &mut AppState)) {
+        let Some(mut d) = self.dialog.take() else { return };
+        if let Some(d) = (d.as_mut() as &mut dyn Any).downcast_mut::<D>() {
+            f(d, self);
+        }
+        // The function can open another dialog.
+        if self.dialog.is_none() {
+            self.dialog = Some(d);
+        }
+    }
+
+    pub fn dialog_ref<D: Dialog>(&self) -> Option<&D> {
+        self.dialog.as_ref().and_then(|d| (d.as_ref() as &dyn Any).downcast_ref::<D>())
+    }
+
+    pub fn cancel_dialog(&mut self) -> bool {
+        let Some(mut d) = self.dialog.take() else { return false };
+        d.cancel(self);
+        self.controls.open_select = None;
+        // The color picker can bring back the dialog that opened it. That dialog keeps its preview.
+        if self.dialog.is_none() {
+            self.preview_cancel();
+            self.override_view = None;
+        }
+        self.touch();
+        true
+    }
+
+    /// Runs the main action of the dialog. The dialog stays open if the action reports a problem.
+    pub fn confirm_dialog(&mut self) -> bool {
+        self.commit_typing();
+        let Some(mut d) = self.dialog.take() else { return false };
+        self.controls.open_select = None;
+        if d.confirm(self) {
+            if self.dialog.is_none() {
+                self.preview_cancel();
+                self.override_view = None;
+            }
+        } else if self.dialog.is_none() {
+            self.dialog = Some(d);
+        }
+        self.touch();
+        true
+    }
+
+    // ---- Autosave ----
+
+    /// Writes recovery files at the end of a gesture or a command, at most one time each minute.
+    pub fn autosave_if_due(&mut self) {
+        if self.headless || self.home || self.last_autosave.elapsed() < Duration::from_secs(60) {
+            return;
+        }
+        self.last_autosave = Instant::now();
+        for i in 0..self.docs.len() {
+            if self.docs[i].session.dirty
+                && let Err(e) = self.docs[i].session.dispatch("file.autosave", &json!({}))
+            {
+                self.error(format!("Autosave failed. {e}"));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_on_a_control_makes_one_undo_step() {
+        let mut s = AppState::new(true);
+        let before = s.session().past.len();
+        for (phase, v) in [(Edit::Begin, 255), (Edit::Change, 200), (Edit::Change, 120), (Edit::End, 120)] {
+            let changed = s.active_layer().unwrap().opacity != v;
+            s.edit_layer("Opacity", phase, changed, |l| l.opacity = v);
+        }
+        assert_eq!(s.session().past.len(), before + 1);
+        assert!(!s.gesture_active());
+        s.cmd("edit.undo");
+        assert_eq!(s.active_layer().unwrap().opacity, 255);
+        // No change, no step.
+        for phase in [Edit::Begin, Edit::Change, Edit::End] {
+            s.edit_layer("Opacity", phase, false, |l| l.opacity = 255);
+        }
+        assert_eq!(s.session().past.len(), before);
+    }
+
+    #[test]
+    fn the_last_closed_document_shows_the_start_screen() {
+        let mut s = AppState::new(true);
+        s.add_doc(StudioSession::new_blank("Second", 20, 10, Rgba8::white()));
+        assert_eq!((s.docs.len(), s.active), (2, 1));
+        s.close_doc(0);
+        assert_eq!((s.docs.len(), s.active, s.session().title.as_str()), (1, 0, "Second"));
+        s.close_doc(0);
+        assert!(s.home);
+        s.add_doc(StudioSession::new_blank("Third", 20, 10, Rgba8::white()));
+        assert!(!s.home);
+        assert_eq!(s.docs.len(), 1);
+    }
+}
