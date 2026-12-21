@@ -593,7 +593,6 @@ impl AppState {
     /// drawn again.
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let mut changed = crate::jobs::poll(self, tx);
-        self.quick_poll(tx);
         if platform::IN_BROWSER {
             changed |= self.exchange_files();
         }

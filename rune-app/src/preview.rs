@@ -32,8 +32,9 @@ pub struct Quick {
     token: u64,
     /// The copy of the document, and how many pixels of the document one of its pixels shows.
     small: Option<(u32, SmallCopy)>,
-    /// The copy that a job makes now.
-    asked: Option<u32>,
+    /// The copy that a job makes now: the number of pixels as in `small`, and the token at its start. After Cancel the job
+    /// still runs. Its copy has an old state or another document, and only the token shows this.
+    asked: Option<(u32, u64)>,
     /// The picture above the document, with the revision that it belongs to and its place: x, y, width, height.
     over: Option<(u64, [u32; 4], Tiles)>,
     /// The values that wait for the exact picture.
@@ -55,18 +56,19 @@ impl AppState {
         }
         // Below 100 % one pixel of the stage shows many pixels of the document.
         let step = (1.0 / self.doc_view().zoom.max(0.01)).floor().clamp(1.0, 64.0) as u32;
-        if self.quick.small.as_ref().is_none_or(|(s, _)| *s != step) && self.quick.asked != Some(step) {
+        if self.quick.small.as_ref().is_none_or(|(s, _)| *s != step) && self.quick.asked.is_none_or(|(s, _)| s != step) {
             // The document goes back to the state before the first preview.
             self.session_mut().begin_preview();
             self.touch();
             let Ok(copy) = jobs::copy(self.session()) else { return false };
-            self.quick.asked = Some(step);
+            let job = (step, self.quick.token);
+            self.quick.asked = Some(job);
             jobs::start_with(
                 self,
                 "Prepare the preview",
                 move |_| SmallCopy::new(copy, step),
                 move |st, made| {
-                    if st.quick.asked == Some(step) {
+                    if st.quick.asked == Some(job) {
                         st.quick.asked = None;
                         st.quick.failed = made.is_err();
                         st.quick.small = made.ok().map(|c| (step, c));
@@ -110,8 +112,11 @@ impl AppState {
         let Ok(mut copy) = jobs::copy(self.session()) else { return };
         self.quick.busy = true;
         let token = self.quick.token;
+        // The copy has the document, but not the settings of the view.
         let s = self.session();
         (copy.channel_vis, copy.solo_channel, copy.gamut_warning) = (s.channel_vis, s.solo_channel, s.gamut_warning);
+        (copy.proof_profile, copy.v5.color.proof) = (s.proof_profile, s.v5.color.proof.clone());
+        copy.v5.color.settings = s.v5.color.settings.clone();
         // The error of the command is a part of the result. A job that ends with an error after Cancel would not call the
         // function below, and `busy` would stay.
         let work =
@@ -133,15 +138,17 @@ impl AppState {
         });
     }
 
-    /// Starts the exact picture when a slider does not move any more. The start of each frame calls this function.
-    pub fn quick_poll(&mut self, tx: &mut Tx) {
-        let Some((at, ..)) = &self.quick.waits else { return };
+    /// Starts the exact picture when a slider does not move any more. The start of each frame calls this function. The
+    /// result is true if the work started.
+    pub fn quick_poll(&mut self, tx: &mut Tx) -> bool {
+        let Some((at, ..)) = &self.quick.waits else { return false };
         let rest = PAUSE.saturating_sub(at.elapsed());
         if rest.is_zero() && !self.quick.busy {
             self.quick_exact();
-        } else {
-            tx.wake_after(rest.max(Duration::from_millis(20)));
+            return true;
         }
+        tx.wake_after(rest.max(Duration::from_millis(20)));
+        false
     }
 
     /// Removes the fast preview. The results of jobs that run are not shown.
@@ -206,11 +213,23 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::doc::Layer;
+    use rattlecraft_engine::session::StudioSession;
+    use rattlecraft_engine::studio_pro3::ColorProfile;
     use serde_json::json;
 
     use super::*;
 
     const GAUSS: &str = "filter.blur.gaussianBlur";
+
+    /// A white layer that is active, below a layer with one color.
+    fn below(top: Rgba8) -> StudioSession {
+        let mut s = StudioSession::new_blank("Two layers", 64, 64, Rgba8::white());
+        s.doc.layers.push(Layer::new_raster(2, b"Top", 64, 64, top));
+        s.doc.active_layer = 0;
+        s
+    }
 
     /// Runs the jobs and the timer until nothing is left, as the frames of the window do it.
     fn wait(st: &mut AppState) {
@@ -254,6 +273,64 @@ mod tests {
         assert_eq!(st.session().past.len(), steps + 1);
         wait(&mut st);
         assert!(st.override_view.is_none() && layers(&st) != start);
+    }
+
+    #[test]
+    fn a_job_of_another_document_does_not_give_its_copy() {
+        let (red, green) = (Rgba8::new(255, 0, 0, 255), Rgba8::new(0, 255, 0, 255));
+        let mut st = AppState::new(true);
+        st.add_doc(below(green));
+        st.add_doc(below(red));
+        st.headless = false;
+        let params = json!({ "radius": 2 });
+        assert!(st.quick_preview(GAUSS, &params, false));
+        // Escape, another tab, and the same window again, before the first job gives its result.
+        st.preview_cancel();
+        st.activate(st.active - 1);
+        assert!(st.quick_preview(GAUSS, &params, false));
+        wait(&mut st);
+        let (_, mut small) = st.quick.small.take().expect("the copy of the second job");
+        let (picture, _) = small.picture(st.session(), GAUSS, &params, geom::Rect { x: 0, y: 0, w: 64, h: 64 }).unwrap();
+        assert_eq!(picture.data[..4], [0, 255, 0, 255], "the layer above comes from the active document");
+    }
+
+    #[test]
+    fn the_exact_picture_has_the_soft_proof_of_the_stage() {
+        for command in [false, true] {
+            let mut st = AppState::new(true);
+            st.select_layer(0);
+            if command {
+                st.session_mut().dispatch("view.proofColors", &json!({ "enabled": true })).unwrap();
+            } else {
+                st.session_mut().proof_profile = ColorProfile::AdobeRgb;
+            }
+            st.touch();
+            st.headless = false;
+            let params = json!({ "radius": 4 });
+            assert!(st.quick_preview(GAUSS, &params, true));
+            wait(&mut st);
+            assert!(st.override_view.is_some());
+            let shown = st.flat().data.clone();
+            st.preview_commit(GAUSS, &params).unwrap();
+            assert!(st.flat().data == shown, "OK must not change the colors on the stage, command: {command}");
+            assert!(st.session().composite_output().data != shown, "the soft proof is visible, command: {command}");
+        }
+    }
+
+    #[test]
+    fn the_frame_that_starts_the_exact_picture_asks_for_the_next_frame() {
+        let mut st = AppState::new(true);
+        st.add_doc(below(Rgba8::new(0, 0, 255, 128)));
+        st.headless = false;
+        assert!(st.quick_preview(GAUSS, &json!({ "radius": 2 }), false));
+        let (start, mut again) = (Instant::now(), false);
+        while st.quick.waits.is_some() {
+            assert!(start.elapsed() < Duration::from_secs(20), "the exact picture does not start");
+            again = jobs::poll(&mut st, &mut Tx::default());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(again, "without the next frame, the result of the job waits for the next event of the pointer");
+        wait(&mut st);
     }
 
     #[test]
