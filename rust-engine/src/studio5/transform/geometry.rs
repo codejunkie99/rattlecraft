@@ -6,17 +6,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::connect;
 use super::matrix::{Mat3, bounds, rect_quad};
 use super::resample::{Options, check_size};
 use super::warp::{Placed, Window, is_exact, transform_deep, transform_mask, transform_surface};
-use crate::color_modes::SmartObjectData;
-use crate::pro_tools::{TransformParams, VectorPath};
+use crate::pro_tools::TransformParams;
 use crate::rt_core::color::{BitDepth, Rgba8};
-use crate::rt_core::doc::{FillSpec, Guide, Layer, LayerKind, ShapeKind};
+use crate::rt_core::doc::{FillSpec, Layer, LayerKind, ShapeKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, LayerStyle};
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::text_engine::{TypeLayerSpec, rasterize_type_layer};
 
 /// A change of the complete document.
@@ -43,15 +43,31 @@ impl DocumentChange {
 /// A function of another area that transforms its own data of one layer. It returns true if the
 /// area changed the layer completely: its own data, the pixels and the offset. Then this module
 /// changes only the masks and the style of the layer.
-pub type LayerHook = fn(&mut StudioSession, u32, &Mat3) -> bool;
+pub type LayerHook = fn(&mut StudioSession, u32, &Mat3) -> Result<bool, String>;
 
 /// A function of another area that transforms its own data after a change of the document.
-pub type DocumentHook = fn(&mut StudioSession, &DocumentChange);
+pub type DocumentHook = fn(&mut StudioSession, &DocumentChange) -> Result<(), String>;
 
-/// Add the functions of the areas `typography`, `smart` and `vector` here.
-pub const LAYER_HOOKS: &[LayerHook] = &[];
-/// Add the functions of the areas `layout`, `motion` and `vector` here.
-pub const DOCUMENT_HOOKS: &[DocumentHook] = &[];
+/// The other areas for a transform of one layer. The first one that returns true ends the list.
+pub const LAYER_HOOKS: &[LayerHook] = &[connect::gradient_layer, connect::smart_layer, connect::vector_layer, connect::type_layer];
+/// The other areas for a change of the document. They run after the canvas has its new size. The
+/// area `motion` compares the size of the document itself.
+pub const DOCUMENT_HOOKS: &[DocumentHook] = &[
+    connect::smart_document,
+    connect::vector_document,
+    connect::type_document,
+    connect::gradient_document,
+    connect::layout_document,
+];
+
+pub(super) fn run_layer_hooks(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<(), String> {
+    for hook in LAYER_HOOKS {
+        if hook(session, id, m)? {
+            break;
+        }
+    }
+    Ok(())
+}
 
 /// The largest memory for the layers of a result.
 const MAX_BYTES: u64 = 8 << 30;
@@ -249,7 +265,11 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         (n.layer.pixels, n.layer.offset_x, n.layer.offset_y) = (p.image, p.x, p.y);
     };
     let moves_only = is_exact(m) && m.0[0][0] == 1.0 && m.0[1][1] == 1.0;
-    if l.kind == LayerKind::Shape {
+    if connect::is_drawn_elsewhere(session, l, m) {
+        // The hook of the other area needs the layer without a change.
+        n.layer.pixels = l.pixels.clone_surface();
+        n.own_matrix = None;
+    } else if l.kind == LayerKind::Shape {
         match move_shape(l, m) {
             Some(s) => {
                 n.layer.shape = s;
@@ -271,22 +291,6 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
                 n.layer.has_pixels = true;
             }
         }
-    } else if let Some(smart) = session
-        .smart_objects
-        .get(&l.id)
-        // Without a matrix the pixels must have the size that the base gives them.
-        .filter(|s| n.own_matrix.is_some() || (s.original.w, s.original.h) == (l.pixels.w, l.pixels.h))
-    {
-        // Always start from the original pixels, so several transforms do not lose quality.
-        let own = n.own_matrix.unwrap_or_else(|| {
-            let o = &smart.original;
-            params_matrix(&smart.transform, o.w as f64, o.h as f64).then(&Mat3::translate(l.offset_x as f64, l.offset_y as f64))
-        });
-        let own = own.then(m);
-        let p = surface(&smart.original, &own)?;
-        let filtered = SmartObjectData { original: p.image, transform: TransformParams::default(), filters: smart.filters.clone() };
-        put(&mut n, Placed { image: filtered.render(), x: p.x, y: p.y });
-        n.own_matrix = Some(own);
     } else if l.has_pixels {
         let k = uniform_scale(m).filter(|k| (k - 1.0).abs() > 1e-9);
         let retype = match (&n.spec, k, n.own_matrix) {
@@ -306,7 +310,10 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
             n.spec = Some(s);
         } else {
             put(&mut n, surface(&l.pixels, &place)?);
-            if n.spec.is_some() && (!moves_only || n.own_matrix.is_some()) {
+            if n.spec.is_some() && l.kind == LayerKind::Text && !m.is_affine() {
+                // Type has no perspective, so it becomes a pixel layer.
+                (n.spec, n.own_matrix, n.layer.kind) = (None, None, LayerKind::Raster);
+            } else if n.spec.is_some() && (!moves_only || n.own_matrix.is_some()) {
                 n.own_matrix = Some(n.own_matrix.unwrap_or_default().then(m));
             }
         }
@@ -314,7 +321,9 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         let deep_options = Options { linear: job.options.linear && !matches!(session.doc.depth, BitDepth::F16 | BitDepth::F32), ..job.options };
         // Type that was drawn again has a new size, so its old buffers are not valid.
         if let Some(d) = session.v5.deep.layers.get(&l.id).filter(|_| !redrawn) {
-            n.deep = Some(transform_deep(d, &place, &job.window, &deep_options)?.image);
+            // The resolved buffer has the changes that an 8-bit command made.
+            let d = deep::resolve(session, l.id).unwrap_or_else(|| d.clone());
+            n.deep = Some(transform_deep(&d, &place, &job.window, &deep_options)?.image);
         }
         if let Some(v) = session.hdr_buffers.get(&l.id).filter(|_| !redrawn) {
             if v.len() >= l.pixels.w as usize * l.pixels.h as usize * 4 {
@@ -336,7 +345,8 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         n.layer.mask = mask(&l.mask, job.mask)?;
     }
     if let Some(v) = &n.vector_mask {
-        n.vector_mask = Some(mask(v, job.vector_mask)?);
+        // The vector area draws a mask with a path again.
+        n.vector_mask = Some(mask(v, job.vector_mask && !session.v5.vector.masks.contains_key(&l.id))?);
     }
     let k = m.mean_scale_at(l.offset_x as f64 + l.pixels.w as f64 / 2.0, l.offset_y as f64 + l.pixels.h as f64 / 2.0);
     if job.scale_styles && (k - 1.0).abs() > 1e-6 && k.is_finite() {
@@ -347,7 +357,7 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
 }
 
 /// Writes the new data of one layer into the session.
-pub(super) fn store_layer(session: &mut StudioSession, index: usize, n: NewLayer) {
+pub(super) fn store_layer(session: &mut StudioSession, index: usize, n: NewLayer) -> Result<(), String> {
     let id = n.layer.id;
     fn put<T>(map: &mut HashMap<u32, T>, id: u32, v: Option<T>) {
         match v {
@@ -356,7 +366,7 @@ pub(super) fn store_layer(session: &mut StudioSession, index: usize, n: NewLayer
         };
     }
     put(&mut session.type_specs, id, n.spec);
-    put(&mut session.v5.deep.layers, id, n.deep);
+    put(&mut session.v5.deep.layers, id, None);
     put(&mut session.hdr_buffers, id, n.hdr);
     put(&mut session.v5.compositor.styles, id, n.style);
     put(&mut session.v5.compositor.fills, id, n.fill);
@@ -366,34 +376,7 @@ pub(super) fn store_layer(session: &mut StudioSession, index: usize, n: NewLayer
     if let Some(l) = session.doc.layers.get_mut(index) {
         *l = n.layer;
     }
-}
-
-pub(super) fn change_path(p: &VectorPath, m: &Mat3) -> VectorPath {
-    let mut p = p.clone();
-    for n in &mut p.nodes {
-        let at = |dx: f32, dy: f32| m.apply(n.x as f64 + dx as f64, n.y as f64 + dy as f64);
-        let (c, i, o) = (at(0.0, 0.0), at(n.in_dx, n.in_dy), at(n.out_dx, n.out_dy));
-        if [c.0, c.1, i.0, i.1, o.0, o.1].iter().all(|v| v.is_finite()) {
-            (n.x, n.y) = (c.0 as f32, c.1 as f32);
-            (n.in_dx, n.in_dy) = ((i.0 - c.0) as f32, (i.1 - c.1) as f32);
-            (n.out_dx, n.out_dy) = ((o.0 - c.0) as f32, (o.1 - c.1) as f32);
-        }
-    }
-    p
-}
-
-/// Guides are horizontal or vertical. A turn that is not a multiple of 90 degrees keeps them.
-fn change_guide(g: &Guide, m: &Mat3) -> Guide {
-    let n = &m.0;
-    let v = g.pos_px as f64;
-    let (horizontal, pos) = if m.is_affine() && n[0][1] == 0.0 && n[1][0] == 0.0 {
-        (g.horizontal, if g.horizontal { n[1][1] * v + n[1][2] } else { n[0][0] * v + n[0][2] })
-    } else if m.is_affine() && n[0][0] == 0.0 && n[1][1] == 0.0 {
-        (!g.horizontal, if g.horizontal { n[0][1] * v + n[0][2] } else { n[1][0] * v + n[1][2] })
-    } else {
-        return *g;
-    };
-    Guide { horizontal, pos_px: pos.round().clamp(-1e9, 1e9) as i32 }
+    n.deep.map_or(Ok(()), |d| deep::store(session, id, d))
 }
 
 /// Changes the canvas and moves all data of the document: layers, masks, vector masks, type,
@@ -401,6 +384,7 @@ fn change_guide(g: &Guide, m: &Mat3) -> Guide {
 /// The function adds one undo step with `label`.
 pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentChange) -> Result<(), String> {
     check_size(c.w, c.h)?;
+    connect::prepare(session)?;
     let m = &c.matrix;
     if !m.is_finite() || m.inverse().is_none() {
         return Err("The transform makes the image flat".into());
@@ -427,19 +411,18 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
     let mask = |s: &Mask8| transform_mask(s, m, &canvas, 0, &c.options);
     let selection = if session.doc.has_selection { Some(mask(&session.doc.selection)?) } else { None };
     let channels = session.alpha_channels.iter().map(|a| mask(&a.mask)).collect::<Result<Vec<_>, _>>()?;
+    let same = |s: &Mask8| (s.w, s.h) == (session.doc.w, session.doc.h);
+    let last = match &session.v5.select.last {
+        Some(s) if same(s) => Some(Arc::new(mask(s)?)),
+        _ => None,
+    };
     let snapshot = transform_surface(&session.art_history_snap, m, &canvas, &c.options)?;
     let mut history = Surface::blank(c.w, c.h);
     paste(&mut history, &snapshot);
 
     session.push_history(label);
     for (i, n) in layers.into_iter().enumerate() {
-        let id = n.layer.id;
-        store_layer(session, i, n);
-        for hook in LAYER_HOOKS {
-            if hook(session, id, m) {
-                break;
-            }
-        }
+        store_layer(session, i, n)?;
     }
     (session.doc.w, session.doc.h) = (c.w, c.h);
     if let Some(s) = selection {
@@ -450,12 +433,8 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
         a.mask = n;
     }
     session.art_history_snap = history;
-    for p in &mut session.paths {
-        *p = change_path(p, m);
-    }
-    for g in &mut session.doc.guides {
-        *g = change_guide(g, m);
-    }
+    // The last selection, for the command Reselect. The regions of Quick Selection are not valid.
+    (session.v5.select.last, session.v5.select.quick, session.v5.select.stroke) = (last, None, None);
     session.web_slices.retain_mut(|s| {
         let b = bounds(&rect_quad(s.x as f64, s.y as f64, s.x as f64 + s.w as f64, s.y as f64 + s.h as f64).map(|p| m.apply(p.0, p.1)));
         let (x0, y0) = (b.0.round().clamp(0.0, c.w as f64) as u32, b.1.round().clamp(0.0, c.h as f64) as u32);
@@ -470,7 +449,7 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
         }
     }
     for hook in DOCUMENT_HOOKS {
-        hook(session, c);
+        hook(session, c)?;
     }
     session.dirty = true;
     Ok(())

@@ -484,14 +484,13 @@ fn type_is_drawn_again_and_smart_objects_use_the_original() {
     let id = s.doc.layers[i].id;
     s.type_specs.insert(id, spec);
     run(&mut s, "image.imageSize", json!({"width": 600, "height": 240}));
-    let t = &s.type_specs[&id];
-    assert_eq!((t.size_px, t.x, t.y), (60.0, 40, 60));
-    let mut fresh = Surface::blank(600, 240);
-    crate::text_engine::rasterize_type_layer(&mut fresh, t);
-    assert_eq!(s.doc.layers[i].pixels.data, fresh.data);
+    let matrix = |s: &StudioSession| crate::studio5::typography::model_of(s, id).unwrap().transform;
+    let t = matrix(&s);
+    assert!((t[0] - 2.0).abs() < 1e-3 && (t[3] - 2.0).abs() < 1e-3 && t[1].abs() < 1e-3, "{t:?}");
     run(&mut s, "edit.transform.rotate", json!({"angle": 10}));
-    let m = layer_matrix(&s, &s.doc.layers[i]).unwrap().decompose().unwrap();
-    assert!((m.angle - 10.0).abs() < 1e-9 && s.type_specs[&id].size_px == 60.0);
+    let t = matrix(&s);
+    assert!((t[1].atan2(t[0]).to_degrees() - 10.0).abs() < 0.01 && (t[0].hypot(t[1]) - 2.0).abs() < 1e-3, "{t:?}");
+    assert_eq!(s.doc.layers[i].kind, LayerKind::Text);
 
     // Ten small turns of a smart object give the same pixels as one turn.
     let mut original = Surface::new(60, 40, RED);

@@ -6,7 +6,8 @@ use std::sync::Arc;
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
-use super::geometry::{LAYER_HOOKS, LayerJob, border_value, change_layer, change_path, params_matrix, store_layer};
+use super::connect;
+use super::geometry::{LayerJob, border_value, change_layer, params_matrix, run_layer_hooks, store_layer};
 use super::matrix::{Mat3, Quad, bounds, rect_quad};
 use super::resample::{Method, Options};
 use super::warp::{Window, is_exact, transform_deep, transform_mask, transform_surface};
@@ -14,7 +15,8 @@ use crate::rt_core::doc::{Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
+use crate::studio5::vector::state::{NamedPath, redraw_mask, sync_in, sync_out};
 
 /// What a transform changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -290,17 +292,26 @@ pub fn apply(session: &mut StudioSession, label: &str, m: &Mat3, r: &Request) ->
             let new = transform_mask(mask, m, &canvas, border_value(mask), &r.options)?;
             session.push_history(label);
             session.vector_masks.insert(id, new);
+            if let Some(k) = session.v5.vector.masks.get_mut(&id) {
+                // The mask has a path, so draw it again and keep it sharp.
+                let k = Arc::make_mut(k);
+                k.path = connect::map_path(&k.path, m);
+                redraw_mask(session, id);
+            }
         }
         Target::Path => {
-            let new = change_path(&session.paths[session.active_path_idx], m);
+            sync_in(session);
+            let i = session.active_path_idx;
+            let old = session.v5.vector.paths.get(i).ok_or("There is no path")?;
+            let new = NamedPath { name: old.name.clone(), path: Arc::new(connect::map_path(&old.path, m)) };
             session.push_history(label);
             if r.copy {
-                session.paths.push(new);
-                session.active_path_idx = session.paths.len() - 1;
+                session.v5.vector.paths.push(new);
+                session.active_path_idx = session.v5.vector.paths.len() - 1;
             } else {
-                let i = session.active_path_idx;
-                session.paths[i] = new;
+                session.v5.vector.paths[i] = new;
             }
+            sync_out(session);
         }
         Target::SelectionOutline => {
             let new = transform_mask(&session.doc.selection, m, &canvas, 0, &r.options)?;
@@ -315,6 +326,7 @@ pub fn apply(session: &mut StudioSession, label: &str, m: &Mat3, r: &Request) ->
 }
 
 fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Request) -> Result<Vec<u32>, String> {
+    connect::prepare(session)?;
     let list = target_layers(session, &r.layers)?;
     let moves_only = is_exact(m) && m.0[0][0] == 1.0 && m.0[1][1] == 1.0;
     if !r.copy {
@@ -327,7 +339,9 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     let mut new = Vec::new();
     for i in &list {
         let l = &session.doc.layers[*i];
-        let linked = !unlinked.contains(&l.id);
+        let layout = &session.v5.layout.content;
+        let linked = !unlinked.contains(&l.id) && !layout.unlinked_masks.contains(&l.id);
+        let vector_linked = !unlinked.contains(&l.id) && !layout.unlinked_vector_masks.contains(&l.id);
         let job = LayerJob {
             matrix: m,
             window: Window::around(w, h),
@@ -335,7 +349,7 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
             options: r.options,
             scale_styles: false,
             mask: linked,
-            vector_mask: linked,
+            vector_mask: vector_linked,
         };
         new.push(change_layer(session, l, &job)?);
     }
@@ -343,10 +357,10 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     if !r.copy {
         let ids: Vec<u32> = new.iter().map(|n| n.layer.id).collect();
         for (i, n) in list.iter().zip(new) {
-            store_layer(session, *i, n);
+            store_layer(session, *i, n)?;
         }
         for id in &ids {
-            let _ = LAYER_HOOKS.iter().any(|hook| hook(session, *id, m));
+            run_layer_hooks(session, *id, m)?;
         }
         return Ok(ids);
     }
@@ -366,13 +380,27 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         if let Some(v) = session.ext_styles.get(&old).cloned() {
             session.ext_styles.insert(n.layer.id, v);
         }
+        let (vector, gradients) = (&mut session.v5.vector, &mut session.v5.retouch.live_gradients);
+        if let Some(v) = vector.shapes.get(&old).cloned() {
+            vector.shapes.insert(n.layer.id, v);
+        }
+        if let Some(v) = vector.masks.get(&old).cloned() {
+            vector.masks.insert(n.layer.id, v);
+        }
+        if let Some(v) = gradients.get(&old).cloned() {
+            gradients.insert(n.layer.id, v);
+        }
+        crate::studio5::layout::frames::copy(&mut session.v5.layout.content, old, n.layer.id);
         n.layer.parent_id = fresh.get(&n.layer.parent_id).copied().unwrap_or(n.layer.parent_id);
         n.layer.name.extend_from_slice(b" copy");
         ids.push(n.layer.id);
         let empty = Layer::new_raster(n.layer.id, b"", 1, 1, crate::rt_core::color::Rgba8::transparent());
         session.doc.layers.insert(position, empty);
-        store_layer(session, position, n);
+        store_layer(session, position, n)?;
         position += 1;
+    }
+    for id in &ids {
+        run_layer_hooks(session, *id, m)?;
     }
     session.doc.active_layer = position - 1;
     for f in &mut session.timeline.frames {
@@ -496,7 +524,8 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         &Part { data: &moved.image.data, w: moved.image.w as usize, h: moved.image.h as usize, x: moved.x, y: moved.y },
         nx, ny, nw, nh,
     );
-    let deep = match session.v5.deep.layers.get(&l.id) {
+    let high = session.v5.deep.layers.get(&l.id).map(|d| deep::resolve(session, l.id).unwrap_or_else(|| d.clone()));
+    let new_deep = match &high {
         Some(d) if d.w as usize == w && d.h as usize == h && d.rgba.len() >= w * h * 4 => {
             let float = DeepBuffer { w: d.w, h: d.h, rgba: Arc::new(select_alpha(&d.rgba, w, ox, oy, selection, false)) };
             let moved = transform_deep(&float, &place, &window, &Options { linear: false, ..r.options })?;
@@ -516,8 +545,9 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     let l = &mut session.doc.layers[index];
     l.pixels = super::resample::surface(nw, nh, pixels);
     (l.offset_x, l.offset_y) = (nx, ny);
-    if let Some(d) = deep {
-        session.v5.deep.layers.insert(id, d);
+    session.v5.deep.layers.remove(&id);
+    if let Some(d) = new_deep {
+        deep::store(session, id, d)?;
     }
     // The old high dynamic range copy does not agree with the new pixels.
     session.hdr_buffers.remove(&id);
