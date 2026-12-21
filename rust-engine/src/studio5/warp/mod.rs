@@ -1,5 +1,9 @@
 //! Liquify, puppet warp, perspective warp and warp grids.
 
+pub mod field;
+pub mod geom;
+pub mod sampler;
+
 use serde_json::Value;
 
 use super::{Area, AreaState};
