@@ -1,9 +1,17 @@
-//! Panorama, HDR merge, focus stacking, lens correction and raw files.
+//! Panorama, HDR merge, focus stacking, lens correction, raw files and the Camera Raw filter.
 
 use serde_json::Value;
 
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
+
+pub mod color;
+pub mod develop;
+pub mod fastmath;
+pub mod lens;
+pub mod linalg;
+pub mod plane;
+pub mod warp;
 
 pub const COMMANDS: &[CommandSpec] = &[];
 
