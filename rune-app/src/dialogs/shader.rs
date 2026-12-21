@@ -17,7 +17,7 @@ use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Edit, Look, Ui, icons, measure};
 
-const W: f32 = 388.0;
+const W: f32 = 387.0;
 const LINE: &str = "shader-line";
 /// The width of the line numbers, the height of a line, and the width of one character of the code font.
 const GUTTER: f32 = 36.0;
@@ -810,7 +810,7 @@ impl Dialog for Editor {
     }
 
     fn place(&self, _st: &AppState) -> Place {
-        Place::Workspace { w: W + 32.0 }
+        Place::Workspace { w: 420.0 }
     }
 
     fn view(&self, ui: &Ui) -> El {

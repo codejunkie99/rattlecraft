@@ -998,7 +998,7 @@ pub fn new_texture(st: &mut AppState) -> bool {
     let name = format!("{} {}", node["name"].as_str().unwrap_or("Object"), title.to_lowercase());
     let mut texture = Layer::new_raster(0, name.as_bytes(), side, side, fill);
     texture.has_pixels = true;
-    texture.visible = false;
+    texture.flags.visible = false;
     let s = st.session();
     let id = s.doc.layers.iter().map(|l| l.id).max().unwrap_or(0).max(s.doc.next_layer_id) + 1;
     texture.id = id;
