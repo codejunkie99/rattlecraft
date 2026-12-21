@@ -1,0 +1,17 @@
+[package]
+name = "rune"
+description = "TEST DOUBLE, not the Rune framework: an API-compatible stand-in that lays out, draws and drives rune-app without a window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# `rune-app/Cargo.toml` names this feature of the real framework. It has no effect here.
+tooling = []
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+rayon = "1"
+serde_json = "1"
+ttf-parser = "0.25"
