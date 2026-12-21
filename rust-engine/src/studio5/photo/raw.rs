@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use rayon::prelude::*;
 use serde_json::{Value, json};
 
-use super::color::{D50, D65, REC2020_PRIMARIES, SPACES, SRGB_PRIMARIES, Xy, adapt, rgb_to_xyz, xy_to_temperature, xy_to_xyz, xyz_to_xy};
+use super::color::{D50, D65, REC2020_PRIMARIES, SPACES, Xy, adapt, rgb_to_xyz, xy_to_temperature, xy_to_xyz, xyz_to_xy};
 use super::develop::{DevelopParams, Frame, RenderOptions, develop_frame};
 use super::fastmath::smoothstep;
 use super::linalg::Mat3;
@@ -451,8 +451,8 @@ pub fn decode_ljpeg(d: &[u8], n: usize) -> Result<Vec<u16>, String> {
                 }
             }
             0xC3 => {
-                let (Some(&p), Some(h), Some(w), Some(&c)) = (body.first(), word(at - len + 1), word(at - len + 3), body.get(5)) else { return Err(bad("short frame")) };
-                (precision, size) = (p as u32, (w, h, c as usize));
+                let [p, h1, h0, w1, w0, c, ..] = *body else { return Err(bad("short frame")) };
+                (precision, size) = (p as u32, (u16::from_be_bytes([w1, w0]) as usize, u16::from_be_bytes([h1, h0]) as usize, c as usize));
             }
             0xC0..=0xC2 | 0xC5..=0xC7 | 0xC9..=0xCF => return Err("The JPEG data in the raw file is not lossless".into()),
             0xDD => restart = body.get(..2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]) as usize),
@@ -473,6 +473,9 @@ pub fn decode_ljpeg(d: &[u8], n: usize) -> Result<Vec<u16>, String> {
     }
     if w * c * h < n || n > MAX_PIXELS * 3 {
         return Err(bad("wrong size"));
+    }
+    if restart % w != 0 {
+        return Err("Lossless JPEG data with restart markers inside a row is not supported".into());
     }
     let codes: Vec<&Vec<(u8, u8)>> = selectors.iter().map(|s| tables.get(*s).and_then(|t| t.as_ref()).ok_or_else(|| bad("missing code table"))).collect::<Result<_, _>>()?;
     let line = w * c;
@@ -850,7 +853,305 @@ pub fn open(session: &mut StudioSession, params: &Value) -> Result<Value, String
     }))
 }
 
-/// The transform from linear sRGB to the working space, for tests and for files without color data.
-pub fn srgb_white() -> Mat3 {
-    rgb_to_xyz(SRGB_PRIMARIES, D65)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio5::photo::testkit::{Scene, psnr_planes};
+
+    /// Writes bits from the highest to the lowest.
+    #[derive(Default)]
+    struct Writer {
+        out: Vec<u8>,
+        acc: u64,
+        have: u32,
+        stuff: bool,
+    }
+
+    impl Writer {
+        fn put(&mut self, v: u32, n: u32) {
+            self.acc = self.acc << n | v as u64;
+            self.have += n;
+            while self.have >= 8 {
+                self.have -= 8;
+                let b = (self.acc >> self.have) as u8;
+                self.out.push(b);
+                if b == 0xFF && self.stuff {
+                    self.out.push(0);
+                }
+            }
+        }
+
+        fn end(&mut self) {
+            if self.have > 0 {
+                self.put(if self.stuff { (1 << (8 - self.have)) - 1 } else { 0 }, 8 - self.have);
+            }
+        }
+    }
+
+    /// A lossless JPEG image with predictor 1 and codes of 5 bits.
+    fn ljpeg(v: &[u16], w: usize, c: usize, precision: u8) -> Vec<u8> {
+        let h = v.len() / w / c;
+        let mut o = vec![0xFF, 0xD8, 0xFF, 0xC4, 0, 2 + 17 + 17, 0, 0, 0, 0, 0, 17];
+        o.extend([0u8; 11]);
+        o.extend(0..17u8);
+        o.extend([0xFF, 0xC3, 0, (8 + 3 * c) as u8, precision, (h >> 8) as u8, h as u8, (w >> 8) as u8, w as u8, c as u8]);
+        (0..c).for_each(|k| o.extend([k as u8, 0x11, 0]));
+        o.extend([0xFF, 0xDA, 0, (6 + 2 * c) as u8, c as u8]);
+        (0..c).for_each(|k| o.extend([k as u8, 0]));
+        o.extend([1, 0, 0]);
+        let mut b = Writer { stuff: true, ..Default::default() };
+        for y in 0..h {
+            for i in 0..w * c {
+                let at = y * w * c + i;
+                let p = if i >= c { v[at - c] as i32 } else if y > 0 { v[at - w * c] as i32 } else { 1 << (precision - 1) };
+                let d = (v[at] as i32 - p) as i16 as i32;
+                let e = 32 - d.unsigned_abs().leading_zeros();
+                b.put(e, 5);
+                if e > 0 && e < 16 {
+                    b.put((if d < 0 { d + (1 << e) - 1 } else { d }) as u32, e);
+                }
+            }
+        }
+        b.end();
+        o.extend(b.out);
+        o.extend([0xFF, 0xD9]);
+        o
+    }
+
+    struct Dng {
+        little: bool,
+        bits: u32,
+        packed: bool,
+        tile: Option<(usize, usize)>,
+        pattern: Vec<u8>,
+        linear: bool,
+        orientation: u16,
+    }
+
+    const NEUTRAL: [f64; 3] = [0.5, 1.0, 0.7];
+    const BLACK: f64 = 64.0;
+
+    /// Writes a DNG file. A simulated sensor sees the colors of linear sRGB light.
+    fn dng(rgb: &[Plane; 3], o: &Dng) -> Vec<u8> {
+        let (w, h) = (rgb[0].w, rgb[0].h);
+        let n = (o.pattern.len() as f64).sqrt() as usize;
+        let white = ((1u32 << o.bits) - 1) as f64;
+        let black = BLACK.min(white / 16.0).floor();
+        let value = |k: usize, x: usize, y: usize| (rgb[k].at(x, y) as f64 * NEUTRAL[k] * (white - black) + black).round().clamp(0.0, white) as u16;
+        let spp = if o.linear { 3 } else { 1 };
+        let at = |x: usize, y: usize, s: usize| if x < w && y < h { value(if o.linear { s } else { o.pattern[y % n * n + x % n] as usize }, x, y) } else { 0 };
+        let (tw, th) = o.tile.unwrap_or((w, h));
+        let mut blocks = Vec::new();
+        for ty in 0..h.div_ceil(th) {
+            for tx in 0..w.div_ceil(tw) {
+                let v: Vec<u16> = (0..th).flat_map(|y| (0..tw * spp).map(move |i| (y, i))).map(|(y, i)| at(tx * tw + i / spp, ty * th + y, i % spp)).collect();
+                blocks.push(if o.packed {
+                    if spp == 1 { ljpeg(&v, tw / 2, 2, o.bits as u8) } else { ljpeg(&v, tw, 3, o.bits as u8) }
+                } else if o.bits == 16 {
+                    v.iter().flat_map(|v| if o.little { v.to_le_bytes() } else { v.to_be_bytes() }).collect()
+                } else {
+                    let mut b = Writer::default();
+                    for row in v.chunks(tw * spp) {
+                        row.iter().for_each(|v| b.put(*v as u32, o.bits));
+                        b.end();
+                    }
+                    b.out
+                });
+            }
+        }
+        let u16b = |v: u16| if o.little { v.to_le_bytes() } else { v.to_be_bytes() };
+        let u32b = |v: u32| if o.little { v.to_le_bytes() } else { v.to_be_bytes() };
+        let short = |v: &[u16]| (3u16, v.len(), v.iter().flat_map(|v| u16b(*v)).collect::<Vec<u8>>());
+        let long = |v: &[u32]| (4u16, v.len(), v.iter().flat_map(|v| u32b(*v)).collect::<Vec<u8>>());
+        let ratio = |v: &[f64]| (10u16, v.len(), v.iter().flat_map(|v| [u32b((v * 100_000.0).round() as i32 as u32), u32b(100_000)].concat()).collect::<Vec<u8>>());
+        // The camera colors are linear sRGB colors, so the matrix goes from XYZ to sRGB.
+        let to_camera = rgb_to_xyz(super::super::color::SRGB_PRIMARIES, D65).inverse().unwrap();
+        let balance = Mat3::diag(NEUTRAL[0], NEUTRAL[1], NEUTRAL[2]).mul(&to_camera);
+        let sizes: Vec<u32> = blocks.iter().map(|b| b.len() as u32).collect();
+        let build = |offsets: &[u32]| {
+            let mut tags = vec![
+                (254u16, long(&[0])),
+                (256, long(&[w as u32])),
+                (257, long(&[h as u32])),
+                (258, short(&vec![o.bits as u16; spp])),
+                (259, short(&[if o.packed { 7 } else { 1 }])),
+                (262, short(&[if o.linear { 34892 } else { 32803 }])),
+                (274, short(&[o.orientation])),
+                (277, short(&[spp as u16])),
+                (50706, (1, 4, vec![1, 4, 0, 0])),
+                (50708, (2, 9, b"Test Cam\0".to_vec())),
+                (50714, short(&vec![black as u16; spp])),
+                (50717, long(&vec![white as u32; spp])),
+                (50721, ratio(&balance.0)),
+                (50728, ratio(&NEUTRAL)),
+                (50730, ratio(&[0.0])),
+                (50778, short(&[21])),
+            ];
+            if o.tile.is_some() {
+                tags.extend([(322, long(&[tw as u32])), (323, long(&[th as u32])), (324, long(offsets)), (325, long(&sizes))]);
+            } else {
+                tags.extend([(273, long(offsets)), (278, long(&[h as u32])), (279, long(&sizes))]);
+            }
+            if !o.linear {
+                tags.extend([(33421, short(&[n as u16, n as u16])), (33422, (1, n * n, o.pattern.clone()))]);
+            }
+            tags.sort_by_key(|t| t.0);
+            let mut out: Vec<u8> = if o.little { b"II*\0".to_vec() } else { b"MM\0*".to_vec() };
+            out.extend(u32b(8));
+            out.extend(u16b(tags.len() as u16));
+            let mut extra = Vec::new();
+            let base = 8 + 2 + tags.len() * 12 + 4;
+            for (tag, (kind, count, data)) in &tags {
+                out.extend(u16b(*tag));
+                out.extend(u16b(*kind));
+                out.extend(u32b(*count as u32));
+                if data.len() <= 4 {
+                    let mut d = data.clone();
+                    d.resize(4, 0);
+                    out.extend(d);
+                } else {
+                    out.extend(u32b((base + extra.len()) as u32));
+                    extra.extend(data);
+                    extra.resize(extra.len().next_multiple_of(2), 0);
+                }
+            }
+            out.extend(u32b(0));
+            out.extend(extra);
+            out
+        };
+        let mut at = build(&vec![0; blocks.len()]).len() as u32;
+        let offsets: Vec<u32> = sizes.iter().map(|s| (at, at += s).0).collect();
+        let mut out = build(&offsets);
+        blocks.iter().for_each(|b| out.extend(b));
+        out
+    }
+
+    fn bayer() -> Dng {
+        Dng { little: true, bits: 14, packed: false, tile: None, pattern: vec![0, 1, 1, 2], linear: false, orientation: 1 }
+    }
+
+    fn scene(w: usize, h: usize) -> [Plane; 3] {
+        Scene(6).planes(w, h, |x, y| (x * 0.5, y * 0.5)).map(|p| p.map(|v| v.clamp(0.0, 0.9)))
+    }
+
+    fn options(demosaic: &str) -> RawOptions {
+        RawOptions { demosaic: demosaic.into(), hot_pixels: true, recover: true }
+    }
+
+    /// The truth in linear working light.
+    fn work(rgb: &[Plane; 3]) -> [Plane; 3] {
+        let m = SPACES.srgb_to_work;
+        std::array::from_fn(|k| Plane::from_fn(rgb[0].w, rgb[0].h, |x, y| super::super::color::mul3(&m, [rgb[0].at(x, y), rgb[1].at(x, y), rgb[2].at(x, y)])[k]))
+    }
+
+    #[test]
+    fn all_encodings_give_the_same_picture() {
+        let s = scene(96, 64);
+        let truth = work(&s);
+        for little in [true, false] {
+            for (bits, packed, tile) in [(16, false, None), (14, false, None), (12, false, Some((32, 32))), (10, false, None), (14, true, Some((48, 32))), (16, true, None), (12, true, None)] {
+                let d = dng(&s, &Dng { little, bits, packed, tile, linear: true, ..bayer() });
+                let r = read_raw(&d).unwrap().unwrap();
+                assert_eq!((r.bits, r.camera.as_str(), r.cfa.is_none()), (bits, "Test Cam", true));
+                let (f, _) = convert(r, &options("auto"));
+                let q = psnr_planes(&f.rgb, &truth, 0);
+                assert!(q > if bits == 10 { 48.0 } else { 55.0 }, "{little} {bits} {packed} {tile:?}: {q}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_demosaicing_restores_the_colors() {
+        let s = scene(120, 90);
+        let truth = work(&s);
+        let quality = |pattern: Vec<u8>, method: &str| {
+            let r = read_raw(&dng(&s, &Dng { pattern, ..bayer() })).unwrap().unwrap();
+            psnr_planes(&convert(r, &options(method)).0.rgb, &truth, 4)
+        };
+        for pattern in [vec![0, 1, 1, 2], vec![2, 1, 1, 0], vec![1, 0, 2, 1], vec![1, 2, 0, 1]] {
+            let (fast, best) = (quality(pattern.clone(), "bilinear"), quality(pattern.clone(), "malvar"));
+            assert!(fast > 28.0 && best > fast + 1.0, "{pattern:?}: {fast} {best}");
+        }
+        #[rustfmt::skip]
+        let xtrans = vec![
+            1, 2, 1, 1, 0, 1,
+            0, 1, 0, 2, 1, 2,
+            1, 2, 1, 1, 0, 1,
+            1, 0, 1, 1, 2, 1,
+            2, 1, 2, 0, 1, 0,
+            1, 0, 1, 1, 2, 1,
+        ];
+        let q = quality(xtrans, "auto");
+        assert!(q > 27.0, "{q}");
+    }
+
+    #[test]
+    fn a_gray_object_is_gray_and_hot_pixels_go_away() {
+        let mut s: [Plane; 3] = std::array::from_fn(|_| Plane::new(40, 30, 0.25));
+        s[1].data[15 * 40 + 20] = 0.95;
+        let hot = Dng { pattern: vec![0, 1, 1, 2], ..bayer() };
+        let r = read_raw(&dng(&s, &hot)).unwrap().unwrap();
+        assert!((r.temperature - 6504.0).abs() < 150.0, "{}", r.temperature);
+        let (f, n) = convert(r, &options("auto"));
+        // The pixel (20, 15) is green in this pattern.
+        assert_eq!(n, 1);
+        for p in &f.rgb {
+            assert!(p.data.iter().all(|v| (v - 0.25).abs() < 0.002), "{:?}", p.percentiles(&[0.0, 1.0]));
+        }
+    }
+
+    #[test]
+    fn the_orientation_turns_the_picture() {
+        let s: [Plane; 3] = std::array::from_fn(|_| Plane::from_fn(40, 20, |x, y| if x < 20 && y < 10 { 0.8 } else { 0.1 }));
+        // The bright corner is at the top left of the sensor.
+        for (o, size, corner) in [(1, (40, 20), (2, 2)), (3, (40, 20), (37, 17)), (6, (20, 40), (17, 2)), (8, (20, 40), (2, 37))] {
+            let r = read_raw(&dng(&s, &Dng { orientation: o, linear: true, ..bayer() })).unwrap().unwrap();
+            let f = convert(r, &options("auto")).0;
+            assert_eq!((f.w(), f.h()), size);
+            assert!(f.rgb[1].at(corner.0, corner.1) > 0.7, "{o}");
+        }
+    }
+
+    #[test]
+    fn damaged_files_give_errors_and_no_panic() {
+        let s = scene(32, 24);
+        for o in [bayer(), Dng { packed: true, tile: Some((16, 16)), ..bayer() }] {
+            let d = dng(&s, &o);
+            assert!(read_raw(&d).unwrap().is_some());
+            for n in (0..d.len()).step_by(7) {
+                let _ = read_raw(&d[..n]);
+            }
+            for i in 0..d.len().min(600) {
+                for bit in [1, 0x80] {
+                    let mut x = d.clone();
+                    x[i] ^= bit;
+                    if let Ok(Some(r)) = read_raw(&x)
+                        && r.planes[0].data.len() < 1 << 16
+                    {
+                        convert(r, &options("auto"));
+                    }
+                }
+            }
+        }
+        assert!(read_raw(b"").unwrap().is_none() && read_raw(b"II*\0\x08\0\0\0").is_err());
+        assert!(read_raw(b"II*\0\x10\0\0\0CR\x02\0").err().unwrap().contains("CR2"));
+        assert!(read_raw(b"FUJIFILMCCD-RAW 0201").err().unwrap().contains("RAF"));
+    }
+
+    #[test]
+    fn the_command_opens_a_deep_document() {
+        let dir = std::env::temp_dir().join(format!("photo-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("photo ü.dng");
+        std::fs::write(&path, dng(&scene(64, 48), &bayer())).unwrap();
+        let mut session = StudioSession::new_blank("t", 8, 8, crate::rt_core::color::Rgba8::black());
+        let r = session.dispatch("file.openRaw", &json!({"path": path.display().to_string()})).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((r["w"].as_u64(), r["h"].as_u64(), r["bitDepth"].as_u64(), r["sensor"].as_str()), (Some(64), Some(48), Some(16), Some("bayer")));
+        assert_eq!(session.bit_depth, BitDepth::U16);
+        let id = session.doc.layers[0].id;
+        let d = &session.v5.deep.layers[&id];
+        assert_eq!((d.w, d.h, d.rgba.len()), (64, 48, 64 * 48 * 4));
+        assert_eq!(session.dispatch("file.openRaw", &json!({})).unwrap_err(), "missing path");
+    }
 }

@@ -20,6 +20,8 @@ pub mod hdr;
 pub mod lens;
 pub mod linalg;
 pub mod merge;
+#[cfg(test)]
+mod merge_tests;
 pub mod pano;
 pub mod plane;
 pub mod raw;
