@@ -186,6 +186,8 @@ pub struct Render {
     flat: Option<(u64, Surface)>,
     /// The revision of the session that `flat` shows. `None` if `flat` is another picture, for example a mask view.
     shown: Option<u64>,
+    /// The timeline was open when `flat` was drawn. The stage shows a moment of a video only with an open timeline.
+    timeline: bool,
     part: Option<Part>,
     tiles: Tiles,
     grid: Option<Pixels>,
@@ -206,7 +208,12 @@ impl AppState {
 
     fn render_with_flat(&self) -> RefMut<'_, Render> {
         let mut r = self.render.borrow_mut();
-        if r.flat.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
+        // A press that opens or closes the timeline does not change the document, so the revision stays.
+        let other_view = std::mem::replace(&mut r.timeline, self.timeline_open) != self.timeline_open;
+        if other_view {
+            (r.navigator, r.histogram) = (None, None);
+        }
+        if other_view || r.flat.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
             let other = match &self.override_view {
                 Some(s) => Some(s.clone_surface()),
                 None => self.mask_picture().or_else(|| crate::panels::timeline::stage_picture(self).map(|s| s.clone_surface())),
@@ -550,8 +557,13 @@ pub fn mask_outline(m: &Mask8, part: [i32; 4], block: i32) -> Outline {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::panels::timeline;
     use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::studio5::motion::model::Timeline;
+    use rattlecraft_engine::studio5::motion::time::SECOND;
 
     fn mask(w: u32, h: u32, inside: impl Fn(u32, u32) -> bool) -> Mask8 {
         let mut m = Mask8::new(w, h, 0);
@@ -623,6 +635,27 @@ mod tests {
         assert_eq!(changed(&old, &new, [0, 0, 40, 30]), Some([12, 4, 9, 6]));
         assert_eq!(changed(&old, &new, [16, 0, 24, 30]), Some([4, 9, 1, 1]));
         assert_eq!(changed(&old, &new, [0, 10, 40, 20]), None);
+    }
+
+    #[test]
+    fn the_stage_follows_the_timeline_when_it_opens_and_closes() {
+        let mut st = AppState::new(true);
+        let id = timeline::sample(&mut st);
+        if let Timeline::Video(v) = &mut st.session_mut().v5.motion.timeline {
+            // The layer appears after the playhead. The document alone does not know this.
+            Arc::make_mut(v.clips.get_mut(&id).unwrap()).start = 3 * SECOND;
+        }
+        st.touch();
+        let moment = timeline::stage_picture(&st).expect("a clip that starts later needs its own picture").data.clone();
+        let document = st.session().composite_rgba().data;
+        assert!(moment != document);
+        for _ in 0..2 {
+            assert!(st.flat().data == moment, "the timeline is open");
+            // The button of the timeline changes only this value.
+            st.timeline_open = false;
+            assert!(st.flat().data == document, "the timeline is closed");
+            st.timeline_open = true;
+        }
     }
 
     #[test]
