@@ -25,6 +25,9 @@ pub fn unwrap(m: &Mesh, method: usize, margin: f32, angle: f32) -> Mesh {
 /// Two triangles use the same place in the image, or a triangle is outside the image.
 pub fn overlaps(m: &Mesh) -> bool {
     const SIDE: usize = 256;
+    if !m.has_uvs() {
+        return true;
+    }
     let mut used = vec![false; SIDE * SIDE];
     let (mut all, mut twice) = (0usize, 0usize);
     for t in &m.triangles {
@@ -210,7 +213,9 @@ fn atlas(m: &Mesh, by_axis: bool, margin: f32, angle: f32) -> Vec<[Vec2; 3]> {
             let s = if k % 2 == 1 { -1.0 } else { 1.0 };
             [vec3(s, 0.0, 0.0), vec3(0.0, s, 0.0), vec3(0.0, 0.0, s)][k / 2]
         } else {
-            sum.normalized_or(first)
+            let mean = sum.normalized_or(first);
+            // The mean must see each triangle from its front, or the chart has a fold.
+            if members.iter().all(|i| normals[*i as usize].normalized_or(mean).dot(mean) > 0.17) { mean } else { first }
         };
         charts.push(flatten(m, &members, normal, !by_axis));
     }
@@ -233,10 +238,11 @@ fn flatten(m: &Mesh, members: &[u32], normal: Vec3, rotate: bool) -> Chart {
     let t = normal.basis().0;
     let b = normal.cross(t);
     let mut best: Option<(f32, Chart)> = None;
-    for step in 0..if rotate { 18 } else { 1 } {
+    let steps = if rotate { 18 } else { 1 };
+    for step in 0..steps {
         let (s, c) = (step as f32 * 5.0).to_radians().sin_cos();
         // V points down in the image, so the second axis is negative.
-        let axes = [t * c + b * s, (t * s - b * c)];
+        let axes = [t * c + b * s, t * s - b * c];
         let (mut lo, mut hi) = (vec2(f32::MAX, f32::MAX), vec2(f32::MIN, f32::MIN));
         for i in members {
             for k in m.triangles[*i as usize] {

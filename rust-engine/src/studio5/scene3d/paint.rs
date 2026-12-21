@@ -104,14 +104,17 @@ impl Mask {
         }
         let (mw, mh) = (((x1 - x0) * k) as usize, ((y1 - y0) * k) as usize);
         let mut m = Mask { x0, y0, k, w: mw, h: mh, data: vec![0.0; mw * mh] };
+        // A very long stroke gets fewer dabs, so that the time has a limit.
+        let length: f32 = points.windows(2).map(|p| vec2(p[1][0] - p[0][0], p[1][1] - p[0][1]).length()).sum();
+        let least = (length / 50_000.0).max(0.25);
         let mut last = points[0];
         m.dab(b, last);
         let mut rest = 0.0;
         for p in &points[1..] {
             let d = vec2(p[0] - last[0], p[1] - last[1]).length();
-            let step = (r * last[2].min(p[2]) * 0.2).max(0.25);
-            let mut at = step - rest;
-            while at <= d {
+            let step = (r * last[2].min(p[2]) * 0.2).max(least);
+            let mut at = (step - rest).max(0.0);
+            while d > 0.0 && at <= d {
                 let t = at / d;
                 m.dab(b, [0, 1, 2].map(|i| last[i] + (p[i] - last[i]) * t));
                 at += step;
@@ -123,10 +126,11 @@ impl Mask {
     }
 
     fn dab(&mut self, b: &Brush, p: [f32; 3]) {
-        let r = b.size * 0.5 * p[2] * self.k;
-        if r <= 0.0 {
+        if p[2] <= 0.0 {
             return;
         }
+        // A very small brush still reaches the nearest sample.
+        let r = (b.size * 0.5 * p[2] * self.k).max(0.75);
         let (cx, cy) = ((p[0] - self.x0) * self.k, (p[1] - self.y0) * self.k);
         // A hard edge still has the width of one sample.
         let inner = r - (r * (1.0 - b.hardness)).max(1.0);
@@ -179,6 +183,8 @@ pub fn stroke(scene: &Scene, layers: &LayerTextures, w: u32, h: u32, node: Optio
     if points.iter().flatten().any(|v| !v.is_finite() || v.abs() > 1e6) || !(brush.size > 0.0 && brush.size <= 10_000.0) {
         return Err("The stroke has a position, a pressure or a size that is not valid".into());
     }
+    let part = |v: f32| v.clamp(0.0, 1.0);
+    let brush = &Brush { hardness: part(brush.hardness), opacity: part(brush.opacity), flow: part(brush.flow), ..*brush };
     let mut out = Painted { scene: scene.clone(), layers: Vec::new(), nodes: Vec::new(), texels: 0 };
     let points: Vec<[f32; 3]> = points.iter().map(|p| [p[0], p[1], p[2].clamp(0.0, 1.0)]).collect();
     let Some(mask) = Mask::new(brush, &points, w, h) else { return Ok(out) };
@@ -262,10 +268,11 @@ fn prepare(scene: &mut Scene, node: u32, slot: usize, b: &Brush) -> Result<u32, 
         return Ok(old);
     }
     // Transparent pixels show the numbers of the material. Height and light have no such rule.
-    let mut r = MapRef { over: true, wrap: [Wrap::Clamp; 2], channel: Channel::Luminance, ..MapRef::default() };
+    let mut r = MapRef { over: true, wrap: [Wrap::Clamp; 2], channel: Channel::R, ..MapRef::default() };
     let fill = match b.map {
         MapSlot::Bump => {
             r.over = false;
+            r.channel = Channel::Luminance;
             [128, 128, 128, 255]
         }
         MapSlot::Emissive => {
@@ -278,7 +285,16 @@ fn prepare(scene: &mut Scene, node: u32, slot: usize, b: &Brush) -> Result<u32, 
             let c = color_to_srgb8(m.base_color);
             [c[0], c[1], c[2], 0]
         }
-        _ => [255, 255, 255, 0],
+        slot => {
+            // The filter at the edge of the paint mixes the numbers of the transparent pixels.
+            let k = match slot {
+                MapSlot::Roughness => m.roughness,
+                MapSlot::Metallic => m.metallic,
+                _ => m.opacity,
+            };
+            let v = (k.clamp(0.0, 1.0) * 255.0).round() as u8;
+            [v, v, v, 0]
+        }
     };
     if b.map == MapSlot::Opacity && m.alpha_mode == AlphaMode::Opaque {
         m.alpha_mode = AlphaMode::Blend;
@@ -431,7 +447,7 @@ fn paint_object(out: &mut Painted, layers: &LayerTextures, stage: &Stage, view: 
                 let ray = view.ray(q.x, q.y);
                 let far = if view.ortho { depth - view.near } else { depth };
                 let near = (radius * 1e-3).max(view.pixel_size(at) * 1.5);
-                if stage.trace(&ray, start, far - near, |h| h.tri != t && faces_camera(stage, view, h)).is_none() {
+                if stage.trace(&ray, start, far - near, |h| (h.inst, h.tri) != (inst, t) && faces_camera(stage, view, h)).is_none() {
                     list.push((i, a));
                 }
             });
