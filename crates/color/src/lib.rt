@@ -283,19 +283,20 @@ fn ch_color_dodge(d: u32, s: u32) -> u32 {
 /// Soft light (W3C / ISO 32000-2 integer approximation).
 fn ch_soft_light(d: u32, s: u32) -> u32 {
     if s <= 127 {
-        let term = ((255u32 - 2u32 * s) * d * (255u32 - d)) / (255u32 * 255u32);
+        let term = ((255u32 - 2u32 * s) * d * (255u32 - d) + 32512u32) / 65025u32;
         if d > term { d - term } else { 0 }
     } else {
-        // W3C D(d) approximated cleanly via integer sqrt for d <= 255
+        // The curve D(d) of the W3C formula in steps of 1/255 level. The order of the terms is
+        // important: the sum is made before the subtraction, so no value goes below zero.
         let dd = if d * 4 <= 255 {
-            let x = d;
-            (((16u32 * x - 12u32 * 255u32) * x) / 255u32 + 4u32 * 255u32) * x / 255u32
+            d * (16u32 * d * d + 260100u32 - 3060u32 * d) / 255u32
         } else {
-            geom::isqrt_u64((d as u64) * 255u64) as u32
+            geom::isqrt_u64((d as u64) * 16581375u64) as u32
         };
-        let delta = if dd > d { dd - d } else { 0 };
-        let add = ((2u32 * s - 255u32) * delta) / 255u32;
-        if d + add > 255 { 255 } else { d + add }
+        let base = d * 255u32;
+        let delta = if dd > base { dd - base } else { 0 };
+        let v = d + ((2u32 * s - 255u32) * delta + 32512u32) / 65025u32;
+        if v > 255 { 255 } else { v }
     }
 }
 

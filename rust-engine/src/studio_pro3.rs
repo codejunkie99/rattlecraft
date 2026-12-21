@@ -1158,11 +1158,18 @@ impl Lut3D {
                 title = rest.trim().trim_matches('"').into();
             } else if let Some(rest) = l.strip_prefix("LUT_3D_SIZE") {
                 size = rest.trim().parse::<usize>().map_err(|_| "Bad LUT_3D_SIZE")?;
+                // The file format has 2 to 256 points for each axis.
+                if !(2..=256).contains(&size) {
+                    return Err("LUT_3D_SIZE must be 2 to 256".into());
+                }
             } else {
                 let parts: Vec<&str> = l.split_whitespace().collect();
                 if parts.len() >= 3 {
                     if let (Ok(r), Ok(g), Ok(b)) = (parts[0].parse(), parts[1].parse(), parts[2].parse()) {
                         data.push([r, g, b]);
+                        if data.len() > 256 * 256 * 256 {
+                            return Err("The .cube table has too many lines".into());
+                        }
                     }
                 }
             }

@@ -1,5 +1,6 @@
 #!/bin/bash
-# Check the proofs in verification/ with AnTT.
+# Check the proofs in verification/ with AnTT. The exit code is not 0 if a proof is rejected or if a
+# suite uses an axiom.
 #
 # Usage:
 #   ./tools/verify-antt.sh
@@ -35,4 +36,30 @@ cp -R "$REPOSITORY/verification/src" "$TMP/project/src"
 sed "s|\"[./]*/rattle-upstream/|\"$UPSTREAM/|" "$REPOSITORY/verification/antt-project.json" > "$TMP/project/antt-project.json"
 
 XDG_CACHE_HOME="$TMP/cache" ANTT_CACHE_DIR="$TMP/cache" "$ANTT" check "$TMP/project"
-"$ANTT_CORE" --kernel both --allow-native-ext nat --show rattlecraft.All.rattlecraft_verified_suite "$TMP/cache"
+
+# Each suite is one value that uses its theorems. antt-core checks the value and all that it uses.
+SUITES=(
+  rattlecraft.All.rattlecraft_verified_suite
+  rattlecraft.Complete.rattlecraft_remaining_suite
+  rattlecraft.StudioV5.studio_v5_suite
+)
+status=0
+for suite in "${SUITES[@]}"; do
+  if ! "$ANTT_CORE" --kernel both --allow-native-ext nat --show "$suite" "$TMP/cache" > "$TMP/report" 2>&1; then
+    cat "$TMP/report" >&2
+    echo "$suite: antt-core rejects it"
+    status=1
+    continue
+  fi
+  items=$(sed -n 's/^-- it rests on \([0-9]*\) other items.*/\1/p' "$TMP/report")
+  axioms=$(sed -n 's/^-- it rests on .*axioms: \(.*\)$/\1/p' "$TMP/report")
+  echo "$suite: rests on ${items:-unknown} items; axioms: ${axioms:-unknown}"
+  if [ "$axioms" != none ] || [ "$(tail -n 1 "$TMP/report")" != passed ]; then
+    status=1
+  fi
+done
+if [ "$status" -ne 0 ]; then
+  echo failed
+  exit 1
+fi
+echo passed

@@ -8,7 +8,7 @@
 
 use std::vec::Vec;
 use crate::rt_core::color::{Hsl, Rgba8, clamp_u8_i32, hsl_to_rgb, lerp_u8, luma_u8, rgb_to_hsl};
-use crate::rt_core::geom::{Point, abs_i32, clamp_i32, clamp_u32, cos_deg_fp, eval_cubic_bezier, isqrt_u64, sin_deg_fp};
+use crate::rt_core::geom::{MAX_DIM, Point, abs_i32, canvas_coord, canvas_coord_x16, clamp_i32, clamp_u32, cos_deg_fp, eval_cubic_bezier, isqrt_u64, sin_deg_fp};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::rt_core::retouch::{fill_polygon_path_fp, rasterize_polygon_mask_fp, stroke_polygon_path_fp};
 
@@ -155,10 +155,14 @@ pub fn apply_dynamic_brush_segment(
     has_sel: bool,
     sel: &Mask8,
 ) {
+    let ax_x16 = canvas_coord_x16(ax_x16);
+    let ay_x16 = canvas_coord_x16(ay_x16);
+    let bx_x16 = canvas_coord_x16(bx_x16);
+    let by_x16 = canvas_coord_x16(by_x16);
     let ax_px = (ax_x16 / 16) as u64;
     let ay_px = (ay_x16 / 16) as u64;
     let mut rng = Rng::new(seed ^ (ax_px << 16) ^ ay_px.wrapping_mul(31u64));
-    let base_r_x16 = (if radius < 1 { 1 } else { radius }) as i64 * 16;
+    let base_r_x16 = clamp_u32(radius, 1, MAX_DIM) as i64 * 16;
     let spacing = if dyn_cfg.spacing_pct < 5 { 5 } else { dyn_cfg.spacing_pct } as i64;
     let mut step_x16 = (base_r_x16 * 2 * spacing) / 100;
     if step_x16 < 16 {
@@ -263,7 +267,9 @@ pub fn spot_healing_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 3 { 3 } else { radius }) as i32;
+    let cx = canvas_coord(cx);
+    let cy = canvas_coord(cy);
+    let r = clamp_u32(radius, 3, MAX_DIM) as i32;
     let half_r = if r / 2 < 3 { 3 } else { r / 2 };
     let outer = (r + half_r) as i64;
     let src = surf.clone_surface();
@@ -393,7 +399,11 @@ pub fn healing_brush_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 3 { 3 } else { radius }) as i32;
+    let dst_x = canvas_coord(dst_x);
+    let dst_y = canvas_coord(dst_y);
+    let src_dx = canvas_coord(src_dx);
+    let src_dy = canvas_coord(src_dy);
+    let r = clamp_u32(radius, 3, MAX_DIM) as i32;
     let r2 = (r as i64) * (r as i64);
     let src_snap = surf.clone_surface();
     let (dmr, dmg, dmb) = sample_disk_mean(&src_snap, dst_x, dst_y, r);
@@ -435,6 +445,8 @@ pub fn healing_brush_stroke(
 
 /// Patch Tool: heals active selection region from offset `(src_dx, src_dy)` matching mean luminance.
 pub fn patch_selection(surf: &mut Surface, has_sel: bool, sel: &Mask8, src_dx: i32, src_dy: i32) {
+    let src_dx = canvas_coord(src_dx);
+    let src_dy = canvas_coord(src_dy);
     if !has_sel {
         return;
     }
@@ -494,7 +506,9 @@ pub fn patch_selection(surf: &mut Surface, has_sel: bool, sel: &Mask8, src_dx: i
 
 /// Red Eye Removal: neutralizes overly saturated red pupils while protecting specular catchlights.
 pub fn red_eye_remove(surf: &mut Surface, cx: i32, cy: i32, radius: u32, darken_pct: u8) {
-    let r = (if radius < 4 { 4 } else { radius }) as i32;
+    let cx = canvas_coord(cx);
+    let cy = canvas_coord(cy);
+    let r = clamp_u32(radius, 4, MAX_DIM) as i32;
     let r2 = (r as i64) * (r as i64);
     let dark_bp = 10000 - (clamp_u32(darken_pct as u32, 10, 95) as i64) * 65;
     let w_i = surf.w as i32;
@@ -538,7 +552,11 @@ pub fn mixer_brush_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 2 { 2 } else { radius }) as i32;
+    let ax_x16 = canvas_coord_x16(ax_x16);
+    let ay_x16 = canvas_coord_x16(ay_x16);
+    let bx_x16 = canvas_coord_x16(bx_x16);
+    let by_x16 = canvas_coord_x16(by_x16);
+    let r = clamp_u32(radius, 2, MAX_DIM) as i32;
     let r64 = r as i64;
     let r2 = r64 * r64;
     let wet = clamp_u32(dyn_cfg.wet_pct, 5, 98) as i64;
@@ -614,8 +632,12 @@ pub fn art_history_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
+    let ax_x16 = canvas_coord_x16(ax_x16);
+    let ay_x16 = canvas_coord_x16(ay_x16);
+    let bx_x16 = canvas_coord_x16(bx_x16);
+    let by_x16 = canvas_coord_x16(by_x16);
     let mut rng = Rng::new(seed ^ (((bx_x16 / 16) as u64) << 12) ^ ((by_x16 / 16) as u64));
-    let r_x16 = (if radius < 3 { 3 } else { radius }) as i64 * 16;
+    let r_x16 = clamp_u32(radius, 3, MAX_DIM) as i64 * 16;
     let ddx = (bx_x16 - ax_x16) as i64;
     let ddy = (by_x16 - ay_x16) as i64;
     let dist_x16 = isqrt_u64((ddx * ddx + ddy * ddy) as u64) as i64;
@@ -691,7 +713,9 @@ pub fn color_replacement_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 2 { 2 } else { radius }) as i32;
+    let cx = canvas_coord(cx);
+    let cy = canvas_coord(cy);
+    let r = clamp_u32(radius, 2, MAX_DIM) as i32;
     let r2 = (r as i64) * (r as i64);
     let max_x = if surf.w > 0 { (surf.w - 1) as i32 } else { 0 };
     let max_y = if surf.h > 0 { (surf.h - 1) as i32 } else { 0 };
@@ -740,6 +764,8 @@ fn luma_clamped(surf: &Surface, px: i32, py: i32) -> i32 {
 
 /// Magnetic Lasso: snaps `(x_x16, y_x16)` to strongest local Sobel edge within `search_radius`.
 pub fn magnetic_lasso_snap(surf: &Surface, x_x16: i32, y_x16: i32, search_radius: i32) -> Point {
+    let x_x16 = canvas_coord_x16(x_x16);
+    let y_x16 = canvas_coord_x16(y_x16);
     let cx = round_div_i64(x_x16 as i64, 16) as i32;
     let cy = round_div_i64(y_x16 as i64, 16) as i32;
     let r = clamp_i32(search_radius, 2, 24);

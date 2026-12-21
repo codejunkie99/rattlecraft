@@ -1,5 +1,5 @@
 -- Studio v5, part 7: a poster on many pages
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- A poster side has the length `len`. A page shows `step + overlap` units, and page `k` starts at
 -- `k * step`. All lengths are whole units. The engine calculates with `f64` values in points.
 

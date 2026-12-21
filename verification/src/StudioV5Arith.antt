@@ -1,5 +1,5 @@
 -- Studio v5, part 1: division, rounding and ranges
--- Not checked by antt in this environment. See docs/studio5/verification.md.
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
 -- `tools/check_proofs.py` compares each statement with the `--@` copy above it and tests both with numbers.
 -- The other Studio v5 files use these lemmas. The divisor is a variable in all of them.
 
