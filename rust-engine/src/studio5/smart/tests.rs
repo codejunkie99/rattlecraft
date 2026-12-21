@@ -601,7 +601,8 @@ fn the_list_of_filters_has_all_groups() {
         assert!(ids.contains(&f.id), "{}", f.id);
     }
     assert!(ids.contains(&"filter.cameraRaw") && ids.contains(&"filter.filterGallery"));
-    assert!(!ids.contains(&"filter.last"));
+    // The Blur Gallery command only opens its window, and `filter.last` stands for another filter.
+    assert!(!ids.contains(&"filter.blurGallery") && !ids.contains(&"filter.last"));
 }
 
 fn activate(s: &mut StudioSession, id: u32) {
