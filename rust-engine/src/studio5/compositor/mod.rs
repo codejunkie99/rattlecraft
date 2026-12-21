@@ -220,8 +220,9 @@ pub fn composite_region(session: &StudioSession, x: i32, y: i32, w: u32, h: u32)
 
 /// Brings a picture of [`composite_view`] up to date after a change of pixels in the active
 /// layer or in its masks, for example one dab of a brush. The change is inside a rectangle of
-/// the document. The function reads and draws only the tiles of this rectangle, so its cost
-/// does not depend on the size of the document.
+/// the document. The function draws only the tiles of this rectangle, and it reads only these
+/// tiles of the layers. The exception is another layer with an effect or a soft mask: the
+/// limits of its pixels, or its complete mask, are read each time.
 ///
 /// The result is false when the change can be visible at other positions too: a layer effect, a
 /// soft mask, artboards, spot channels, an exposure for the view. The picture did not change
