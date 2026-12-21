@@ -5,6 +5,12 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod layout;
+pub mod marks;
+pub mod paper;
+pub mod setup;
+pub mod shape;
+
 pub const COMMANDS: &[CommandSpec] = &[];
 
 #[derive(Clone, Default)]
