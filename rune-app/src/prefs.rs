@@ -8,7 +8,7 @@ use crate::app::AppState;
 use crate::ui::tokens::Palette;
 
 /// The configuration folder of the operating system. None if the system does not name one.
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = if cfg!(target_os = "macos") {
         var("HOME")?.join("Library/Application Support")
