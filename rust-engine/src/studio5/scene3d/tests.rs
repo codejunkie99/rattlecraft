@@ -311,7 +311,7 @@ fn the_project_data_gives_the_same_picture() {
 
 /// A cube without light effects, seen from the front.
 fn cube() -> Scene {
-    let mut s = bare(primitives::make("box", &primitives::Shape::default()).unwrap(), Material { base_color: Vec3::ONE, unlit: true, ..Material::default() });
+    let mut s = bare(primitives::shape("box", &primitives::ShapeSize::default()).unwrap(), Material { base_color: Vec3::ONE, unlit: true, ..Material::default() });
     s.camera.yaw = 0.0;
     s.camera.pitch = 0.0;
     s.camera.distance = 5.0;
@@ -375,7 +375,7 @@ fn undo_removes_a_stroke_in_one_step() {
 
 #[test]
 fn the_unwrap_gives_each_triangle_its_own_place() {
-    let shape = primitives::make("box", &primitives::Shape::default()).unwrap();
+    let shape = primitives::shape("box", &primitives::ShapeSize::default()).unwrap();
     assert!(unwrap::overlaps(&shape), "the faces of a box share the image");
     for shape in [shape, primitives::sphere(Vec3::ONE, 32)] {
         for method in [0, 1] {
