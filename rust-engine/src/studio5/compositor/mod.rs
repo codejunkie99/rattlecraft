@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::deep::DeepBuffer;
-use super::{Area, AreaState};
+use super::params::ParamSpec;
+use super::{Area, AreaState, Chunk};
 use crate::color_modes::{apply_channel_view, hdr_to_surface};
 use crate::rt_core::color::BitDepth;
 use crate::rt_core::doc::Document;
@@ -14,6 +15,7 @@ use crate::session::{CommandSpec, StudioSession};
 
 mod buffer;
 mod cache;
+pub mod commands;
 mod effects;
 mod field;
 mod hash;
@@ -21,10 +23,13 @@ mod legacy;
 pub mod math;
 pub mod options;
 mod paint;
+mod persist;
 mod render;
 mod scene;
 mod sources;
 pub mod style;
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -33,7 +38,7 @@ pub use cache::{Cache, CacheStats};
 use options::{BlendOptions, GlobalLight, MaskOptions};
 use style::{EffectFill, LayerStyle};
 
-pub const COMMANDS: &[CommandSpec] = &[];
+pub use commands::COMMANDS;
 
 #[derive(Clone, Default)]
 pub struct State {
@@ -57,7 +62,54 @@ pub struct State {
     pub cache: Arc<Cache>,
 }
 
-impl AreaState for State {}
+impl State {
+    /// Removes all entries of one layer.
+    pub fn forget(&mut self, id: u32) {
+        self.styles.remove(&id);
+        self.fills.remove(&id);
+        self.options.remove(&id);
+        self.masks.remove(&id);
+        self.links.iter_mut().for_each(|g| g.retain(|i| *i != id));
+        self.links.retain(|g| g.len() > 1);
+        self.selected.retain(|i| *i != id);
+    }
+
+    /// Removes the entries of layers that are not in the document.
+    pub fn prune(&mut self, doc: &Document) {
+        let has = |id: &u32| doc.layers.iter().any(|l| l.id == *id);
+        self.styles.retain(|k, _| has(k));
+        self.fills.retain(|k, _| has(k));
+        self.options.retain(|k, _| has(k));
+        self.masks.retain(|k, _| has(k));
+        self.links.iter_mut().for_each(|g| g.retain(&has));
+        self.links.retain(|g| g.len() > 1);
+        self.selected.retain(&has);
+    }
+}
+
+impl AreaState for State {
+    /// A new document starts without entries. The cache and the copied style stay.
+    fn on_document_replaced(&mut self, _doc: &Document) {
+        *self = State { cache: self.cache.clone(), copied: self.copied.take(), ..State::default() };
+    }
+
+    /// Undo changes the document settings. The copied style is not a part of the document.
+    fn restore_from(&mut self, snapshot: &Self) {
+        let copied = self.copied.take();
+        let cache = self.cache.clone();
+        *self = snapshot.clone();
+        self.copied = copied;
+        self.cache = cache;
+    }
+
+    fn save_chunks(&self) -> Vec<Chunk> {
+        persist::save(self)
+    }
+
+    fn load_chunks(&mut self, chunks: &[Chunk]) -> Result<(), String> {
+        persist::load(self, chunks)
+    }
+}
 
 pub struct Module;
 
@@ -70,8 +122,20 @@ impl Area for Module {
         COMMANDS
     }
 
-    fn dispatch(&self, _session: &mut StudioSession, id: &str, _params: &Value) -> Result<Value, String> {
-        Err(format!("Unknown command: {id}"))
+    fn overrides(&self) -> &'static [&'static str] {
+        commands::OVERRIDES
+    }
+
+    fn params(&self, id: &str) -> &'static [ParamSpec] {
+        commands::params(id)
+    }
+
+    fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        commands::run(session, id, params)
+    }
+
+    fn after_open(&self, session: &mut StudioSession, _name: &str, _bytes: &[u8]) {
+        session.v5.compositor.prune(&session.doc);
     }
 }
 
