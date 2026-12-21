@@ -16,7 +16,7 @@ use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::text_engine::TypeLayerSpec;
 use rayon::prelude::*;
-use rune::{El, Key, KeyEvent, Shape, el};
+use rune::{El, Key, KeyEvent, Mods, Shape, el};
 
 use super::{Dialog, Place};
 use crate::app::AppState;

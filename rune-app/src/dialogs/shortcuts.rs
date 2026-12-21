@@ -27,6 +27,39 @@ const FIXED: [(&str, &str); 12] = [
     ("Cancel or close", "Esc"),
 ];
 
+/// Keys that change a drag or a press on the picture. The modules in `tools` and `transform.rs` have the code for them.
+const POINTER: [(&str, &str); 29] = [
+    ("Selection: add to the selection", "Shift at the start"),
+    ("Selection: remove from the selection", "Alt at the start"),
+    ("Selection: keep the common part", "Shift + Alt at the start"),
+    ("Marquee, shape, crop: equal sides", "Shift during the drag"),
+    ("Marquee, shape, crop: start at the center", "Alt during the drag"),
+    ("Polygonal lasso: close the shape", "Double press"),
+    ("Line, gradient, ruler, polygon: steps of 45°", "Shift"),
+    ("Brush: straight line from the last stroke", "Shift + press"),
+    ("Brush, pencil, gradient: take a color", "Alt + press"),
+    ("Clone stamp, healing brush: set the source", "Alt + press"),
+    ("Dodge and burn, blur and sharpen: change to the other one", "Alt"),
+    ("Eyedropper: set the background color", "Alt + press"),
+    ("Pen: move only one handle", "Alt during the drag"),
+    ("Pen: make a corner from a point", "Alt + press"),
+    ("Pen: select and move points", "Ctrl or Cmd"),
+    ("Pen: end the path", "Double press"),
+    ("Transform: change the option for the proportions", "Shift + handle"),
+    ("Transform: keep the center", "Alt + handle"),
+    ("Transform: distort", "Ctrl or Cmd + handle"),
+    ("Transform: skew", "Ctrl or Cmd + Shift + side"),
+    ("Transform: perspective", "Ctrl or Cmd + Shift + Alt + corner"),
+    ("Transform: rotate in steps of 15°", "Shift"),
+    ("Transform: confirm", "Double press inside"),
+    ("Zoom tool: zoom out", "Alt + press"),
+    ("Hand tool: fit the picture on the screen", "Double press"),
+    ("Zoom", "Wheel"),
+    ("Zoom, if the wheel moves the view", "Ctrl, Cmd or Alt + wheel"),
+    ("Move the view to the side, if the wheel moves the view", "Shift + wheel"),
+    ("Type: select a part of the text", "Shift + arrow keys"),
+];
+
 struct Group {
     name: String,
     keys: Vec<(String, String)>,
@@ -45,7 +78,9 @@ fn groups() -> Vec<Group> {
     }
     let tools = Tool::all().filter(|t| !t.key().is_empty()).map(|t| (t.name().to_string(), t.key().to_string())).collect();
     out.push(Group { name: "Tools".into(), keys: tools });
-    out.push(Group { name: "Work on the picture".into(), keys: FIXED.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() });
+    for (name, keys) in [("Work on the picture", &FIXED[..]), ("Keys with the pointer", &POINTER[..])] {
+        out.push(Group { name: name.into(), keys: keys.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() });
+    }
     out
 }
 
@@ -181,5 +216,17 @@ mod tests {
         assert_eq!(st.dialog_ref::<Shortcuts>().unwrap().query.text, "un");
         st.cancel_dialog();
         assert!(st.dialog.is_none());
+    }
+
+    #[test]
+    fn the_keys_with_the_pointer_are_in_the_list_and_can_be_found() {
+        let all = groups();
+        let found = filter(&all, "transform skew");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, "Keys with the pointer");
+        // The name and the key of each line fit side by side.
+        for (name, key) in POINTER {
+            assert!(measure::width(name, 12.0, 450.0) + measure::small(key) + 54.0 < W - 32.0, "{name}");
+        }
     }
 }
