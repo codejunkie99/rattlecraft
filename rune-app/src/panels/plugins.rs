@@ -198,7 +198,7 @@ fn run_installed(st: &mut AppState, name: &str) {
     match shader::compile(&p.source) {
         Ok(s) => {
             let (id, params) = s.command(&p.values);
-            // The engine remembers the last shader. That text belongs to the editor, so a plug-in does not change it.
+            // The engine remembers the last shader for the command that runs it again. A plug-in does not change that text.
             let text = st.session().shader_code.clone();
             if st.apply(id, &params).is_some() {
                 st.info(format!("{name} changed the layer."));
