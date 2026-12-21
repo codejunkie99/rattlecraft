@@ -12,8 +12,8 @@ Each command uses its default values when a parameter is absent. An unknown valu
 | --- | --- | --- |
 | `filter.cameraRaw` | See "Camera Raw settings". Without parameters, the command only returns `ui_action`. | `changed`, `settings`, `uprightLines`, `unknownParameters` |
 | `photo.autoSettings` | The same settings | `settings` with the automatic values. The pixels do not change. |
-| `filter.lensCorrection` | `profile` (name), `removeDistortion`, `removeVignette`, `vertical`, `horizontal` (-100 to 100, 0), `rotate` (-45 to 45, 0), `removeCa` (false), `fillFrame` (true) | `ok` and the changed values |
-| `photo.lensProfiles` | An action and a profile | The list of profiles |
+| `filter.lensCorrection` | `profile` (name), `removeDistortion`, `removeVignette`, `vertical`, `horizontal` (-100 to 100, 0), `rotate` (-45 to 45, 0), `removeCa` (false), `fillFrame` (true). Values of a lens without a profile, and the name for a new profile: `projection`, `focal`, `saveAs` | `profile`, `profiles` (number) |
+| `photo.lensProfiles` | `add` (a profile object), `remove` (name), `import` (path), `export` (path) | `count`, `profiles`, `path` |
 | `image.panoramaStitch` | `projection` (`auto`, `perspective`, `cylindrical`, `spherical`, `collage`, `reposition`; `auto`), `blend` (true), `exposure` (true), `vignette` (false), `crop` (false), `fill` (false), `output` (`merged`, `layers`; `merged`), `focal` (0 to 3000 mm, 0 = automatic) | `w`, `h`, `images`, `unused`, `projection`, `error` in pixels, `focal35`, `viewAngle`, `transparentPixels`, `layers`, `filled` |
 | `edit.autoAlignLayers` | `projection` and `focal` as above, `reference` (layer id) | `aligned`, `unused`, `reference`, `error`, `method` |
 | `edit.autoBlendLayers` | `mode` (`auto`, `panorama`, `stack`; `auto`), `seamless` (true) | `mode`, `layers` |
@@ -141,7 +141,9 @@ The commands for several photos accept `paths` (a list of files) or `layers` (a 
 | `calibrationBlueHue` | -100 to 100 | 0 |
 | `calibrationBlueSaturation` | -100 to 100 | 0 |
 
-Other parameters: `autoTone` (bool), `fillFrame` (bool), `removeCa` (bool), `preset` (choice), `lensProfile` (text).
+More keys that `develop/params.rs` reads: `preset`, `presetAmount`, `autoTone`, `removeCa`, `fillFrame`, `lensProfile`.
+
+Parameters with a dialog control that is not a slider: `autoTone` (bool), `fillFrame` (bool), `removeCa` (bool), `preset` (choice), `lensProfile` (text).
 
 The curves (`pointCurve` and the curves for red, green and blue) are lists of points `[input, output]` from 0 to 255. `masks` is a list of local adjustments. `preset` selects one of the 49 presets.
 
