@@ -1,0 +1,28 @@
+[package]
+name = "train-models"
+version = "0.1.0"
+edition = "2024"
+description = "Trains the neural networks of the RattleCraft engine on images that this program draws"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+rattlecraft-engine = { path = "../../rust-engine" }
+rayon = "1"
+serde_json = "1"
+
+# The same settings as the engine, so that measured times apply to the engine.
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[workspace]
