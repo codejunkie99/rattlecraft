@@ -1,0 +1,602 @@
+{
+  "actions.addStep": {
+    "properties": {
+      "command": {"type": "string", "title": "Command", "default": "image.autoTone", "description": "The id of the command"},
+      "params": {"type": "object", "title": "Parameters", "description": "The parameters of the command", "default": {}}
+    }
+  },
+  "actions.delete": {
+    "properties": {
+      "index": {"type": "integer", "title": "Action", "minimum": 0, "maximum": 65535, "description": "Default: the active action"}
+    }
+  },
+  "actions.exportJson": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "actions.importJson": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Input path. Default: rattlecraft_actions.json in the default output folder"}
+    }
+  },
+  "actions.new": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: \"Action\" and a number"}
+    }
+  },
+  "actions.play": {
+    "properties": {
+      "index": {"type": "integer", "title": "Action", "minimum": 0, "maximum": 65535, "description": "Default: the active action"}
+    }
+  },
+  "channels.solo": {
+    "properties": {
+      "index": {"type": "integer", "title": "Channel", "minimum": -1, "maximum": 3, "default": -1, "description": "-1 = show all channels"}
+    }
+  },
+  "channels.toggleVisibility": {
+    "properties": {
+      "index": {"type": "integer", "title": "Channel", "minimum": 0, "maximum": 3, "default": 0}
+    }
+  },
+  "edit.contentAwareFill": {
+    "properties": {
+      "mode": {"type": "string", "title": "Mode", "enum": ["diffusion", "exemplar", "colorAdapt"], "default": "diffusion"},
+      "margin": {"type": "integer", "title": "Sample margin", "minimum": 4, "maximum": 96, "default": 20, "description": "In pixels"},
+      "colorAdapt": {"type": "integer", "title": "Color adaptation", "minimum": 0, "maximum": 100, "default": 65},
+      "grain": {"type": "integer", "title": "Grain", "minimum": 0, "maximum": 100, "default": 25},
+      "newLayer": {"type": "boolean", "title": "Output to a new layer", "default": false},
+      "apply": {"type": "boolean", "title": "Apply", "default": false, "description": "Without `apply` and `mode` the command only opens a dialog"}
+    }
+  },
+  "edit.fade": {
+    "properties": {
+      "opacity": {"type": "integer", "title": "Opacity", "minimum": 0, "maximum": 100, "default": 50, "description": "In percent"}
+    }
+  },
+  "edit.freeTransform": {
+    "properties": {
+      "tx": {"type": "number", "title": "Move X", "minimum": -32768, "maximum": 32768, "default": 0},
+      "ty": {"type": "number", "title": "Move Y", "minimum": -32768, "maximum": 32768, "default": 0},
+      "scaleX": {"type": "number", "title": "Scale X", "minimum": 0.01, "maximum": 100, "default": 1},
+      "scaleY": {"type": "number", "title": "Scale Y", "minimum": 0.01, "maximum": 100, "default": 1},
+      "rotateDeg": {"type": "number", "title": "Rotation", "minimum": -360, "maximum": 360, "default": 0, "description": "In degrees"},
+      "skewXDeg": {"type": "number", "title": "Horizontal skew", "minimum": -80, "maximum": 80, "default": 0, "description": "In degrees"},
+      "flipH": {"type": "boolean", "title": "Flip horizontal", "default": false},
+      "flipV": {"type": "boolean", "title": "Flip vertical", "default": false}
+    }
+  },
+  "edit.perspectiveWarp": {
+    "properties": {
+      "corners": {"type": "array", "title": "Corners", "description": "[x, y] of the top left, top right, bottom right and bottom left corner, as fractions of the width and height. Without this value the command only opens a dialog", "minItems": 4, "maxItems": 4, "items": {"type": "array", "items": {"type": "number", "minimum": -10, "maximum": 10}, "minItems": 2, "maxItems": 2}}
+    }
+  },
+  "file.autosave": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: the autosave path of the session"}
+    }
+  },
+  "file.export.exportAs": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. The extension selects the format. Default: the path of the document"},
+      "quality": {"type": "integer", "title": "Quality", "minimum": 1, "maximum": 100, "default": 92, "description": "For formats with lossy compression"},
+      "scale": {"type": "integer", "title": "Scale", "minimum": 1, "maximum": 1600, "default": 100, "description": "Output size in percent, for flat formats"}
+    }
+  },
+  "file.export.exportGif": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: the path in the timeline settings"},
+      "max_w": {"type": "integer", "title": "Maximum width", "minimum": 64, "maximum": 1920, "default": 640}
+    }
+  },
+  "file.export.exportOra": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "file.export.exportPsd": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. The extension selects the format. Default: the path of the document"},
+      "quality": {"type": "integer", "title": "Quality", "minimum": 1, "maximum": 100, "default": 92, "description": "For formats with lossy compression"},
+      "scale": {"type": "integer", "title": "Scale", "minimum": 1, "maximum": 1600, "default": 100, "description": "Output size in percent, for flat formats"}
+    }
+  },
+  "file.export.exportSvg": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "file.export.quickExportAsPng": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. The extension selects the format. Default: the path of the document"},
+      "quality": {"type": "integer", "title": "Quality", "minimum": 1, "maximum": 100, "default": 92, "description": "For formats with lossy compression"},
+      "scale": {"type": "integer", "title": "Scale", "minimum": 1, "maximum": 1600, "default": 100, "description": "Output size in percent, for flat formats"}
+    }
+  },
+  "file.export.webSlices": {
+    "properties": {
+      "dir": {"type": "string", "title": "Folder", "description": "Output folder. Without this value the command only opens a dialog"}
+    }
+  },
+  "file.new": {
+    "properties": {
+      "width": {"type": "integer", "title": "Width", "minimum": 1, "maximum": 16384, "default": 1280},
+      "height": {"type": "integer", "title": "Height", "minimum": 1, "maximum": 16384, "default": 720},
+      "bg": {"type": "string", "title": "Background", "enum": ["transparent", "white", "black"], "default": "transparent"}
+    }
+  },
+  "file.open": {
+    "required": ["path"],
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Input path"}
+    }
+  },
+  "file.openRaw": {
+    "required": ["path"],
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Input path"},
+      "ev": {"type": "number", "title": "Exposure", "minimum": -10, "maximum": 10, "default": 0, "description": "In stops"},
+      "warmth": {"type": "number", "title": "Warmth", "minimum": -1, "maximum": 1, "default": 0}
+    }
+  },
+  "file.print": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path of the PDF file. Default: the path in the print settings"}
+    }
+  },
+  "file.restoreAutosave": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Input path. Default: the autosave path of the session"}
+    }
+  },
+  "file.save": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. The extension selects the format. Default: the path of the document"},
+      "quality": {"type": "integer", "title": "Quality", "minimum": 1, "maximum": 100, "default": 92, "description": "For formats with lossy compression"},
+      "scale": {"type": "integer", "title": "Scale", "minimum": 1, "maximum": 1600, "default": 100, "description": "Output size in percent, for flat formats"}
+    }
+  },
+  "file.submitPrintJob": {
+    "properties": {
+      "copies": {"type": "integer", "title": "Copies", "minimum": 1, "maximum": 99, "description": "Default: the number in the print queue settings"}
+    }
+  },
+  "filter.blur.gaussianBlur": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 0, "maximum": 120, "default": 6}
+    }
+  },
+  "filter.blur.motionBlur": {
+    "properties": {
+      "distance": {"type": "integer", "title": "Distance", "minimum": 1, "maximum": 64, "default": 16},
+      "angle": {"type": "integer", "title": "Angle", "minimum": -360, "maximum": 360, "default": 0, "description": "In degrees"}
+    }
+  },
+  "filter.blur.radialBlur": {
+    "properties": {
+      "strength": {"type": "integer", "title": "Strength", "minimum": 2, "maximum": 16, "default": 8}
+    }
+  },
+  "filter.blur.tiltShift": {
+    "properties": {
+      "focus": {"type": "integer", "title": "Focus position", "minimum": 0, "maximum": 100, "default": 55, "description": "In percent of the height"},
+      "band": {"type": "integer", "title": "Focus band", "minimum": 0, "maximum": 80, "default": 24, "description": "In percent of the height"},
+      "radius": {"type": "integer", "title": "Blur radius", "minimum": 1, "maximum": 20, "default": 6}
+    }
+  },
+  "filter.cameraRaw": {
+    "properties": {
+      "preset": {"type": "string", "title": "Preset", "enum": ["Golden Hour", "Moody Film", "Crisp Landscape", "B&W Silver"]},
+      "exposure": {"type": "number", "title": "Exposure", "minimum": -4, "maximum": 4, "description": "In stops"},
+      "apply": {"type": "boolean", "title": "Apply", "default": false, "description": "Without `apply`, `preset` and `exposure` the command only opens a dialog"},
+      "contrast": {"type": "integer", "title": "Contrast", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "highlights": {"type": "integer", "title": "Highlights", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "shadows": {"type": "integer", "title": "Shadows", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "temperature": {"type": "integer", "title": "Temperature", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "vibrance": {"type": "integer", "title": "Vibrance", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "saturation": {"type": "integer", "title": "Saturation", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "clarity": {"type": "integer", "title": "Clarity", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"},
+      "dehaze": {"type": "integer", "title": "Dehaze", "minimum": -100, "maximum": 100, "description": "Default: the value of the preset, or 0"}
+    }
+  },
+  "filter.distort.pinch": {
+    "properties": {
+      "amount": {"type": "integer", "title": "Amount", "minimum": 0, "maximum": 100, "default": 60}
+    }
+  },
+  "filter.distort.spherize": {
+    "properties": {
+      "amount": {"type": "integer", "title": "Amount", "minimum": -100, "maximum": 100, "default": 60}
+    }
+  },
+  "filter.distort.twirl": {
+    "properties": {
+      "angle": {"type": "integer", "title": "Angle", "minimum": -999, "maximum": 999, "default": 120, "description": "In degrees"}
+    }
+  },
+  "filter.lens.chromaticAberration": {
+    "properties": {
+      "strength": {"type": "number", "title": "Strength", "minimum": -100, "maximum": 100, "default": 5, "description": "In pixels at the corners"}
+    }
+  },
+  "filter.lens.vignette": {
+    "properties": {
+      "strength": {"type": "integer", "title": "Strength", "minimum": 0, "maximum": 100, "default": 55}
+    }
+  },
+  "filter.noise.addNoise": {
+    "properties": {
+      "amount": {"type": "integer", "title": "Amount", "minimum": 0, "maximum": 100, "default": 22},
+      "mono": {"type": "boolean", "title": "Monochromatic", "default": true}
+    }
+  },
+  "filter.other.highPass": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 0, "maximum": 120, "default": 4}
+    }
+  },
+  "filter.pixelate.crystallize": {
+    "properties": {
+      "cell": {"type": "integer", "title": "Cell size", "minimum": 6, "maximum": 48, "default": 14}
+    }
+  },
+  "filter.pixelate.mosaic": {
+    "properties": {
+      "cell": {"type": "integer", "title": "Cell size", "minimum": 1, "maximum": 256, "default": 12}
+    }
+  },
+  "filter.shaderPluginRun": {
+    "properties": {
+      "code": {"type": "string", "title": "Program", "description": "Default: the last program of the session"}
+    }
+  },
+  "filter.sharpen.unsharpMask": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 0, "maximum": 120, "default": 2},
+      "amount": {"type": "integer", "title": "Amount", "minimum": 0, "maximum": 500, "default": 100, "description": "In percent"}
+    }
+  },
+  "filter.stylize.halftone": {
+    "properties": {
+      "cell": {"type": "integer", "title": "Cell size", "minimum": 4, "maximum": 32, "default": 8}
+    }
+  },
+  "filter.stylize.oilPaint": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 4, "default": 2}
+    }
+  },
+  "filter.stylize.solarize": {
+    "properties": {
+      "threshold": {"type": "integer", "title": "Threshold", "minimum": 0, "maximum": 255, "default": 128}
+    }
+  },
+  "image.adjustments.brightnessContrast": {
+    "properties": {
+      "brightness": {"type": "integer", "title": "Brightness", "minimum": -150, "maximum": 150, "default": 15},
+      "contrast": {"type": "integer", "title": "Contrast", "minimum": -100, "maximum": 100, "default": 15}
+    }
+  },
+  "image.adjustments.colorBalance": {
+    "properties": {
+      "shadows_r": {"type": "integer", "title": "Shadows, red", "minimum": -100, "maximum": 100, "default": 0},
+      "shadows_g": {"type": "integer", "title": "Shadows, green", "minimum": -100, "maximum": 100, "default": 0},
+      "shadows_b": {"type": "integer", "title": "Shadows, blue", "minimum": -100, "maximum": 100, "default": 12},
+      "mid_r": {"type": "integer", "title": "Midtones, red", "minimum": -100, "maximum": 100, "default": 10},
+      "mid_g": {"type": "integer", "title": "Midtones, green", "minimum": -100, "maximum": 100, "default": 0},
+      "mid_b": {"type": "integer", "title": "Midtones, blue", "minimum": -100, "maximum": 100, "default": -5},
+      "hi_r": {"type": "integer", "title": "Highlights, red", "minimum": -100, "maximum": 100, "default": 15},
+      "hi_g": {"type": "integer", "title": "Highlights, green", "minimum": -100, "maximum": 100, "default": 5},
+      "hi_b": {"type": "integer", "title": "Highlights, blue", "minimum": -100, "maximum": 100, "default": -8}
+    }
+  },
+  "image.adjustments.curves": {
+    "properties": {
+      "shadows": {"type": "integer", "title": "Shadows", "minimum": -255, "maximum": 255, "default": -10},
+      "midtones": {"type": "integer", "title": "Midtones", "minimum": -255, "maximum": 255, "default": 15},
+      "highlights": {"type": "integer", "title": "Highlights", "minimum": -255, "maximum": 255, "default": 10},
+      "black_pt": {"type": "integer", "title": "Black point", "minimum": 0, "maximum": 254, "default": 0},
+      "white_pt": {"type": "integer", "title": "White point", "minimum": 1, "maximum": 255, "default": 255}
+    }
+  },
+  "image.adjustments.exposure": {
+    "properties": {
+      "exposure": {"type": "integer", "title": "Gain", "minimum": -90, "maximum": 300, "default": 20, "description": "In percent. 0 = no change"},
+      "offset": {"type": "integer", "title": "Offset", "minimum": -1000, "maximum": 1000, "default": 0, "description": "In 1/1000 of the full range"},
+      "gamma_x100": {"type": "integer", "title": "Gamma x 100", "minimum": 10, "maximum": 999, "default": 100}
+    }
+  },
+  "image.adjustments.hueSaturation": {
+    "properties": {
+      "hue": {"type": "integer", "title": "Hue", "minimum": -360, "maximum": 360, "default": 20, "description": "In degrees"},
+      "saturation": {"type": "integer", "title": "Saturation", "minimum": -100, "maximum": 100, "default": 15},
+      "lightness": {"type": "integer", "title": "Lightness", "minimum": -200, "maximum": 200, "default": 0},
+      "colorize": {"type": "boolean", "title": "Colorize", "default": false}
+    }
+  },
+  "image.adjustments.levels": {
+    "properties": {
+      "in_black": {"type": "integer", "title": "Input black", "minimum": 0, "maximum": 254, "default": 10},
+      "in_white": {"type": "integer", "title": "Input white", "minimum": 1, "maximum": 255, "default": 245},
+      "gamma_x100": {"type": "integer", "title": "Gamma x 100", "minimum": 10, "maximum": 999, "default": 110},
+      "out_black": {"type": "integer", "title": "Output black", "minimum": 0, "maximum": 255, "default": 0},
+      "out_white": {"type": "integer", "title": "Output white", "minimum": 0, "maximum": 255, "default": 255}
+    }
+  },
+  "image.adjustments.photoFilter": {
+    "properties": {
+      "density": {"type": "integer", "title": "Density", "minimum": 0, "maximum": 255, "default": 65}
+    }
+  },
+  "image.adjustments.posterize": {
+    "properties": {
+      "levels": {"type": "integer", "title": "Levels", "minimum": 2, "maximum": 255, "default": 4}
+    }
+  },
+  "image.adjustments.shadowsHighlights": {
+    "properties": {
+      "shadows": {"type": "integer", "title": "Shadows", "minimum": -100, "maximum": 100, "default": 35},
+      "highlights": {"type": "integer", "title": "Highlights", "minimum": -100, "maximum": 100, "default": 25}
+    }
+  },
+  "image.adjustments.threshold": {
+    "properties": {
+      "level": {"type": "integer", "title": "Level", "minimum": 0, "maximum": 255, "default": 128}
+    }
+  },
+  "image.adjustments.vibrance": {
+    "properties": {
+      "vibrance": {"type": "integer", "title": "Vibrance", "minimum": -100, "maximum": 100, "default": 35},
+      "saturation": {"type": "integer", "title": "Saturation", "minimum": -100, "maximum": 100, "default": 10}
+    }
+  },
+  "image.ai.denoise": {
+    "properties": {
+      "strength": {"type": "integer", "title": "Strength", "minimum": 5, "maximum": 100, "default": 36}
+    }
+  },
+  "image.ai.generativeExpand": {
+    "properties": {
+      "pad_pct": {"type": "integer", "title": "Border", "minimum": 5, "maximum": 50, "default": 20, "description": "In percent of the document size"}
+    }
+  },
+  "image.canvasSize": {
+    "properties": {
+      "width": {"type": "integer", "title": "Width", "minimum": 1, "maximum": 16384, "description": "Default: the current width"},
+      "height": {"type": "integer", "title": "Height", "minimum": 1, "maximum": 16384, "description": "Default: the current height"},
+      "ax": {"type": "integer", "title": "Horizontal anchor", "minimum": 0, "maximum": 2, "default": 1, "description": "0 = left, 1 = center, 2 = right"},
+      "ay": {"type": "integer", "title": "Vertical anchor", "minimum": 0, "maximum": 2, "default": 1, "description": "0 = top, 1 = center, 2 = bottom"}
+    }
+  },
+  "image.crop": {
+    "properties": {
+      "x": {"type": "integer", "title": "Left", "minimum": 0, "maximum": 32768, "default": 0},
+      "y": {"type": "integer", "title": "Top", "minimum": 0, "maximum": 32768, "default": 0},
+      "w": {"type": "integer", "title": "Width", "minimum": 0, "maximum": 32768, "description": "Default: the document width"},
+      "h": {"type": "integer", "title": "Height", "minimum": 0, "maximum": 32768, "description": "Default: the document height"}
+    }
+  },
+  "image.imageSize": {
+    "properties": {
+      "width": {"type": "integer", "title": "Width", "minimum": 1, "maximum": 16384, "description": "Default: the current width"},
+      "height": {"type": "integer", "title": "Height", "minimum": 1, "maximum": 16384, "description": "Default: the current height"}
+    }
+  },
+  "image.variables.addDataSet": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: \"Set\" and a number"}
+    }
+  },
+  "image.variables.applyDataSet": {
+    "properties": {
+      "index": {"type": "integer", "title": "Data set", "minimum": 0, "maximum": 65535, "description": "Default: the active data set"}
+    }
+  },
+  "image.variables.define": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "default": "var1"},
+      "visibility": {"type": "boolean", "title": "Visibility variable", "default": false, "description": "true = the variable shows or hides the layer. false = the variable replaces the text"}
+    }
+  },
+  "image.variables.exportAll": {
+    "properties": {
+      "dir": {"type": "string", "title": "Folder", "description": "Output folder. Default: a folder in the default output folder"}
+    }
+  },
+  "layer.new.layer": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: \"Layer\" and a number"}
+    }
+  },
+  "layer.reorder": {
+    "properties": {
+      "from": {"type": "integer", "title": "Layer index", "minimum": 0, "maximum": 65535, "description": "0 = the bottom layer. Default: the active layer"},
+      "to": {"type": "integer", "title": "New index", "minimum": 0, "maximum": 65535, "description": "Default: the active layer"}
+    }
+  },
+  "layer.setBlendMode": {
+    "properties": {
+      "mode": {"type": "integer", "title": "Blend mode", "minimum": 0, "maximum": 33, "default": 1, "description": "0 = passThrough, 1 = normal, 2 = dissolve, 3 = darken, 4 = multiply, 5 = colorBurn, 6 = linearBurn, 7 = darkerColor, 8 = lighten, 9 = screen, 10 = colorDodge, 11 = linearDodge, 12 = lighterColor, 13 = overlay, 14 = softLight, 15 = hardLight, 16 = vividLight, 17 = linearLight, 18 = pinLight, 19 = hardMix, 20 = difference, 21 = exclusion, 22 = subtract, 23 = divide, 24 = hue, 25 = saturation, 26 = color, 27 = luminosity, 28 = reflect, 29 = glow, 30 = negation, 31 = xor, 32 = paintNetColorBurn, 33 = paintNetColorDodge"}
+    }
+  },
+  "layer.setOpacity": {
+    "properties": {
+      "opacity": {"type": "integer", "title": "Opacity", "minimum": 0, "maximum": 255, "default": 255}
+    }
+  },
+  "layer.smartObjects.addFilter": {
+    "properties": {
+      "filter": {"type": "string", "title": "Filter", "enum": ["gaussianBlur", "unsharpMask", "highPass", "mosaic", "emboss", "findEdges", "addNoise", "twirl", "vignette", "motionBlur", "radialBlur", "spherize", "solarize", "median", "invert", "threshold"], "default": "gaussianBlur"},
+      "param": {"type": "integer", "title": "Strength", "minimum": -360, "maximum": 500, "default": 4, "description": "The radius, cell size, amount, angle or level of the filter"}
+    }
+  },
+  "layer.smartObjects.removeFilter": {
+    "properties": {
+      "index": {"type": "integer", "title": "Filter index", "minimum": 0, "maximum": 65535, "default": 0}
+    }
+  },
+  "layer.smartObjects.toggleFilter": {
+    "properties": {
+      "index": {"type": "integer", "title": "Filter index", "minimum": 0, "maximum": 65535, "default": 0}
+    }
+  },
+  "paths.boolean": {
+    "properties": {
+      "op": {"type": "string", "title": "Operation", "enum": ["unite", "subtract", "intersect", "exclude"], "default": "unite"}
+    }
+  },
+  "paths.new": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: \"Path\" and a number"}
+    }
+  },
+  "paths.stroke": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 250, "default": 3}
+    }
+  },
+  "presets.addSwatch": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: the hexadecimal code of the foreground color"}
+    }
+  },
+  "presets.applyGradient": {
+    "properties": {
+      "index": {"type": "integer", "title": "Gradient", "minimum": 0, "maximum": 65535, "default": 0}
+    }
+  },
+  "presets.exportAbr": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "presets.exportAco": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "presets.exportGrd": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "presets.exportPat": {
+    "properties": {
+      "path": {"type": "string", "title": "File", "description": "Output path. Default: a file in the default output folder"}
+    }
+  },
+  "presets.fillPattern": {
+    "properties": {
+      "index": {"type": "integer", "title": "Pattern", "minimum": 0, "maximum": 65535, "default": 0}
+    }
+  },
+  "select.colorRange": {
+    "properties": {
+      "r": {"type": "integer", "title": "Red", "minimum": 0, "maximum": 255, "description": "Default: the foreground color"},
+      "g": {"type": "integer", "title": "Green", "minimum": 0, "maximum": 255, "description": "Default: the foreground color"},
+      "b": {"type": "integer", "title": "Blue", "minimum": 0, "maximum": 255, "description": "Default: the foreground color"},
+      "fuzziness": {"type": "integer", "title": "Fuzziness", "minimum": 0, "maximum": 255, "default": 45, "description": "Without `fuzziness` and `r` the command only opens a dialog"},
+      "invert": {"type": "boolean", "title": "Invert", "default": false}
+    }
+  },
+  "select.ellipse": {
+    "properties": {
+      "x": {"type": "integer", "title": "Left", "minimum": 0, "maximum": 32768, "default": 0},
+      "y": {"type": "integer", "title": "Top", "minimum": 0, "maximum": 32768, "default": 0},
+      "w": {"type": "integer", "title": "Width", "minimum": 0, "maximum": 32768, "description": "Default: half of the document width"},
+      "h": {"type": "integer", "title": "Height", "minimum": 0, "maximum": 32768, "description": "Default: half of the document height"}
+    }
+  },
+  "select.grow": {
+    "properties": {
+      "tolerance": {"type": "integer", "title": "Tolerance", "minimum": 0, "maximum": 255, "default": 32}
+    }
+  },
+  "select.loadFromAlpha": {
+    "properties": {
+      "index": {"type": "integer", "title": "Alpha channel", "minimum": 0, "maximum": 65535, "default": 0}
+    }
+  },
+  "select.magicWand": {
+    "properties": {
+      "x": {"type": "integer", "title": "X", "minimum": 0, "maximum": 32768, "default": 0},
+      "y": {"type": "integer", "title": "Y", "minimum": 0, "maximum": 32768, "default": 0},
+      "tolerance": {"type": "integer", "title": "Tolerance", "minimum": 0, "maximum": 255, "default": 28},
+      "contiguous": {"type": "boolean", "title": "Contiguous", "default": true}
+    }
+  },
+  "select.modify.border": {
+    "properties": {
+      "width": {"type": "integer", "title": "Width", "minimum": 1, "maximum": 24, "default": 6}
+    }
+  },
+  "select.modify.contract": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 20, "default": 4}
+    }
+  },
+  "select.modify.expand": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 20, "default": 4}
+    }
+  },
+  "select.modify.feather": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 20, "default": 5}
+    }
+  },
+  "select.modify.smooth": {
+    "properties": {
+      "radius": {"type": "integer", "title": "Radius", "minimum": 1, "maximum": 16, "default": 3}
+    }
+  },
+  "select.rect": {
+    "properties": {
+      "x": {"type": "integer", "title": "Left", "minimum": 0, "maximum": 32768, "default": 0},
+      "y": {"type": "integer", "title": "Top", "minimum": 0, "maximum": 32768, "default": 0},
+      "w": {"type": "integer", "title": "Width", "minimum": 0, "maximum": 32768, "description": "Default: half of the document width"},
+      "h": {"type": "integer", "title": "Height", "minimum": 0, "maximum": 32768, "description": "Default: half of the document height"}
+    }
+  },
+  "select.saveToAlpha": {
+    "properties": {
+      "name": {"type": "string", "title": "Name", "description": "Default: \"Alpha\" and a number"}
+    }
+  },
+  "select.similar": {
+    "properties": {
+      "tolerance": {"type": "integer", "title": "Tolerance", "minimum": 0, "maximum": 255, "default": 32}
+    }
+  },
+  "type.new": {
+    "properties": {
+      "text": {"type": "string", "title": "Text", "default": "RattleCraft"},
+      "x": {"type": "integer", "title": "Left", "minimum": -32768, "maximum": 32768, "description": "Default: 1/6 of the document width"},
+      "y": {"type": "integer", "title": "Top", "minimum": -32768, "maximum": 32768, "description": "Default: 1/3 of the document height"},
+      "size": {"type": "integer", "title": "Size", "minimum": 6, "maximum": 400, "default": 42, "description": "In pixels"}
+    }
+  },
+  "type.onPath": {
+    "properties": {
+      "text": {"type": "string", "title": "Text", "default": "RATTLE CRAFT"},
+      "size": {"type": "number", "title": "Size", "minimum": 6, "maximum": 400, "default": 28, "description": "In pixels"}
+    }
+  },
+  "type.warp": {
+    "properties": {
+      "kind": {"type": "string", "title": "Shape", "enum": ["arc", "wave", "flag", "bulge"], "default": "arc"},
+      "bend": {"type": "integer", "title": "Bend", "minimum": -100, "maximum": 100, "default": 45}
+    }
+  },
+  "view.addGuideH": {
+    "properties": {
+      "pos": {"type": "integer", "title": "Position", "minimum": -32768, "maximum": 32768, "description": "Default: the middle of the document"}
+    }
+  },
+  "view.addGuideV": {
+    "properties": {
+      "pos": {"type": "integer", "title": "Position", "minimum": -32768, "maximum": 32768, "description": "Default: the middle of the document"}
+    }
+  }
+}
