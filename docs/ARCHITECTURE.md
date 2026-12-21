@@ -98,8 +98,8 @@ also start another program, but only in a session without roots:
 (`panels/`), the dialogs (`dialogs/`), the tools (`tools/`) and the controls (`ui/`, `widgets/`).
 [`UI_DESIGN.md`](UI_DESIGN.md) has the rules for colors, type and motion.
 
-The framework Rune was not available for this version. `tools/ui-harness` has test doubles with the
-same names and types. It compiles the unchanged files of `rune-app/src`, runs their tests and draws
+The window compiles with the source of Rune. `tools/ui-harness` has test doubles with the same names
+and types for systems without Rune. It compiles the unchanged files of `rune-app/src`, runs their tests and draws
 the scenes. The page [UI test harness](studio5/ui-harness.md) describes its limits.
 
 ## Memory safety

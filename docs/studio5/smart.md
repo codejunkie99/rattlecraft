@@ -1,8 +1,7 @@
 # Smart objects and smart filters
 
-**Status:** The geometry and the resampling passed their 25 tests. The common build of all areas
-compiled the other parts, but the author did not run their tests. The connection of the filter
-commands (see "Filter commands on a smart object") is newer than that build.
+**Status:** The geometry and the resampling passed their 25 tests. The tests of the other parts
+did not run when this page was written.
 
 ## Purpose
 

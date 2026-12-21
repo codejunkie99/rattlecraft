@@ -136,7 +136,7 @@ and the color samplers in the chunks `mode`, `layer/<id>`, `native/<id>` and `co
 |---|---|
 | Unit tests of the synchronization, native channels, palettes, geometry, filters, resampling, screens and toning | 56 passed, 1 failed. The expected value of the failed test (mean tone of a line screen) was not correct. The test is changed, but it did not run after the change. |
 | Recursive Gaussian filter against the exact kernel (Python) | The largest error of the three-term approximation is 1.94e-6. |
-| Mode commands, edits, statistics, project chunks, file formats | Tests exist in `deep/tests.rs` and `deep/codec/tests.rs`. They were not compiled and did not run. |
+| Mode commands, edits, statistics, project chunks, file formats | Tests exist in `deep/tests.rs` and `deep/codec/tests.rs`. They did not run. |
 | Files against Pillow, ImageMagick and ffmpeg | Not done. The ignored test `exchange_files_with_other_programs` writes the files for this check. |
 
 ## Performance

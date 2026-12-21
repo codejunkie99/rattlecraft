@@ -118,7 +118,7 @@ State on 2026-12-21:
 |---|---|---|
 | Object selection, superpixels, color mixtures, max-flow, matting, fill, noise, image helpers, progress | 35 | Passed in the last run |
 | Subject (`subject.rs`) | 7 | 6 passed in the last run. `an_image_without_a_subject_has_no_sure_candidate` failed. The code was changed after that run, and the test was not run again. |
-| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 34 | Written, but not compiled and not run |
+| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 34 | Written, but not run |
 
 The complete test suite of the engine was not run with this area.
 

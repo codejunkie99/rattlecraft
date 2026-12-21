@@ -72,6 +72,6 @@ pictures with 2880x1800 pixels in 103 s of real time and 56 s of processor time.
   Mono file in `assets/fonts`. The widths are equal.
 - The text input has no ring and no shadow.
 - `Cursor` and `ColorScheme` are recorded, but they do not change the picture.
-- `script` and `report`, the new option parser and their 10 tests were written while all builds were
-  stopped. They were not compiled and not run when this page was written.
+- `script` and `report`, the new option parser and their 10 tests did not run when this page was
+  written.
 - There is no animation API, because the old user interface proves none. See `API.md`.

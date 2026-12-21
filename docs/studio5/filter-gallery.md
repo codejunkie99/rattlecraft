@@ -210,8 +210,8 @@ error that names the problem.
 
 ## Checks
 
-State of this page: the last changes and the new tests are **not compiled yet**. The common build of
-all areas does this. The lists below say what ran and what did not.
+State of this page: no test ran after the last changes. The lists below say what ran and what did
+not.
 
 What ran:
 

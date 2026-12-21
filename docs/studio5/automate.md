@@ -12,7 +12,7 @@ expression language for conditions, numbers and names.
 
 - Commit `cb41cee` has the action sets, the recorder, the player and the expression language.
   It compiled. Its 32 unit tests passed.
-- All other parts came after that commit. They are not compiled, and their tests did not run.
+- All other parts came after that commit. Their tests did not run.
   These parts are: batch, Image Processor, droplet, layer comps, variables and data sets, scripts,
   watermark, sheets, metadata copy and `.atn` files.
 
