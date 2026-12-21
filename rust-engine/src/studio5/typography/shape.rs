@@ -276,7 +276,9 @@ fn plan_key(input: &Input) -> PlanKey {
             add(tag, stage, mask::ALL, false);
         }
         if vertical {
-            add(b"vert", stage, mask::ALL, false);
+            // `vrt2` is the older name. A font with both features needs only `vert`.
+            let vert = input.font.font.layout().features().contains(b"vert");
+            add(if vert { b"vert" } else { b"vrt2" }, stage, mask::ALL, false);
         } else {
             add(b"calt", stage, mask::ALL, false);
             add(b"rclt", stage, mask::ALL, false);

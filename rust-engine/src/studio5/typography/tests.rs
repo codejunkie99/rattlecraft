@@ -382,6 +382,138 @@ fn a_project_file_contains_a_font_that_permits_it() {
     assert_eq!(s.v5.typography.save_chunks().len(), 1);
 }
 
+/// Adds tables to a font file.
+fn with_tables(font: &[u8], new: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let count = u16::from_be_bytes([font[4], font[5]]) as usize;
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = (0..count)
+        .map(|i| {
+            let r = &font[12 + i * 16..28 + i * 16];
+            let number = |at: usize| u32::from_be_bytes(r[at..at + 4].try_into().unwrap()) as usize;
+            (r[..4].try_into().unwrap(), font[number(8)..number(8) + number(12)].to_vec())
+        })
+        .collect();
+    tables.extend(new.iter().map(|(tag, data)| (**tag, data.clone())));
+    tables.sort();
+    let mut out = font[..4].to_vec();
+    out.extend((tables.len() as u16).to_be_bytes());
+    out.extend([0; 6]);
+    let mut at = 12 + tables.len() * 16;
+    for (tag, data) in &tables {
+        out.extend(tag);
+        for v in [0, at, data.len()] {
+            out.extend((v as u32).to_be_bytes());
+        }
+        at += data.len().next_multiple_of(4);
+    }
+    for (_, data) in &tables {
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+
+fn words(list: &[u16]) -> Vec<u8> {
+    list.iter().flat_map(|v| v.to_be_bytes()).collect()
+}
+
+/// Draws the letter A with a font that has the given `COLR` table and a red and a blue color.
+fn draw_with_colors(colr: Vec<u8>) -> crate::rt_core::raster::Surface {
+    let mut cpal = words(&[0, 2, 1, 2, 0, 14, 0]);
+    cpal.extend([0, 0, 255, 255, 255, 0, 0, 255]);
+    let font = with_tables(TypeFont::JetBrainsMono.font_bytes(), &[(b"COLR", colr), (b"CPAL", cpal)]);
+    let mut l = library();
+    l.document = Library::read_file(font, super::fonts::Source::Document, None).unwrap();
+    let family = l.document[0].info.family.clone();
+    let mut m = TextModel::new("A", CharStyle { family, color: [0, 255, 0, 255], ..style(100.0) }, ParagraphStyle::default());
+    m.transform = [1.0, 0.0, 0.0, 1.0, 20.0, 100.0];
+    let out = layout(&m, &l);
+    let shapes = render::shapes(&m, &out);
+    assert!(shapes[0].picture.is_some() && !shapes[0].outline.is_empty());
+    render::rasterize(&shapes, m.anti_alias, 128, 128).surface
+}
+
+#[test]
+fn color_layers_use_the_palette_and_the_text_color() {
+    let id = |c: char| mono_glyph(c);
+    // A has two layers: H in red, and a full stop in the text color.
+    let s = draw_with_colors(words(&[0, 1, 0, 14, 0, 20, 2, id('A'), 0, 2, id('H'), 0, id('.'), 0xFFFF]));
+    let count = |c: [u8; 4]| s.data.chunks(4).filter(|p| *p == c).count();
+    assert!(count([255, 0, 0, 255]) > 200 && count([0, 255, 0, 255]) > 20 && count([0, 0, 255, 255]) == 0);
+}
+
+#[test]
+fn a_color_gradient_goes_from_the_first_to_the_last_color() {
+    // Version 1: a glyph paint of H with a linear gradient from the left to the right side.
+    let mut t = words(&[1, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 0, 0, 0, 0, 0, 0]);
+    t.extend(words(&[0, 1, mono_glyph('A'), 0, 10]));
+    t.extend([10, 0, 0, 6]);
+    t.extend(mono_glyph('H').to_be_bytes());
+    t.extend([4, 0, 0, 16]);
+    t.extend(words(&[0, 0, 600, 0, 0, 100]));
+    t.extend([0, 0, 2]);
+    t.extend(words(&[0, 0, 0x4000, 0x4000, 1, 0x4000]));
+    let s = draw_with_colors(t);
+    let row: Vec<[u8; 4]> = (0..128).map(|x| s.get_pixel(x, 65)).filter(|c| c.a == 255).map(|c| [c.r, c.g, c.b, c.a]).collect();
+    let (first, last) = (row[0], row[row.len() - 1]);
+    assert!(first[0] > 180 && first[2] < 75 && last[0] < 75 && last[2] > 180, "{first:?} {last:?}");
+}
+
+/// The glyph of a character in JetBrains Mono.
+fn mono_glyph(c: char) -> u16 {
+    ttf_parser::Face::parse(TypeFont::JetBrainsMono.font_bytes(), 0).unwrap().glyph_index(c).unwrap().0
+}
+
+#[test]
+fn vertical_text_has_columns_from_right_to_left() {
+    let mut m = TextModel::new("AB\nC", style(40.0), ParagraphStyle::default());
+    m.vertical = true;
+    let l = layout(&m, &library());
+    let [a, b, c] = [0, 1, 2].map(|i| &l.glyphs[i]);
+    // Letters are turned, follow each other downward, and the next column is on the left.
+    assert!(a.turned && b.y > a.y + 10.0 && c.x < a.x - 40.0 && (c.y - a.y).abs() < 0.01, "{:?}", (a.x, a.y, b.x, b.y, c.x, c.y));
+    // The turned letter is as wide as its height was.
+    let outline = render::shapes(&m, &l)[0].outline.bounds().unwrap();
+    let bounds = l.bounds().unwrap();
+    assert!(outline.0 >= bounds[0] - 1.0 && outline.2 <= bounds[2] + 1.0 && outline.1 >= bounds[1] - 1.0 && outline.3 <= bounds[3] + 1.0);
+    for i in 0..=4 {
+        let c = l.caret_line(i).unwrap();
+        assert!((c[1] - c[3]).abs() < 1e-4 && c[2] - c[0] > 30.0);
+        assert_eq!(l.hit((c[0] + c[2]) / 2.0, c[1]), i);
+    }
+    m.spans[0].1.upright = true;
+    let l = layout(&m, &library());
+    assert!(l.glyphs.iter().all(|g| !g.turned));
+    // One em for each letter without vertical metrics.
+    assert!((l.glyphs[1].y - l.glyphs[0].y - 40.0).abs() < 0.1);
+    m.spans[0].1.upright = false;
+    m.spans[0].1.tate_chu_yoko = true;
+    let l = layout(&m, &library());
+    assert!((l.glyphs[0].y - l.glyphs[1].y).abs() < 0.01 && l.glyphs[1].x > l.glyphs[0].x);
+}
+
+#[test]
+fn a_vertical_box_wraps_at_its_height() {
+    let mut m = TextModel::new("one two three four", style(20.0), ParagraphStyle::default());
+    (m.vertical, m.width, m.height) = (true, Some(200.0), Some(90.0));
+    let l = layout(&m, &library());
+    assert!(l.lines.len() > 1 && l.lines.iter().all(|x| x.right <= 90.1));
+    let b = l.bounds().unwrap();
+    assert!((b[2] - 200.0).abs() < 0.01 && b[0] >= 0.0, "{b:?}");
+}
+
+#[test]
+fn orientation_commands_can_be_undone() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "Up"}))["layer_id"].as_u64().unwrap() as u32;
+    run(&mut s, "type.orientation.vertical", json!({}));
+    assert!(model_of(&s, id).unwrap().vertical);
+    s.undo();
+    assert!(!model_of(&s, id).unwrap().vertical);
+    s.redo();
+    run(&mut s, "type.orientation.horizontal", json!({}));
+    assert!(!model_of(&s, id).unwrap().vertical);
+}
+
 /// Run with `--release -- --ignored`. The limit is 200 ms.
 #[test]
 #[ignore = "a time limit is useful only in a release build"]
