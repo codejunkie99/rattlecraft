@@ -209,6 +209,31 @@ fn fit_one(points: &[Pt], t0: Option<Pt>, t1: Option<Pt>, tolerance: f64) -> Res
     Err(worst.clamp(1, n.saturating_sub(2).max(1)))
 }
 
+/// Fits one curve to all points, also when no curve is close to them. `u` is the first guess
+/// for the parameter of each point. The result is the best curve of all steps.
+pub fn fit_single(points: &[Pt], mut u: Vec<f64>, start: Option<Pt>, end: Option<Pt>) -> Option<Cubic> {
+    let length: f64 = points.windows(2).map(|w| w[0].dist(w[1])).sum();
+    if points.len() < 2 || u.len() != points.len() || !(length > 0.0 && length.is_finite()) {
+        return None;
+    }
+    let (t0, t1) = (start.and_then(Pt::unit), end.and_then(Pt::unit));
+    let mut best: Option<(f64, Cubic)> = None;
+    for _ in 0..=REFINE_STEPS {
+        let c = least_squares(points, &u, t0, t1, length);
+        let error = largest_error(points, &u, &c).0;
+        if best.is_none_or(|b| error < b.0) {
+            best = Some((error, c));
+        }
+        for (v, &p) in u.iter_mut().zip(points) {
+            *v = improve(&c, p, *v);
+        }
+        if u.windows(2).any(|w| w[0] > w[1]) {
+            break;
+        }
+    }
+    best.map(|b| b.1)
+}
+
 /// The curve with the smallest sum of squared distances. A handle with a direction has one
 /// unknown length. A free handle has two unknowns, one for each axis.
 fn least_squares(points: &[Pt], u: &[f64], t0: Option<Pt>, t1: Option<Pt>, length: f64) -> Cubic {

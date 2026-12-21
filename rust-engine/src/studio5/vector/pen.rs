@@ -169,9 +169,15 @@ pub fn delete_anchor(s: &mut Subpath, i: usize) -> Result<(), String> {
         let (k, m) = ((i + n - 1) % n, (i + 1) % n);
         let (a, b) = (s.segment(k), s.segment(i));
         if !(a.is_line() && b.is_line()) {
-            let points: Vec<Pt> = (0..=24).map(|t| a.eval(t as f64 / 24.0)).chain((1..=24).map(|t| b.eval(t as f64 / 24.0))).collect();
-            let c = super::fit::fit_open(&points, f64::MAX, a.start_dir(), b.end_dir().map(|d| -d));
-            if let [c] = c[..] {
+            let steps = || (0..=24).map(|t| t as f64 / 24.0);
+            let points: Vec<Pt> = steps().map(|t| a.eval(t)).chain(steps().skip(1).map(|t| b.eval(t))).collect();
+            // When one curve was split at `k`, its two parts have handles of the lengths k and
+            // 1 - k at the new anchor. This gives the exact parameters of the old curve.
+            let (x, y) = (a.p3.dist(a.p2), b.p0.dist(b.p1));
+            let (x, y) = if x > 1e-9 && y > 1e-9 { (x, y) } else { (a.len(), b.len()) };
+            let at = if x + y > 0.0 { x / (x + y) } else { 0.5 };
+            let u: Vec<f64> = steps().map(|t| at * t).chain(steps().skip(1).map(|t| at + (1.0 - at) * t)).collect();
+            if let Some(c) = super::fit::fit_single(&points, u, a.start_dir(), b.end_dir().map(|d| -d)) {
                 s.anchors[k].h_out = c.p1;
                 s.anchors[m].h_in = c.p2;
             }
@@ -270,7 +276,14 @@ mod tests {
         let mut new = old.clone();
         new.subpaths[0].insert(1, 0.4);
         delete_anchor(&mut new.subpaths[0], 2).unwrap();
-        assert!(new.subpaths[0].flatten(0.1).iter().all(|&p| old.nearest(p).unwrap().distance < 0.3));
+        assert!(new.subpaths[0].flatten(0.1).iter().all(|&p| old.nearest(p).unwrap().distance < 1e-3));
+        // An anchor that was not on one curve before: the new curve is the best single curve.
+        // One curve for half of a circle is at most 1.9 % of the radius away from it.
+        let mut half = Path::ellipse(pt(0.0, 0.0), 50.0, 50.0);
+        delete_anchor(&mut half.subpaths[0], 1).unwrap();
+        assert_eq!(half.anchor_count(), 3);
+        let far = half.subpaths[0].flatten(0.01).iter().map(|p| (p.len() - 50.0).abs()).fold(0.0, f64::max);
+        assert!(far < 0.95, "{far}");
         // Points on a circle give nearly a circle.
         let points: Vec<Pt> = (0..8).map(|i| Pt::from_angle(i as f64 * std::f64::consts::FRAC_PI_4) * 100.0).collect();
         let c = curvature(&points, &[], true);

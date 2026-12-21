@@ -491,6 +491,13 @@ mod tests {
         let p = to_path(&line, &StrokeStyle { width: 2.0, dashes: vec![10.0, 5.0], dash_offset: 12.0, ..Default::default() }).unwrap();
         assert!((p.bounds().unwrap().x0 - 3.0).abs() < 1e-9);
         let p = to_path(&line, &StrokeStyle { width: 4.0, cap: Cap::Round, dashes: vec![0.0, 10.0], ..Default::default() }).unwrap();
+        // The dash rules of SVG 2: a dash that would start at the end of the path does not exist.
+        // The dots are at 0, 10 … 90, and a longer line also has the dot at 100.
+        assert_eq!(p.subpaths.len(), 10);
+        let b = p.bounds().unwrap();
+        assert!((b.x0 + 2.0).abs() < 1e-9 && (b.x1 - 92.0).abs() < 1e-9, "{b:?}");
+        let longer = Path::from_svg("M0 10 H100.5").unwrap();
+        let p = to_path(&longer, &StrokeStyle { width: 4.0, cap: Cap::Round, dashes: vec![0.0, 10.0], ..Default::default() }).unwrap();
         assert_eq!(p.subpaths.len(), 11);
         // A dash over the start of a closed path is one piece.
         let square = Path::rect(0.0, 0.0, 40.0, 40.0);
