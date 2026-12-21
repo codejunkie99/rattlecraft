@@ -188,7 +188,7 @@ fn xbm(s: &str) -> Result<Surface, String> {
     if line * h > body.len() * 2 {
         return Err(bad());
     }
-    let mut data = Vec::with_capacity(line * h);
+    let mut data: Vec<u8> = Vec::with_capacity(line * h);
     for t in body.split(|c: char| c == ',' || c == '}' || c.is_whitespace()).filter(|t| !t.is_empty() && *t != ";") {
         let hex = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X"));
         let v = hex.map_or_else(|| t.parse(), |h| u16::from_str_radix(h, 16)).map_err(|_| bad())?;
