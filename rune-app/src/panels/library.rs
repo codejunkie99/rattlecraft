@@ -101,9 +101,10 @@ fn use_as_background(st: &mut AppState, i: usize) {
 }
 
 fn add_swatch(st: &mut AppState) {
-    if st.apply("presets.addSwatch", &json!({})).is_some() {
-        let n = st.session().swatches.len();
-        st.panels.library.swatch = n.checked_sub(1);
+    if let Some(r) = st.apply("presets.addSwatch", &json!({})) {
+        // An engine with groups puts the color at the end of its group, and not at the end of the list.
+        let last = st.session().swatches.len().saturating_sub(1);
+        st.panels.library.swatch = Some(r["index"].as_u64().map_or(last, |i| i as usize));
     }
 }
 
@@ -648,9 +649,10 @@ mod tests {
         use_swatch(&mut st, 999);
         st.session_mut().foreground = Rgba8::new(1, 2, 3, 255);
         add_swatch(&mut st);
-        assert_eq!((st.session().swatches.len(), st.panels.library.swatch), (n + 1, Some(n)));
-        assert_eq!(st.session().swatches[n].1, Rgba8::new(1, 2, 3, 255));
-        delete(&mut st, Tab::Swatches, n);
+        assert_eq!(st.session().swatches.len(), n + 1);
+        let at = st.panels.library.swatch.unwrap();
+        assert_eq!(st.session().swatches[at].1, Rgba8::new(1, 2, 3, 255));
+        delete(&mut st, Tab::Swatches, at);
         delete(&mut st, Tab::Swatches, 999);
         assert_eq!((st.session().swatches.len(), st.panels.library.swatch), (n, None));
     }
