@@ -1,25 +1,28 @@
 //! ICC profiles, color conversion, soft proof and gamut warning.
 
-use std::sync::Arc;
+pub mod builtin;
+pub mod commands;
+pub mod curve;
+pub mod gamut;
+pub mod icc;
+pub mod ink;
+pub mod pipeline;
+pub mod profiles;
+pub mod spaces;
+pub mod state;
+pub mod transform;
+pub mod writer;
 
 use serde_json::Value;
 
-use super::{Area, AreaState};
+pub use commands::COMMANDS;
+pub use state::State;
+
+use super::Area;
+use super::params::ParamSpec;
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio_pro3::{ColorProfile, apply_soft_proof};
-
-pub const COMMANDS: &[CommandSpec] = &[];
-
-#[derive(Clone, Default)]
-pub struct State {
-    /// ICC bytes of the document profile. `None` means sRGB.
-    pub document_profile: Option<Arc<Vec<u8>>>,
-    /// ICC bytes of the press profile for CMYK output. `None` means the built-in ink model.
-    pub press_profile: Option<Arc<Vec<u8>>>,
-}
-
-impl AreaState for State {}
 
 pub struct Module;
 
@@ -32,8 +35,12 @@ impl Area for Module {
         COMMANDS
     }
 
-    fn dispatch(&self, _session: &mut StudioSession, id: &str, _params: &Value) -> Result<Value, String> {
-        Err(format!("Unknown command: {id}"))
+    fn params(&self, id: &str) -> &'static [ParamSpec] {
+        commands::params(id)
+    }
+
+    fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        commands::dispatch(session, id, params)
     }
 }
 
