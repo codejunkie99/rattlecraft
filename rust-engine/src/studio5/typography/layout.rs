@@ -11,7 +11,7 @@ use super::hyphen;
 use super::linebreak::{Break, Kinsoku, line_breaks};
 use super::model::{Align, Caps, CharStyle, Composer, Kerning, KinsokuRule, ParagraphStyle, Position, TextDirection, TextModel};
 use super::shape::{self, Flow, Input, NO_GLYPH, ShapedGlyph};
-use super::unicode::{self, Script};
+use super::unicode::{self, Script, Vertical};
 
 /// Size of superscript and subscript, their shift, and the size of small capitals.
 const SCRIPT_SIZE: f32 = 0.583;
@@ -28,7 +28,7 @@ pub struct Placed {
     pub y: f32,
     /// Pixels for one font unit.
     pub scale: (f32, f32),
-    /// Width of the characters of the glyph, and their left edge.
+    /// Length of the characters of the glyph along the line, and their start on the line.
     pub advance: f32,
     pub left: f32,
     /// The first glyph of its characters. Lines under the text follow these glyphs.
@@ -38,8 +38,13 @@ pub struct Placed {
     /// Index of the style range.
     pub span: usize,
     pub line: usize,
+    /// The glyph is turned by 90 degrees to the right: letters in a vertical line.
+    pub turned: bool,
 }
 
+/// A line of text. In vertical text, a line is a column: the values left and right are positions
+/// from the top of the text, and the baseline is the middle of the column, measured from
+/// [`Layout::origin`] to the left.
 #[derive(Clone, Debug, Default)]
 pub struct Line {
     /// Range of characters. A line feed at the end is not in the range.
@@ -67,6 +72,10 @@ pub struct Layout {
     pub missing_characters: Vec<char>,
     /// Scripts in the text whose shaping is not complete.
     pub limited_scripts: Vec<String>,
+    /// The lines are columns from right to left.
+    pub vertical: bool,
+    /// x of the right edge of vertical text.
+    pub origin: f32,
 }
 
 /// A part of a paragraph with one font, script and direction.
@@ -79,7 +88,18 @@ struct Piece {
     span: usize,
     scale: (f32, f32),
     shift: f32,
+    /// Upright glyphs in a vertical line.
+    upright: bool,
+    /// The characters stand next to each other in one place of a vertical line.
+    combined: bool,
     glyphs: Vec<ShapedGlyph>,
+}
+
+impl Piece {
+    /// Pixels for one font unit along the line.
+    fn unit(&self) -> f32 {
+        if self.upright { self.scale.1 } else { self.scale.0 }
+    }
 }
 
 struct Paragraph {
@@ -99,6 +119,23 @@ struct Context<'a> {
     spans: Vec<u32>,
     styles: Vec<&'a CharStyle>,
     fonts: Vec<Resolved>,
+    vertical: bool,
+    /// Length of a line, and size of the box across the lines.
+    along: Option<f32>,
+    across: Option<f32>,
+}
+
+impl Context<'_> {
+    /// Changes a position along a line and across the lines to a point of the text.
+    fn point(&self, origin: f32, u: f32, v: f32) -> (f32, f32) {
+        if self.vertical { (origin - v, u) } else { (u, v) }
+    }
+
+    /// The distance that puts turned letters in the middle of the column.
+    fn center(&self, piece: &Piece) -> f32 {
+        let m = &piece.font.metrics;
+        if self.vertical && !piece.upright { (m.ascent + m.descent) / 2.0 * piece.scale.1 } else { 0.0 }
+    }
 }
 
 pub fn layout(model: &TextModel, library: &Library) -> Layout {
@@ -123,7 +160,10 @@ pub fn layout(model: &TextModel, library: &Library) -> Layout {
             found
         })
         .collect();
-    let context = Context { chars: &chars, spans, styles, fonts };
+    let (along, across) = if model.vertical { (model.height, model.width) } else { (model.width, model.height) };
+    out.vertical = model.vertical;
+    out.origin = if model.vertical { model.width.unwrap_or(0.0) } else { 0.0 };
+    let context = Context { chars: &chars, spans, styles, fonts, vertical: model.vertical, along, across };
     let mut ranges = Vec::new();
     let mut start = 0;
     for part in chars.split(|&c| c == '\n') {
@@ -153,7 +193,7 @@ pub fn layout(model: &TextModel, library: &Library) -> Layout {
         if i > 0 {
             y += style.space_before;
         }
-        place_paragraph(&context, p, style, model, &mut y, &mut out);
+        place_paragraph(&context, p, style, &mut y, &mut out);
         y += style.space_after;
     }
     out
@@ -226,6 +266,8 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
         }
         fonts[w[0]..w[1]].iter_mut().for_each(|f| *f = found.clone());
     }
+    let upright = if cx.vertical { upright_characters(cx, text, start, &fonts) } else { vec![false; n] };
+    let combined = |i: usize| cx.vertical && cx.styles[cx.spans[start + i] as usize].tate_chu_yoko;
     let mut pieces: Vec<Piece> = Vec::new();
     let mut i = 0;
     while i < n {
@@ -242,6 +284,7 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
             && levels[e] == levels[i]
             && scripts[e] == scripts[i]
             && fonts[e] == fonts[i]
+            && (upright[e] == upright[i] || combined(i) && combined(e))
             && (cx.spans[start + e] as usize == span || cx.styles[cx.spans[start + e] as usize].same_shape(own))
             && (own.caps != Caps::Small || has_smcp || display(text[e], own, has_smcp).1 == small || unicode::is_mark(text[e]))
         {
@@ -260,9 +303,13 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
             };
         let unit = own.size * part / font.metrics.units_per_em;
         let scale = (unit * own.scale_x / 100.0, unit * own.scale_y / 100.0);
-        let mut piece = Piece { start: i, end: e, level: levels[i], script: scripts[i], font, span, scale, shift, glyphs: Vec::new() };
+        let mut piece = Piece { start: i, end: e, level: levels[i], script: scripts[i], font, span, scale, shift, upright: upright[i] || combined(i), combined: combined(i), glyphs: Vec::new() };
         if !control {
             piece.glyphs = shape_piece(cx, text, start, &piece, i, e, &forms);
+            if piece.combined {
+                let factor = combine(&mut piece);
+                piece.scale.0 *= factor;
+            }
         }
         pieces.push(piece);
         i = e;
@@ -270,12 +317,51 @@ fn shape_paragraph(cx: &Context, (start, end): (usize, usize), style: &Paragraph
     let mut widths = vec![0.0f32; n];
     for piece in &pieces {
         for g in &piece.glyphs {
-            widths[g.cluster as usize] += g.advance as f32 * piece.scale.0;
+            widths[g.cluster as usize] += g.advance as f32 * piece.unit();
         }
         add_tracking(cx, start, piece, &clusters, &mut widths);
     }
     let hyphens = hyphen_widths(cx, start, text, style, base, &pieces, &mut breaks);
     (Paragraph { start, levels, base, pieces, breaks, widths, hyphens }, missing)
+}
+
+/// Finds the characters that stay upright in a vertical line (UAX 50). Marks follow their base.
+fn upright_characters(cx: &Context, text: &[char], start: usize, fonts: &[Option<Arc<FontInstance>>]) -> Vec<bool> {
+    let mut out: Vec<bool> = Vec::with_capacity(text.len());
+    for (i, &c) in text.iter().enumerate() {
+        let span = cx.spans[start + i] as usize;
+        let upright = match unicode::vertical_orientation(c) {
+            _ if i > 0 && unicode::is_mark(c) => out[i - 1],
+            Vertical::Upright | Vertical::TransformedUpright => true,
+            // Letters that join cannot stand on top of each other.
+            Vertical::Rotated => cx.styles[span].upright && unicode::script(c) != Script::ARABIC,
+            Vertical::TransformedRotated => {
+                let font = fonts[i].as_ref().unwrap_or(&cx.fonts[span].instance);
+                let features = font.font.layout().features();
+                cx.styles[span].upright || features.contains(b"vert") || features.contains(b"vrt2")
+            }
+        };
+        out.push(upright);
+    }
+    out
+}
+
+/// Changes a horizontal run to one upright group in a vertical line (tate-chu-yoko). The group
+/// gets the length of one em. The result is the factor for its width.
+fn combine(piece: &mut Piece) -> f32 {
+    let m = &piece.font.metrics;
+    let total: i32 = piece.glyphs.iter().map(|g| g.advance).sum();
+    let baseline = (m.units_per_em / 2.0 + (m.ascent + m.descent) / 2.0) as i32;
+    let mut pen = -total / 2;
+    let first = piece.glyphs.first().map_or(0, |g| g.cluster);
+    for (i, g) in piece.glyphs.iter_mut().enumerate() {
+        let advance = std::mem::replace(&mut g.advance, if i == 0 { m.units_per_em as i32 } else { 0 });
+        g.x += pen;
+        g.y -= baseline;
+        g.cluster = first;
+        pen += advance;
+    }
+    (m.units_per_em / total.max(1) as f32).min(1.0)
 }
 
 /// Adds the break points inside words, and finds the width of the hyphen at each of them.
@@ -314,7 +400,7 @@ fn hyphen_widths(cx: &Context, start: usize, text: &[char], style: &ParagraphSty
 fn hyphen_of(piece: &Piece) -> Option<(u16, f32)> {
     let map = &piece.font.font.map;
     let id = map.glyph('\u{2010}').or_else(|| map.glyph('-'))?;
-    Some((id, piece.font.advance(id) * piece.scale.0))
+    Some((id, piece.font.advance(id) * piece.scale.0)).filter(|_| !piece.upright)
 }
 
 /// Extra space after a character, in pixels.
@@ -369,7 +455,7 @@ fn shape_piece(cx: &Context, text: &[char], offset: usize, piece: &Piece, from: 
         barriers: &barriers,
         script: piece.script,
         language: &style.language,
-        flow: if piece.level & 1 == 1 { Flow::RightToLeft } else { Flow::LeftToRight },
+        flow: if piece.upright && !piece.combined { Flow::TopToBottom } else if piece.level & 1 == 1 { Flow::RightToLeft } else { Flow::LeftToRight },
         features: &features,
         kerning: style.kerning == Kerning::Metric,
     })
@@ -506,9 +592,9 @@ fn next_tab(style: &ParagraphStyle, x: f32) -> f32 {
     style.tabs.iter().copied().filter(|&t| t > x + 0.01).fold(None, |a: Option<f32>, t| Some(a.map_or(t, |a| a.min(t)))).unwrap_or(((x + 0.01) / TAB).floor() * TAB + TAB)
 }
 
-fn place_paragraph(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextModel, y: &mut f32, out: &mut Layout) {
+fn place_paragraph(cx: &Context, p: &Paragraph, style: &ParagraphStyle, y: &mut f32, out: &mut Layout) {
     let text = &cx.chars[p.start..p.start + p.levels.len()];
-    let ends = break_lines(p, text, style, model.width);
+    let ends = break_lines(p, text, style, cx.along);
     let mut start = 0;
     let count = ends.len();
     for (k, end) in ends.into_iter().enumerate() {
@@ -523,16 +609,18 @@ fn place_paragraph(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &
         for &s in &used {
             let (st, m) = (cx.styles[s], &cx.fonts[s].instance.metrics);
             let unit = st.size / m.units_per_em * st.scale_y / 100.0;
-            ascent = ascent.max(m.ascent * unit);
-            descent = descent.max(-m.descent * unit);
+            // The baseline of a column is its middle.
+            let half = st.size * st.scale_x / 200.0;
+            ascent = ascent.max(if cx.vertical { half } else { m.ascent * unit });
+            descent = descent.max(if cx.vertical { half } else { -m.descent * unit });
             leading = leading.max(st.leading.unwrap_or(st.size * style.auto_leading / 100.0));
         }
         if out.lines.is_empty() {
-            *y += if model.width.is_some() { ascent } else { 0.0 };
+            *y += if cx.along.is_some() || cx.vertical && cx.across.is_some() { ascent } else { 0.0 };
         } else {
             *y += leading;
         }
-        if let Some(h) = model.height
+        if let Some(h) = cx.across
             && *y + descent > h + 0.01
         {
             if out.overflow.is_none() {
@@ -542,12 +630,12 @@ fn place_paragraph(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &
         }
         let last = k + 1 == count || p.breaks.get(end) == Some(&Break::Mandatory);
         let line = Line { start: p.start + start, end: p.start + end, baseline: *y, ascent, descent, right_to_left: p.base & 1 == 1, last, ..Line::default() };
-        place_line(cx, p, style, model, (start, end), line, out);
+        place_line(cx, p, style, (start, end), line, out);
         start = end;
     }
 }
 
-fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextModel, (start, end): (usize, usize), mut line: Line, out: &mut Layout) {
+fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, (start, end): (usize, usize), mut line: Line, out: &mut Layout) {
     let text = &cx.chars[p.start..p.start + p.levels.len()];
     let levels = bidi::line_levels(text, &p.levels, p.base, start, end);
     // The parts of the pieces in this line, in logical order.
@@ -567,7 +655,12 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
         let cut = |at: usize| at > piece.start && at < piece.end && !piece.glyphs.get(place(at)).is_some_and(|g| g.cluster as usize == at && !g.unsafe_to_break);
         let glyphs = if cut(a) || cut(b) {
             let forms = if piece.script == Script::ARABIC { shape::joining_forms(text) } else { Vec::new() };
-            shape_piece(cx, text, p.start, piece, a, b, &forms)
+            let mut glyphs = shape_piece(cx, text, p.start, piece, a, b, &forms);
+            if piece.combined {
+                // A group that a line break divides loses its length of one em, but not its letters.
+                glyphs.iter_mut().for_each(|g| g.y -= piece.font.metrics.ascent as i32);
+            }
+            glyphs
         } else {
             piece.glyphs[place(a)..place(b)].to_vec()
         };
@@ -593,7 +686,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
     for part in &parts {
         heads[part.from - start] = true;
         for g in &part.glyphs {
-            widths[g.cluster as usize - start] += g.advance as f32 * part.piece.scale.0;
+            widths[g.cluster as usize - start] += g.advance as f32 * part.piece.unit();
             heads[g.cluster as usize - start] = true;
         }
     }
@@ -616,7 +709,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
     let hyphen = if p.hyphens.get(end).is_some_and(|&w| w > 0.0) { parts.last().and_then(|x| Some((x.piece, hyphen_of(x.piece)?))) } else { None };
     let hyphen_width = hyphen.map_or(0.0, |h| h.1.1);
     let natural: f32 = widths[..content - start].iter().sum::<f32>() + hyphen_width;
-    let (left, room) = match model.width {
+    let (left, room) = match cx.along {
         Some(w) => {
             let (a, b) = if line.right_to_left { (style.indent_left, style.indent_right + indent) } else { (style.indent_left + indent, style.indent_right) };
             (a, (w - a - b).max(0.0))
@@ -624,7 +717,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
         None => (0.0, 0.0),
     };
     // Hanging punctuation makes the line wider by the marks at its edges.
-    let hang = |i: usize, marks: &str| if style.hanging && model.width.is_some() && content > start && marks.contains(text[i]) { widths[i - start] } else { 0.0 };
+    let hang = |i: usize, marks: &str| if style.hanging && cx.along.is_some() && content > start && marks.contains(text[i]) { widths[i - start] } else { 0.0 };
     let (hang_start, hang_end) = (hang(start, "\"'\u{2018}\u{201C}\u{AB}"), hang(content.max(start + 1) - 1, "\"'.,-\u{2019}\u{201D}\u{BB}\u{2010}\u{2013}\u{2014}"));
     let (left, room) = (left - if line.right_to_left { hang_end } else { hang_start }, room + hang_start + hang_end);
     let free = room - natural;
@@ -636,7 +729,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
     };
     // Left means the start of the line for text in one direction only, as the names say.
     let justified = matches!(style.align, Align::JustifyLeft | Align::JustifyCenter | Align::JustifyRight | Align::JustifyAll);
-    if justified && model.width.is_some() && (!line.last || style.align == Align::JustifyAll) && free > 0.0 && content > start {
+    if justified && cx.along.is_some() && (!line.last || style.align == Align::JustifyAll) && free > 0.0 && content > start {
         let spaces: Vec<usize> = (start..content).filter(|&i| matches!(text[i], ' ' | '\u{A0}')).map(|i| i - start).collect();
         // Text without spaces, such as Japanese, gets the space between its characters.
         let places: Vec<usize> = if spaces.is_empty() { (0..content - start).filter(|&i| heads[i] && i > 0).map(|i| i - 1).collect() } else { spaces };
@@ -690,18 +783,22 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
             let place = |at: usize| part.glyphs.partition_point(|g| (g.cluster as usize) < start + at);
             let own = &part.glyphs[place(head)..place(head + 1)];
             // Extra space goes after the glyphs in the direction of the text.
-            let natural: f32 = own.iter().map(|g| g.advance as f32 * scale.0).sum();
+            let natural: f32 = own.iter().map(|g| g.advance as f32 * part.piece.unit()).sum();
             let mut at = if shaped_backward { pen + width - natural } else { pen };
             let glyphs: Vec<&ShapedGlyph> = if shaped_backward { own.iter().rev().collect() } else { own.iter().collect() };
             let mut lead = true;
             for g in glyphs {
-                let advance = g.advance as f32 * scale.0;
+                let advance = g.advance as f32 * part.piece.unit();
                 if g.id != NO_GLYPH {
+                    let (gx, gy) = (g.x as f32 * scale.0, g.y as f32 * scale.1);
+                    let base = line.baseline - part.piece.shift;
+                    let (u, v) = if part.piece.upright { (at - gy, base - gx) } else { (at + gx, base - gy + cx.center(part.piece)) };
+                    let (x, y) = cx.point(out.origin, u, v);
                     out.glyphs.push(Placed {
                         font: part.piece.font.clone(),
                         id: g.id,
-                        x: at + g.x as f32 * scale.0,
-                        y: line.baseline - part.piece.shift - g.y as f32 * scale.1,
+                        x,
+                        y,
                         scale,
                         advance: width,
                         left: pen,
@@ -709,6 +806,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
                         cluster: p.start + start + head,
                         span: cx.spans[p.start + start + head] as usize,
                         line: index,
+                        turned: cx.vertical && !part.piece.upright,
                     });
                 }
                 at += advance;
@@ -717,11 +815,12 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
         }
     }
     if let Some((piece, (id, width))) = hyphen {
+        let (x, y) = cx.point(out.origin, pen, line.baseline - piece.shift + cx.center(piece));
         out.glyphs.push(Placed {
             font: piece.font.clone(),
             id,
-            x: pen,
-            y: line.baseline - piece.shift,
+            x,
+            y,
             scale: piece.scale,
             advance: width,
             left: pen,
@@ -729,6 +828,7 @@ fn place_line(cx: &Context, p: &Paragraph, style: &ParagraphStyle, model: &TextM
             cluster: p.start + end - 1,
             span: cx.spans[p.start + end - 1] as usize,
             line: index,
+            turned: cx.vertical,
         });
     }
     out.lines.push(line);
@@ -741,7 +841,19 @@ impl Layout {
         self.lines.iter().rposition(|l| l.start <= index).filter(|&k| index <= self.lines[k].end || k + 1 == self.lines.len())
     }
 
-    /// The caret for a position: x, top and bottom.
+    /// A box along and across the lines as left, top, right and bottom of the text.
+    fn turn(&self, b: [f32; 4]) -> [f32; 4] {
+        if self.vertical { [self.origin - b[3], b[0], self.origin - b[1], b[2]] } else { b }
+    }
+
+    /// The two ends of the caret for a position: x and y of the first, x and y of the second. In
+    /// vertical text the caret is a horizontal line.
+    pub fn caret_line(&self, index: usize) -> Option<[f32; 4]> {
+        self.caret(index).map(|(u, a, b)| self.turn([u, a, u, b]))
+    }
+
+    /// The caret for a position: x, top and bottom. For vertical text use [`Layout::caret_line`]:
+    /// here the values are the position along the column and the two edges of the column.
     pub fn caret(&self, index: usize) -> Option<(f32, f32, f32)> {
         let line = &self.lines[self.line_of(index)?];
         let x = if let Some(e) = index.checked_sub(line.start).and_then(|i| line.edges.get(i)) {
@@ -756,6 +868,7 @@ impl Layout {
 
     /// The caret position that is nearest to a point.
     pub fn hit(&self, x: f32, y: f32) -> usize {
+        let (x, y) = if self.vertical { (y, self.origin - x) } else { (x, y) };
         let Some(line) = self.lines.iter().find(|l| y < l.baseline + l.descent).or(self.lines.last()) else { return 0 };
         let distance = |e: &(f32, f32, bool)| if x < e.0 { e.0 - x } else { (x - e.1).max(0.0) };
         let nearest = line.edges.iter().enumerate().min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)));
@@ -784,7 +897,7 @@ impl Layout {
                     _ => joined.push(p),
                 }
             }
-            out.extend(joined.into_iter().map(|(a, b)| [a, l.baseline - l.ascent, b, l.baseline + l.descent]));
+            out.extend(joined.into_iter().map(|(a, b)| self.turn([a, l.baseline - l.ascent, b, l.baseline + l.descent])));
         }
         out
     }
@@ -792,8 +905,9 @@ impl Layout {
     /// The box of the lines: left, top, right, bottom.
     pub fn bounds(&self) -> Option<[f32; 4]> {
         let first = self.lines.first()?;
-        Some(self.lines.iter().fold([first.left, first.baseline - first.ascent, first.right, first.baseline + first.descent], |b, l| {
+        let all = self.lines.iter().fold([first.left, first.baseline - first.ascent, first.right, first.baseline + first.descent], |b, l| {
             [b[0].min(l.left), b[1].min(l.baseline - l.ascent), b[2].max(l.right), b[3].max(l.baseline + l.descent)]
-        }))
+        });
+        Some(self.turn(all))
     }
 }

@@ -382,6 +382,57 @@ fn a_project_file_contains_a_font_that_permits_it() {
     assert_eq!(s.v5.typography.save_chunks().len(), 1);
 }
 
+#[test]
+fn vertical_text_has_columns_from_right_to_left() {
+    let mut m = TextModel::new("AB\nC", style(40.0), ParagraphStyle::default());
+    m.vertical = true;
+    let l = layout(&m, &library());
+    let [a, b, c] = [0, 1, 2].map(|i| &l.glyphs[i]);
+    // Letters are turned, follow each other downward, and the next column is on the left.
+    assert!(a.turned && b.y > a.y + 10.0 && c.x < a.x - 40.0 && (c.y - a.y).abs() < 0.01, "{:?}", (a.x, a.y, b.x, b.y, c.x, c.y));
+    // The turned letter is as wide as its height was.
+    let outline = render::shapes(&m, &l)[0].outline.bounds().unwrap();
+    let bounds = l.bounds().unwrap();
+    assert!(outline.0 >= bounds[0] - 1.0 && outline.2 <= bounds[2] + 1.0 && outline.1 >= bounds[1] - 1.0 && outline.3 <= bounds[3] + 1.0);
+    for i in 0..=4 {
+        let c = l.caret_line(i).unwrap();
+        assert!((c[1] - c[3]).abs() < 1e-4 && c[2] - c[0] > 30.0);
+        assert_eq!(l.hit((c[0] + c[2]) / 2.0, c[1]), i);
+    }
+    m.spans[0].1.upright = true;
+    let l = layout(&m, &library());
+    assert!(l.glyphs.iter().all(|g| !g.turned));
+    // One em for each letter without vertical metrics.
+    assert!((l.glyphs[1].y - l.glyphs[0].y - 40.0).abs() < 0.1);
+    m.spans[0].1.upright = false;
+    m.spans[0].1.tate_chu_yoko = true;
+    let l = layout(&m, &library());
+    assert!((l.glyphs[0].y - l.glyphs[1].y).abs() < 0.01 && l.glyphs[1].x > l.glyphs[0].x);
+}
+
+#[test]
+fn a_vertical_box_wraps_at_its_height() {
+    let mut m = TextModel::new("one two three four", style(20.0), ParagraphStyle::default());
+    (m.vertical, m.width, m.height) = (true, Some(200.0), Some(90.0));
+    let l = layout(&m, &library());
+    assert!(l.lines.len() > 1 && l.lines.iter().all(|x| x.right <= 90.1));
+    let b = l.bounds().unwrap();
+    assert!((b[2] - 200.0).abs() < 0.01 && b[0] >= 0.0, "{b:?}");
+}
+
+#[test]
+fn orientation_commands_can_be_undone() {
+    let mut s = session();
+    let id = run(&mut s, "type.new", json!({"text": "Up"}))["layer_id"].as_u64().unwrap() as u32;
+    run(&mut s, "type.orientation.vertical", json!({}));
+    assert!(model_of(&s, id).unwrap().vertical);
+    s.undo();
+    assert!(!model_of(&s, id).unwrap().vertical);
+    s.redo();
+    run(&mut s, "type.orientation.horizontal", json!({}));
+    assert!(!model_of(&s, id).unwrap().vertical);
+}
+
 /// Run with `--release -- --ignored`. The limit is 200 ms.
 #[test]
 #[ignore = "a time limit is useful only in a release build"]

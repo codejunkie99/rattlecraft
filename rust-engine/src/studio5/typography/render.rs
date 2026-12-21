@@ -176,7 +176,7 @@ impl Track {
 /// one shape.
 pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
     let mut out: Vec<Shape> = Vec::new();
-    let track = model.path.as_ref().and_then(Track::new);
+    let track = model.path.as_ref().filter(|_| !layout.vertical).and_then(Track::new);
     let warp = model.warp.as_ref().filter(|w| track.is_none() && (w.bend != 0.0 || w.horizontal != 0.0 || w.vertical != 0.0));
     let area = layout.bounds();
     let m = model.transform;
@@ -210,7 +210,10 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
         let bend = |o: Outline| if warp.is_some() { divide(&o, (style.size / 12.0).max(1.0)) } else { o };
         let source = g.font.outline(g.id);
         let slant = if style.faux_italic { 12f32.to_radians().tan() } else { 0.0 };
-        let local = |shift: f32| source.map(|x, y| (g.x + shift + x * g.scale.0 + y * g.scale.1 * slant, g.y - y * g.scale.1));
+        let local = |shift: f32| source.map(|x, y| {
+            let (dx, dy) = (shift + x * g.scale.0 + y * g.scale.1 * slant, -y * g.scale.1);
+            if g.turned { (g.x - dy, g.y + dx) } else { (g.x + dx, g.y + dy) }
+        });
         if style.faux_bold {
             // Three copies next to each other make the stems wider.
             let d = style.size / 60.0;
@@ -221,15 +224,17 @@ pub fn shapes(model: &TextModel, layout: &Layout) -> Vec<Shape> {
             out[shape].outline.append(&bend(local(0.0)).map(place));
         }
         if g.lead {
-            for (on, position, thickness) in lines_of(g, style.underline, style.strikethrough) {
+            for (k, (on, position, thickness)) in lines_of(g, style.underline, style.strikethrough).into_iter().enumerate() {
                 if on {
-                    let y = line.baseline - position;
+                    // In a column, the underline is on the left side and the other line in the middle.
+                    let y = line.baseline - if !layout.vertical { position } else if k == 0 { -style.size * 0.55 } else { 0.0 };
                     let mut r = Outline::new();
                     r.move_to(g.left, y - thickness / 2.0);
                     r.line_to(g.left + g.advance, y - thickness / 2.0);
                     r.line_to(g.left + g.advance, y + thickness / 2.0);
                     r.line_to(g.left, y + thickness / 2.0);
                     r.close();
+                    let r = if layout.vertical { r.map(|u, v| (layout.origin - v, u)) } else { r };
                     // The direction of the rectangle must agree with that of the glyphs.
                     let r = if signed_area(&source) > 0.0 { reversed(&r) } else { r };
                     out[shape].outline.append(&bend(r).map(place));

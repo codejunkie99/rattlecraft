@@ -53,6 +53,8 @@ pub const COMMANDS: &[CommandSpec] = &[
     command("type.createWorkPath", "Create Work Path", "Make paths from the outlines of the letters"),
     command("type.mask", "Type Mask Selection…", "Make a selection with the shape of text"),
     command("type.transform", "Transform Type…", "Move, scale, rotate or skew a type layer. The text stays editable"),
+    command("type.orientation.horizontal", "Horizontal", "Change a type layer to horizontal lines"),
+    command("type.orientation.vertical", "Vertical", "Change a type layer to columns from right to left"),
     command("type.info", "Type Layer Information", "Text, styles, lines, caret, selection and fonts of a type layer"),
     command("type.listFonts", "List Fonts", "List the font families with their styles"),
     command("type.loadFont", "Load Font File…", "Add the fonts of a TrueType or OpenType file to the library"),
@@ -74,7 +76,7 @@ const FONT_STYLE: ParamSpec = ParamSpec::text("style", "Font style", "SemiBold")
 const SIZE: ParamSpec = ParamSpec::float("size", "Size", Unit::Pixels, 0.1, 5000.0, 42.0);
 const COLOR: ParamSpec = ParamSpec::color("color", "Color", [0, 0, 0]);
 
-static NEW: &[ParamSpec] = &[ParamSpec::text("text", "Text", "RattleCraft"), FONT_FAMILY, FONT_STYLE, SIZE];
+static NEW: &[ParamSpec] = &[ParamSpec::text("text", "Text", "RattleCraft"), FONT_FAMILY, FONT_STYLE, SIZE, ParamSpec::bool("vertical", "Vertical text", false)];
 static EDIT: &[ParamSpec] = &[ParamSpec::text("text", "Text", "")];
 static SET_STYLE: &[ParamSpec] = &[
     FONT_FAMILY,
@@ -140,8 +142,8 @@ static FONT_LIST: &[ParamSpec] = &[ParamSpec::bool("system", "System fonts", tru
 static PRESET: &[ParamSpec] = &[ParamSpec::text("name", "Name", "Style 1")];
 
 /// Keys of the character and paragraph styles in the command parameters.
-const CHAR_KEYS: [&str; 19] = [
-    "family", "style", "size", "leading", "tracking", "kerning", "manualKerning", "scaleX", "scaleY", "baselineShift", "fauxBold", "fauxItalic",
+const CHAR_KEYS: [&str; 21] = [
+    "upright", "tateChuYoko", "family", "style", "size", "leading", "tracking", "kerning", "manualKerning", "scaleX", "scaleY", "baselineShift", "fauxBold", "fauxItalic",
     "caps", "position", "underline", "strikethrough", "language", "features", "axes",
 ];
 const PARAGRAPH_KEYS: [&str; 13] = [
@@ -654,8 +656,15 @@ fn new_model(session: &StudioSession, p: &Params, text: &str, size: f32) -> Resu
     m.height = optional(p, "height", 1.0, 100_000.0)?;
     m.anti_alias = merge_anti_alias(m.anti_alias, p)?;
     let (x, y) = (p.f32("x", (session.doc.w / 6) as f32, -30000.0..=30000.0)?, p.f32("y", (session.doc.h / 3) as f32, -30000.0..=30000.0)?);
-    let ascent = if m.width.is_some() { 0.0 } else { first_ascent(&m.base, &library(session)).round() };
-    m.transform = [1.0, 0.0, 0.0, 1.0, x, y + ascent];
+    m.vertical = p.bool("vertical", false)?;
+    let is_box = m.width.is_some() || m.vertical && m.height.is_some();
+    // `x` and `y` are the top left corner. The origin of a column without a box is its middle.
+    let (dx, dy) = match (is_box, m.vertical) {
+        (true, _) => (0.0, 0.0),
+        (false, true) => (m.base.size / 2.0, 0.0),
+        (false, false) => (0.0, first_ascent(&m.base, &library(session)).round()),
+    };
+    m.transform = [1.0, 0.0, 0.0, 1.0, x + dx, y + dy];
     Ok(m)
 }
 
@@ -735,6 +744,8 @@ impl Area for Module {
             "type.transform" => transform(session, &p),
             "type.warp" => warp(session, &p),
             "type.onPath" => on_path(session, &p),
+            "type.orientation.horizontal" => orientation(session, &p, false),
+            "type.orientation.vertical" => orientation(session, &p, true),
             "type.info" => info(session, &p),
             "type.listFonts" => list_fonts(session, &p),
             "type.loadFont" => load_font(session, &p),
@@ -1123,6 +1134,28 @@ fn on_path(session: &mut StudioSession, p: &Params) -> Result<Value, String> {
     add_layer(session, m, "Type on Path")
 }
 
+fn orientation(session: &mut StudioSession, p: &Params, vertical: bool) -> Result<Value, String> {
+    let id = target(session, p)?;
+    check_locks(session, id)?;
+    let (mut m, layout) = layout_of(session, id)?;
+    if m.path.is_some() {
+        return Err("Text on a path cannot change its orientation".into());
+    }
+    if m.vertical == vertical {
+        return Ok(summary(id, &m, &layout));
+    }
+    if m.width.is_none() && m.height.is_none() {
+        // The top left corner of the first character stays at its place.
+        let first = m.style_at(0);
+        let (half, ascent) = (first.size / 2.0, first_ascent(first, &library(session)));
+        let (x, y) = if vertical { (half, -ascent) } else { (-half, ascent) };
+        let to = to_document(&m, x, y);
+        (m.transform[4], m.transform[5]) = (to[0], to[1]);
+    }
+    m.vertical = vertical;
+    commit(session, id, m, "Change Type Orientation", false)
+}
+
 fn info(session: &StudioSession, p: &Params) -> Result<Value, String> {
     let id = target(session, p)?;
     let (m, layout) = layout_of(session, id)?;
@@ -1135,11 +1168,12 @@ fn info(session: &StudioSession, p: &Params) -> Result<Value, String> {
     out["height"] = json!(m.height);
     out["antiAlias"] = json!(m.anti_alias);
     out["warp"] = json!(m.warp);
+    out["vertical"] = json!(m.vertical);
     out["lineList"] = json!(
         layout.lines.iter().map(|l| json!({"start": l.start, "end": l.end, "baseline": l.baseline, "left": l.left, "right": l.right, "rightToLeft": l.right_to_left})).collect::<Vec<_>>()
     );
     if let Some(i) = index(p, "index")? {
-        out["caret"] = json!(layout.caret(i.min(m.len())).map(|(x, a, b)| json!({"top": to_document(&m, x, a), "bottom": to_document(&m, x, b)})));
+        out["caret"] = json!(layout.caret_line(i.min(m.len())).map(|c| json!({"top": to_document(&m, c[0], c[1]), "bottom": to_document(&m, c[2], c[3])})));
     }
     if p.has("hitX") || p.has("hitY") {
         let point = to_text(&m, p.f32("hitX", 0.0, -1e6..=1e6)?, p.f32("hitY", 0.0, -1e6..=1e6)?);
