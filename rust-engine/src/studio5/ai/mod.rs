@@ -2,6 +2,15 @@
 
 use serde_json::Value;
 
+pub mod gmm;
+pub mod img;
+pub mod maxflow;
+pub mod progress;
+pub mod segment;
+pub mod slic;
+#[cfg(test)]
+mod testimg;
+
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
