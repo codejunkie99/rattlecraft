@@ -5,6 +5,7 @@
 //! - [`geometry`] moves a layer or the complete document with all of its data.
 //! - [`free`] is Free Transform, [`handles`] is its mouse mathematics for the user interface.
 //! - [`crop`] and [`scan`] change the canvas.
+//! - [`connect`] gives each change to the areas that draw a layer from their own data.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -17,6 +18,7 @@ use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer, LayerKind};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod connect;
 pub mod crop;
 pub mod free;
 pub mod geometry;

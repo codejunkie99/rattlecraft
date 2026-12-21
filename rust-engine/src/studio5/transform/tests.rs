@@ -13,7 +13,7 @@ use crate::rt_core::doc::{FillSpec, Guide, ShapeKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio_pro3::{AlphaChannel, WebSlice};
 use crate::studio5::Studio5State;
-use crate::rt_core::color::BlendMode;
+use crate::rt_core::color::{BitDepth, BlendMode};
 use crate::studio5::compositor::style::{EffectFill, LayerStyle, Stroke, StrokePosition};
 use crate::studio5::deep::DeepBuffer;
 use crate::text_engine::TypeLayerSpec;
@@ -42,7 +42,9 @@ fn full() -> StudioSession {
     l.effects.drop_shadow_dx = -6;
     let id = s.doc.add_layer(l);
     let id = s.doc.layers[id].id;
-    s.v5.deep.layers.insert(id, DeepBuffer::from_surface(&s.doc.layers[1].pixels));
+    (s.bit_depth, s.doc.depth) = (BitDepth::U16, BitDepth::U16);
+    let deep = DeepBuffer::from_surface(&s.doc.layers[1].pixels);
+    crate::studio5::deep::store(&mut s, id, deep).unwrap();
     s.hdr_buffers.insert(id, vec![0.5; 20 * 10 * 4]);
     s.vector_masks.insert(id, block(100, 60, (20, 10, 40, 20), 255));
     let mut style = LayerStyle::default();
@@ -484,14 +486,13 @@ fn type_is_drawn_again_and_smart_objects_use_the_original() {
     let id = s.doc.layers[i].id;
     s.type_specs.insert(id, spec);
     run(&mut s, "image.imageSize", json!({"width": 600, "height": 240}));
-    let t = &s.type_specs[&id];
-    assert_eq!((t.size_px, t.x, t.y), (60.0, 40, 60));
-    let mut fresh = Surface::blank(600, 240);
-    crate::text_engine::rasterize_type_layer(&mut fresh, t);
-    assert_eq!(s.doc.layers[i].pixels.data, fresh.data);
+    let matrix = |s: &StudioSession| crate::studio5::typography::model_of(s, id).unwrap().transform;
+    let t = matrix(&s);
+    assert!((t[0] - 2.0).abs() < 1e-3 && (t[3] - 2.0).abs() < 1e-3 && t[1].abs() < 1e-3, "{t:?}");
     run(&mut s, "edit.transform.rotate", json!({"angle": 10}));
-    let m = layer_matrix(&s, &s.doc.layers[i]).unwrap().decompose().unwrap();
-    assert!((m.angle - 10.0).abs() < 1e-9 && s.type_specs[&id].size_px == 60.0);
+    let t = matrix(&s);
+    assert!((t[1].atan2(t[0]).to_degrees() - 10.0).abs() < 0.01 && (t[0].hypot(t[1]) - 2.0).abs() < 1e-3, "{t:?}");
+    assert_eq!(s.doc.layers[i].kind, LayerKind::Text);
 
     // Ten small turns of a smart object give the same pixels as one turn.
     let mut original = Surface::new(60, 40, RED);
@@ -781,4 +782,28 @@ impl CloneForTest for StudioSession {
         s.v5 = self.v5.clone();
         s
     }
+}
+
+#[test]
+fn the_data_of_other_areas_changes_one_time() {
+    use crate::studio5::layout::canvas::CanvasMap;
+    let steps = |m: &Mat3| connect::canvas_steps(m).unwrap();
+    let at = |m: &Mat3, x: f64, y: f64| steps(m).into_iter().fold((x, y), |p, s: CanvasMap| s.point(p.0, p.1));
+    let turn = turn_matrix(200, 100, 90.0, true).0;
+    let crop = Mat3::scale(-2.0, 3.0).then(&Mat3::translate(7.0, -4.0));
+    for m in [turn, turn_matrix(200, 100, -90.0, true).0, turn_matrix(200, 100, 180.0, true).0, crop, Mat3::translate(5.0, 0.0)] {
+        for (x, y) in [(0.0, 0.0), (30.0, 10.0), (200.0, 100.0)] {
+            let (a, b) = (at(&m, x, y), m.apply(x, y));
+            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{a:?} {b:?}");
+        }
+    }
+    assert!(connect::canvas_steps(&Mat3::rotate_deg(30.0)).is_none());
+
+    let mut s = full();
+    run(&mut s, "image.imageSize", json!({"width": 200, "height": 120}));
+    let node = &s.v5.vector.paths[0].path.subpaths[0].anchors[0];
+    assert_eq!((node.p.x, node.p.y), (40.0, 20.0));
+    assert_eq!((s.paths[0].nodes[0].x, s.paths[0].nodes[0].y), (40.0, 20.0));
+    assert_eq!(s.doc.guides.iter().map(|g| (g.horizontal, g.pos_px)).collect::<Vec<_>>(), [(true, 20), (false, 40)]);
+    assert_eq!(s.v5.layout.content.guides.iter().map(|g| g.pos).collect::<Vec<_>>(), [20.0, 40.0]);
 }

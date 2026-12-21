@@ -201,7 +201,7 @@ pub fn save_document_bytes(doc: &Document, fmt: ExportFormat, quality: u8, scale
             if scale_pct != 100 && scale_pct >= 10 && scale_pct <= 400 {
                 let nw = ((flat.w as u64 * scale_pct as u64) / 100).max(1) as u32;
                 let nh = ((flat.h as u64 * scale_pct as u64) / 100).max(1) as u32;
-                flat = flat.resample_bilinear(nw, nh);
+                flat = crate::studio5::transform::resample::resize_surface(&flat, nw, nh, &Default::default())?;
             }
             encode_surface_format(&flat, flat_fmt, quality)
         }

@@ -121,11 +121,9 @@ damaged, the area gives an error and does not change its state.
 - A reduction makes the filter wider, so each source pixel has an effect on the result.
 - The filters use premultiplied alpha, so transparent pixels do not change the color of an edge.
 - A move by whole pixels, a mirror and a turn by a multiple of 90 degrees copy the pixels.
-- A smart object always starts from its original pixels.
-- A type layer that only changes its size is drawn again. Other transforms of type resample the
-  pixels, and `layer_matrix` gives the matrix.
-- The undo history of the session does not contain vector masks, paths, channels and smart
-  objects. Thus undo of a document command is not complete until `session.rs` stores them.
+- The module `connect` gives each change to the areas that draw a layer from their own data. Smart
+  objects, shape layers and type layers stay editable, also with a turn, a skew or a mirror. Each
+  area changes its data one time for each command.
 
 ## Checks
 
@@ -165,11 +163,14 @@ cargo test --release --locked --manifest-path rust-engine/Cargo.toml --lib studi
 ## Limits
 
 - The longest side of an image is 16384 pixels.
-- A shape layer with an angle, a skew or a perspective becomes a pixel layer.
+- A simple shape of the old shape commands with an angle or a skew becomes a pixel layer.
 - Guides do not follow a turn that is not a multiple of 90 degrees.
 - A perspective transform of a path changes its points and handles. The curve between the points is
   an approximation.
-- The lists `geometry::LAYER_HOOKS` and `geometry::DOCUMENT_HOOKS` are empty. Other areas must add
-  their functions there. A transform with `copy` does not call the layer hooks.
+- Perspective changes a shape layer or a type layer to a pixel layer.
+- A copy of a type layer keeps the text, the font, the size and the color, but not the styles of
+  single characters.
+- The area `motion` compares the document size itself. Its positions do not follow a turn or a
+  mirror that keeps the size.
 - Linear light uses the sRGB curve for all documents.
 - `Document` has no field for the mask link, so other areas must read `State::unlinked_masks`.
