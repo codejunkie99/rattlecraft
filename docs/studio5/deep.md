@@ -152,6 +152,10 @@ Not measured.
 
 ## Limits
 
+- The project file does not contain the inks that a conversion from CMYK to RGB or Lab keeps. After a
+  new start, the conversion back to CMYK uses only the press profile.
+- The print commands calculate the separations of a CMYK document from its RGB pixels, not from its
+  native inks. `deep::flat_native` gives these inks.
 - Each side of an image has 16384 pixels at most.
 - OpenEXR files with PXR24, B44 or DWA compression and with deep data do not open.
 - TIFF files with signed integers do not open, except Lab. A file with several images opens the first image.
