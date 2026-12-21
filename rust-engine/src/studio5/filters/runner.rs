@@ -303,7 +303,13 @@ fn surface(w: i64, h: i64, data: Vec<u8>) -> Surface {
 
 /// A gray image from mask values.
 fn gray_surface(w: i64, h: i64, mask: &[u8]) -> Surface {
-    surface(w, h, mask.iter().flat_map(|&v| [v, v, v, 255]).collect())
+    let mut data = vec![255u8; mask.len() * 4];
+    data.par_chunks_mut(1 << 16).zip(mask.par_chunks(1 << 14)).for_each(|(out, mask)| {
+        for (p, v) in out.chunks_exact_mut(4).zip(mask) {
+            p[..3].fill(*v);
+        }
+    });
+    surface(w, h, data)
 }
 
 fn px4(p: &[u8]) -> [u8; 4] {
@@ -337,11 +343,7 @@ fn fingerprint(data: &[u8]) -> u64 {
         .fold(data.len() as u64, step)
 }
 
-/// The linear light value of an sRGB value, and the opposite.
-fn to_srgb(v: f32) -> f32 {
-    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
-}
-
+/// The linear light value of an sRGB value.
 fn to_linear(v: f32) -> f32 {
     if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 }
@@ -352,8 +354,7 @@ fn eight_bit(px: &[f32], linear: bool) -> Vec<u8> {
     out.par_chunks_mut(4096).zip(px.par_chunks(4096)).for_each(|(o, i)| {
         for (o, i) in o.chunks_exact_mut(4).zip(i.chunks_exact(4)) {
             for c in 0..3 {
-                let v = if linear { to_srgb(i[c]) } else { i[c] };
-                o[c] = (v * 255.0 + 0.5) as u8;
+                o[c] = if linear { deep::pixels::linear_to_8(i[c]) } else { (i[c] * 255.0 + 0.5) as u8 };
             }
             o[3] = (i[3] * 255.0 + 0.5) as u8;
         }
@@ -761,43 +762,60 @@ impl<'a> Job<'a> {
         let target = self.options.target;
         // The part of the filter result that belongs to `effect`. Pixels outside the image of
         // the filter (a selection that is larger than the layer) stay as they are.
-        let place = |out: &[u8], full: bool| -> Vec<u8> {
-            if full { out.to_vec() } else { crop::<u8, 4>(out, w as usize, input.x0, input.y0, effect) }
+        let place = |out: Vec<u8>, full: bool| -> Vec<u8> {
+            if full { out } else { crop::<u8, 4>(&out, w as usize, input.x0, input.y0, effect) }
         };
         if let (Some(deep), Some(run), 1.0, Target::Layer) = (&self.deep, self.spec.run_deep(), k, target) {
-            let data = crop::<f32, 4>(&deep.rgba, deep.w as usize, self.bounds.x0, self.bounds.y0, input);
-            let src = DeepBuffer { w: w as u32, h: h as u32, rgba: Arc::new(data) };
+            // `layer` is the position in the grid: a preview can start at any document pixel.
+            let src = if input == layer {
+                deep.clone()
+            } else {
+                let data = crop::<f32, 4>(&deep.rgba, deep.w as usize, layer.x0, layer.y0, input);
+                DeepBuffer { w: w as u32, h: h as u32, rgba: Arc::new(data) }
+            };
             let out = run(&src, values, &ctx)?;
             if (out.w, out.h, out.rgba.len()) != (src.w, src.h, src.rgba.len()) {
                 return Err(format!("{} returned an image with a wrong size", self.spec.name()));
             }
-            let mut px = crop::<f32, 4>(&out.rgba, w as usize, input.x0, input.y0, effect);
-            let old = crop::<f32, 4>(&deep.rgba, deep.w as usize, self.bounds.x0, self.bounds.y0, effect);
-            let top = if self.linear { f32::MAX } else { 1.0 };
-            for (p, o) in px.chunks_exact_mut(4).zip(old.chunks_exact(4)) {
-                if self.keep_alpha {
-                    let alpha = o[3];
-                    if alpha <= 0.0 || p[3] <= 0.0 { p.copy_from_slice(o) } else { p[3] = alpha }
-                }
-                for v in &mut p[..3] {
-                    *v = if v.is_finite() { v.clamp(0.0, top) } else { 0.0 };
-                }
-                p[3] = if p[3].is_finite() { p[3].clamp(0.0, 1.0) } else { 0.0 };
+            let mut px = if input == effect {
+                Arc::try_unwrap(out.rgba).unwrap_or_else(|shared| shared.as_ref().clone())
+            } else {
+                crop::<f32, 4>(&out.rgba, w as usize, input.x0, input.y0, effect)
+            };
+            if self.keep_alpha {
+                let old = crop::<f32, 4>(&deep.rgba, deep.w as usize, layer.x0, layer.y0, effect);
+                px.par_chunks_mut(1 << 14).zip(old.par_chunks(1 << 14)).for_each(|(p, o)| {
+                    for (p, o) in p.chunks_exact_mut(4).zip(o.chunks_exact(4)) {
+                        if o[3] <= 0.0 || p[3] <= 0.0 { p.copy_from_slice(o) } else { p[3] = o[3] }
+                    }
+                });
             }
+            let top = if self.linear { f32::MAX } else { 1.0 };
+            px.par_chunks_mut(1 << 14).for_each(|part| {
+                for p in part.chunks_exact_mut(4) {
+                    for v in &mut p[..3] {
+                        *v = if v.is_finite() { v.clamp(0.0, top) } else { 0.0 };
+                    }
+                    p[3] = if p[3].is_finite() { p[3].clamp(0.0, 1.0) } else { 0.0 };
+                }
+            });
             return Ok((eight_bit(&px, self.linear), Some(px)));
         }
+        // A filter that reads exactly the layer needs no copy of it.
+        let is_layer = k == 1.0 && input == layer;
         let mut src = match &self.pixels {
-            Pixels::Layer(s) => surface(w, h, read_rgba(s, self.bounds.x0, self.bounds.y0, grid, input, repeat)),
-            Pixels::Mask(m) => gray_surface(w, h, &read_mask(m, grid, input)),
+            Pixels::Layer(s) if is_layer => Cow::Borrowed(s.as_ref()),
+            Pixels::Layer(s) => Cow::Owned(surface(w, h, read_rgba(s, self.bounds.x0, self.bounds.y0, grid, input, repeat))),
+            Pixels::Mask(m) => Cow::Owned(gray_surface(w, h, &read_mask(m, grid, input))),
         };
         if matches!(target, Target::Channel(_) | Target::Transparency) {
-            src.data.par_chunks_mut(4).with_min_len(4096).for_each(|p| p.copy_from_slice(&target.view(px4(p))));
+            src.to_mut().data.par_chunks_mut(4).with_min_len(4096).for_each(|p| p.copy_from_slice(&target.view(px4(p))));
         }
         let out = (self.spec.run)(&src, values, &ctx)?;
         if (out.w, out.h, out.data.len()) != (src.w, src.h, src.data.len()) {
             return Err(format!("{} returned an image with a wrong size", self.spec.name()));
         }
-        let mut px = place(&out.data, input == effect);
+        let mut px = place(out.data, input == effect);
         if target != Target::Layer || self.keep_alpha || part != effect {
             let old = self.old(grid, effect);
             let aw = effect.w() as usize;
@@ -818,7 +836,7 @@ impl<'a> Job<'a> {
     fn old(&self, grid: &Grid, a: Area) -> Vec<u8> {
         match &self.pixels {
             Pixels::Layer(s) => read_rgba(s, self.bounds.x0, self.bounds.y0, grid, a, self.repeat()),
-            Pixels::Mask(m) => read_mask(m, grid, a).iter().flat_map(|&v| [v, v, v, 255]).collect(),
+            Pixels::Mask(m) => gray_surface(a.w(), a.h(), &read_mask(m, grid, a)).data,
         }
     }
 
@@ -860,10 +878,10 @@ impl<'a> Job<'a> {
             _ => None,
         };
         let band = (limit / 3 / effect.w()).max(64);
-        let (mut px, mut deep) = (Vec::new(), None);
-        match reach {
+        let (px, deep) = match reach {
             Some(m) if effect.w() * effect.h() > limit && m * 2 <= band => {
                 let mut y = effect.y0;
+                let mut px = Vec::with_capacity((effect.w() * effect.h() * 4) as usize);
                 let mut floats: Vec<f32> = Vec::new();
                 while y < effect.y1 {
                     let part = Area { y0: y, y1: (y + band).min(effect.y1), ..effect };
@@ -878,10 +896,10 @@ impl<'a> Job<'a> {
                         p.fetch_max(done as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                 }
-                deep = (!floats.is_empty()).then_some(floats);
+                (px, (!floats.is_empty()).then_some(floats))
             }
-            _ => (px, deep) = self.render(&grid, effect, control)?,
-        }
+            _ => self.render(&grid, effect, control)?,
+        };
         if let Some(p) = control.progress {
             p.fetch_max(PROGRESS_DONE, std::sync::atomic::Ordering::Relaxed);
         }
@@ -950,7 +968,7 @@ pub struct Output {
 
 impl Output {
     /// Writes the result into the document as one undo step.
-    pub fn commit(self, session: &mut StudioSession, params: &Value) -> Result<Value, String> {
+    pub fn commit(mut self, session: &mut StudioSession, params: &Value) -> Result<Value, String> {
         let idx = session.active_layer_idx();
         let layer = session.doc.layers.get(idx).filter(|l| l.id == self.layer).ok_or("The active layer changed while the filter ran")?;
         check_locks(layer, self.target)?;
@@ -967,12 +985,18 @@ impl Output {
         let changed = self.changed(&before);
         let fade = session.v5.filters.fade.take();
         let old_deep = if self.target.in_layer() { deep::resolve(session, self.layer) } else { None };
-        let result = if self.target.in_layer() { self.commit_layer(session, idx, old_deep.as_ref()) } else { self.commit_mask(session, idx, &before) };
+        let exact = self.deep.is_some();
+        let result = if self.target.in_layer() {
+            let new = (std::mem::take(&mut self.px), self.deep.take());
+            self.commit_layer(session, idx, new, old_deep.as_ref())
+        } else {
+            self.commit_mask(session, idx, &before)
+        };
         if let Err(e) = result {
             session.v5.filters.fade = fade;
             return Err(e);
         }
-        let after = read_target(session, self.target)?.fingerprint();
+        let after = if self.target.in_layer() { fingerprint(&session.doc.layers[idx].pixels.data) } else { read_target(session, self.target)?.fingerprint() };
         let state = &mut session.v5.filters;
         state.last = Some(LastFilter { id: self.spec.id, params: params.clone() });
         state.fade = Some(Fade {
@@ -993,7 +1017,7 @@ impl Output {
             "params": self.params,
             "area": self.effect.json(),
             "changedPixels": changed,
-            "precision": if self.deep.is_some() { "32-bit float" } else { "8-bit" },
+            "precision": if exact { "32-bit float" } else { "8-bit" },
         });
         if self.bounds != self.old_bounds {
             out["layerBounds"] = self.bounds.json();
@@ -1028,23 +1052,29 @@ impl Output {
             .sum()
     }
 
-    fn commit_layer(&self, session: &mut StudioSession, idx: usize, old_deep: Option<&DeepBuffer>) -> Result<(), String> {
+    /// `px` and `deep` are the new pixels of the changed area. When this area is the complete
+    /// layer and has full weight, they become the layer without a copy.
+    fn commit_layer(&self, session: &mut StudioSession, idx: usize, (px, deep): (Vec<u8>, Option<Vec<f32>>), old_deep: Option<&DeepBuffer>) -> Result<(), String> {
         let (b, old, e) = (self.bounds, self.old_bounds, self.effect);
         let same = b == old;
         // For the same size, `edit_active` applies the selection.
         let weight = if same { &self.mask } else { &self.weight };
         // The 8-bit pixels from before show what an 8-bit filter changed.
         let mut was = Vec::new();
+        let compare = old_deep.is_some() && deep.is_none();
         edit_active(session, self.spec.name(), |s| {
+            if e == b && weight.is_none() && !compare {
+                return Ok(surface(b.w(), b.h(), px));
+            }
             let mut new = if same {
                 s.clone_surface()
             } else {
                 surface(b.w(), b.h(), crop::<u8, 4>(&s.data, s.w as usize, old.x0, old.y0, b))
             };
-            if old_deep.is_some() && self.deep.is_none() {
+            if compare {
                 was = new.data.clone();
             }
-            merge(&mut new.data, b, &self.px, e, weight.as_deref(), |o, n, k| blend(px4(o), px4(n), k));
+            merge(&mut new.data, b, &px, e, weight.as_deref(), |o, n, k| blend(px4(o), px4(n), k));
             Ok(new)
         })?;
         if !same {
@@ -1052,10 +1082,16 @@ impl Output {
             (l.offset_x, l.offset_y) = (b.x0 as i32, b.y0 as i32);
         }
         if let Some(d) = old_deep {
-            let mut new = if same { d.rgba.to_vec() } else { crop::<f32, 4>(&d.rgba, d.w as usize, old.x0, old.y0, b) };
-            match &self.deep {
-                Some(px) => merge(&mut new, b, px, e, self.weight.as_deref(), blend_deep),
+            let from = || if same { d.rgba.to_vec() } else { crop::<f32, 4>(&d.rgba, d.w as usize, old.x0, old.y0, b) };
+            let new = match deep {
+                Some(px) if e == b && self.weight.is_none() => px,
+                Some(px) => {
+                    let mut new = from();
+                    merge(&mut new, b, &px, e, self.weight.as_deref(), blend_deep);
+                    new
+                }
                 None => {
+                    let mut new = from();
                     // The filter changed 8 bits. Other pixels keep their exact value.
                     let now = &session.doc.layers[idx].pixels.data;
                     for ((p, n), o) in new.chunks_exact_mut(4).zip(now.chunks_exact(4)).zip(was.chunks_exact(4)) {
@@ -1066,8 +1102,9 @@ impl Output {
                             }
                         }
                     }
+                    new
                 }
-            }
+            };
             deep::store(session, self.layer, DeepBuffer { w: b.w() as u32, h: b.h() as u32, rgba: Arc::new(new) })?;
         } else {
             // An 8-bit CMYK, Lab, gray or indexed document cannot show each color. The pixels must be
@@ -1137,8 +1174,13 @@ impl Image {
     }
 
     /// `n` pixels of a row from document position `(x, y)`. Pixels outside are transparent.
-    fn row(&self, x: i64, y: i64, n: usize) -> Vec<u8> {
-        crop::<u8, 4>(&self.pixels.data, self.pixels.w as usize, self.x, self.y, Area::new(x, y, n as i64, 1))
+    fn row(&self, x: i64, y: i64, n: usize) -> Cow<'_, [u8]> {
+        let (u, v, w) = (x - self.x, y - self.y, self.pixels.w as i64);
+        if u >= 0 && v >= 0 && u + n as i64 <= w && v < self.pixels.h as i64 {
+            let at = (v * w + u) as usize * 4;
+            return Cow::Borrowed(&self.pixels.data[at..at + n * 4]);
+        }
+        Cow::Owned(crop::<u8, 4>(&self.pixels.data, w as usize, self.x, self.y, Area::new(x, y, n as i64, 1)))
     }
 }
 

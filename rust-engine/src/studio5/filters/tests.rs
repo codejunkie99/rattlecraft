@@ -438,6 +438,21 @@ fn a_fade_keeps_sixteen_bits() {
 }
 
 #[test]
+fn a_preview_of_deep_pixels_starts_at_the_right_position() {
+    let mut s = session(64, 40, 64, 40, 0, 0);
+    s.bit_depth = BitDepth::U16;
+    let params = json!({"radius": 2});
+    let part = preview(&s, GAUSS, &params, Rect { x: 10, y: 12, w: 20, h: 16 }, 1.0).unwrap();
+    s.dispatch(GAUSS, &params).unwrap();
+    for y in 0..16 {
+        for x in 0..20 {
+            let (a, b) = (part.get_pixel(x, y), top(&s).pixels.get_pixel(x + 10, y + 12));
+            assert!(a.r.abs_diff(b.r) <= 1 && a.g.abs_diff(b.g) <= 1 && a.b.abs_diff(b.b) <= 1, "{x} {y}: {a:?} {b:?}");
+        }
+    }
+}
+
+#[test]
 fn the_gallery_command_opens_the_window_or_applies_a_list() {
     let mut s = session(48, 36, 48, 36, 0, 0);
     let (before, steps) = (top(&s).pixels.data.clone(), s.past.len());

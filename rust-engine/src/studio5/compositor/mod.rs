@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use rayon::prelude::*;
 use serde_json::Value;
 
 use super::deep::DeepBuffer;
@@ -165,13 +166,17 @@ pub fn composite_output_deep(session: &StudioSession) -> DeepBuffer {
         return render::deep(session, &session.doc);
     }
     let flat = composite_output(session);
-    let mut rgba: Vec<f32> = flat.data.iter().map(|v| *v as f32 / 255.0).collect();
-    if session.bit_depth == BitDepth::F32 {
-        // The float pixels of a 32-bit document are linear light.
-        for p in rgba.chunks_exact_mut(4) {
-            p[..3].iter_mut().for_each(|v| *v = paint::decode(*v));
+    // An 8-bit channel has only 256 values, so two tables replace the work for each pixel.
+    // The float pixels of a 32-bit document are linear light.
+    let linear = session.bit_depth == BitDepth::F32;
+    let alpha: [f32; 256] = std::array::from_fn(|i| i as f32 / 255.0);
+    let color = alpha.map(|v| if linear { paint::decode(v) } else { v });
+    let mut rgba = vec![0f32; flat.data.len()];
+    rgba.par_chunks_mut(1 << 14).zip(flat.data.par_chunks(1 << 14)).for_each(|(o, i)| {
+        for (o, i) in o.chunks_exact_mut(4).zip(i.chunks_exact(4)) {
+            o.copy_from_slice(&[color[i[0] as usize], color[i[1] as usize], color[i[2] as usize], alpha[i[3] as usize]]);
         }
-    }
+    });
     DeepBuffer { w: flat.w, h: flat.h, rgba: Arc::new(rgba) }
 }
 

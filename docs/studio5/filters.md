@@ -103,6 +103,8 @@ Each filter command also accepts these parameters:
 | `filterMask` | `none`, `layerMask`, `alpha:N` or `alpha:name` (`none`) | The filter has its full effect where the mask is white. |
 | `filterMaskInvert` | true, false (false) | Invert the filter mask. |
 | `seed` | whole number | The seed of a filter without a seed parameter. |
+| `textureLayer` | layer id | Only for a filter with the texture `Loaded` (Texturizer, Glass, Conté Crayon, Rough Pastels and Underpainting): the layer that gives the texture. |
+| `texturePath` | file | Only for the texture `Loaded`: an image file that gives the texture. Use `textureLayer` or `texturePath`, not both. Without them, the texture is the next pixel layer below the active one. The command `filter.filterGallery` has the same two parameters, but it needs one of them. |
 
 The result has the keys `ok`, `filter`, `target`, `layer`, `params`, `area`, `changedPixels` and `precision`. The key `layerBounds` shows the new bounds of a layer that became larger. The key `ignored` has the parameters that the filter does not know.
 
@@ -175,7 +177,7 @@ There was no comparison with another image program.
 
 ## Performance
 
-The speed of the filters is not measured. The functions are made for these limits:
+The speed of the filters is not measured here. The program `rust-engine/examples/bench.rs` measures Gaussian Blur and Unsharp Mask with a document of 3840 x 2160 pixels: `cargo run --release --example bench`. The functions are made for these limits:
 
 - Gaussian Blur, Box Blur, Motion Blur, Median and Surface Blur use a constant time for each pixel at all radii.
 - Shape Blur, Lens Blur and the Blur Gallery use a smaller image for large radii.
