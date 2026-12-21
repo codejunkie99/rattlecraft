@@ -9,7 +9,7 @@ use super::curve::Curve;
 use super::icc::{Class, Intent, Profile, Space, md5, profile_id};
 use super::ink::{BlackGeneration, Model, Press};
 use super::spaces::*;
-use super::transform::{Transform, between, from_lab, round_trip, to_lab};
+use super::transform::{Step, Transform, between, from_lab, link, round_trip, to_lab};
 use super::writer::{Version, Writer};
 use super::*;
 use crate::rt_core::color::{BlendMode, Rgba8};
@@ -565,6 +565,25 @@ fn paper_and_black_ink_simulation_change_white_and_black() {
     assert!((15..60).contains(&black[0]), "{black:?}");
 }
 
+/// A device cannot hold values outside of 0..1, also when its profile has only curves and a matrix.
+#[test]
+fn an_rgb_proof_device_limits_the_colors_to_its_gamut() {
+    let (wide, p3) = (builtin_profile(builtin::PRO_PHOTO), builtin_profile(builtin::DISPLAY_P3));
+    let green = [0.0, 1.0, 0.0];
+    let (outside, limit) = (to_lab(wide, REL).unwrap().eval3(green), to_lab(p3, REL).unwrap().eval3(green));
+    let trip = round_trip(p3, REL).unwrap();
+    near(trip.eval3(outside), limit, 0.01);
+    assert!(delta_e_2000(outside, limit) > 5.0);
+    // Colors in the gamut stay exact.
+    for c in cube(5) {
+        let lab = to_lab(p3, REL).unwrap().eval3(c);
+        near(trip.eval3(lab), lab, 1e-6);
+    }
+    let step = |profile: &'static Profile| Step { profile, intent: REL, bpc: false };
+    let proof = link(&[step(wide), step(p3), step(p3), step(wide)]).unwrap();
+    near(proof.eval3(green), between(p3, wide, REL, false).unwrap().eval3(green), 1e-6);
+}
+
 #[test]
 fn the_panel_of_the_user_interface_still_selects_the_proof() {
     let mut s = session(2, 2, [0, 255, 0]);
@@ -595,7 +614,10 @@ fn transparent_pixels_print_as_paper_and_ink_stays_below_the_limit() {
     assert_eq!((&ink[..4], &ink[8..12]), (&[0u8; 4][..], &[0u8; 4][..]));
     let total: u32 = ink[4..8].iter().map(|v| *v as u32).sum();
     assert!((680..=765).contains(&total), "{ink:?}");
-    assert_eq!(to_press_cmyk(&s, &Surface::blank(0, 0)).unwrap(), Vec::<u8>::new());
+    // `Surface::blank` makes one pixel at least, so an empty picture needs its own data.
+    assert_eq!(to_press_cmyk(&s, &Surface::blank(0, 0)).unwrap(), [0u8; 4]);
+    let empty = Surface { w: 0, h: 0, data: Vec::new(), ..Surface::blank(1, 1) };
+    assert_eq!(to_press_cmyk(&s, &empty).unwrap(), Vec::<u8>::new());
     let back = from_press_cmyk(&s, None, &ink).unwrap();
     assert!(back[..4] == [255; 4] && back[4] < 8, "{back:?}");
 }

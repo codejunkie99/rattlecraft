@@ -219,6 +219,8 @@ pub enum Stage {
     },
     XyzToLab,
     LabToXyz,
+    /// Limits the channels to 0..1. A device cannot hold other values.
+    Clamp,
 }
 
 /// A list of stages that the constructor keeps short.
@@ -276,6 +278,8 @@ impl Pipeline {
                     let xyz = lab_to_xyz([v[0], v[1], v[2]]);
                     v[..3].copy_from_slice(&xyz);
                 }
+                // `max` turns NaN into 0.
+                Stage::Clamp => v.iter_mut().for_each(|x| *x = x.max(0.0).min(1.0)),
             }
         }
     }
