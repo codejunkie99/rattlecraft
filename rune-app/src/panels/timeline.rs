@@ -484,7 +484,7 @@ fn visible_time(f: &AnimFrame) -> Ticks {
 fn played(m: &motion::State) -> Option<(Ticks, Ticks, u32)> {
     match &m.timeline {
         Timeline::Video(v) => Some((v.work.0, (v.work.1 - v.work.0).max(1), v.plays)),
-        Timeline::Frames(a) => Some((0, a.frames.iter().map(|f| visible_time(f)).sum::<Ticks>().max(1), a.plays)),
+        Timeline::Frames(a) => Some((0, a.frames.iter().map(visible_time).sum::<Ticks>().max(1), a.plays)),
         Timeline::None => None,
     }
 }
@@ -503,13 +503,13 @@ pub fn toggle_play(st: &mut AppState) {
     let Some((start, length, repeats)) = played(&m) else { return };
     let from = match &m.timeline {
         Timeline::Video(v) => v.current - start,
-        Timeline::Frames(a) => a.frames.iter().take(a.active).map(|f| visible_time(f)).sum(),
+        Timeline::Frames(a) => a.frames.iter().take(a.active).map(visible_time).sum(),
         Timeline::None => 0,
     };
     // At the last frame the playback starts again.
     let last = match &m.timeline {
         Timeline::Video(v) => length - frame_length(v),
-        Timeline::Frames(a) => length - a.frames.last().map_or(0, |f| visible_time(f)),
+        Timeline::Frames(a) => length - a.frames.last().map_or(0, visible_time),
         Timeline::None => length,
     };
     let from = if (0..last).contains(&from) { from } else { 0 };
@@ -659,7 +659,11 @@ fn write_sound(clips: &[AudioClip], sounds: &BTreeMap<u32, Arc<Sound>>, from: Ti
     let bytes = audio::write_wav(&samples, RATE, 2, audio::Format::I16, true)?;
     let file = std::env::temp_dir().join(format!("rattlecraft-sound-{}-{}.wav", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
     // A new file only: a link with this name in the shared folder must not lead to another file.
-    let written = std::fs::File::create_new(&file).and_then(|mut f| f.write_all(&bytes));
+    let written = std::fs::File::create_new(&file).and_then(|mut f| {
+        f.write_all(&bytes).inspect_err(|_| {
+            let _ = std::fs::remove_file(&file);
+        })
+    });
     written.map(|()| file).map_err(|e| format!("The sound cannot play, because its file could not be written: {e}"))
 }
 
@@ -700,7 +704,8 @@ fn start_player(file: &Path) -> Option<Child> {
     players(file).into_iter().find_map(|mut c| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok())
 }
 
-/// The programs that can play a WAV file. The first one that starts is used.
+/// The programs that can play a WAV file. The first one that starts is used. `paplay` is before `pw-play`, because a system
+/// with PulseAudio can have a PipeWire that has no loudspeaker.
 #[cfg(windows)]
 fn players(file: &Path) -> Vec<Command> {
     use std::os::windows::process::CommandExt;
@@ -720,7 +725,7 @@ fn players(file: &Path) -> Vec<Command> {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn players(file: &Path) -> Vec<Command> {
-    let list: [(&str, &[&str]); 4] = [("pw-play", &[]), ("paplay", &[]), ("aplay", &["-q"]), ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"])];
+    let list: [(&str, &[&str]); 4] = [("paplay", &[]), ("pw-play", &[]), ("aplay", &["-q"]), ("ffplay", &["-nodisp", "-autoexit", "-loglevel", "quiet"])];
     list.into_iter()
         .map(|(program, args)| {
             let mut c = Command::new(program);
