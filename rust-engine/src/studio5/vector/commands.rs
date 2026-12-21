@@ -440,19 +440,51 @@ fn soft_mask(path: &Path, w: u32, h: u32, feather: f64, smooth: bool) -> Mask8 {
 /// after each command.
 pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
     sync_in(session);
-    let shape = session.v5.vector.shapes.keys().copied().collect::<Vec<_>>();
-    for s in shape {
+    // A command that fails after its undo step must leave no trace. These values are the state
+    // before the command. The redo list moves out, because a new undo step clears it.
+    let (steps, dirty, labels) = (session.past.len(), session.dirty, session.history_labels.clone());
+    let state = session.v5.vector.clone();
+    let masks_before = (id.starts_with("layer.") || id.starts_with("file.")).then(|| session.vector_masks.clone());
+    let future = std::mem::take(&mut session.future);
+    session.dirty = false;
+    let result = run(session, id, params);
+    // At the limit of the undo list, the number of steps stays the same.
+    let pushed = session.past.len() > steps || session.history_labels != labels || (session.dirty && steps >= 32);
+    if !pushed {
+        session.future = future;
+    } else if result.is_err() {
+        if let Some((_, doc, types)) = session.past.pop() {
+            session.doc = doc;
+            session.type_specs = types;
+        }
+        session.history_labels = labels;
+        session.future = future;
+    }
+    if result.is_err() {
+        session.v5.vector = state;
+        if let Some(m) = masks_before {
+            session.vector_masks = m;
+        }
+        session.dirty = dirty;
+    } else {
+        session.dirty |= dirty;
+    }
+    sync_out(session);
+    result
+}
+
+fn run(session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+    let list = session.v5.vector.shapes.keys().copied().collect::<Vec<_>>();
+    for s in list {
         adopt_offset(session, s)?;
     }
-    let result = if id.starts_with("paths.") {
+    if id.starts_with("paths.") {
         paths(session, id, params)
     } else if id.starts_with("layer.vectorMask.") {
         masks(session, id, params)
     } else {
         shapes(session, id, params)
-    };
-    sync_out(session);
-    result
+    }
 }
 
 fn paths(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, String> {
