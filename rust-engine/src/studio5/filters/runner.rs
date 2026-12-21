@@ -16,18 +16,21 @@ use rayon::prelude::*;
 use serde_json::{Value, json};
 
 use super::registry::{FilterContext, FilterSpec, Frame, MapRequest, PROGRESS_DONE, Reach, Scope, Values, Window};
-use super::{Fade, LastFilter};
+use super::{Fade, LastFilter, gallery};
 use crate::rt_core::color::{BitDepth, BlendMode, PixelFormat, Rgba8, blend_rgba8};
 use crate::rt_core::doc::{Layer, LayerKind};
 use crate::rt_core::geom::{MAX_DIM, Rect};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::edit::{edit_active, mix};
-use crate::studio5::params::Params;
+use crate::studio5::params::{ParamKind, Params};
 
 /// The parameters of the runner. Each filter accepts them in addition to its own parameters.
 pub const RUNNER_KEYS: &[&str] = &["target", "edgeMode", "extendBounds", "filterMask", "filterMaskInvert", "seed", "direct"];
+
+/// The source of the texture `Loaded`, with the same names as in the filter gallery command.
+const TEXTURE_KEYS: &[&str] = &["textureLayer", "texturePath"];
 
 /// A layer can grow this far outside the canvas, so that a soft edge stays when the user
 /// moves the layer.
@@ -358,14 +361,13 @@ fn eight_bit(px: &[f32], linear: bool) -> Vec<u8> {
     out
 }
 
-/// The pixels with 32-bit channels of a layer. `None` when the layer has only 8 bits.
-fn read_deep(session: &StudioSession, layer: &Layer) -> Option<DeepBuffer> {
-    session.v5.deep.layer(layer.id).filter(|d| d.w == layer.pixels.w && d.h == layer.pixels.h && d.rgba.len() == layer.pixels.data.len()).cloned()
-}
-
-/// Replaces the pixels with 32-bit channels of a layer.
-fn write_deep(session: &mut StudioSession, layer: u32, deep: DeepBuffer) {
-    session.v5.deep.layers.insert(layer, deep);
+/// Whether a filter uses the texture `Loaded`, which needs an image from the document or from
+/// a file.
+fn loads_texture(spec: &FilterSpec, values: &Values) -> bool {
+    spec.params.iter().any(|p| match &p.kind {
+        ParamKind::Choice { options, .. } => options.get(values.choice(p.key)) == Some(&"Loaded"),
+        _ => false,
+    })
 }
 
 /// The options of one run that do not depend on the filter.
@@ -521,7 +523,8 @@ impl<'a> Job<'a> {
             seed: if own("seed") { 1 } else { p.u32("seed", 1, 0..=u32::MAX)? },
         };
         let traits = spec.traits();
-        let known = |k: &str| own(k) || RUNNER_KEYS.contains(&k) || traits.lists.contains(&k) || traits.aliases.iter().any(|a| a.old == k);
+        let texture = loads_texture(spec, &values);
+        let known = |k: &str| own(k) || RUNNER_KEYS.contains(&k) || (texture && TEXTURE_KEYS.contains(&k)) || traits.lists.contains(&k) || traits.aliases.iter().any(|a| a.old == k);
         let ignored = params.as_object().into_iter().flatten().map(|(k, _)| k.clone()).filter(|k| !known(k)).collect();
 
         let doc = &session.doc;
@@ -555,6 +558,11 @@ impl<'a> Job<'a> {
             });
         }
         let map = match (traits.map)(&values) {
+            // Without a source, the texture is the next pixel layer below, as for a displacement map.
+            MapRequest::None if texture => match gallery::stack::texture_source(session, &p)? {
+                Some(s) => MapData::Layer(Cow::Owned(s)),
+                None => map_layer(session, 0)?.map_or(MapData::None, |s| MapData::Layer(Cow::Borrowed(s))),
+            },
             MapRequest::None => MapData::None,
             MapRequest::Selection => selection.as_ref().map_or(MapData::None, |s| MapData::Mask(s.0.clone())),
             MapRequest::Transparency => MapData::Transparency,
@@ -570,7 +578,7 @@ impl<'a> Job<'a> {
             values,
             ignored,
             keep_alpha: target == Target::Layer && layer.flags.alpha_lock,
-            deep: if target.in_layer() { read_deep(session, layer) } else { None },
+            deep: if target.in_layer() { deep::resolve(session, layer.id) } else { None },
             options,
             layer: layer.id,
             pixels,
@@ -581,7 +589,7 @@ impl<'a> Job<'a> {
             map,
             foreground: session.foreground,
             background: session.background,
-            linear: session.bit_depth == BitDepth::F32,
+            linear: matches!(deep::depth_of(session), BitDepth::F16 | BitDepth::F32),
             fingerprint: None,
         })
     }
@@ -953,7 +961,7 @@ impl Output {
         let label = self.spec.name();
         let changed = self.changed(&before);
         let fade = session.v5.filters.fade.take();
-        let old_deep = if self.target.in_layer() { read_deep(session, &session.doc.layers[idx]) } else { None };
+        let old_deep = if self.target.in_layer() { deep::resolve(session, self.layer) } else { None };
         let result = if self.target.in_layer() { self.commit_layer(session, idx, old_deep.as_ref()) } else { self.commit_mask(session, idx, &before) };
         if let Err(e) = result {
             session.v5.filters.fade = fade;
@@ -1020,12 +1028,17 @@ impl Output {
         let same = b == old;
         // For the same size, `edit_active` applies the selection.
         let weight = if same { &self.mask } else { &self.weight };
+        // The 8-bit pixels from before show what an 8-bit filter changed.
+        let mut was = Vec::new();
         edit_active(session, self.spec.name(), |s| {
             let mut new = if same {
                 s.clone_surface()
             } else {
                 surface(b.w(), b.h(), crop::<u8, 4>(&s.data, s.w as usize, old.x0, old.y0, b))
             };
+            if old_deep.is_some() && self.deep.is_none() {
+                was = new.data.clone();
+            }
             merge(&mut new.data, b, &self.px, e, weight.as_deref(), |o, n, k| blend(px4(o), px4(n), k));
             Ok(new)
         })?;
@@ -1039,12 +1052,10 @@ impl Output {
                 Some(px) => merge(&mut new, b, px, e, self.weight.as_deref(), blend_deep),
                 None => {
                     // The filter changed 8 bits. Other pixels keep their exact value.
-                    let l = &session.doc.layers[idx];
-                    let before = eight_bit(&new, self.linear);
-                    for (i, p) in new.chunks_exact_mut(4).enumerate() {
-                        let n = &l.pixels.data[i * 4..i * 4 + 4];
+                    let now = &session.doc.layers[idx].pixels.data;
+                    for ((p, n), o) in new.chunks_exact_mut(4).zip(now.chunks_exact(4)).zip(was.chunks_exact(4)) {
                         for c in 0..4 {
-                            if n[c].abs_diff(before[i * 4 + c]) > 0 {
+                            if n[c] != o[c] {
                                 let v = n[c] as f32 / 255.0;
                                 p[c] = if self.linear && c < 3 { to_linear(v) } else { v };
                             }
@@ -1052,7 +1063,7 @@ impl Output {
                     }
                 }
             }
-            write_deep(session, self.layer, DeepBuffer { w: b.w() as u32, h: b.h() as u32, rgba: Arc::new(new) });
+            deep::store(session, self.layer, DeepBuffer { w: b.w() as u32, h: b.h() as u32, rgba: Arc::new(new) })?;
         }
         Ok(())
     }
@@ -1227,7 +1238,7 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
     let [x, y, w, h] = info.area;
     let area = Area::new(x, y, w, h).and(bounds);
     let k = (opacity as f64 * 2.55).round() as u8;
-    let linear = session.bit_depth == BitDepth::F32;
+    let linear = matches!(deep::depth_of(session), BitDepth::F16 | BitDepth::F32);
     let (b, aw) = (&info.before, w as usize);
     let before_at = |px: i64, py: i64| -> [u8; 4] {
         let (i, j) = (px - b.x, py - b.y);
@@ -1237,7 +1248,9 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
         px4(&b.pixels.data[(j as usize * b.pixels.w as usize + i as usize) * 4..])
     };
     let weight = |px: i64, py: i64| info.weight.as_ref().map_or(255, |m| m[(py - y) as usize * aw + (px - x) as usize]);
-    let mut deep = if info.target.in_layer() { read_deep(session, layer) } else { None };
+    // Without exact pixels from before (the user changed the bit depth after the filter), the
+    // 8-bit result is enough: `deep::resolve` follows it.
+    let mut deep = if info.target.in_layer() && info.before_deep.is_some() { deep::resolve(session, info.layer) } else { None };
     let row = bounds.w() as usize * 4;
     now.pixels.data.par_chunks_mut(row).enumerate().for_each(|(j, line)| {
         let py = bounds.y0 + j as i64;
@@ -1266,6 +1279,9 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
         let mut px = d.rgba.to_vec();
         for py in area.y0..area.y1 {
             for at in area.x0..area.x1 {
+                if weight(at, py) == 0 {
+                    continue;
+                }
                 let i = ((py - bounds.y0) * bounds.w() + at - bounds.x0) as usize * 4;
                 let (u, v) = (at - b.x, py - b.y);
                 let inside = u >= 0 && v >= 0 && u < old.w as i64 && v < old.h as i64;
@@ -1294,8 +1310,8 @@ pub fn fade(session: &mut StudioSession, opacity: f32, mode: BlendMode) -> Resul
         write_mask(session, idx, info.target, &now.pixels.data);
     }
     if let Some(d) = deep {
-        write_deep(session, info.layer, d);
+        deep::store(session, info.layer, d)?;
     }
     session.v5.filters.fade = None;
-    Ok(json!({"ok": true, "filter": info.label, "opacity": opacity, "mode": crate::studio5::blend::name(mode), "target": info.target.name(), "area": area.json()}))
+    Ok(json!({"ok": true, "step": info.label, "layerId": info.layer, "filter": info.label, "opacity": opacity, "mode": crate::studio5::blend::name(mode), "target": info.target.name(), "area": area.json()}))
 }
