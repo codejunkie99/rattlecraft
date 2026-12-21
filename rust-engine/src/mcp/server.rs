@@ -195,9 +195,9 @@ where
     serve_with(session, Some(window), input, output, options)
 }
 
-fn serve_with<'a, R, W>(
-    session: &'a mut StudioSession,
-    window: Option<&'a mut dyn Remote>,
+fn serve_with<R, W>(
+    session: &mut StudioSession,
+    window: Option<&mut dyn Remote>,
     input: R,
     output: W,
     options: ServerOptions,
