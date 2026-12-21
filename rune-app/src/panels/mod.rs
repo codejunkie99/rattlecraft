@@ -99,3 +99,8 @@ panels! {
         Paths paths "Paths",
     }
 }
+
+/// The scenes of the panels. Each module that has scenes adds a line.
+pub fn scenes() -> Vec<Vec<crate::scenes::Scene>> {
+    vec![]
+}

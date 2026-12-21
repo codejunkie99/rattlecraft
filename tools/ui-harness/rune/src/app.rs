@@ -1,0 +1,68 @@
+//! The application description, and `App::run`, which is the command line tool of the harness.
+
+use crate::el::El;
+use crate::event::Tx;
+use crate::runtime::{Cx, KeyFn};
+use crate::style::ColorScheme;
+
+/// A named change of the state that shows one part of the user interface.
+pub(crate) type Scene<S> = (&'static str, fn(&mut S));
+
+/// The description of an application. `rune-app/src/main.rs` sets the first three fields and
+/// takes the others from [`AppSpec::new`].
+pub struct AppSpec<S: 'static> {
+    pub min_size: Option<(f32, f32)>,
+    /// Gets a key that no text input used. The result `true` means that the key had an effect.
+    pub on_key: Option<fn(&mut S, &crate::KeyEvent, &mut Tx) -> bool>,
+    pub scenes: &'static [(&'static str, fn(&mut S))],
+    /// A struct update needs access to all fields. The names of these fields are not proven.
+    #[doc(hidden)]
+    pub __title: &'static str,
+    #[doc(hidden)]
+    pub __size: (f32, f32),
+    #[doc(hidden)]
+    pub __init: fn() -> S,
+    #[doc(hidden)]
+    pub __view: fn(&S, &mut Cx<S>) -> El,
+}
+
+impl<S: 'static> AppSpec<S> {
+    pub fn new(title: &'static str, size: (f32, f32), init: fn() -> S, view: fn(&S, &mut Cx<S>) -> El) -> Self {
+        Self { min_size: None, on_key: None, scenes: &[], __title: title, __size: size, __init: init, __view: view }
+    }
+
+    pub(crate) fn key_fn(&self) -> Option<KeyFn<S>> {
+        self.on_key
+    }
+}
+
+/// An application. In the harness it has no window.
+pub struct App<S: 'static> {
+    pub(crate) spec: AppSpec<S>,
+    pub(crate) scheme: Option<ColorScheme>,
+}
+
+impl<S: 'static> App<S> {
+    pub fn new(spec: AppSpec<S>) -> Self {
+        Self { spec, scheme: None }
+    }
+
+    pub fn color_scheme(mut self, scheme: ColorScheme) -> Self {
+        self.scheme = Some(scheme);
+        self
+    }
+
+    /// Reads the command line and runs one command of the harness.
+    pub fn run(self) {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        std::process::exit(crate::cli::main(&self, &arguments));
+    }
+}
+
+/// True if the application runs without a window. This is always the case in the harness.
+pub fn is_headless() -> bool {
+    true
+}
+
+/// Sets the identifier that the window system shows. The harness has no window system.
+pub fn set_app_id(_id: &str) {}
