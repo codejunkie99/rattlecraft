@@ -77,9 +77,9 @@ adds one layer with the new border pixels.
 | Subject | Boundary connectivity and contrast on superpixels, with weak cues from texture, focus, position and skin-like color; then a graph cut |
 | Matting | Closed-form matting with conjugate gradients in the band; multi-level estimate of the object color |
 | Fill | PatchMatch and weighted voting with 7 x 7 patches from coarse to fine; a Laplace membrane at the border |
-| Content-aware scale | Seam carving with forward energy, with many separate seams in one pass |
+| Content-aware scale | Seam carving with forward energy and an energy for the details in the neighborhood, with many separate seams in one pass |
 | Noise | Median estimate in calm blocks; non-local means, or wavelet shrinkage |
-| Blur | Richardson-Lucy with total variation on the luma, for a blur that the user describes |
+| Blur | Accelerated Richardson-Lucy (Biggs and Andrews) with total variation on the luma, for a blur that the user describes |
 | Haze, low light, tone | Dark channel prior; light map with a guided filter; exposure fusion |
 | Color | Sliced optimal transport or Lab statistics; four estimators of the light color; k-means |
 | Similar regions | A mixture of Gaussians from the example, compared with all superpixels |
@@ -130,15 +130,14 @@ State on 2026-12-21:
 
 | Group | Tests | State |
 |---|---|---|
-| Object selection, superpixels, color mixtures, max-flow, matting, fill, noise, image helpers, progress | 36 | 35 passed in the last run. One test is new and was not run. |
-| Subject (`subject.rs`) | 7 | 6 passed in the last run. `an_image_without_a_subject_has_no_sure_candidate` failed. The code was changed after that run, and the test was not run again. |
-| Commands, tone, blur and sky, seam carving, scribbles and JPEG blocks | 36 | Written, but not run in this area |
-| Window: object tool, remove tool, Colorize, AI panel | 9 | Written, but not run in this area |
+| All algorithm files (all files of this area except `commands.rs`) | 62 | All passed after the last change, in a separate test program that contains only these files |
+| Commands (`commands.rs`) | 17 | Not run after the last change of the algorithms |
+| Window: object tool, remove tool, Colorize, AI panel | 9 | Not run after the last change of the algorithms |
 
-The soft edge, the output `newLayer`, the strength of `ai.colorize` and the controls in the window
-are newer than the last compile.
+The complete test suite of the engine was not run after the last change of this area.
 
-The complete test suite of the engine was not run with this area.
+The confidence of a subject got one more factor on 2026-12-21: how clearly its colors differ from
+the other parts. The values for photographs on this page are older than this factor.
 
 These values come from a separate test program:
 

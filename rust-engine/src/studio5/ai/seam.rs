@@ -1,13 +1,16 @@
 //! Content-aware scale: seam carving (Avidan and Shamir 2007) with forward energy (Rubinstein,
 //! Shamir and Avidan 2008).
 //!
+//! Forward energy counts only the new edges, so a seam through a flat cell of a pattern would be
+//! free. A second energy for the details in the neighborhood keeps patterns.
+//!
 //! A seam is a path of pixels from the top to the bottom that crosses little detail. The method
 //! removes seams to make an image narrower, and copies seams to make it wider. Each pass takes
 //! many seams that do not touch each other, so large changes need only some passes.
 
 use rayon::prelude::*;
 
-use super::img::{over_gray, resize_surface};
+use super::img::{Plane, over_gray, resize_surface};
 use super::progress::Step;
 use super::subject::skin;
 use crate::rt_core::raster::{Mask8, Surface};
@@ -15,6 +18,11 @@ use crate::rt_core::raster::{Mask8, Surface};
 /// The energy of a protected pixel. It is larger than each sum of color differences in a seam
 /// that goes around the area.
 const PROTECTED: f32 = 1e5;
+
+/// The window for the details of the neighborhood: this number of pixels to each side.
+const DETAIL_RADIUS: usize = 3;
+/// The weight of the details in comparison with the new edges of a seam.
+const DETAIL_WEIGHT: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Settings {
@@ -36,12 +44,27 @@ struct Work {
     from: Vec<u32>,
 }
 
+/// The sum of the absolute differences of two colors.
+fn diff(a: [i16; 3], b: [i16; 3]) -> f32 {
+    ((a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs()) as f32
+}
+
+/// The mean color difference between neighbors in a window around each pixel.
+fn details(color: &[[i16; 3]], w: usize, h: usize) -> Vec<f32> {
+    let edges = Plane::from_fn(w, h, |x, y| {
+        let i = y * w + x;
+        let (right, below) = (if x + 1 < w { i + 1 } else { i }, if y + 1 < h { i + w } else { i });
+        diff(color[i], color[right]) + diff(color[i], color[below])
+    });
+    edges.box_mean(DETAIL_RADIUS).map(|v| v.max(0.0) * DETAIL_WEIGHT).data
+}
+
 impl Work {
     fn new(s: &Surface, protect: Option<&Mask8>, set: &Settings) -> Work {
         let n = s.w as usize * s.h as usize;
         let px: Vec<[u8; 4]> = s.data.chunks_exact(4).map(|p| [p[0], p[1], p[2], p[3]]).collect();
         let color: Vec<[i16; 3]> = px.par_iter().map(|p| over_gray(p).map(|v| v as i16)).collect();
-        let mut extra = vec![0.0f32; n];
+        let mut extra = details(&color, s.w as usize, s.h as usize);
         if let Some(m) = protect.filter(|m| m.data.len() == n) {
             extra.iter_mut().zip(&m.data).for_each(|(e, m)| *e += *m as f32 / 255.0 * PROTECTED);
         }
@@ -70,7 +93,6 @@ impl Work {
     /// row has the same number of marks.
     fn seams(&self, count: usize) -> (Vec<bool>, usize) {
         let (w, h) = (self.w, self.h);
-        let diff = |a: [i16; 3], b: [i16; 3]| ((a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs()) as f32;
         let mut sum = vec![0.0f32; w * h];
         let mut way = vec![0i8; w * h];
         for y in 0..h {
@@ -118,6 +140,7 @@ impl Work {
             }
             let mut x = start;
             let mut free = !used[(h - 1) * w + x];
+            let mut cost = end[start];
             path[h - 1] = x;
             for y in (1..h).rev() {
                 if !free {
@@ -136,7 +159,12 @@ impl Work {
                     }
                 }
                 match next {
-                    Some(q) => x = q,
+                    Some(q) => {
+                        // A way around another seam must not go through details, so it has the same limit.
+                        cost += (sum[(y - 1) * w + q] - sum[(y - 1) * w + wanted]).max(0.0);
+                        x = q;
+                        free = cost <= limit;
+                    }
                     None => free = false,
                 }
                 path[y - 1] = x;

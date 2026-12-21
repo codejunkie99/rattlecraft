@@ -28,6 +28,8 @@ pub struct Saliency {
     /// The probability that a region belongs to the background, from its contact with the image
     /// border.
     pub background: Vec<f32>,
+    /// The mean difference in color and texture from the background regions, in Lab units.
+    pub contrast: Vec<f32>,
 }
 
 /// One proposal for the subject.
@@ -94,6 +96,7 @@ pub fn saliency(model: &ImageModel) -> Saliency {
             sum / weight
         })
         .collect();
+    let raw = contrast.clone();
     // In a noisy image all neighbors differ, so an object must differ more.
     let top = contrast.iter().fold(0.0f32, |a, b| a.max(*b)).max(CLEAR_CONTRAST).max(8.0 * model.usual_step());
     contrast.iter_mut().for_each(|c| *c /= top);
@@ -117,7 +120,7 @@ pub fn saliency(model: &ImageModel) -> Saliency {
     // The scale stays small when nothing stands out.
     let high = value.iter().fold(0.0f32, |a, b| a.max(*b)).max(0.5);
     value.iter_mut().for_each(|v| *v = (*v / high).clamp(0.0, 1.0));
-    Saliency { value, background }
+    Saliency { value, background, contrast: raw }
 }
 
 /// The distances from one region to all regions that are nearer than `limit`.
@@ -303,6 +306,9 @@ pub fn find(model: &Arc<ImageModel>, max: usize, step: &Step) -> Result<Vec<Cand
     if let Some(d) = central_draft(model) {
         drafts.push(d);
     }
+    for d in &mut drafts {
+        d.score *= evidence(model, &sal, &d.label);
+    }
     drafts.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut kept: Vec<Draft> = Vec::new();
     for d in drafts {
@@ -472,6 +478,20 @@ fn score(model: &ImageModel, sal: &Saliency, value: &[f32], scale: f32, label: &
     (contrast.powf(0.7) * (0.35 + 0.65 * quality) * size * (0.6 + 0.4 * middle) * (1.0 - 0.7 * contact) * (0.55 + 0.45 * captured) * (0.4 + 0.6 * clear)).clamp(0.0, 1.0)
 }
 
+/// How clearly the colors of an object differ from the other parts, 0 to 1. In pure noise all
+/// regions have a similar difference, so a cut through the noise gets a low value.
+fn evidence(model: &ImageModel, sal: &Saliency, label: &[bool]) -> f32 {
+    let mut sums = [(0.0f32, 1e-6f32); 2];
+    for ((r, c), l) in model.superpixels().regions.iter().zip(&sal.contrast).zip(label) {
+        let s = &mut sums[usize::from(*l)];
+        s.0 += c * r.area;
+        s.1 += r.area;
+    }
+    let more = (sums[1].0 / sums[1].1 - sums[0].0 / sums[0].1) / model.usual_step();
+    // Measured: at most 2.1 for a cut through pure noise, at least 8.7 for the test objects.
+    ((more - 1.5) / 2.5).clamp(0.0, 1.0)
+}
+
 /// Intersection over union of two sets of regions.
 fn overlap(model: &ImageModel, a: &[bool], b: &[bool]) -> f32 {
     let (mut both, mut any) = (0.0f32, 0.0f32);
@@ -529,7 +549,8 @@ mod tests {
         assert!(run(Surface::new(200, 150, Rgba8::new(90, 120, 60, 255))).is_empty());
         let none = coverage(320, 200, |_, _| -9.0);
         let noise = compose(320, 200, |_, _| [120.0; 3], |_, _| [0.0; 3], &none, 25.0, 4);
-        assert!(run(noise).iter().all(|c| c.confidence < 0.4));
+        let found: Vec<f32> = run(noise).iter().map(|c| c.confidence).collect();
+        assert!(found.iter().all(|c| *c < 0.4), "{found:?}");
         for (w, h) in [(1, 1), (2, 40), (3, 3)] {
             assert!(run(Surface::blank(w, h)).is_empty());
         }

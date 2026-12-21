@@ -38,14 +38,24 @@ impl Blur {
     }
 }
 
+/// The sum of the products of all pixels, in a fixed order.
+fn inner(a: &Plane, b: &Plane) -> f64 {
+    a.data.iter().zip(&b.data).map(|(a, b)| (*a * *b) as f64).sum()
+}
+
 /// Reverses a known blur with the Richardson-Lucy method and total variation regularization (Dey
-/// et al. 2006). The method works on the luma, so it adds no colored borders.
+/// et al. 2006). Each round starts in front of the last result, in the direction of the last
+/// change, so few rounds do the work of many (Biggs and Andrews 1997). The method works on the
+/// luma, so it adds no colored borders.
 pub fn deblur(s: &Surface, blur: Blur, rounds: usize, smooth: f32, step: &Step) -> Result<Surface, String> {
     let y = luma(s);
     let goal = y.map(|v| v + 1.0);
-    let mut x = goal.clone();
+    let (mut result, mut before) = (goal.clone(), goal.clone());
+    let mut last: Option<Plane> = None;
+    let mut speed = 0.0f32;
     for k in 0..rounds {
         step.set(k as f32 / rounds as f32)?;
+        let x = result.zip(&before, |a, b| (a + speed * (a - b)).clamp(0.0, 256.0));
         let seen = blur.apply(&x);
         let factor = blur.apply(&goal.zip(&seen, |g, b| g / b.max(0.5)));
         // The divergence of the unit gradient: positive in dark noise and negative in bright noise.
@@ -61,9 +71,15 @@ pub fn deblur(s: &Surface, blur: Blur, rounds: usize, smooth: f32, step: &Step) 
             a + b - if px > 0 { unit(px - 1, py).0 } else { 0.0 } - if py > 0 { unit(px, py - 1).1 } else { 0.0 }
         });
         let weight = factor.zip(&turn, |f, t| f / (1.0 - smooth * t).max(0.5));
-        x = x.zip(&weight, |x, k| (x * k).clamp(0.0, 256.0));
+        let next = x.zip(&weight, |x, k| (x * k).clamp(0.0, 256.0));
+        let change = next.zip(&x, |a, b| a - b);
+        if let Some(last) = &last {
+            speed = (inner(&change, last) / inner(last, last).max(1e-9)).clamp(0.0, 0.98) as f32;
+        }
+        last = Some(change);
+        before = std::mem::replace(&mut result, next);
     }
-    let change = x.zip(&goal, |a, b| a - b);
+    let change = result.zip(&goal, |a, b| a - b);
     step.set(1.0)?;
     Ok(join_rgb(&split_rgb(s).map(|p| p.zip(&change, |v, d| v + d)), s))
 }
