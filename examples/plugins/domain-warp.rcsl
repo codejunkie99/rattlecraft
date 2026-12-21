@@ -1,0 +1,10 @@
+// Moves each pixel with noise that noise has moved before.
+edge mirror;
+param float amount = 40.0 [0, 400] px "Amount";
+param float scale = 180.0 [4, 2000] px "Scale";
+param int octaves = 4 [1, 8] "Details";
+
+vec2 p = (coord + origin) / scale + hash2(seed) * 100.0;
+vec2 first = vec2(fbm(p, octaves), fbm(p + vec2(5.2, 1.3), octaves));
+vec2 second = vec2(fbm(p + 2.0 * first + vec2(1.7, 9.2), octaves), fbm(p + 2.0 * first + vec2(8.3, 2.8), octaves));
+color = src(coord + second * amount);

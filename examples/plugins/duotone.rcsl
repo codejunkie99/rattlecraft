@@ -1,0 +1,10 @@
+// Replaces the tones with a change between two colors.
+param color dark = #1b1464 "Dark Color";
+param color light = #ffd166 "Light Color";
+param float contrast = 1.1 [0.2, 4] "Contrast";
+param float amount = 1.0 [0, 1] "Amount";
+
+vec4 c = src(coord);
+float t = saturate((luma(c.rgb) - 0.5) * contrast + 0.5);
+vec3 mixed = oklabToRgb(mix(rgbToOklab(dark.rgb), rgbToOklab(light.rgb), t));
+color = vec4(mix(c.rgb, saturate(mixed), amount), c.a);

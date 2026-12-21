@@ -1,0 +1,13 @@
+// Adds grain that is strong in the middle tones, as in photographic film.
+param float amount = 0.18 [0, 1] "Amount";
+param float grain = 1.6 [1, 12] px "Grain Size";
+param float color_grain = 0.25 [0, 1] "Color Grain";
+
+vec2 p = (coord + origin) / grain;
+float frame = floor(time * 24.0) + float(seed);
+vec3 random = vec3(snoise(vec3(p, frame)), snoise(vec3(p + 91.7, frame)), snoise(vec3(p + 47.3, frame)));
+random = mix(vec3(random.r), random, color_grain);
+vec4 c = src(coord);
+float distance_to_middle = 2.0 * luma(c.rgb) - 0.9;
+float weight = 1.0 - distance_to_middle * distance_to_middle * 0.8;
+color = vec4(saturate(c.rgb + random * amount * weight), c.a);

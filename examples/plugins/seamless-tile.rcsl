@@ -1,0 +1,17 @@
+// Shows the borders of a tile in the middle of the image, or hides them with a soft change.
+edge wrap;
+param choice mode = "Check" ["Check", "Make Seamless"] "Mode";
+param float border = 0.25 [0.01, 0.5] "Soft Border";
+param float mark = 0.0 [0, 1] "Mark the Borders";
+
+vec4 moved = src(coord + size * 0.5);
+if (mode == 0) {
+    vec2 d = abs(coord - size * 0.5);
+    float line = min(d.x, d.y) < 1.0 ? mark : 0.0;
+    color = mix(moved, vec4(1.0, 0.0, 0.3, 1.0), line);
+} else {
+    // The moved image has good borders, and the original image has a good center.
+    vec2 d = min(uv, 1.0 - uv);
+    float weight = smoothstep(0.0, border, d.x) * smoothstep(0.0, border, d.y);
+    color = unpremul(mix(premul(moved), premul(src(coord)), weight));
+}

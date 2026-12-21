@@ -1,0 +1,36 @@
+// Divides the image into cells with one color for each cell.
+param float cell = 28.0 [3, 400] px "Cell Size";
+param float regular = 0.1 [0, 1] "Regular";
+param float border = 1.5 [0, 40] px "Border";
+param color border_color = #101014 "Border Color";
+
+vec2 p = coord / cell;
+vec2 base = floor(p);
+vec2 nearest = vec2(0.0);
+float first = 100.0;
+for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+        vec2 id = base + vec2(float(x), float(y));
+        vec2 point = id + mix(hash2(vec3(id, float(seed))), vec2(0.5), regular);
+        float d = distance(p, point);
+        if (d < first) {
+            first = d;
+            nearest = point;
+        }
+    }
+}
+// The distance to the line between two cells.
+float line = 100.0;
+for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+        vec2 id = base + vec2(float(x), float(y));
+        vec2 point = id + mix(hash2(vec3(id, float(seed))), vec2(0.5), regular);
+        vec2 between = point - nearest;
+        if (dot(between, between) > 0.00001) {
+            line = min(line, dot((point + nearest) * 0.5 - p, normalize(between)));
+        }
+    }
+}
+vec4 c = src(nearest * cell);
+float inside = border > 0.0 ? smoothstep(border * 0.5 - 0.7, border * 0.5 + 0.7, line * cell) : 1.0;
+color = vec4(mix(border_color.rgb, c.rgb, inside), c.a);

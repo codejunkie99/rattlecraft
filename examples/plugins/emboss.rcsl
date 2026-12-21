@@ -1,0 +1,10 @@
+// Shows the image as a relief in gray.
+param float angle = 135.0 [0, 360] deg "Light Angle";
+param float height = 2.0 [0.5, 20] px "Height";
+param float amount = 1.0 [0, 5] "Amount";
+param bool keep_color = false "Keep Color";
+
+vec2 direction = vec2(cos(radians(angle)), -sin(radians(angle))) * height * 0.5;
+vec4 c = src(coord);
+float relief = (luma(src(coord - direction).rgb) - luma(src(coord + direction).rgb)) * amount;
+color = vec4(saturate(keep_color ? c.rgb + relief : vec3(0.5 + relief)), c.a);
