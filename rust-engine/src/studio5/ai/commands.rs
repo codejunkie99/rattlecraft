@@ -348,7 +348,7 @@ fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> R
         }
     }
     s.dirty = true;
-    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": ["selection", "layerMask", "channel"][output]}))
+    Ok(json!({"pixels": pixels, "bounds": area.map(area_json), "output": (["selection", "layerMask", "channel"][output])}))
 }
 
 fn area_json(a: Area2) -> Value {
@@ -593,7 +593,7 @@ fn run_fill(s: &mut StudioSession, job: FillJob) -> Result<Value, String> {
         layer.pixels = px;
     }
     s.dirty = true;
-    Ok(json!({"pixels": count, "bounds": area_json(area), "output": ["current", "newLayer", "duplicate"][job.output], "layer": s.doc.layers[s.active_layer_idx()].id}))
+    Ok(json!({"pixels": count, "bounds": area_json(area), "output": (["current", "newLayer", "duplicate"][job.output]), "layer": s.doc.layers[s.active_layer_idx()].id}))
 }
 
 /// Inserts a layer above another one and makes it active.
