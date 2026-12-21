@@ -216,7 +216,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, mut shape: Shape) -> Shape {
     }
     if tool == Tool::Move
         && o.show_frame
-        && let Some(r) = ui.s.active_layer_id().and_then(|id| ui.s.layer_bounds(id))
+        && let Some(r) = selection(ui.s).into_iter().filter_map(|id| ui.s.layer_bounds(id)).reduce(union)
     {
         shape = handles::frame(shape, &xf.quad(r), true);
     }
