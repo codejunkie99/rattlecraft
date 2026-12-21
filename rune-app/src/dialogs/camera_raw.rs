@@ -180,7 +180,7 @@ impl CameraRaw {
                 _ => k.starts_with(p),
             })
         };
-        self.now.iter().filter(|(k, v)| mine(k) && BASE.get(k.as_str()) != Some(v)).map(|(k, _)| k.clone()).collect()
+        self.now.iter().filter(|(k, v)| mine(k) && BASE.get(k.as_str()) != Some(*v)).map(|(k, _)| k.clone()).collect()
     }
 
     fn reset_section(&mut self, st: &mut AppState, section: usize) {
@@ -538,7 +538,7 @@ impl CameraRaw {
     fn mixer(&self, ui: &Ui) -> El {
         static NAMES: LazyLock<[[&'static str; 8]; 4]> = LazyLock::new(|| {
             // The keys of the engine, for example `hueRed`.
-            ["hue", "saturation", "luminance", "gray"].map(|k| COLORS.map(|c| SPECS.get_key_value(format!("{k}{c}").as_str()).map_or("", |(k, _)| *k)))
+            [MIXES[0], MIXES[1], MIXES[2], "gray"].map(|k| COLORS.map(|c| SPECS.get_key_value(format!("{k}{c}").as_str()).map_or("", |(k, _)| *k)))
         });
         let s = self.strips();
         if self.text("profile") == "monochrome" {
@@ -657,8 +657,8 @@ impl CameraRaw {
                 });
                 Pixels::from_rgba(N, 1, data.collect())
             };
-            let mix3 = |a: [u8; 3], b: [u8; 3], k: f32| std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8);
-            let through = |a: [u8; 3], b: [u8; 3], c: [u8; 3], k: f32| if k < 0.5 { mix3(a, b, k * 2.0) } else { mix3(b, c, k * 2.0 - 1.0) };
+            let mix3 = |a: [u8; 3], b: [u8; 3], k: f32| -> [u8; 3] { std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * k).round() as u8) };
+            let through = |a: [u8; 3], b: [u8; 3], c: [u8; 3], k: f32| -> [u8; 3] { if k < 0.5 { mix3(a, b, k * 2.0) } else { mix3(b, c, k * 2.0 - 1.0) } };
             let hsv = |h: f32, s: f32, v: f32| {
                 let c = hsv_to_rgba(h.rem_euclid(360.0), s, v);
                 [c.r, c.g, c.b]
@@ -917,7 +917,7 @@ mod tests {
         open(&mut st);
         for (section, key) in [(LIGHT, "exposure"), (COLOR, "saturation"), (EFFECTS, "grainAmount"), (MIXER, "saturationRed"), (GRADING, "gradeBalance"), (DETAIL, "noiseColor"), (OPTICS, "lensDistortion"), (GEOMETRY, "transformX"), (CURVE, "curveLights")] {
             with(&mut st, |d, st| {
-                d.put(key, json!(9.0));
+                d.put(key, json!(3.0));
                 assert!((0..9).filter(|s| !d.changed(*s).is_empty()).eq([section]), "{key}");
                 d.reset_section(st, section);
                 assert!(d.params().is_neutral(), "{key}");

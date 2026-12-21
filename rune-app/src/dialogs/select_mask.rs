@@ -246,7 +246,9 @@ impl SelectMask {
             let below = ws::without_active(st);
             self.small.below = Some(ws::resized(&ws::reduced(&below, SIDE), self.small.img.w, self.small.img.h));
         }
-        let out = self.live.time(|| {
+        // The calculation reads all values, so the timer moves out for this time.
+        let mut live = std::mem::take(&mut self.live);
+        let out = live.time(|| {
             if self.original {
                 return self.img.clone_surface();
             }
@@ -268,6 +270,7 @@ impl SelectMask {
             };
             ws::resized(&out, self.img.w, self.img.h)
         });
+        self.live = live;
         st.override_view = Some(out);
         st.touch();
     }

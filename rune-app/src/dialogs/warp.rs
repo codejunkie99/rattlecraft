@@ -77,7 +77,6 @@ struct Values {
 }
 
 pub struct WarpSpace {
-    src: Source,
     /// The area of the layer in the document: left, top, right, bottom.
     area: [f32; 4],
     work: Work,
@@ -113,7 +112,6 @@ fn start(st: &mut AppState, make: impl FnOnce([f32; 4]) -> Work) {
         Ok(WarpSpace {
             work: make(area),
             area,
-            src,
             undo: Vec::new(),
             v: Values { mode: 1, density: 1, expansion: 2.0, straighten: 0, bend: 50.0, horizontal: 0.0, vertical: 0.0, upright: false },
             selected: None,
@@ -342,10 +340,6 @@ impl WarpSpace {
         }
     }
 
-    fn style(&self) -> usize {
-        if let Work::Grid { style, .. } = self.work { style } else { 0 }
-    }
-
     fn slider(&self, ui: &Ui, key: &str, name: &str, n: Num, default: f32, set: fn(&mut Values, f32)) -> El {
         ui.slider(key, name, n, default, INNER, move |st, x, phase| with(st, |d, st| d.set(st, phase, |v| set(v, x))))
     }
@@ -365,8 +359,7 @@ impl WarpSpace {
                     .child(ui.segmented("puppet-mode", &MODES.map(|m| m.1), v.mode, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.mode = i))))
                     .child(ui.label2("Density"))
                     .child(ui.segmented("puppet-density", &DENSITIES.map(|m| m.1), v.density, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.density = i))))
-                    .child(self.slider(ui, "puppet-expansion", "Expansion", Num::new(v.expansion, 0.0, 100.0, "px"), 2.0, |v, x| v.expansion = x))
-                    .child(self.mesh_switch(ui)),
+                    .child(self.slider(ui, "puppet-expansion", "Expansion", Num::new(v.expansion, 0.0, 100.0, "px"), 2.0, |v, x| v.expansion = x)),
             )
             .child(ws::divider(ui))
             .child(ui.section("Pins"));
@@ -504,6 +497,7 @@ impl WarpSpace {
                         });
                     });
                 }))
+                .child(self.mesh_switch(ui))
                 .child(ui.paragraph("Drag a point of the grid. A corner takes its curve handles with it.", INNER));
         } else {
             body = body
@@ -512,7 +506,7 @@ impl WarpSpace {
                 .child(self.slider(ui, "warp-vertical", "Vertical distortion", Num::new(v.vertical, -100.0, 100.0, "%"), 0.0, |v, x| v.vertical = x))
                 .child(ui.segmented("warp-orientation", &["Horizontal", "Vertical"], v.upright as usize, INNER, |st, i| with(st, |d, st| d.set(st, Edit::End, |v| v.upright = i == 1))));
         }
-        col().w(INNER).child(ui.section("Shape")).child(body.child(self.mesh_switch(ui)))
+        col().w(INNER).child(ui.section("Shape")).child(body)
     }
 }
 
@@ -604,11 +598,11 @@ impl Dialog for WarpSpace {
             if let (Work::Puppet { pins }, None) = (&self.work, self.selected) {
                 let [x0, y0, x1, y1] = self.area;
                 let on_layer = e.doc[0] >= x0 && e.doc[1] >= y0 && e.doc[0] < x1 && e.doc[1] < y1;
+                // The position under the pointer already has a warp. The mesh is not available here, so the nearest pins give
+                // the movement of this place.
+                let shift = pins_shift(pins, e.doc);
                 if on_layer && pins.len() < 500 {
                     self.remember();
-                    // The position under the pointer already has a warp. The mesh is not available here, so the nearest
-                    // pin gives the movement of this place.
-                    let shift = pins_shift(pins, e.doc);
                     let pin = Pin { from: [e.doc[0] - shift[0], e.doc[1] - shift[1]], to: e.doc, rotate: None };
                     if let Work::Puppet { pins } = &mut self.work {
                         pins.push(pin);
@@ -717,7 +711,7 @@ impl Dialog for WarpSpace {
     fn key(&mut self, st: &mut AppState, e: &KeyEvent) -> bool {
         match &e.key {
             Key::Command('z') if !self.undo.is_empty() => self.step_back(st),
-            Key::Backspace if self.selected.is_some() && self.style() == 0 => self.remove(st),
+            Key::Backspace if self.selected.is_some() && !matches!(self.work, Work::Grid { .. }) => self.remove(st),
             _ => return false,
         }
         true

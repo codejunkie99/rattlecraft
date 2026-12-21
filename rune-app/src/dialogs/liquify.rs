@@ -19,7 +19,7 @@ use crate::ui::kit::alpha;
 use crate::ui::tokens::rgb;
 use crate::ui::{Bar, Button, Look, Num, Ui, icons};
 
-const TOOLS: [(Warp, &Icon, &str); 11] = [
+static TOOLS: [(Warp, &Icon, &str); 11] = [
     (Warp::ForwardWarp, &icons::LIQUIFY, "Forward warp"),
     (Warp::Reconstruct, &icons::RESET, "Reconstruct"),
     (Warp::Smooth, &icons::BLUR, "Smooth"),
@@ -122,6 +122,11 @@ impl Liquify {
         self.paint_all(st);
     }
 
+    fn reconstruct(&mut self, st: &mut AppState) {
+        let percent = self.amount;
+        self.change(st, |w| w.reconstruct(percent));
+    }
+
     fn is_changed(&self) -> bool {
         self.work.as_ref().is_some_and(|w| w.liquify().field().max_displacement() > 0.01)
     }
@@ -188,7 +193,7 @@ impl Dialog for Liquify {
 
         let changed = self.is_changed();
         let rebuild = ui.btn_look("liquify-reconstruct", "Reconstruct", Button::Secondary, Look::enabled(changed));
-        let rebuild = if changed { rebuild.on_press(|st: &mut AppState| with(st, |d, st| d.change(st, |w| w.reconstruct(d_amount(d.amount))))) } else { rebuild };
+        let rebuild = if changed { rebuild.on_press(|st: &mut AppState| with(st, |d, st| d.reconstruct(st))) } else { rebuild };
         let restore = ui.btn_look("liquify-restore", "Restore all", Button::Secondary, Look::enabled(changed));
         let restore = if changed { restore.on_press(|st: &mut AppState| with(st, |d, st| d.change(st, |w| w.restore_all()))) } else { restore };
         let undo = ws::group_body()
@@ -331,11 +336,6 @@ impl Dialog for Liquify {
         }
         true
     }
-}
-
-/// The engine removes this part of the distortion.
-fn d_amount(percent: f32) -> f32 {
-    percent.clamp(0.0, 100.0)
 }
 
 /// One complete stroke, for scenes and tests.

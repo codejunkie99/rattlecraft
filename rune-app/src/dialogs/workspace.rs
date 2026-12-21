@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rattlecraft_engine::doc::Layer;
+use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::{Mask8, Surface};
 use rayon::prelude::*;
 use rune::{Color, El, Icon, Shape, col, el, icon, row, text};
@@ -353,6 +353,7 @@ pub fn flatten(st: &mut AppState) {
     s.doc.active_layer = 0;
     s.doc.has_selection = false;
     if let Some(l) = s.doc.layers.first_mut() {
+        l.kind = LayerKind::Raster;
         l.name = b"Photo".to_vec();
         l.pixels = flat;
         l.has_pixels = true;

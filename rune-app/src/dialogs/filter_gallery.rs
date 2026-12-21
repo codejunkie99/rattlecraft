@@ -221,8 +221,7 @@ impl FilterGallery {
         let mut out = col().w(INNER).gap(8.0);
         for line in list.chunks(3) {
             let mut r = row().w(INNER).gap(8.0);
-            for f in line {
-                let f: &'static FilterSpec = f;
+            for &f in line {
                 let on = current == Some(f.id);
                 let ratio = self.sample.w as f32 / self.sample.h.max(1) as f32;
                 // The picture covers the tile. The rest is cut.

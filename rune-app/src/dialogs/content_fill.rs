@@ -96,7 +96,8 @@ fn with(st: &mut AppState, f: impl FnOnce(&mut ContentFill, &mut AppState)) {
 
 /// A mask in the size of a reduced picture. A pixel is set if one of its pixels is set, or only if all are set.
 fn flags(m: &Mask8, w: u32, h: u32, any: bool) -> Vec<bool> {
-    let n = m.w.max(m.h).div_ceil(w.max(h).max(1)).max(1);
+    // The reduced size is rounded down, so this division gives the same factor again.
+    let n = (m.w.max(m.h) / w.max(h).max(1)).max(1);
     (0..w as usize * h as usize)
         .into_par_iter()
         .map(|i| {
