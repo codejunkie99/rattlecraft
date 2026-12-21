@@ -323,10 +323,15 @@ pub const PRESETS: &[&str] =
 
 type Res = Result<Value, String>;
 
-/// The layers of a command: `layers`, `layer`, the selected layers or the active layer.
+/// The layers of a command: `layerIds` (or the old name `layers`), `layer`, the selected layers
+/// or the active layer.
 fn targets(s: &StudioSession, p: &Params) -> Result<Vec<u32>, String> {
-    let id = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("`layers` must contain layer ids".to_string());
-    let list: Vec<u32> = if let Some(a) = p.array("layers")? {
+    let id = |v: &Value| v.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or("`layerIds` must contain layer ids".to_string());
+    let given = if p.has("layerIds") { p.array("layerIds")? } else { p.array("layers")? };
+    let list: Vec<u32> = if let Some(a) = given {
+        if a.is_empty() {
+            return Err("Select one or more layers".into());
+        }
         a.iter().map(id).collect::<Result<_, _>>()?
     } else if let Some(v) = p.get("layer") {
         vec![id(v)?]
@@ -375,6 +380,23 @@ fn family(s: &StudioSession, ids: &[u32]) -> Vec<u32> {
         })
         .map(|i| l[i].id)
         .collect()
+}
+
+/// The layers of a list that are not inside another layer of the list.
+fn roots(s: &StudioSession, ids: &[u32]) -> Vec<u32> {
+    let parents = scene::parents(&s.doc);
+    let l = &s.doc.layers;
+    let inside = |i: usize| {
+        let mut at = parents[i];
+        while let Some(k) = at {
+            if ids.contains(&l[k].id) {
+                return true;
+            }
+            at = parents[k];
+        }
+        false
+    };
+    (0..l.len()).filter(|i| ids.contains(&l[*i].id) && !inside(*i)).map(|i| l[i].id).collect()
 }
 
 fn not_locked(s: &StudioSession, ids: &[u32]) -> Result<(), String> {
@@ -528,6 +550,25 @@ fn delete(s: &mut StudioSession, ids: &[u32]) {
     s.doc.active_layer = s.doc.active_layer.min(s.doc.layers.len().saturating_sub(1));
     s.v5.compositor.selected.clear();
     s.dirty = true;
+}
+
+/// Replaces several layers with one layer at the place of the highest one.
+fn merge_layers(s: &mut StudioSession, ids: &[u32]) -> Res {
+    let top = *ids.last().ok_or("The document has no layer")?;
+    let set = family(s, ids);
+    not_locked(s, &set)?;
+    let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
+    // Without the other layers, the parents of the merged layers do not exist.
+    list.iter_mut().filter(|l| ids.contains(&l.id)).for_each(|l| l.parent_id = 0);
+    let baked = bake(s, list);
+    s.push_history("Merge Layers");
+    let i = index(s, top)?;
+    set_pixels(s, i, baked);
+    (s.doc.layers[i].blend, s.doc.layers[i].flags.visible) = (BlendMode::Normal, true);
+    let gone: Vec<u32> = set.into_iter().filter(|x| *x != top).collect();
+    delete(s, &gone);
+    activate(s, top);
+    Ok(json!({"ok": true, "layer": top, "merged": gone.len(), "active_layer": s.doc.active_layer}))
 }
 
 fn name_of(p: &Params) -> Result<Option<Vec<u8>>, String> {
@@ -724,7 +765,7 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
         "layer.groupLayers" => {
             let ids = targets(s, &p)?;
             let name = name_of(&p)?.unwrap_or_else(|| b"Group".to_vec());
-            let top = *ids.last().ok_or("The document has no layer")?;
+            let top = *roots(s, &ids).last().ok_or("The document has no layer")?;
             s.push_history("Group Layers");
             let mut g = Layer::new_raster(0, &name, 1, 1, Rgba8::transparent());
             (g.kind, g.blend, g.has_pixels) = (LayerKind::Group, BlendMode::PassThrough, false);
@@ -783,7 +824,11 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             Ok(json!({"ok": true, "from": from, "to": to, "active_layer": s.doc.active_layer}))
         }
         "layer.mergeDown" => {
-            let i = index(s, *targets(s, &p)?.last().ok_or("The document has no layer")?)?;
+            let ids = roots(s, &targets(s, &p)?);
+            if ids.len() > 1 {
+                return merge_layers(s, &ids);
+            }
+            let i = index(s, *ids.last().ok_or("The document has no layer")?)?;
             let parent = s.doc.layers[i].parent_id;
             let Some(below) = (0..i).rev().find(|k| s.doc.layers[*k].parent_id == parent) else {
                 return Err("There is no layer below this layer".into());
@@ -808,24 +853,30 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
             Ok(json!({"ok": true, "layer": low, "active_layer": s.doc.active_layer}))
         }
         "layer.mergeGroup" => {
-            let g = targets(s, &p)?[0];
-            let i = index(s, g)?;
-            if s.doc.layers[i].kind != LayerKind::Group {
-                return Err("Select a group".into());
+            let is_group = |i: &u32| s.doc.layers.iter().any(|l| l.id == *i && l.kind == LayerKind::Group);
+            let ids: Vec<u32> = roots(s, &targets(s, &p)?).into_iter().filter(is_group).collect();
+            let last = *ids.last().ok_or("Select a group")?;
+            let mut work = Vec::new();
+            for g in &ids {
+                let mode = s.doc.layers[index(s, *g)?].blend;
+                let set = family(s, &[*g]);
+                not_locked(s, &set)?;
+                let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
+                list.iter_mut().filter(|l| l.id == *g).for_each(|l| l.blend = BlendMode::Normal);
+                work.push((*g, mode, set, bake(s, list)));
             }
-            let set = family(s, &[g]);
-            not_locked(s, &set)?;
-            let mode = s.doc.layers[i].blend;
-            let mut list: Vec<Layer> = s.doc.layers.iter().filter(|l| set.contains(&l.id)).cloned().collect();
-            list.iter_mut().filter(|l| l.id == g).for_each(|l| l.blend = BlendMode::Normal);
-            let baked = bake(s, list);
             s.push_history("Merge Group");
-            set_pixels(s, i, baked);
-            s.doc.layers[i].blend = if mode == BlendMode::PassThrough { BlendMode::Normal } else { mode };
-            let gone: Vec<u32> = set.into_iter().filter(|x| *x != g).collect();
-            delete(s, &gone);
-            activate(s, g);
-            Ok(json!({"ok": true, "layer": g, "merged": gone.len()}))
+            let mut merged = 0;
+            for (g, mode, set, baked) in work {
+                let i = index(s, g)?;
+                set_pixels(s, i, baked);
+                s.doc.layers[i].blend = if mode == BlendMode::PassThrough { BlendMode::Normal } else { mode };
+                let gone: Vec<u32> = set.into_iter().filter(|x| *x != g).collect();
+                delete(s, &gone);
+                merged += gone.len();
+            }
+            activate(s, last);
+            Ok(json!({"ok": true, "layer": last, "layers": ids, "merged": merged}))
         }
         "layer.stampVisible" | "layer.mergeVisible" | "layer.flattenImage" => {
             let baked = bake(s, s.doc.layers.clone());
@@ -936,30 +987,65 @@ pub fn run(s: &mut StudioSession, id: &str, v: &Value) -> Res {
     }
 }
 
-/// Moves a layer between the layers of the same group.
+/// Moves layers between the layers of the same group. Several layers keep their order.
 fn arrange(s: &mut StudioSession, how: &str, p: &Params) -> Res {
-    let ids = targets(s, p)?;
-    let id = ids[0];
-    let i = index(s, id)?;
-    let parents = scene::parents(&s.doc);
-    let same: Vec<usize> = (0..parents.len()).filter(|k| parents[*k] == parents[i]).collect();
-    let at = same.iter().position(|k| *k == i).unwrap_or(0);
-    let is_background = s.doc.layers[same[0]].name == b"Background" && parents[i].is_none();
-    let bottom = if is_background && at > 0 { same.get(1).copied().unwrap_or(i) } else { same[0] };
-    let to = match how {
-        "bringForward" => same.get(at + 1).copied().unwrap_or(i),
-        "sendBackward" => if at > 0 { same[at - 1] } else { i },
-        "bringToFront" => same[same.len() - 1],
-        "sendToBack" => bottom,
-        _ => return Err(format!("Unknown command: layer.arrange.{how}")),
-    };
-    if to != i {
-        s.push_history("Arrange Layer");
-        let l = s.doc.layers.remove(i);
-        s.doc.layers.insert(to, l);
-        activate(s, id);
+    if !matches!(how, "bringForward" | "sendBackward" | "bringToFront" | "sendToBack") {
+        return Err(format!("Unknown command: layer.arrange.{how}"));
     }
-    Ok(json!({"ok": true, "layer": id, "moved": to != i, "index": to, "active_layer": s.doc.active_layer}))
+    let ids = targets(s, p)?;
+    let parents = scene::parents(&s.doc);
+    let l = &s.doc.layers;
+    let picked = |i: &usize| ids.contains(&l[*i].id);
+    let mut groups: Vec<Option<usize>> = (0..l.len()).filter(picked).map(|i| parents[i]).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    let mut next: Vec<usize> = (0..l.len()).collect();
+    for g in groups {
+        let slots: Vec<usize> = (0..l.len()).filter(|k| parents[*k] == g).collect();
+        let mut order = slots.clone();
+        match how {
+            "bringForward" => {
+                for k in (1..order.len()).rev() {
+                    if picked(&order[k - 1]) && !picked(&order[k]) {
+                        order.swap(k - 1, k);
+                    }
+                }
+            }
+            "sendBackward" => {
+                for k in 1..order.len() {
+                    if picked(&order[k]) && !picked(&order[k - 1]) {
+                        order.swap(k - 1, k);
+                    }
+                }
+            }
+            _ => {
+                let front = how == "bringToFront";
+                // The Background layer stays at the bottom.
+                let background = !front && g.is_none() && l[slots[0]].name == b"Background" && !picked(&slots[0]);
+                let start = background as usize;
+                let (mut low, mut high): (Vec<usize>, Vec<usize>) = slots[start..].iter().copied().partition(picked);
+                if front {
+                    std::mem::swap(&mut low, &mut high);
+                }
+                order.truncate(start);
+                order.extend(low);
+                order.extend(high);
+            }
+        }
+        for (slot, i) in slots.iter().zip(order) {
+            next[*slot] = i;
+        }
+    }
+    let moved = !next.is_sorted();
+    let (first, last) = (ids[0], ids[ids.len() - 1]);
+    if moved {
+        s.push_history("Arrange Layer");
+        let mut old: Vec<Option<Layer>> = std::mem::take(&mut s.doc.layers).into_iter().map(Some).collect();
+        s.doc.layers = next.iter().filter_map(|i| old[*i].take()).collect();
+        activate(s, last);
+    }
+    let at = index(s, first)?;
+    Ok(json!({"ok": true, "layer": first, "layers": ids, "moved": moved, "index": at, "active_layer": s.doc.active_layer}))
 }
 
 /// Copies or moves the selected pixels of the active layer to a new layer.
@@ -1785,23 +1871,28 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
             done(&ids)
         }
         "rasterize" => {
-            let i = index(s, first)?;
-            if s.doc.layers[i].kind == LayerKind::Group || s.doc.layers[i].kind == LayerKind::Adjustment {
-                return Err("Select a layer with pixels".into());
+            not_locked(s, &ids)?;
+            let mut work = Vec::new();
+            for id in &ids {
+                let i = index(s, *id)?;
+                let mut l = s.doc.layers[i].clone();
+                if l.kind == LayerKind::Group || l.kind == LayerKind::Adjustment {
+                    return Err("Select a layer with pixels".into());
+                }
+                (l.blend, l.opacity, l.parent_id) = (BlendMode::Normal, 255, 0);
+                (l.flags.clipped, l.flags.visible) = (false, true);
+                work.push((i, bake(s, vec![l])));
             }
-            not_locked(s, &[first])?;
-            let (mode, op) = (s.doc.layers[i].blend, s.doc.layers[i].opacity);
-            let mut l = s.doc.layers[i].clone();
-            (l.blend, l.opacity, l.parent_id) = (BlendMode::Normal, 255, 0);
-            (l.flags.clipped, l.flags.visible) = (false, true);
-            let baked = bake(s, vec![l]);
             s.push_history("Rasterize Layer Style");
-            let clipped = s.doc.layers[i].flags.clipped;
-            set_pixels(s, i, baked);
-            let l = &mut s.doc.layers[i];
-            (l.blend, l.opacity, l.flags.clipped) = (mode, op, clipped);
+            for (i, baked) in work {
+                let l = &s.doc.layers[i];
+                let (mode, op, clipped) = (l.blend, l.opacity, l.flags.clipped);
+                set_pixels(s, i, baked);
+                let l = &mut s.doc.layers[i];
+                (l.blend, l.opacity, l.flags.clipped) = (mode, op, clipped);
+            }
             s.dirty = true;
-            done(&[first])
+            done(&ids)
         }
         _ => {
             // All values are checked before the first change.

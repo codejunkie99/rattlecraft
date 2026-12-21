@@ -140,6 +140,19 @@ impl Area for Module {
     }
 }
 
+/// The layers that move and change size together with a layer: the layer itself and all layers
+/// of its link, in document order.
+pub fn linked(session: &StudioSession, id: u32) -> Vec<u32> {
+    linked_all(session, &[id])
+}
+
+/// The same as [`linked`] for a list of layers. No id is in the result two times.
+pub fn linked_all(session: &StudioSession, ids: &[u32]) -> Vec<u32> {
+    let links = &session.v5.compositor.links;
+    let has = |id: &u32| ids.contains(id) || links.iter().any(|g| g.contains(id) && g.iter().any(|i| ids.contains(i)));
+    session.doc.layers.iter().map(|l| l.id).filter(has).collect()
+}
+
 /// Flattens the document for export. The result has all layer content and effects, and no
 /// setting that only changes the view: soft proof, gamut warning, channel view, exposure.
 pub fn composite_output(session: &StudioSession) -> Surface {

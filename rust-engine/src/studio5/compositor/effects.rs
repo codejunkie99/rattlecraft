@@ -130,11 +130,6 @@ impl Job {
         }
     }
 
-    /// True if equal shapes at different positions give different results.
-    pub fn depends_on_position(&self) -> bool {
-        matches!(self, Job::Bevel(b) if b.texture.is_some())
-    }
-
     /// Computes the plane. `src` must cover [`Job::window`] of `out`.
     pub fn run(&self, src: &Plane, out: Rect) -> Plane {
         match self {
