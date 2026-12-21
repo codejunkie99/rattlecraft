@@ -41,7 +41,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 |---|---|---|---|
 | Bit depth | [8, 16 and 32 bits](https://getartcraft.com/apps/photocraft) | `image.mode.*`, `image.deep.*`, [deep.md](studio5/deep.md) | partial: selections, smart objects, plug-ins and neural models use 8 bits for each channel |
 | Color modes | [RGB, CMYK, Lab and Grayscale](https://getartcraft.com/apps/photocraft) | `image.mode.*`, also duotone, indexed color, bitmap and multichannel, [deep.md](studio5/deep.md) | complete |
-| ICC color management | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, [color.md](studio5/color.md) | partial: the display is always sRGB, and the program does not read the profile of the monitor |
+| ICC color management | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, `rune-app/src/display.rs`, [color.md](studio5/color.md) | partial: the stage uses the monitor profile (automatic on Linux and macOS, or an ICC file), but Windows needs the file, and a second monitor uses the same profile |
 | Soft proofing | [Yes](https://getartcraft.com/apps/photocraft) | `studio5/color/`, with gamut warning, [color.md](studio5/color.md) | complete |
 
 ### Layers, masks and adjustments

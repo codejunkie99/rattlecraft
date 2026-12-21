@@ -443,7 +443,6 @@ fn convert_changes_all_colors_in_one_undo_step() {
     let style = LayerStyle { drop_shadows: vec![shadow], ..Default::default() };
     s.v5.compositor.styles.insert(7, style);
     s.v5.compositor.fills.insert(7, EffectFill::Color([255, 128, 0]));
-    s.v5.deep.layers.insert(7, DeepBuffer::from_surface(&s.doc.layers[1].pixels));
     s.type_specs.insert(7, crate::text_engine::TypeLayerSpec { color: orange, ..Default::default() });
     let before = s.doc.layers[1].pixels.data.clone();
     let look = s.composite_rgba().data;
@@ -459,13 +458,30 @@ fn convert_changes_all_colors_in_one_undo_step() {
     assert_eq!(s.v5.compositor.styles[&7].drop_shadows[0].color, want);
     assert!(matches!(s.v5.compositor.fills[&7], EffectFill::Color(c) if c == want));
     assert_eq!(s.type_specs[&7].color.g, want[1]);
-    assert!((s.v5.deep.layers[&7].rgba[0] as f64 - t.eval3(from_u8([255, 128, 0]))[0]).abs() < 1e-6);
     assert_eq!(super::profiles::document(&s).profile.description, "Compatible with Adobe RGB (1998)");
     // The appearance stays: at most one step of rounding for this color.
     assert!(s.composite_rgba().data.iter().zip(&look).all(|(a, b)| a.abs_diff(*b) <= 1));
     assert_eq!(s.past.len(), 1);
     assert!(s.undo());
     assert_eq!(s.doc.layers[1].pixels.data, before);
+}
+
+/// Only a document with 16 or 32 bits has exact pixels in the area `deep`.
+#[test]
+fn a_16_bit_document_converts_its_exact_pixels_one_time() {
+    let mut s = session(16, 16, [255, 128, 0]);
+    s.bit_depth = crate::rt_core::color::BitDepth::U16;
+    let id = s.doc.layers[0].id;
+    let exact = DeepBuffer::from_surface(&s.doc.layers[0].pixels);
+    crate::studio5::deep::store(&mut s, id, exact).unwrap();
+    run(&mut s, "edit.convertToProfile", json!({"profile": "Adobe RGB compatible", "dither": false})).unwrap();
+    let t = between(builtin_profile(builtin::SRGB), builtin_profile(builtin::ADOBE_RGB), REL, true).unwrap();
+    let want = t.eval3(from_u8([255, 128, 0]));
+    let got = crate::studio5::deep::resolve(&s, id).unwrap().rgba;
+    // One step of 16 bits is 0.000015.
+    assert!((0..3).all(|k| (got[k] as f64 - want[k]).abs() < 1e-5), "{:?} is not {want:?}", &got[..3]);
+    let px = &s.doc.layers[0].pixels.data;
+    assert!((0..3).all(|k| px[k].abs_diff(to_u8(want)[k]) <= 1), "{:?}", &px[..4]);
 }
 
 #[test]

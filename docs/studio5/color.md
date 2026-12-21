@@ -51,9 +51,24 @@ Functions for the user interface and for other areas:
 - `color::to_press_cmyk`, `to_press_cmyk_with`, `from_press_cmyk`, `to_srgb`, `tag_new_document`, `apply_view`
 - `color::profiles::{document, press, working, by_name, from_file, summary, details, between, transform}`
 - `color::view::current`: the display conditions that are in use
+- `color::display::Monitor`: `new` reads the ICC data of a monitor, and `apply` changes sRGB pixels to its colors
 - `color::manage::{ColorMap, assign, convert, Options}`: `ColorMap` converts single colors, surfaces, 32-bit buffers and layer styles
 - `color::embed::{read, write}`, `color::gamut::mesh`, `color::names::nearest`
 - `color::spaces`: ΔE, Lab, LCH, Oklab, Oklch, HSL, HSV, CMYK, harmony, contrast and Kelvin
+
+## Monitor profile
+
+The engine gives sRGB pixels to the window, also with a soft proof. The window changes the tiles of the stage to the profile of the monitor as the last step. The code is in `rune-app/src/display.rs`. The navigator, the thumbnails, the eyedropper, the histogram and the export stay sRGB.
+
+The setting is in Preferences, Interface, "Monitor profile":
+
+| Value | Result |
+| --- | --- |
+| Automatic (default) | Linux: the profile from `colormgr`, or else the property `_ICC_PROFILE` from `xprop`. Both programs together have one second. If they do not exist, the stage shows sRGB. macOS: no change, because Rune marks the window as sRGB (`MacColorSpace::Srgb` is its default), and macOS changes the colors. Windows: the stage shows sRGB. |
+| sRGB | The pixels do not change. |
+| ICC file | An RGB profile from a file. A file that does not work leaves the old setting. |
+
+The transform is relative colorimetric with black point compensation. A cache keeps it by the hash of the profile. A profile with curves and a matrix has an exact 8-bit calculation, because a table with 33 points has errors of more than one step in dark colors. A profile with tables uses a table with 49 points for each channel and tetrahedral interpolation.
 
 ## File formats
 
@@ -106,7 +121,10 @@ The CMYK profile calculation took approximately 2.4 s in a debug build on a comp
 
 ## Limits
 
-- The display is always sRGB.
+- The stage uses one monitor profile. A second monitor with another profile shows wrong colors.
+- Windows: the program does not read the profile of the system. Select the ICC file in Preferences.
+- The start of the program on Linux can wait one second if `colormgr` or `xprop` does not answer. The text format of these programs is from memory. The tests use an example text, and no test ran with the real programs.
+- The monitor step changes a complete tile after each change of the picture. There is no measurement of its time.
 - Rounding to 8 bits loses accuracy in colors that have one dark channel. For sRGB to Adobe RGB and back, 7.6 % of 5832 test colors changed by more than one step. The largest change was 9 steps. Use 16 or 32 bits for more than one conversion.
 - GIF files and BMP version 5 files do not keep a profile.
 - No other program opened the built-in profiles or the files with embedded profiles yet.
