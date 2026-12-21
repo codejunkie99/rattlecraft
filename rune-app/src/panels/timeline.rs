@@ -37,6 +37,7 @@ use crate::app::AppState;
 use crate::geometry::Rect;
 use crate::layers;
 use crate::render::surface_pixels;
+use crate::tools::input::debug_text;
 use crate::ui::kit::{Button, Edit, Look, Ui, alpha, scroll};
 use crate::ui::number::Num;
 use crate::ui::tokens::*;
@@ -2295,7 +2296,9 @@ pub fn key(st: &mut AppState, ev: &KeyEvent) -> bool {
     }
     // Space alone belongs to the hand tool.
     let m = &ev.mods;
-    if matches!(&ev.key, KeyName::Text(t) if t == " ") && m.shift && !(m.alt || m.cmd || m.ctrl) {
+    // The framework can send this key as a text or with its name.
+    let space = matches!(&ev.key, KeyName::Text(t) if t == " ") || debug_text!(&ev.key).as_deref() == Some("Space");
+    if space && m.shift && !(m.alt || m.cmd || m.ctrl) {
         toggle_play(st);
         return true;
     }

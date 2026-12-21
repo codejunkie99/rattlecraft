@@ -435,6 +435,10 @@ mod tests {
         st.panels.timeline.file_name = TextEdit::new(path.display().to_string());
     }
 
+    fn seconds(pictures: &[(rattlecraft_engine::raster::Surface, i64)]) -> f64 {
+        to_seconds(pictures.iter().map(|p| p.1).sum())
+    }
+
     /// The number of frames and of repeats that the control chunk of an animated PNG has. This does not use the engine.
     fn control_chunk(b: &[u8]) -> Option<(u32, u32)> {
         let number = |i: usize| Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?));
@@ -471,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn a_small_animated_png_has_the_frames_that_the_window_shows() {
+    fn a_small_animated_png_has_the_size_and_the_length_of_the_window() {
         let dir = folder("apng");
         let mut st = AppState::new(true);
         sample(&mut st);
@@ -488,9 +492,12 @@ mod tests {
         assert_eq!(st.session().past.len(), steps, "an export is not a change of the document");
 
         let bytes = std::fs::read(dir.join("small.png")).unwrap();
-        assert_eq!(control_chunk(&bytes).map(|c| c.0 as i64), Some(frames));
         let (pictures, _) = read_animation(&bytes).unwrap();
-        assert_eq!(pictures.len() as i64, frames);
+        assert_eq!(control_chunk(&bytes).map(|c| c.0 as usize), Some(pictures.len()));
+        // The layer moves for two of the five seconds. The file joins the equal frames after that.
+        assert_eq!(frames, 20);
+        assert!((8..=20).contains(&pictures.len()), "{}", pictures.len());
+        assert!((seconds(&pictures) - 5.0).abs() < 0.02, "{}", seconds(&pictures));
         let [w, _] = st.doc_size();
         assert_eq!(pictures[0].0.w, (w as f64 * 0.1).round() as u32);
         assert!(pictures.iter().any(|p| p.0.data != pictures[0].0.data), "the animation moves");
@@ -546,7 +553,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let (pictures, _) = read_animation(&std::fs::read(dir.join("a.png")).unwrap()).unwrap();
-        assert_eq!(pictures.len(), 10);
+        assert!(pictures.len() > 3 && (seconds(&pictures) - 5.0).abs() < 0.02, "{} {}", pictures.len(), seconds(&pictures));
         assert!(pictures[0].0.data.iter().any(|b| *b != 0));
         std::fs::remove_dir_all(dir).unwrap();
     }
