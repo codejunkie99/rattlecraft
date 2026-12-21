@@ -1,0 +1,240 @@
+//! The stage: the picture with the lines and handles above it, and the rulers.
+
+use rune::{Cursor, Drag, El, LineCap, PointerEvent, Shape, SurfaceFit, WheelEvent, canvas, el, text};
+
+use super::{Areas, taskbar};
+use crate::app::AppState;
+use crate::geometry::ViewXform;
+use crate::tools::{self, Tool, handles, paint};
+use crate::ui::kit::alpha;
+use crate::ui::tokens::*;
+use crate::ui::Ui;
+
+pub fn view(ui: &Ui, a: &Areas) -> El {
+    let (s, t) = (ui.s, ui.t);
+    let r = a.stage;
+    let size = [r.w, r.h];
+    let xf = s.xform();
+    let cursor = if s.dialog.is_some() && !matches!(s.tools.tool, Tool::Hand | Tool::Zoom) { Cursor::Crosshair } else { s.tools.tool.cursor() };
+    let mut stage = el()
+        .key("stage")
+        .absolute(r.x, r.y)
+        .size(r.w, r.h)
+        .fill(t.stage)
+        .cursor(cursor)
+        .hit()
+        .on_drag(tools::on_stage_drag)
+        .on_wheel(on_wheel)
+        .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]));
+
+    if let Some(img) = s.stage_image(&xf, size) {
+        let p = img.rect;
+        let mut art = el().key("canvas-artboard").absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert();
+        if xf.straight {
+            art = art.shadow(18.0, 60.0, t.shadow);
+        }
+        stage = stage.child(art);
+    }
+    if let Some(split) = s.view.compare
+        && let Some(img) = s.compare_image(&xf, [r.w * split, r.h])
+    {
+        let p = img.rect;
+        stage = stage.child(el().absolute(p.x, p.y).size(p.w, p.h).pixels_fit(&img.px, SurfaceFit::Fill).image_filter(img.filter).inert());
+    }
+
+    stage = stage.child(canvas(lines(ui, &xf, size)).key("stage-lines").absolute(0.0, 0.0).size(r.w, r.h).inert());
+    if let Some(split) = s.view.compare {
+        stage = stage.child(compare_handle(ui, r.w, r.h, split));
+    }
+    if let Some(bar) = taskbar::view(ui, a) {
+        stage = stage.child(bar);
+    }
+    if !s.view.rulers || s.view.clean {
+        return stage;
+    }
+    let ruler = size::RULER;
+    el().absolute(0.0, 0.0)
+        .size(ui.win[0], ui.win[1])
+        .child(stage)
+        .child(horizontal_ruler(ui, a, &xf))
+        .child(vertical_ruler(ui, a, &xf))
+        .child(el().absolute(r.x - ruler, r.y - ruler).size(ruler, ruler).fill(t.chrome).border_sides([0.0, 1.0, 1.0, 0.0], t.line))
+}
+
+fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {
+    if ev.dy == 0.0 {
+        return false;
+    }
+    // A touchpad sends many small steps, a wheel sends few large steps.
+    let f = if ev.dy.abs() < 4.0 { 1.04 } else { 1.1 };
+    let stage = st.stage_size();
+    let at = st.hover.unwrap_or([stage[0] * 0.5, stage[1] * 0.5]);
+    st.change_view(|v, stage, _| v.zoom_at(v.zoom * if ev.dy < 0.0 { f } else { 1.0 / f }, at, stage));
+    true
+}
+
+/// Everything that is drawn with lines: grids, guides, the selection, and the handles of the tool or the dialog.
+fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
+    let s = ui.s;
+    let doc = s.doc_size();
+    let mut shape = Shape::new();
+    if let Some(part) = xf.visible(size, doc) {
+        if s.view.pixel_grid && xf.zoom >= 8.0 {
+            shape = grid(shape, xf, part, 1, alpha(rgb(128, 128, 128), 0.35));
+        }
+        if s.view.grid {
+            // The lines keep a distance of at least 8 pixels on the screen.
+            let step = [10, 50, 100, 500, 1000].into_iter().find(|n| *n as f32 * xf.zoom >= 8.0).unwrap_or(5000);
+            shape = grid(shape, xf, part, step, alpha(rgb(120, 150, 200), 0.4));
+        }
+    }
+    if s.view.guides {
+        for g in &s.session().doc.guides {
+            let p = g.pos_px as f32;
+            let far = 1.0e4 / xf.zoom;
+            let (a, b) = if g.horizontal { ([-far, p], [doc[0] as f32 + far, p]) } else { ([p, -far], [p, doc[1] as f32 + far]) };
+            shape = handles::line(shape, xf.to_stage(a), xf.to_stage(b), handles::GUIDE);
+        }
+    }
+    if s.view.selection_edges && !s.quick_mask {
+        for ring in s.selection_outline(xf, size) {
+            let points: Vec<[f32; 2]> = ring.iter().map(|p| xf.to_stage(*p)).collect();
+            shape = handles::dashes(shape, &points, true);
+        }
+    }
+    if let Some(d) = &s.dialog {
+        return d.overlay(ui, xf, shape);
+    }
+    let tool = s.tools.tool;
+    shape = tools::overlay(ui, tool, xf, shape);
+    if tool.has_tip() {
+        shape = paint::tip_outline(ui, tool, xf, shape);
+    }
+    shape
+}
+
+fn grid(mut shape: Shape, xf: &ViewXform, part: [i32; 4], step: i32, color: rune::Color) -> Shape {
+    let [x0, y0, x1, y1] = part;
+    for x in (x0.div_euclid(step) * step..=x1).step_by(step as usize).filter(|x| *x > x0) {
+        shape = handles::line(shape, xf.to_stage([x as f32, y0 as f32]), xf.to_stage([x as f32, y1 as f32]), color);
+    }
+    for y in (y0.div_euclid(step) * step..=y1).step_by(step as usize).filter(|y| *y > y0) {
+        shape = handles::line(shape, xf.to_stage([x0 as f32, y as f32]), xf.to_stage([x1 as f32, y as f32]), color);
+    }
+    shape
+}
+
+/// The line between the earlier state (left) and the current state (right).
+fn compare_handle(ui: &Ui, w: f32, h: f32, split: f32) -> El {
+    let x = (w * split).round();
+    let label = |name: &str, at: f32| {
+        el().absolute(at, 10.0).h(20.0).px(6.0).radius(4.0).items_center().fill(rgba(0, 0, 0, 0.6)).child(text(name.to_string()).font(TY_SMALL).color(rgb(255, 255, 255)))
+    };
+    el().absolute(0.0, 0.0)
+        .size(w, h)
+        .child(
+            el().key("compare-handle")
+                .absolute(x - 8.0, 0.0)
+                .size(16.0, h)
+                .cursor(Cursor::Grab)
+                .hit()
+                .on_drag(move |st: &mut AppState, d: &mut Drag, _| {
+                    if let Some(v) = &mut st.view.compare {
+                        *v = (*v + d.dx / w.max(1.0)).clamp(0.02, 0.98);
+                    }
+                })
+                .child(el().absolute(7.0, 0.0).size(2.0, h).fill(handles::LIGHT))
+                .child(el().absolute(3.0, h * 0.5 - 14.0).size(10.0, 28.0).radius(5.0).fill(handles::LIGHT).border(1.0, ui.t.line_strong)),
+        )
+        .child(label("Before", x - 58.0).inert())
+        .child(label("After", x + 14.0).inert())
+}
+
+/// A round step so that the labels of a ruler are 50 to 120 pixels apart.
+fn ruler_step(zoom: f32) -> i32 {
+    let mut step = 1;
+    for k in [2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000] {
+        if step as f32 * zoom >= 50.0 {
+            break;
+        }
+        step = k;
+    }
+    step
+}
+
+fn horizontal_ruler(ui: &Ui, a: &Areas, xf: &ViewXform) -> El {
+    let (r, t, h) = (a.stage, ui.t, size::RULER);
+    let mut shape = Shape::new();
+    let mut out = el().absolute(r.x, r.y - h).size(r.w, h).fill(t.chrome).border_sides([0.0, 0.0, 1.0, 0.0], t.line).hit();
+    if xf.straight {
+        let step = ruler_step(xf.zoom);
+        let from = (xf.to_doc([0.0, 0.0])[0] as i32).div_euclid(step) - 1;
+        let to = (xf.to_doc([r.w, 0.0])[0] as i32).div_euclid(step) + 1;
+        for i in from..=to {
+            let x = xf.to_stage([(i * step) as f32, 0.0])[0];
+            for k in 0..5 {
+                let xk = (x + k as f32 * step as f32 * xf.zoom / 5.0).round() + 0.5;
+                if (0.0..r.w).contains(&xk) {
+                    shape = shape.line([xk, if k == 0 { 4.0 } else { 12.0 }], [xk, h - 1.0], 1.0, LineCap::Butt, t.line_strong);
+                }
+            }
+            if x > -30.0 && x < r.w - 24.0 {
+                out = out.child(el().absolute(x.round() + 4.0, 1.0).child(text((i * step).to_string()).font(TY_SMALL).color(t.text3)));
+            }
+        }
+    }
+    if let Some(p) = ui.s.hover {
+        shape = shape.line([p[0], 0.0], [p[0], h - 1.0], 1.0, LineCap::Butt, t.accent);
+    }
+    out.child(canvas(shape).absolute(0.0, 0.0).size(r.w, h).inert())
+}
+
+fn vertical_ruler(ui: &Ui, a: &Areas, xf: &ViewXform) -> El {
+    let (r, t, w) = (a.stage, ui.t, size::RULER);
+    let mut shape = Shape::new();
+    let mut out = el().absolute(r.x - w, r.y).size(w, r.h).fill(t.chrome).border_sides([0.0, 1.0, 0.0, 0.0], t.line).hit();
+    if xf.straight {
+        let step = ruler_step(xf.zoom);
+        let from = (xf.to_doc([0.0, 0.0])[1] as i32).div_euclid(step) - 1;
+        let to = (xf.to_doc([0.0, r.h])[1] as i32).div_euclid(step) + 1;
+        for i in from..=to {
+            let y = xf.to_stage([0.0, (i * step) as f32])[1];
+            for k in 0..5 {
+                let yk = (y + k as f32 * step as f32 * xf.zoom / 5.0).round() + 0.5;
+                if (0.0..r.h).contains(&yk) {
+                    shape = shape.line([if k == 0 { 4.0 } else { 12.0 }, yk], [w - 1.0, yk], 1.0, LineCap::Butt, t.line_strong);
+                }
+            }
+            // The framework has no rotated text, so the digits are below each other.
+            for (n, c) in (i * step).to_string().chars().enumerate() {
+                let yc = y + 3.0 + n as f32 * 10.0;
+                if yc > -10.0 && yc < r.h - 12.0 && (n as f32 + 1.0) * 10.0 < step as f32 * xf.zoom {
+                    out = out.child(el().absolute(4.0, yc.round()).child(text(c.to_string()).font(TextStyleSmall::RULER).color(t.text3)));
+                }
+            }
+        }
+    }
+    if let Some(p) = ui.s.hover {
+        shape = shape.line([0.0, p[1]], [w - 1.0, p[1]], 1.0, LineCap::Butt, t.accent);
+    }
+    out.child(canvas(shape).absolute(0.0, 0.0).size(w, r.h).inert())
+}
+
+struct TextStyleSmall;
+
+impl TextStyleSmall {
+    const RULER: rune::TextStyle = rune::TextStyle::new(9.0, 450.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ruler_labels_keep_their_distance() {
+        for zoom in [0.02, 0.1, 0.5, 1.0, 2.0, 6.0, 16.0, 64.0] {
+            let px = ruler_step(zoom) as f32 * zoom;
+            assert!((50.0..=130.0).contains(&px), "{zoom}: {px}");
+        }
+    }
+}

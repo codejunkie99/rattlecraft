@@ -51,6 +51,8 @@ pub struct Render {
     navigator: Option<(u64, Pixels)>,
     histogram: Option<(u64, Histogram)>,
     outline: Option<(StageKey, Outline)>,
+    before: Option<(u64, Surface)>,
+    bounds: (u64, HashMap<u32, Option<Rect>>),
 }
 
 impl AppState {
@@ -84,6 +86,26 @@ impl AppState {
         let image = render_stage(&r.flat.as_ref()?.1, xf, stage)?;
         r.stage = Some((key, image.clone()));
         Some(image)
+    }
+
+    /// The state before the open preview or before the last step, for the compare view. `stage` is the part at the left side.
+    pub fn compare_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
+        let mut r = self.render.borrow_mut();
+        if r.before.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
+            let session = self.session();
+            let doc = self.preview_document().or_else(|| session.past.last().map(|(_, d, _)| d))?;
+            r.before = Some((self.revision, rattlecraft_engine::studio5::compositor::composite_doc(session, doc)));
+        }
+        render_stage(&r.before.as_ref()?.1, xf, stage)
+    }
+
+    /// The place of the visible content of a layer in the document.
+    pub fn layer_bounds(&self, id: u32) -> Option<Rect> {
+        let mut r = self.render.borrow_mut();
+        if r.bounds.0 != self.revision {
+            r.bounds = (self.revision, HashMap::new());
+        }
+        *r.bounds.1.entry(id).or_insert_with(|| crate::layers::bounds(&self.session().doc, id))
     }
 
     /// The thumbnail of a layer. During a stroke the old thumbnail stays, because a new one costs time in each frame.
