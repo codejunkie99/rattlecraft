@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::options::{BlendOptions, Knockout};
 use super::style::*;
+use super::library::{self, UserStyle};
 use super::{composite_doc, legacy, render, scene};
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::{FillSpec, Layer, LayerEffects, LayerKind};
@@ -15,9 +16,10 @@ use crate::studio5::deep::DeepBuffer;
 use crate::studio5::layout::frames;
 use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
-use crate::studio5::{blend, edit};
+use crate::studio5::blend;
 
 mod matting;
+mod split;
 
 const fn cmd(id: &'static str, label: &'static str, description: &'static str) -> CommandSpec {
     CommandSpec { id, label, menu: "Layer", shortcut: None, description }
@@ -68,6 +70,12 @@ pub const COMMANDS: &[CommandSpec] = &[
     cmd("layer.layerStyle.presets", "List Style Presets", "Return the names of the style presets"),
     cmd("layer.layerStyle.applyPreset", "Apply Style Preset…", "Apply a style from the library"),
     cmd("layer.layerStyle.rasterize", "Rasterize Layer Style", "Draw the effects into the pixels of the layer"),
+    cmd("layer.layerStyle.createLayers", "Create Layers", "Turn each effect of the layer into a layer"),
+    cmd("layer.layerStyle.saveStyle", "Save Style…", "Save the style of a layer with a name"),
+    cmd("layer.layerStyle.renameStyle", "Rename Saved Style…", "Give a saved style a new name"),
+    cmd("layer.layerStyle.deleteStyle", "Delete Saved Style…", "Remove a style from the saved styles"),
+    cmd("layer.layerStyle.exportStyles", "Export Styles…", "Write the saved styles into an .asl or a .json file"),
+    cmd("layer.layerStyle.importStyles", "Import Styles…", "Read styles from an .asl or a .json file"),
 ];
 
 pub const OVERRIDES: &[&str] = &[
@@ -299,6 +307,22 @@ pub fn params(id: &str) -> &'static [ParamSpec] {
         }
         "layer.layerStyle.globalLight" => {
             const P: &[ParamSpec] = &[ANGLE, ParamSpec::float("altitude", "Altitude", Unit::Degrees, 0.0, 90.0, 30.0)];
+            P
+        }
+        "layer.layerStyle.saveStyle" | "layer.layerStyle.deleteStyle" => {
+            const P: &[ParamSpec] = &[ParamSpec::text("name", "Name", "")];
+            P
+        }
+        "layer.layerStyle.renameStyle" => {
+            const P: &[ParamSpec] = &[ParamSpec::text("name", "Name", ""), ParamSpec::text("to", "New Name", "")];
+            P
+        }
+        "layer.layerStyle.exportStyles" => {
+            const P: &[ParamSpec] = &[ParamSpec::file("path", "File", &["asl", "json"], true)];
+            P
+        }
+        "layer.layerStyle.importStyles" => {
+            const P: &[ParamSpec] = &[ParamSpec::file("path", "File", &["asl", "json"], false)];
             P
         }
         "layer.layerStyle.applyPreset" => {
@@ -1729,7 +1753,15 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
     match what {
         "dialog" => return Ok(json!({"ui_action": "layerStyle"})),
         "extended" => return Ok(json!({"ui_action": "blendIf"})),
-        "presets" => return Ok(json!({"ok": true, "presets": PRESETS})),
+        "presets" => {
+            let user: Vec<&str> = s.v5.compositor.user_styles.iter().map(|u| u.name.as_str()).collect();
+            return Ok(json!({"ok": true, "presets": PRESETS, "userStyles": user}));
+        }
+        "saveStyle" | "renameStyle" | "deleteStyle" | "exportStyles" | "importStyles" => return user_style(s, what, p),
+        "createLayers" => {
+            let id = *targets(s, p)?.last().ok_or("The document has no layer")?;
+            return split::create_layers(s, id);
+        }
         "globalLight" => {
             let mut l = s.v5.compositor.global_light;
             l.angle_deg = p.f32("angle", l.angle_deg, -360.0..=360.0)?;
@@ -1838,7 +1870,11 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
                     "scaleEffects" => scale_style(&mut st, p.f32("scale", 100.0, 1.0..=1000.0)? / 100.0),
                     "applyPreset" => {
                         let n = p.str_or("name", PRESETS[0])?;
-                        st = preset(n).ok_or_else(|| format!("There is no style preset \"{n}\""))?;
+                        if let Some(u) = s.v5.compositor.user_styles.iter().find(|u| u.name == n) {
+                            (st, o) = (u.style.clone(), u.options.clone());
+                        } else {
+                            st = preset(n).ok_or_else(|| format!("There is no style preset \"{n}\""))?;
+                        }
                     }
                     _ => {
                         if empty && what != "blendingOptions" && toggle(&mut st, what) {
@@ -1856,6 +1892,68 @@ fn style_command(s: &mut StudioSession, what: &str, p: &Params) -> Res {
                 store_style(s, i, st, o);
             }
             done(&ids)
+        }
+    }
+}
+
+/// The library of the user. It is an application setting, so these commands need no undo step.
+fn user_style(s: &mut StudioSession, what: &str, p: &Params) -> Res {
+    let name = p.str("name")?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    let known = |s: &StudioSession, n: &str| s.v5.compositor.user_styles.iter().any(|u| u.name == n);
+    match what {
+        "saveStyle" => {
+            let name = name.ok_or("Missing `name`")?;
+            if PRESETS.contains(&name.as_str()) {
+                return Err(format!("\"{name}\" is the name of a built-in style"));
+            }
+            let (style, options) = style_of(s, targets(s, p)?[0]);
+            library::add(&mut s.v5.compositor.user_styles, vec![UserStyle { name: name.clone(), style, options }]);
+            Ok(json!({"ok": true, "name": name}))
+        }
+        "renameStyle" | "deleteStyle" => {
+            let name = name.ok_or("Missing `name`")?;
+            if !known(s, &name) {
+                return Err(format!("There is no saved style \"{name}\""));
+            }
+            if what == "deleteStyle" {
+                Arc::make_mut(&mut s.v5.compositor.user_styles).retain(|u| u.name != name);
+                return Ok(json!({"ok": true, "deleted": name}));
+            }
+            let to = p.required_str("to")?.trim().to_string();
+            if to.is_empty() || PRESETS.contains(&to.as_str()) || (to != name && known(s, &to)) {
+                return Err(format!("The name \"{to}\" is not free"));
+            }
+            let list = Arc::make_mut(&mut s.v5.compositor.user_styles);
+            list.iter_mut().filter(|u| u.name == name).for_each(|u| u.name = to.clone());
+            Ok(json!({"ok": true, "name": to}))
+        }
+        "exportStyles" => {
+            let list: Vec<UserStyle> =
+                s.v5.compositor.user_styles.iter().filter(|u| name.as_ref().is_none_or(|n| *n == u.name)).cloned().collect();
+            if list.is_empty() {
+                return Err("There are no saved styles to export".into());
+            }
+            let path = p.str("path")?.map_or_else(|| s.io.default_output("styles.asl"), Into::into);
+            let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
+            let bytes = if is_json {
+                serde_json::to_vec_pretty(&json!({"version": 1, "styles": list})).map_err(|e| e.to_string())?
+            } else {
+                library::write_asl(&list)
+            };
+            let path = s.io.write(path, &bytes)?;
+            Ok(json!({"ok": true, "path": path, "count": list.len()}))
+        }
+        _ => {
+            let bytes = s.io.read(p.required_str("path")?)?;
+            let new: Vec<UserStyle> = if bytes.trim_ascii_start().starts_with(b"{") {
+                let v: Value = serde_json::from_slice(&bytes).map_err(|e| format!("The style file is not valid: {e}"))?;
+                serde_json::from_value(v["styles"].clone()).map_err(|e| format!("The style file is not valid: {e}"))?
+            } else {
+                library::read_asl(&bytes)?
+            };
+            let names: Vec<String> = new.iter().map(|u| u.name.clone()).collect();
+            library::add(&mut s.v5.compositor.user_styles, new);
+            Ok(json!({"ok": true, "imported": names, "count": s.v5.compositor.user_styles.len()}))
         }
     }
 }

@@ -2,7 +2,7 @@
 //! their precision.
 
 use super::*;
-use crate::studio5::{deep, vector};
+use crate::studio5::{deep, edit, vector};
 
 /// Runs a change in one undo step. An error takes the change back.
 pub(super) fn step<T>(
