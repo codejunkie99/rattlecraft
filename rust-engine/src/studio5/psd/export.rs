@@ -12,7 +12,7 @@ use super::bytes::{Blob, Put, to_code_page};
 use super::codec::{self, Compression};
 use super::color::{Encoder, Source as Samples, gray8};
 use super::effects;
-use super::import::{self, Import, LIVE, base_fill, bit_depth, color_mode, decode_planes, import};
+use super::import::{self, Import, LIVE, base_fill, baseline, bit_depth, color_mode, decode_planes};
 use super::mask::{MaskInfo, flags};
 use super::model::{
     Block, BlockData, Blocks, Channel, File, Header, LayerInfo, LayerRecord, LayerSection, Mode, Rect, Resources, SIGNATURE,
@@ -24,10 +24,11 @@ use crate::rt_core::color::{BitDepth, BlendMode, ColorMode};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
+use crate::studio5::automate::comps::{self, Comps};
 use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
-use crate::studio5::descriptor;
+use crate::studio5::descriptor::{self, Descriptor, Item};
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -95,11 +96,14 @@ struct Changes {
     style: bool,
     fill: bool,
     adjustment: bool,
+    options: bool,
+    mask_options: bool,
+    comps: bool,
 }
 
 impl Changes {
     fn visible(&self) -> bool {
-        *self != Self { text: self.text, ..Default::default() }
+        *self != Self { text: self.text, comps: self.comps, ..Default::default() }
     }
 }
 
@@ -132,7 +136,65 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
             && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
         adjustment: new.kind == LayerKind::Adjustment
             && (old.adjustment != new.adjustment || base.adjustments.get(id) != s.v5.psd.adjustments.get(id)),
+        options: json(&base.options.get(id)) != json(&s.v5.compositor.options.get(id)),
+        mask_options: base.masks.get(id) != s.v5.compositor.masks.get(id),
+        comps: comp_settings(&base.comps, old) != comp_settings(&s.v5.automate.comps, new),
     }
+}
+
+/// The settings of one layer in all comps. The offsets are relative to the layer now.
+fn comp_settings(c: &Comps, l: &Layer) -> Option<Descriptor> {
+    let point = |x: i32, y: i32| {
+        let p = Descriptor::new("Pnt ").with("Hrzn", Item::Double(x as f64)).with("Vrtc", Item::Double(y as f64));
+        Item::Descriptor(p)
+    };
+    let settings: Vec<Item> = c
+        .list
+        .iter()
+        .filter_map(|c| {
+            let s = c.layers.get(&l.id)?;
+            let mut d = Descriptor::new("null");
+            if c.visibility {
+                d = d.with("enab", Item::Bool(s.visible));
+            }
+            if c.position {
+                d = d.with("Ofst", point(s.x.saturating_sub(l.offset_x), s.y.saturating_sub(l.offset_y)));
+            }
+            Some(Item::Descriptor(d.with("compList", Item::List(vec![Item::Int(c.id as i32)]))))
+        })
+        .collect();
+    let d = Descriptor::new("null").with("LyrI", Item::Int(l.id as i32)).with("Ofst", point(0, 0));
+    (!settings.is_empty()).then(|| d.with("layerSettings", Item::List(settings)))
+}
+
+/// Writes the entry `cmls` of the metadata block and keeps the other entries.
+fn write_comps(rec: &mut LayerRecord, settings: Option<Descriptor>, wide: bool) {
+    let mut list = import::metadata(rec).unwrap_or_default();
+    let had = list.len();
+    list.retain(|m| &m.0 != b"cmls");
+    if settings.is_none() && list.len() == had {
+        return;
+    }
+    if let Some(d) = settings {
+        let mut v = Vec::new();
+        d.write_versioned(&mut v);
+        v.pad(0, 4);
+        list.push((*b"cmls", [0; 4], v));
+    }
+    if list.is_empty() {
+        rec.blocks.remove_block(b"shmd");
+        return;
+    }
+    let mut out = Vec::new();
+    Put::u32(&mut out, list.len() as u32);
+    for (key, copy, data) in list {
+        out.put(&SIGNATURE);
+        out.put(&key);
+        out.put(&copy);
+        Put::u32(&mut out, data.len() as u32);
+        out.put(&data);
+    }
+    rec.blocks.set_block(b"shmd", out, wide);
 }
 
 /// The order of the layer records from the bottom: the end of a group, its layers, the group.
@@ -391,8 +453,7 @@ impl Writer<'_> {
             }
         }
         // Masks.
-        let clear_vector = ch.vector || (ch.mask && !matches!(l.kind, LayerKind::Fill | LayerKind::Adjustment));
-        if clear_vector {
+        if ch.vector {
             for key in [b"vmsk", b"vsms", b"vogk"] {
                 rec.blocks.remove_block(key);
             }
@@ -408,6 +469,15 @@ impl Writer<'_> {
                 r.flags = set(r.flags);
             }
             rec.mask = Some(info.write().into());
+        }
+        if ch.mask_options || ch.vector || is_new {
+            self.write_mask_options(&mut rec, l.id);
+        }
+        if ch.options || is_new {
+            self.write_options(&mut rec, l.id);
+        }
+        if ch.comps || is_new {
+            write_comps(&mut rec, comp_settings(&self.s.v5.automate.comps, l), wide);
         }
         // Effects.
         if ch.style || is_new {
@@ -506,6 +576,51 @@ impl Writer<'_> {
         Ok(())
     }
 
+    fn write_options(&self, rec: &mut LayerRecord, id: u32) {
+        let old = import::blend_options(rec);
+        let new = self.s.v5.compositor.options.get(&id).cloned().unwrap_or_default();
+        let on = |v: bool| v as u8;
+        for (key, a, b) in [
+            (b"knko", old.knockout as u8, new.knockout as u8),
+            (b"clbl", on(old.blend_clipped_as_group), on(new.blend_clipped_as_group)),
+            (b"infx", on(old.blend_interior_as_group), on(new.blend_interior_as_group)),
+            (b"tsly", on(old.transparency_shapes_layer), on(new.transparency_shapes_layer)),
+            (b"lmgm", on(old.layer_mask_hides_effects), on(new.layer_mask_hides_effects)),
+            (b"vmgm", on(old.vector_mask_hides_effects), on(new.vector_mask_hides_effects)),
+        ] {
+            if a != b {
+                rec.blocks.set_block(key, vec![b, 0, 0, 0], self.wide);
+            }
+        }
+        if old.channels != new.channels {
+            let list: Vec<u8> = (0..3u32).filter(|i| !new.channels[*i as usize]).flat_map(u32::to_be_bytes).collect();
+            rec.blocks.set_block(b"brst", list, self.wide);
+        }
+    }
+
+    fn write_mask_options(&self, rec: &mut LayerRecord, id: u32) {
+        let new = self.s.v5.compositor.masks.get(&id).copied().unwrap_or_default();
+        let mut info = rec.mask.as_ref().map(|m| MaskInfo::parse(m)).unwrap_or_default();
+        let density = |v: f32| (v < 1.0).then(|| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let feather = |v: f32| (v > 0.0).then_some(v as f64);
+        let p = &mut info.parameters;
+        (p.user_density, p.user_feather) = (density(new.density), feather(new.feather));
+        // Without its path, the vector mask is a part of the user mask.
+        let path = rec.blocks.block(b"vmsk").or(rec.blocks.block(b"vsms")).is_some();
+        let vector = path.then_some((new.vector_density, new.vector_feather));
+        (p.vector_density, p.vector_feather) = vector.map_or((None, None), |v| (density(v.0), feather(v.1)));
+        info.flags = info.flags & !flags::RELATIVE | if new.linked { 0 } else { flags::RELATIVE };
+        if info.present {
+            rec.mask = Some(info.write().into());
+        }
+        for key in [b"vmsk", b"vsms"] {
+            if let Some(mut d) = rec.blocks.block(key).filter(|d| d.len() >= 8).map(|d| d.to_vec()) {
+                d[7] = d[7] & !6 | if new.vector_linked { 0 } else { 2 } | if new.vector_enabled { 0 } else { 4 };
+                rec.blocks.set_block(key, d, self.wide);
+            }
+        }
+    }
+
     fn write_style(&self, rec: &mut LayerRecord, before: Option<&LayerStyle>, now: Option<&LayerStyle>, patterns: &mut Patterns) {
         let ranges = now.map_or([BlendRange::default(); 4], |s| s.blend_if);
         if before.map_or([BlendRange::default(); 4], |s| s.blend_if) != ranges {
@@ -584,11 +699,6 @@ impl Writer<'_> {
         (info.present, info.rect, info.default_color, info.real) = (true, r, default, None);
         info.flags &= !(flags::FROM_VECTOR | flags::DISABLED | flags::INVERT);
         info.flags |= if l.flags.mask_enabled || !l.has_mask { 0 } else { flags::DISABLED };
-        // The new values include the density of the original mask.
-        (info.parameters.user_density, info.parameters.user_feather) = (None, None);
-        if vector.is_some() {
-            info.parameters = Default::default();
-        }
         if info.parameters.is_empty() {
             info.flags &= !flags::PARAMETERS;
         }
@@ -738,7 +848,7 @@ fn plain(l: &Layer, w: u32, h: u32) -> bool {
 }
 
 /// True when the document and the import have the same content.
-fn document_parts(s: &StudioSession, b: &Import) -> [bool; 5] {
+fn document_parts(s: &StudioSession, b: &Import) -> [bool; 7] {
     let d = &s.doc;
     let guides = |d: &Document| d.guides.iter().map(|g| (g.horizontal, g.pos_px)).collect::<Vec<_>>();
     let alpha = |l: &[crate::studio_pro3::AlphaChannel]| l.iter().map(|a| (a.name.clone(), a.mask.data.clone())).collect::<Vec<_>>();
@@ -748,6 +858,8 @@ fn document_parts(s: &StudioSession, b: &Import) -> [bool; 5] {
         s.v5.color.document_profile.as_deref() == b.profile.as_deref(),
         alpha(&s.alpha_channels) == alpha(&b.alpha_channels),
         s.paths == b.paths,
+        s.v5.compositor.global_light == b.global_light,
+        comps::psd_resource(&s.v5.automate.comps) == comps::psd_resource(&b.comps),
     ]
 }
 
@@ -777,7 +889,7 @@ fn mode_of(s: &StudioSession, base: Option<&Import>) -> (Mode, u16) {
 /// Writes the document of the session.
 pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     let source = s.v5.psd.source.as_ref().filter(|_| opt.preserve);
-    let base = source.map(|f| import(&f.file, false)).transpose()?;
+    let base = source.map(|f| baseline(s, f)).transpose()?;
     let base = base.as_ref();
     let (w, h) = (s.doc.w, s.doc.h);
     let (mut mode, mut depth) = mode_of(s, base);
@@ -799,7 +911,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         && opt.layers
         && same_size
         && same_kind
-        && parts == Some([true; 5])
+        && parts == Some([true; 7])
         && changes.iter().all(|c| *c == Changes::default())
         && opt.version.is_none_or(|v| v == f.file.header.version)
     {
@@ -814,6 +926,12 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             identical: true,
             warnings,
         });
+    }
+    // The parts of the original file have the colors from before the conversion.
+    if base.is_some_and(|b| b.converted) {
+        let mut out = export(s, &Options { preserve: false, ..opt.clone() })?;
+        out.warnings.push("The colors changed when the file opened, so all parts of this file are new.".into());
+        return Ok(out);
     }
 
     // One plain layer can be a file without layers.
@@ -944,6 +1062,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     write_resources(s, &mut file, parts);
     // The merged image is new when a visible part of the document is different.
     let visible = force
+        || parts.is_none_or(|p| !p[5])
         || !same_size
         || !same_order
         || flat != was_flat
@@ -1044,9 +1163,20 @@ fn add_patterns(file: &mut File, patterns: &Patterns, wide: bool) {
     }
 }
 
-fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 5]>) {
-    let [guides, ppi, profile, alpha, paths] = same.unwrap_or([false; 5]);
+fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 7]>) {
+    let [guides, ppi, profile, alpha, paths, light, comps] = same.unwrap_or([false; 7]);
     let r = &mut file.resources;
+    if !light {
+        let l = &s.v5.compositor.global_light;
+        r.set(1037, (l.angle_deg.round() as i32).to_be_bytes().to_vec());
+        r.set(1049, (l.altitude_deg.round() as i32).to_be_bytes().to_vec());
+    }
+    if !comps {
+        match comps::psd_resource(&s.v5.automate.comps) {
+            Some(d) => r.set(1065, d),
+            None => r.remove(1065),
+        }
+    }
     if !guides {
         let mut v = r.get(1032).filter(|d| d.len() >= 12).map(|d| d[..12].to_vec()).unwrap_or_default();
         if v.is_empty() {
@@ -1067,7 +1197,9 @@ fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 5]>) 
         r.set(1005, v);
     }
     if !profile {
-        match &s.v5.color.document_profile {
+        // The profile of a CMYK file is the press profile.
+        let press = file.header.mode == Mode::Cmyk;
+        match if press { &s.v5.color.press_profile } else { &s.v5.color.document_profile } {
             Some(p) => r.set(1039, p.to_vec()),
             None => r.remove(1039),
         }
