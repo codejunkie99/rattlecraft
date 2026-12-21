@@ -90,10 +90,23 @@ impl TextEdit {
     }
 }
 
-/// The options of a file dialog.
-#[derive(Clone, Debug, Default)]
-#[non_exhaustive]
-pub struct FileDialogOptions {}
+/// The options of a file dialog. The harness shows no dialog. It has the fields that the application uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileDialogOptions {
+    pub title: String,
+    pub directory: Option<PathBuf>,
+    pub file_name: Option<String>,
+    pub filters: Vec<(String, Vec<String>)>,
+    pub confirm_label: Option<String>,
+}
+
+impl FileDialogOptions {
+    /// Adds a file type with its extensions.
+    pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
+        self.filters.push((name.into(), extensions.iter().map(|e| (*e).into()).collect()));
+        self
+    }
+}
 
 /// The result of a file dialog: a path, `None` after Cancel, or an error of the system.
 pub(crate) type FileDialogResult = Result<Option<PathBuf>, String>;
@@ -124,6 +137,24 @@ impl Tx {
         self.file_requests.push(Box::new(move |state, result, tx| {
             done(downcast(state), result, tx);
         }));
+    }
+
+    /// Asks for the name of a new file. The harness answers in the same way as for `open_file`.
+    pub fn save_file<S: 'static>(
+        &mut self,
+        options: FileDialogOptions,
+        done: impl FnOnce(&mut S, Result<Option<PathBuf>, String>, &mut Tx) + 'static,
+    ) {
+        self.open_file(options, done);
+    }
+
+    /// Asks for a folder. The harness answers in the same way as for `open_file`.
+    pub fn open_folder<S: 'static>(
+        &mut self,
+        options: FileDialogOptions,
+        done: impl FnOnce(&mut S, Result<Option<PathBuf>, String>, &mut Tx) + 'static,
+    ) {
+        self.open_file(options, done);
     }
 }
 

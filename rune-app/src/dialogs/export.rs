@@ -15,7 +15,7 @@ use rattlecraft_engine::studio5::params::ParamKind;
 use rune::{Drag, El, ImageFilter, Pixels, SurfaceFit, TextEdit, Tx, WheelEvent, col, el, row, text};
 use serde_json::{Map, Value, json};
 
-use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_of, format_of, formats, is_flat, stem, text_field};
+use super::path::{Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, is_flat, stem, text_field};
 use super::preferences::short_folder;
 use super::{Dialog, Place};
 use crate::app::AppState;
@@ -525,7 +525,7 @@ impl Export {
             .child(ui.section("File"))
             .child(text_field(ui, "export-name", &self.name, "File name", SIDE, |st| edit_of(st, |d: &mut Export| &mut d.name)))
             .child(ui.gap(4.0))
-            .child(text_field(ui, "export-folder", &self.folder, "Folder", SIDE, |st| edit_of(st, |d: &mut Export| &mut d.folder)))
+            .child(folder_field(ui, "export-folder", &self.folder, "Folder", SIDE, |d: &mut Export| &mut d.folder))
             .child(ui.gap(8.0))
     }
 

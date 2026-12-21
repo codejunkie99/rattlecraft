@@ -12,7 +12,7 @@ use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::Layer;
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
-use rune::Tx;
+use rune::{FileDialogOptions, Tx};
 use serde_json::{Value, json};
 
 use crate::commands;
@@ -83,7 +83,28 @@ impl Default for ViewOptions {
     }
 }
 
-type PathFn = Box<dyn FnOnce(&mut AppState, PathBuf)>;
+/// The kind of a file dialog of the system.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileKind {
+    Open,
+    Save,
+    Folder,
+}
+
+/// The answer of a file dialog of the system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Picked {
+    Path(PathBuf),
+    Cancelled,
+    /// The system has no file dialog, or the dialog reported a problem.
+    NoDialog,
+}
+
+struct FileRequest {
+    kind: FileKind,
+    options: FileDialogOptions,
+    answer: Box<dyn FnOnce(&mut AppState, Picked)>,
+}
 
 pub struct AppState {
     /// Never empty. When `home` is true, the start screen is in front of an unused blank document.
@@ -124,8 +145,12 @@ pub struct AppState {
     pub override_view: Option<Surface>,
     open_edit: Option<OpenEdit>,
 
-    pending_file: Option<PathFn>,
+    pending_file: Option<FileRequest>,
     last_autosave: Instant,
+    /// The start looks for recovery files one time.
+    looked_for_copies: bool,
+    /// The time of the last look at the settings, and the settings on the disk.
+    pub(crate) saved_settings: (Instant, String),
     pub headless: bool,
 }
 
@@ -162,6 +187,8 @@ impl AppState {
             open_edit: None,
             pending_file: None,
             last_autosave: Instant::now(),
+            looked_for_copies: false,
+            saved_settings: (Instant::now(), String::new()),
             headless,
         };
         s.docs[0].session.dirty = false;
@@ -212,6 +239,9 @@ impl AppState {
     pub fn add_doc(&mut self, mut session: StudioSession) {
         self.leave_document();
         self.settings.apply_to(&mut session);
+        if !self.headless {
+            session.autosave_path = self.session().autosave_path.clone();
+        }
         rattlecraft_engine::studio5::formats::library::sync(&mut session);
         crate::panels::actions::carry_over(self.session(), &mut session);
         if self.home {
@@ -249,15 +279,28 @@ impl AppState {
             return;
         }
         self.leave_document();
-        self.docs.remove(idx);
+        let was_active = idx == self.active;
+        let mut closed = self.docs.remove(idx).session;
         if self.active > idx || self.active >= self.docs.len() {
             self.active = self.active.saturating_sub(1);
         }
         if self.docs.is_empty() {
             self.docs.push(DocTab::new(StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent())));
             self.docs[0].session.dirty = false;
+            self.docs[0].session.autosave_path = closed.autosave_path.clone();
             self.active = 0;
             self.home = true;
+        }
+        // The actions belong to the person, not to the document.
+        if was_active {
+            crate::panels::actions::carry_over(&closed, &mut self.docs[self.active].session);
+        }
+        // The person decided about the changes, so the start must not offer the automatic copy.
+        if !self.headless
+            && let Some(copy) = closed.recovery_files().into_iter().find(|f| f.own)
+            && let Err(e) = closed.discard_recovery(&copy.file)
+        {
+            self.error(format!("The automatic copy cannot be deleted. {e}"));
         }
         self.touch();
     }
@@ -300,18 +343,42 @@ impl AppState {
 
     /// Asks the person for a file. The dialog of the system opens when the handler of the press or the key returns.
     pub fn pick_file(&mut self, done: impl FnOnce(&mut AppState, PathBuf) + 'static) {
-        self.pending_file = Some(Box::new(done));
+        let options = FileDialogOptions { title: "Open".into(), directory: crate::dialogs::path::start_folder(self), ..Default::default() };
+        self.ask_system(FileKind::Open, options, move |st, picked| match picked {
+            Picked::Path(p) => done(st, p),
+            Picked::Cancelled => {}
+            // The person can type the path.
+            Picked::NoDialog => crate::dialogs::path::ask(st, Box::new(done)),
+        });
+    }
+
+    /// Asks for a folder. A window that calls this function has a text field for the folder, so a system without a dialog
+    /// only gets a message.
+    pub fn pick_folder(&mut self, start: PathBuf, done: impl FnOnce(&mut AppState, PathBuf) + 'static) {
+        let directory = start.is_dir().then_some(start);
+        let options = FileDialogOptions { title: "Choose a folder".into(), directory, confirm_label: Some("Choose".into()), ..Default::default() };
+        self.ask_system(FileKind::Folder, options, move |st, picked| match picked {
+            Picked::Path(p) => done(st, p),
+            Picked::Cancelled => {}
+            Picked::NoDialog => st.info("This system has no folder dialog. Type the folder in the text field."),
+        });
+    }
+
+    /// Keeps the request until the next call of `flush`, because only a handler with `Tx` can open a dialog of the system.
+    pub fn ask_system(&mut self, kind: FileKind, options: FileDialogOptions, answer: impl FnOnce(&mut AppState, Picked) + 'static) {
+        self.pending_file = Some(FileRequest { kind, options, answer: Box::new(answer) });
     }
 
     /// Handlers that have a [`Tx`] call this after a command.
     pub fn flush(&mut self, tx: &mut Tx) {
-        if let Some(done) = self.pending_file.take() {
-            tx.open_file(rune::FileDialogOptions::default(), move |st: &mut AppState, res, _| match res {
-                Ok(Some(p)) => done(st, PathBuf::from(p.display().to_string())),
-                Ok(None) => {}
-                // Some systems have no file dialog. The person can type the path.
-                Err(_) => crate::dialogs::path::ask(st, done),
-            });
+        let Some(FileRequest { kind, options, answer }) = self.pending_file.take() else { return };
+        let done = move |st: &mut AppState, result: Option<Option<PathBuf>>| {
+            answer(st, result.map_or(Picked::NoDialog, |p| p.map_or(Picked::Cancelled, Picked::Path)));
+        };
+        match kind {
+            FileKind::Open => tx.open_file(options, move |st: &mut AppState, r, _| done(st, r.ok())),
+            FileKind::Save => tx.save_file(options, move |st: &mut AppState, r, _| done(st, r.ok())),
+            FileKind::Folder => tx.open_folder(options, move |st: &mut AppState, r, _| done(st, r.ok())),
         }
     }
 
@@ -468,6 +535,19 @@ impl AppState {
                 tx.wake_after(next);
             }
         }
+        if !self.headless {
+            // A window can ask for a file at a place that has no `Tx`.
+            self.flush(tx);
+            if !self.looked_for_copies {
+                self.looked_for_copies = true;
+                self.keep_copies_in_settings_folder();
+                crate::dialogs::recovery::offer(self);
+                changed |= self.dialog.is_some();
+            }
+            for rest in [self.autosave_if_due(), crate::prefs::save_if_changed(self)].into_iter().flatten() {
+                tx.wake_after(rest);
+            }
+        }
         // A message disappears when its time ends.
         let count = self.toasts.len();
         self.toasts.retain(|t| t.created.elapsed() < t.life());
@@ -538,20 +618,40 @@ impl AppState {
 
     // ---- Autosave ----
 
-    /// Writes recovery files at the end of a gesture or a command. The interval is a setting, zero means never.
-    pub fn autosave_if_due(&mut self) {
+    /// The recovery files are in the configuration folder of the user, not in a folder that all users can read.
+    fn keep_copies_in_settings_folder(&mut self) {
+        let Some(dir) = crate::prefs::folder().map(|d| d.join("recovery")) else { return };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            return self.error(format!("The folder for the recovery files cannot be created. {e}"));
+        }
+        let path = dir.join("autosave.rcraft").display().to_string();
+        for d in &mut self.docs {
+            d.session.autosave_path = path.clone();
+        }
+    }
+
+    /// Writes recovery files if the interval of the settings is over. Zero means never. The result is the time until the
+    /// next look, or None if no document has changes.
+    pub fn autosave_if_due(&mut self) -> Option<Duration> {
         let minutes = self.settings.autosave as u64;
-        if self.headless || self.home || minutes == 0 || self.last_autosave.elapsed() < Duration::from_secs(minutes * 60) {
-            return;
+        if self.headless || self.home || minutes == 0 || !self.docs.iter().any(|d| d.session.dirty) {
+            return None;
+        }
+        let interval = Duration::from_secs(minutes * 60);
+        let rest = interval.saturating_sub(self.last_autosave.elapsed());
+        if !rest.is_zero() {
+            return Some(rest);
+        }
+        // A drag or a preview changes the document for a short time. The copy waits for the end.
+        if self.gesture_active() || self.preview_active() {
+            return Some(Duration::from_secs(2));
         }
         self.last_autosave = Instant::now();
-        for i in 0..self.docs.len() {
-            if self.docs[i].session.dirty
-                && let Err(e) = self.docs[i].session.dispatch("file.autosave", &json!({}))
-            {
-                self.error(format!("Autosave failed. {e}"));
-            }
+        let failed: Vec<String> = self.docs.iter_mut().filter(|d| d.session.dirty).filter_map(|d| d.session.autosave().err()).collect();
+        if let Some(e) = failed.first() {
+            self.error(format!("Autosave failed. {e}"));
         }
+        Some(interval)
     }
 }
 
@@ -576,6 +676,21 @@ mod tests {
             s.edit_layer("Opacity", phase, false, |l| l.opacity = 255);
         }
         assert_eq!(s.session().past.len(), before);
+    }
+
+    #[test]
+    fn a_file_request_gives_a_path_or_uses_the_own_window() {
+        let mut s = AppState::new(true);
+        let mut run = |picked: Picked| {
+            s.pick_file(|st, p| st.info(p.display().to_string()));
+            let request = s.pending_file.take().expect("the request waits for `flush`");
+            assert_eq!(request.kind, FileKind::Open);
+            (request.answer)(&mut s, picked);
+            (s.toasts.pop().map(|t| t.text), s.cancel_dialog())
+        };
+        assert_eq!(run(Picked::Path("/tmp/a.png".into())), (Some("/tmp/a.png".into()), false));
+        assert_eq!(run(Picked::Cancelled), (None, false));
+        assert_eq!(run(Picked::NoDialog), (None, true));
     }
 
     #[test]

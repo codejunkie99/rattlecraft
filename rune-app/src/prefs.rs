@@ -1,6 +1,7 @@
 //! Settings that stay when the application closes: a small JSON file in the configuration folder of the user.
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -29,6 +30,18 @@ fn to_json(st: &AppState) -> Value {
         "taskBar": st.view.task_bar,
         "pixelGrid": st.view.pixel_grid,
         "settings": st.settings.to_json(),
+        // Actions and data of the automation. They belong to the person, not to a document.
+        "automate": st.session().v5.automate.save_application(),
+        "tools": {
+            "autoSelect": st.tools.move_.auto_select,
+            "showFrame": st.tools.move_.show_frame,
+            "pressureSize": st.tools.paint.pressure_size,
+            "pressureOpacity": st.tools.paint.pressure_opacity,
+            "contiguous": st.tools.paint.contiguous,
+            "desaturate": st.tools.paint.desaturate,
+            "smoothing": st.tools.paint.smoothing,
+            "tolerance": st.tools.paint.tolerance,
+        },
     })
 }
 
@@ -47,6 +60,43 @@ fn from_json(st: &mut AppState, v: &Value) {
             *value = b;
         }
     }
+    let tools = &v["tools"];
+    let (m, p) = (&mut st.tools.move_, &mut st.tools.paint);
+    for (key, value) in [
+        ("autoSelect", &mut m.auto_select),
+        ("showFrame", &mut m.show_frame),
+        ("pressureSize", &mut p.pressure_size),
+        ("pressureOpacity", &mut p.pressure_opacity),
+        ("contiguous", &mut p.contiguous),
+        ("desaturate", &mut p.desaturate),
+    ] {
+        *value = tools[key].as_bool().unwrap_or(*value);
+    }
+    for (key, value, max) in [("smoothing", &mut p.smoothing, 100.0), ("tolerance", &mut p.tolerance, 255.0)] {
+        if let Some(n) = tools[key].as_f64() {
+            *value = (n as f32).clamp(0.0, max);
+        }
+    }
+    if v["automate"].is_object()
+        && let Err(e) = st.session_mut().v5.automate.load_application(&v["automate"])
+    {
+        st.error(format!("The saved actions cannot be read. {e}"));
+    }
+}
+
+/// Saves the settings if they are different from the file. The function looks at them every five seconds at most. The
+/// result is the time until the next look.
+pub fn save_if_changed(st: &mut AppState) -> Option<Duration> {
+    const EVERY: Duration = Duration::from_secs(5);
+    let rest = EVERY.saturating_sub(st.saved_settings.0.elapsed());
+    if st.headless || !rest.is_zero() {
+        return (!st.headless).then_some(rest);
+    }
+    st.saved_settings.0 = Instant::now();
+    if serde_json::to_string_pretty(&to_json(st)).is_ok_and(|t| t != st.saved_settings.1) {
+        save(st);
+    }
+    None
 }
 
 /// Writes the settings. A test never writes to the folder of the user.
@@ -56,6 +106,8 @@ pub fn save(st: &mut AppState) {
     }
     let Some(dir) = folder() else { return };
     let text = serde_json::to_string_pretty(&to_json(st)).unwrap_or_default();
+    // The text is kept after an error too, so the message comes only one time.
+    st.saved_settings.1 = text.clone();
     // A new file and a rename: a stop in the middle leaves the old settings.
     let result = std::fs::create_dir_all(&dir)
         .and_then(|_| std::fs::write(dir.join("settings.json.new"), text))

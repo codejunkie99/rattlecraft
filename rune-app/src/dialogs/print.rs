@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::SaveRequest;
 use rattlecraft_engine::studio5::params::{ParamKind, ParamSpec, Unit as ParamUnit};
 use rune::{El, SurfaceFit, TextEdit, col, el, row, text};
 use serde_json::{Map, Value, json};
 
 use super::export::spoken;
-use super::path::{check_name, default_folder, edit_of, file_name, folder_of, stem, text_field};
+use super::path::{check_name, default_folder, edit_of, file_name, folder_field, folder_of, stem, text_field};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::commands;
@@ -28,7 +29,8 @@ const PREVIEW: &str = "file.print.preview";
 const KINDS: [(&str, &str); 3] = [("Page", "file.print"), ("Tiles", "file.printTiles"), ("Separations", "file.export.separations")];
 
 /// The parameters in the order of the window. A parameter that the engine does not have is not shown.
-const GROUPS: [(&str, &[&str]); 5] = [
+const GROUPS: [(&str, &[&str]); 6] = [
+    ("Printer", &["sides", "colorMode", "hold"]),
     ("Paper", &["paper", "paperWidth", "paperHeight", "orientation", "units"]),
     ("Position and size", &["area", "scaleMode", "scale", "printWidth", "printHeight", "pagesWide", "overlap", "position", "x", "y"]),
     ("Margins", &["marginTop", "marginRight", "marginBottom", "marginLeft"]),
@@ -38,6 +40,11 @@ const GROUPS: [(&str, &[&str]); 5] = [
         &["colorSpace", "outputIntent", "bitDepth", "transparency", "compression", "quality", "screen", "deviceResolution", "frequency", "dotShape", "inkLimit", "negative", "emulsionDown"],
     ),
 ];
+/// The command that changes the colors to a profile, and its parameters.
+const CONVERT: &str = "edit.convertToProfile";
+const PROFILE: &str = "profile";
+const INTENT: &str = "intent";
+const BLACK: &str = "blackPointCompensation";
 /// Parameters that are lengths. They change when the unit changes.
 const LENGTHS: [&str; 14] =
     ["paperWidth", "paperHeight", "marginTop", "marginRight", "marginBottom", "marginLeft", "x", "y", "printWidth", "printHeight", "bleed", "markOffset", "borderWidth", "overlap"];
@@ -75,10 +82,41 @@ pub struct Print {
     notes: Vec<String>,
     asked: Option<PathBuf>,
     wait: Option<Instant>,
+    /// True if the application changes the colors to the profile of the printer.
+    managed: bool,
+    /// Profile, rendering intent and black point compensation.
+    color: Map<String, Value>,
+    /// The document with the colors of the profile. It is made again when the color values change.
+    converted: Option<StudioSession>,
 }
 
 fn spec(id: &str, key: &str) -> Option<&'static ParamSpec> {
     commands::params(id).iter().find(|p| p.key == key)
+}
+
+/// The usual color values. "File" needs a second path, so the window does not offer it.
+fn usual_colors() -> Map<String, Value> {
+    let mut m = Map::new();
+    for key in [PROFILE, INTENT, BLACK] {
+        match spec(CONVERT, key).map(|p| p.kind) {
+            Some(ParamKind::Choice { options, default }) => m.insert(key.into(), json!(options[default])),
+            Some(ParamKind::Bool { default }) => m.insert(key.into(), json!(default)),
+            _ => None,
+        };
+    }
+    m
+}
+
+fn change_color(st: &mut AppState, key: &'static str, v: Value) {
+    change(st, Edit::End, |d| {
+        d.color.insert(key.into(), v);
+        d.converted = None;
+    });
+}
+
+/// A line for an option that has no effect now, with the reason.
+fn off(ui: &Ui, name: &str, reason: &str) -> El {
+    row().w(SIDE).h(24.0).items_center().justify_between().child(text(name.to_string()).font(TY).color(ui.t.text3)).child(ui.hint(reason))
 }
 
 fn list_printers(st: &mut AppState) -> (Vec<String>, Option<usize>) {
@@ -112,6 +150,9 @@ pub fn open(st: &mut AppState) {
         notes: Vec::new(),
         asked: None,
         wait: None,
+        managed: false,
+        color: usual_colors(),
+        converted: None,
     };
     d.load(st.settings.unit.short());
     d.refresh(st.session_mut());
@@ -184,6 +225,7 @@ impl Print {
             "scale" => self.is("scaleMode", "percent"),
             "printWidth" | "printHeight" => self.is("scaleMode", "size"),
             "x" | "y" => self.is("position", "custom"),
+            "sides" | "colorMode" | "hold" => self.target > 0,
             "markOffset" => ["cornerCropMarks", "centerCropMarks", "registrationMarks", "colorBars"].iter().any(|k| self.on(k)),
             "quality" => self.is("compression", "jpeg"),
             "deviceResolution" | "frequency" | "dotShape" => self.is("screen", "halftone"),
@@ -203,8 +245,36 @@ impl Print {
         self.wait = (used > FAST).then(|| Instant::now() + used * 2);
     }
 
+    /// The document for the output. If the application manages the colors, it is a copy with the colors of the profile, so
+    /// the open document stays the same. None means the open document.
+    fn output(&mut self, s: &StudioSession) -> Result<Option<StudioSession>, String> {
+        // Plates use the press profile of the color settings.
+        if !self.managed || self.kind == 2 {
+            return Ok(None);
+        }
+        if let Some(copy) = self.converted.take() {
+            return Ok(Some(copy));
+        }
+        let none = json!({});
+        let data = s.encode_document(&SaveRequest { ext: "rcraft", quality: 100, scale_pct: 100, params: &none })?;
+        let mut copy = StudioSession::new_blank("", 1, 1, Rgba8::white());
+        copy.open_bytes("print.rcraft", &data, None)?;
+        copy.title = s.title.clone();
+        let mut p = self.color.clone();
+        p.insert("flatten".into(), json!(true));
+        copy.dispatch(CONVERT, &Value::Object(p))?;
+        Ok(Some(copy))
+    }
+
     fn draw(&mut self, s: &mut StudioSession) -> Result<Surface, String> {
         self.notes.clear();
+        let mut copy = self.output(s)?;
+        let picture = self.draw_page(copy.as_mut().unwrap_or(s));
+        self.converted = copy;
+        picture
+    }
+
+    fn draw_page(&mut self, s: &mut StudioSession) -> Result<Surface, String> {
         if !commands::exists(PREVIEW) {
             return Err("This version of the engine has no picture of the page.".into());
         }
@@ -227,7 +297,7 @@ impl Print {
             // Other values can give fewer pages.
             Err(_) if self.page > 1 => {
                 self.page = 1;
-                return self.draw(s);
+                return self.draw_page(s);
             }
             Err(e) => return Err(e),
         };
@@ -356,6 +426,45 @@ impl Print {
         })
     }
 
+    /// Who changes the colors for the printer, and how.
+    fn color_settings(&self, ui: &Ui, c: El) -> El {
+        let c = c.child(ui.gap(6.0)).child(ui.section("Color management"));
+        if self.kind == 2 {
+            return c.child(off(ui, "Profile", "Plates use the press profile"));
+        }
+        if !commands::exists(CONVERT) {
+            return c.child(off(ui, "Profile", "Not in this version"));
+        }
+        let who = ["The printer manages colors", "The application manages colors"].map(String::from);
+        let c = c.child(ui.select_inline("print-color", &who, Some(self.managed as usize), SIDE, |st: &mut AppState, i| {
+            change(st, Edit::End, |d| (d.managed, d.converted) = (i == 1, None));
+        }));
+        if !self.managed {
+            let reason = if self.target == 0 { "The file keeps its own" } else { "The printer selects it" };
+            return c.child(off(ui, "Profile", reason)).child(off(ui, "Rendering intent", reason)).child(off(ui, "Black point compensation", reason));
+        }
+        let mut c = c;
+        for (key, name) in [(PROFILE, "Printer profile"), (INTENT, "Rendering intent")] {
+            let Some(ParamKind::Choice { options, .. }) = spec(CONVERT, key).map(|p| p.kind) else { continue };
+            let list: Vec<&'static str> = options.iter().copied().filter(|o| *o != "File").collect();
+            let now = list.iter().position(|o| self.color.get(key).and_then(Value::as_str) == Some(*o));
+            let names: Vec<String> = list.iter().map(|o| o.to_string()).collect();
+            c = c.child(
+                col()
+                    .w(SIDE)
+                    .gap(2.0)
+                    .child(row().h(22.0).items_center().child(ui.label2(name)))
+                    .child(ui.select_inline(&format!("print-{key}"), &names, now, SIDE, move |st: &mut AppState, i| change_color(st, key, json!(list[i])))),
+            );
+        }
+        let absolute = self.color.get(INTENT).and_then(Value::as_str).is_some_and(|i| i.to_ascii_lowercase().contains("absolute"));
+        if absolute {
+            return c.child(off(ui, "Black point compensation", "Not for this intent"));
+        }
+        let on = self.color.get(BLACK) == Some(&json!(true));
+        c.child(ui.switch_row("print-black-point", "Black point compensation", on, |st: &mut AppState, on| change_color(st, BLACK, json!(on))))
+    }
+
     fn settings(&self, ui: &Ui) -> El {
         let mut targets = vec!["PDF file".to_string()];
         targets.extend(self.printers.iter().cloned());
@@ -383,14 +492,13 @@ impl Print {
             c = c
                 .child(ui.gap(2.0))
                 .child(text_field(ui, "print-name", &self.name, "File name", SIDE, |st| edit_of(st, |d: &mut Print| &mut d.name)))
-                .child(text_field(ui, "print-folder", &self.folder, "Folder", SIDE, |st| edit_of(st, |d: &mut Print| &mut d.folder)));
-            if self.printers.is_empty() {
-                c = c.child(ui.hint("No printer found on this computer."));
-            }
+                .child(folder_field(ui, "print-folder", &self.folder, "Folder", SIDE, |d: &mut Print| &mut d.folder));
+            c = c.child(off(ui, "Copies, two sides", if self.printers.is_empty() { "No printer found" } else { "Only for a printer" }));
         } else {
             let n = Num::new(self.copies as f32, 1.0, 999.0, "");
             c = c.child(ui.prop_row("Copies", ui.num_field("print-copies", "", n, 96.0, |st: &mut AppState, v, phase| change(st, phase, |d| d.copies = v.round().clamp(1.0, 999.0) as u32))));
         }
+        c = self.color_settings(ui, c);
         for (name, keys) in GROUPS {
             let controls: Vec<El> = keys.iter().filter(|k| self.used(k)).filter_map(|k| spec(self.id(), k)).filter_map(|p| self.control(ui, p)).collect();
             if controls.is_empty() {
@@ -475,7 +583,12 @@ impl Dialog for Print {
             }
         };
         // Printing does not change the document, so it makes no undo step.
-        match st.session_mut().dispatch(self.id(), &Value::Object(p)) {
+        let result = self.output(st.session()).and_then(|mut copy| {
+            let r = copy.as_mut().unwrap_or(st.session_mut()).dispatch(self.id(), &Value::Object(p));
+            self.converted = copy;
+            r
+        });
+        match result {
             Ok(_) => {
                 st.info(done);
                 true
