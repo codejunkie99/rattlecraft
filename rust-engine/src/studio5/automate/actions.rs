@@ -48,6 +48,15 @@ impl Speed {
         }
     }
 
+    /// Reads the name and the pause from the application settings.
+    pub fn from_settings(name: &str, pause_ms: u64) -> Self {
+        match name {
+            "stepByStep" => Self::StepByStep,
+            "pause" => Self::Pause(pause_ms.clamp(100, 60_000) as u32),
+            _ => Self::Accelerated,
+        }
+    }
+
     fn read(p: &Params, default: Speed) -> Result<Self, String> {
         let name = p.str_or("speed", default.name())?;
         let old = if default.delay_ms() > 0 { default.delay_ms() as f32 / 1000.0 } else { 1.0 };

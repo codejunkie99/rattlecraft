@@ -103,6 +103,20 @@ impl Scope for SessionScope<'_> {
     }
 }
 
+/// The names `layer.*` for one layer that is not the active one.
+pub fn layer_values(s: &StudioSession, index: usize) -> Values {
+    let mut out = Values::default();
+    let Some(l) = s.doc.layers.get(index) else { return out };
+    for (name, _) in NAMES {
+        if let Some(v) = name.strip_prefix("layer.").and_then(|key| layer_value(s, l, key)) {
+            out.set(*name, v);
+        }
+    }
+    out.set("layer.index", Val::num(index as f64 + 1.0));
+    out.set("name", Val::text(String::from_utf8_lossy(&l.name)));
+    out
+}
+
 fn doc_value(s: &StudioSession, key: &str) -> Option<Val> {
     let d = &s.doc;
     Some(match key {

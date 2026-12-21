@@ -712,6 +712,74 @@ pub fn execute(session: &mut StudioSession, playback: &mut Playback) -> Result<O
     Ok(outcome)
 }
 
+/// What happens with the changes of [`run_apart`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    Keep,
+    Forget,
+}
+
+/// Runs `f` with an empty history and puts the result into one undo step, or forgets it.
+fn run_apart<T>(session: &mut StudioSession, label: &str, after: After, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
+    let backup = DocumentState::capture(session);
+    let recording = std::mem::replace(&mut session.recording, false);
+    let generation = session.v5.automate.generation;
+    let old_dirty = session.dirty;
+    let old = OldHistory {
+        past: std::mem::take(&mut session.past),
+        labels: std::mem::take(&mut session.history_labels),
+        future: std::mem::take(&mut session.future),
+    };
+    session.push_history(label);
+    let entry = session.past.pop();
+    session.history_labels = vec![label.to_string()];
+    session.dirty = false;
+    let result = f(session);
+    session.recording = recording;
+    let changed = session.dirty || !session.past.is_empty();
+    if result.is_ok() && after == After::Keep && session.v5.automate.generation != generation {
+        // `f` opened another document. The old history does not belong to it.
+        return result;
+    }
+    if result.is_ok() && after == After::Keep && changed {
+        session.past = old.past;
+        session.history_labels = old.labels;
+        session.history_labels.truncate(session.past.len() + 1);
+        session.past.extend(entry);
+        session.history_labels.push(label.to_string());
+        while session.past.len() > *HISTORY_LIMIT {
+            session.past.remove(0);
+            if session.history_labels.len() > 1 {
+                session.history_labels.remove(1);
+            }
+        }
+        session.future.clear();
+        session.dirty = true;
+        return result;
+    }
+    if result.is_err() || after == After::Forget {
+        session.past = entry.into_iter().collect();
+        session.undo();
+        backup.restore(session);
+    }
+    session.past = old.past;
+    session.history_labels = old.labels;
+    session.future = old.future;
+    session.dirty = old_dirty;
+    result
+}
+
+/// Runs several commands as one undo step. After an error, the session is the same as before.
+/// When `f` changes nothing, the history does not get an entry.
+pub fn transaction<T>(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
+    run_apart(session, label, After::Keep, f)
+}
+
+/// Runs `f` and then returns to the document before it, for example to write a smaller copy.
+pub fn without_change<T>(session: &mut StudioSession, f: impl FnOnce(&mut StudioSession) -> Result<T, String>) -> Result<T, String> {
+    run_apart(session, "Temporary", After::Forget, f)
+}
+
 /// The history lists of the session before the action. The entry type is generic, so this file
 /// does not depend on the contents of an undo step.
 struct OldHistory<E> {
