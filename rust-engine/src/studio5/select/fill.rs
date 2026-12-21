@@ -7,6 +7,7 @@ use super::{channels, mask, morph, sources};
 use crate::rt_core::color::{BlendMode, Rgba8, blend_rgba8};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
+use crate::studio5::project::history::StateRef;
 use crate::studio5::blend;
 use crate::studio5::params::Params;
 
@@ -69,14 +70,14 @@ fn paint(s: &StudioSession, p: &Params) -> Result<(usize, Paint), String> {
         }
         _ => {
             // Step 0 is the oldest state. The same layer of that state gives the pixels.
-            let id = s.doc.layers.get(s.active_layer_idx()).map(|l| l.id);
-            let (label, doc, _) = s.past.get(step).ok_or_else(|| {
-                format!("`historyStep`: the history has {} states, from 0", s.past.len())
+            if step >= s.past.len() {
+                return Err(format!("`historyStep`: the history has {} states, from 0", s.past.len()));
+            }
+            let l = s.doc.layers.get(s.active_layer_idx()).ok_or("The document has no layer")?;
+            let old = s.state_layer_pixels(StateRef::Step(step), l.id).map_err(|_| {
+                format!("`historyStep`: the state before `{}` does not have the active layer", s.past[step].label)
             })?;
-            let l = doc.layers.iter().find(|l| Some(l.id) == id && l.has_pixels).ok_or_else(|| {
-                format!("`historyStep`: the state before `{label}` does not have the active layer")
-            })?;
-            Paint::Image(sources::place(&l.pixels, l.offset_x, l.offset_y, s.doc.w, s.doc.h))
+            Paint::Image(sources::place(&old, l.offset_x, l.offset_y, s.doc.w, s.doc.h))
         }
     };
     Ok((kind, paint))

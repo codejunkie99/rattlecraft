@@ -802,7 +802,8 @@ fn set_depth(session: &mut StudioSession, p: Params, depth: BitDepth) -> Result<
         }
         b = retransfer(&b, from, to);
         if dither {
-            add_dither(Arc::make_mut(&mut b.rgba), 4);
+            let rgba: &mut Vec<f32> = Arc::make_mut(&mut b.rgba);
+            add_dither(rgba, 4);
         }
         Ok(Pixels::Rgba(b))
     })?;

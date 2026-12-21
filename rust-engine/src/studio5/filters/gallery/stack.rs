@@ -137,7 +137,7 @@ pub fn run_command(session: &mut StudioSession, params: &Value) -> Result<Value,
     let (foreground, background) = (session.foreground, session.background);
     let mut size = (0, 0);
     edit_active(session, "Filter Gallery", |s| {
-        let out = stack.render(s, &FilterContext { foreground, background, seed, map: map.as_ref() })?;
+        let out = stack.render(s, &FilterContext { foreground, background, seed, map: map.as_ref(), ..Default::default() })?;
         size = (out.w, out.h);
         Ok(out)
     })?;

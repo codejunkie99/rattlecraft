@@ -437,38 +437,10 @@ fn soft_mask(path: &Path, w: u32, h: u32, feather: f64, smooth: bool) -> Mask8 {
 }
 
 /// Runs a command. The old path list and the vector state have the same content before and
-/// after each command.
+/// after each command. The session removes the changes of a command that fails.
 pub fn dispatch(session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
     sync_in(session);
-    // A command that fails after its undo step must leave no trace. These values are the state
-    // before the command. The redo list moves out, because a new undo step clears it.
-    let (steps, dirty, labels) = (session.past.len(), session.dirty, session.history_labels.clone());
-    let state = session.v5.vector.clone();
-    let masks_before = (id.starts_with("layer.") || id.starts_with("file.")).then(|| session.vector_masks.clone());
-    let future = std::mem::take(&mut session.future);
-    session.dirty = false;
     let result = run(session, id, params);
-    // At the limit of the undo list, the number of steps stays the same.
-    let pushed = session.past.len() > steps || session.history_labels != labels || (session.dirty && steps >= 32);
-    if !pushed {
-        session.future = future;
-    } else if result.is_err() {
-        if let Some((_, doc, types)) = session.past.pop() {
-            session.doc = doc;
-            session.type_specs = types;
-        }
-        session.history_labels = labels;
-        session.future = future;
-    }
-    if result.is_err() {
-        session.v5.vector = state;
-        if let Some(m) = masks_before {
-            session.vector_masks = m;
-        }
-        session.dirty = dirty;
-    } else {
-        session.dirty |= dirty;
-    }
     sync_out(session);
     result
 }

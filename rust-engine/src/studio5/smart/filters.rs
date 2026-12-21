@@ -77,8 +77,8 @@ impl SmartFilter {
         let out = match code(&self.id) {
             None => return Err(format!("There is no smart filter with the id `{}`", self.id)),
             Some(Code::Registry(spec)) => {
-                let values = Values::from_json(spec.params, &self.values)?;
-                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, map: None };
+                let values = spec.values(&self.values)?;
+                let ctx = FilterContext { foreground: self.foreground, background: self.background, seed: self.seed, ..Default::default() };
                 (spec.run)(input, &values, &ctx)?
             }
             Some(Code::Legacy(f)) => f.run(input, &self.values)?,

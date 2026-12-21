@@ -240,9 +240,10 @@ pub fn to_frames(state: &mut State, session: &StudioSession) -> Result<usize, St
                 (*id, LayerState { visible: view.visible, x: view.matrix.e.round() as i32, y: view.matrix.f.round() as i32, opacity: view.opacity, style })
             })
             .collect();
+        let full = frames.len() >= MAX_FRAMES;
         match frames.last_mut() {
             Some(f) if f.layers == layers => Arc::make_mut(f).delay += delay,
-            _ if frames.len() >= MAX_FRAMES => return Err(format!("The result would have more than {MAX_FRAMES} frames")),
+            _ if full => return Err(format!("The result would have more than {MAX_FRAMES} frames")),
             _ => {
                 let name = format!("Frame {}", frames.len() + 1);
                 frames.push(Arc::new(AnimFrame { id: state.new_id(), name, delay, dispose: Dispose::Auto, opacity: 255, layers }));

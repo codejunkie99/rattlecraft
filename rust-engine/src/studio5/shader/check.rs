@@ -615,7 +615,7 @@ impl<'s> Checker<'_, 's, '_> {
         self.context = Context::Constant;
         match (key.text, value) {
             ("data", None) => pass.data = true,
-            ("edge", Some(ast::Expr { kind: ast::ExprKind::Name(text), span })) => pass.edge = Some(self.edge(&ast::Name { text, span: *span })),
+            ("edge", Some(ast::Expr { kind: ast::ExprKind::Name(text), span, .. })) => pass.edge = Some(self.edge(&ast::Name { text, span: *span })),
             ("scale", Some(v)) => {
                 let Some(e) = self.typed(v, Ty::FLOAT) else { return };
                 match fold(&e, self.lib).map(|b| f32::from_bits(b[0])) {

@@ -361,7 +361,7 @@ impl<'a> Renderer<'a> {
         }
         let w = r.w();
         let masked = n.mask.is_some() || n.vector_mask.is_some();
-        let dissolve = n.blend == BlendMode::Dissolve;
+        let is_dissolve = n.blend == BlendMode::Dissolve;
         let direct = n.blend == BlendMode::Normal && !masked;
         let (mut cr, mut cg, mut cb, mut ca) = ([0f32; W], [0f32; W], [0f32; W], [0f32; W]);
         let (cr, cg, cb, ca) = (&mut cr[..w], &mut cg[..w], &mut cb[..w], &mut ca[..w]);
@@ -375,7 +375,7 @@ impl<'a> Renderer<'a> {
             let atop = self.load(n, y, r.x0, cr, cg, cb, ca, buf, work);
             self.mul_masks(n, y, r.x0, ca, None);
             let mut m = Mix { mode: n.blend, fill: n.fill, atop, hdr: self.scene.linear };
-            if dissolve {
+            if is_dissolve {
                 m.fill = 1.0;
                 for (i, a) in ca.iter_mut().enumerate() {
                     *a = dissolve(*a * n.opacity * n.fill, r.x0 + i as i32, y);

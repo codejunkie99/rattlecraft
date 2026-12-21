@@ -197,7 +197,7 @@ fn textures(session: &StudioSession, c: &Compiled, given: &Map<String, Value>, o
                     (Some(Value::String(path)), None) => {
                         let bytes = session.io.read(path)?;
                         let doc = crate::codecs_io::open_document_bytes(&bytes, path)?;
-                        Ok(place(&doc.composite_rgba(), (0, 0)))
+                        Ok(place(&crate::studio5::compositor::composite_doc(session, &doc), (0, 0)))
                     }
                     (None, Some(Value::String(s))) => named(s),
                     (None, Some(Value::Number(n))) => numbered(n.as_u64().unwrap_or(u64::MAX)),

@@ -124,6 +124,7 @@ fn selected(doc: &Document, x: i32, y: i32) -> u8 {
 /// Changes the pixels of the active layer with an adjustment for single pixels. Returns the
 /// number of changed pixels. Without `selection`, the change covers the complete layer.
 fn adjust_pixels(session: &mut StudioSession, label: &str, a: &dyn PixelAdjustment, selection: bool) -> Result<u64, String> {
+    let old = active_pixels(session);
     let deep = deep_pixels(session);
     let (ox, oy) = session.doc.layers.get(session.active_layer_idx()).map_or((0, 0), |l| (l.offset_x, l.offset_y));
     let mut result = None;
@@ -162,12 +163,13 @@ fn adjust_pixels(session: &mut StudioSession, label: &str, a: &dyn PixelAdjustme
         Ok(out)
     })?;
     finish(session, deep, result, complete, selection);
-    Ok(changed_pixels(session))
+    Ok(changed_pixels(session, &old))
 }
 
 /// Changes the pixels of the active layer with a function that reads the complete image. The
 /// function gets encoded values.
 fn adjust_image(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut FloatImage) -> Result<(), String>) -> Result<u64, String> {
+    let old = active_pixels(session);
     let deep = deep_pixels(session);
     let mut result = None;
     edit_active(session, label, |s| {
@@ -189,7 +191,7 @@ fn adjust_image(session: &mut StudioSession, label: &str, f: impl FnOnce(&mut Fl
         Ok(out)
     })?;
     finish(session, deep, result, None, true);
-    Ok(changed_pixels(session))
+    Ok(changed_pixels(session, &old))
 }
 
 fn finish(session: &mut StudioSession, deep: Option<Deep>, result: Option<Vec<f32>>, complete: Option<Surface>, selection: bool) {
@@ -218,15 +220,17 @@ fn visible<T>(row: &mut [T], is_visible: impl Fn(&[T]) -> bool, mut f: impl FnMu
     }
 }
 
-/// Compares the active layer with the last undo step.
-fn changed_pixels(session: &StudioSession) -> u64 {
-    let index = session.active_layer_idx();
-    let new = session.doc.layers.get(index).map(|l| &l.pixels.data);
-    let old = session.past.last().and_then(|p| p.1.layers.get(index)).map(|l| &l.pixels.data);
-    match (old, new) {
-        (Some(a), Some(b)) if a.len() == b.len() => a.par_chunks_exact(4).zip(b.par_chunks_exact(4)).filter(|(x, y)| x != y).count() as u64,
-        (_, Some(b)) => b.len() as u64 / 4,
-        _ => 0,
+/// A copy of the pixels of the active layer.
+fn active_pixels(session: &StudioSession) -> Vec<u8> {
+    session.doc.layers.get(session.active_layer_idx()).map(|l| l.pixels.data.clone()).unwrap_or_default()
+}
+
+/// The number of pixels of the active layer that are not equal to `old`.
+fn changed_pixels(session: &StudioSession, old: &[u8]) -> u64 {
+    match session.doc.layers.get(session.active_layer_idx()).map(|l| &l.pixels.data) {
+        Some(b) if old.len() == b.len() => old.par_chunks_exact(4).zip(b.par_chunks_exact(4)).filter(|(x, y)| x != y).count() as u64,
+        Some(b) => b.len() as u64 / 4,
+        None => 0,
     }
 }
 
