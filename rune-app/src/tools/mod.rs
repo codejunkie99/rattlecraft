@@ -294,3 +294,138 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
         }),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::doc::LayerFlags;
+    use rattlecraft_engine::session::StudioSession;
+
+    /// A white document with a red square from (100, 80) to (200, 160).
+    fn state(tool: Tool) -> AppState {
+        let mut s = AppState::new(true);
+        s.add_doc(StudioSession::new_blank("T", 320, 240, Rgba8::white()));
+        s.view.snap = false;
+        let session = s.session_mut();
+        session.foreground = Rgba8::new(0, 60, 0, 255);
+        let l = &mut session.doc.layers[0];
+        l.flags = LayerFlags::default_flags();
+        for y in 80..160 {
+            for x in 100..200 {
+                l.pixels.set_pixel(x, y, Rgba8::new(200, 40, 40, 255));
+            }
+        }
+        s.set_tool(tool);
+        s.touch();
+        s
+    }
+
+    fn pixels(s: &AppState) -> Vec<u8> {
+        s.flat().data.clone()
+    }
+
+    fn selected(s: &AppState) -> usize {
+        let d = &s.session().doc;
+        if d.has_selection { d.selection.data.iter().filter(|v| **v > 127).count() } else { 0 }
+    }
+
+    #[test]
+    fn a_drag_with_a_painting_tool_changes_pixels_and_undo_brings_them_back() {
+        use Tool::*;
+        for tool in [Brush, Pencil, Eraser, Blur, Smudge, Dodge, Burn, Sponge, Gradient, Rectangle] {
+            let mut s = state(tool);
+            let before = pixels(&s);
+            simulate(&mut s, &[[90.0, 100.0], [120.0, 110.0], [170.0, 120.0]]);
+            assert!(pixels(&s) != before, "{tool:?} changes the picture");
+            s.cmd("edit.undo");
+            assert!(pixels(&s) == before, "undo of {tool:?}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_is_one_undo_step() {
+        let mut s = state(Tool::Brush);
+        let steps = s.session().past.len();
+        let points: Vec<_> = (0..60).map(|i| [20.0 + i as f32 * 4.0, 50.0]).collect();
+        simulate(&mut s, &points);
+        assert_eq!(s.session().past.len(), steps + 1);
+    }
+
+    #[test]
+    fn a_drag_with_a_selection_tool_changes_the_selection() {
+        for tool in [Tool::RectMarquee, Tool::EllipseMarquee, Tool::Lasso] {
+            let mut s = state(tool);
+            simulate(&mut s, &[[50.0, 50.0], [150.0, 60.0], [160.0, 150.0]]);
+            assert!(selected(&s) > 500, "{tool:?}: {}", selected(&s));
+            s.cmd("edit.undo");
+            assert_eq!(selected(&s), 0, "undo of {tool:?}");
+        }
+        let mut s = state(Tool::MagicWand);
+        simulate(&mut s, &[[150.0, 120.0]]);
+        assert_eq!(selected(&s), 100 * 80);
+    }
+
+    #[test]
+    fn the_move_tool_moves_the_layer() {
+        let mut s = state(Tool::Move);
+        let before = pixels(&s);
+        simulate(&mut s, &[[150.0, 120.0], [170.0, 130.0]]);
+        assert_eq!(crate::layers::position(&s.session().doc.layers[0]), [20, 10]);
+        s.cmd("edit.undo");
+        assert!(pixels(&s) == before);
+    }
+
+    #[test]
+    fn quick_mask_paints_the_selection_and_not_the_layer() {
+        let mut s = state(Tool::Brush);
+        // A locked layer is no problem, because the pixels do not change.
+        s.session_mut().doc.layers[0].flags.locked_all = true;
+        let before = s.session().doc.layers[0].pixels.data.clone();
+        assert!(paint::quick_mask_picture(&s).is_none());
+        s.toggle_quick_mask();
+        assert!(paint::quick_mask_picture(&s).is_some());
+        let line = [[60.0, 60.0], [120.0, 60.0], [200.0, 60.0]];
+        simulate(&mut s, &line);
+        let painted = selected(&s);
+        assert!(painted > 1000, "{painted}");
+        s.set_tool(Tool::Eraser);
+        simulate(&mut s, &line[1..]);
+        assert!(selected(&s) < painted);
+        s.cmd("edit.undo");
+        assert_eq!(selected(&s), painted);
+        s.cmd("edit.undo");
+        assert_eq!(selected(&s), 0);
+        assert!(s.session().doc.layers[0].pixels.data == before);
+    }
+
+    #[test]
+    fn a_layer_that_cannot_be_painted_gives_one_message() {
+        let mut s = state(Tool::Brush);
+        s.session_mut().doc.layers[0].flags.locked_all = true;
+        let (steps, before) = (s.session().past.len(), s.toasts.len());
+        simulate(&mut s, &[[50.0, 50.0], [90.0, 90.0], [120.0, 90.0]]);
+        assert_eq!((s.session().past.len(), s.toasts.len()), (steps, before + 1));
+    }
+
+    #[test]
+    fn no_tool_panics_on_a_document_with_one_pixel_or_without_layers() {
+        for layers in [true, false] {
+            for (_, tools) in GROUPS {
+                for tool in *tools {
+                    let mut s = AppState::new(true);
+                    s.add_doc(StudioSession::new_blank("1", 1, 1, Rgba8::white()));
+                    if !layers {
+                        s.session_mut().doc.layers.clear();
+                    }
+                    s.touch();
+                    s.set_tool(*tool);
+                    simulate(&mut s, &[[0.5, 0.5]]);
+                    simulate(&mut s, &[[-20.0, -20.0], [0.5, 0.5], [40.0, 30.0]]);
+                    confirm(&mut s);
+                    cancel(&mut s);
+                }
+            }
+        }
+    }
+}
