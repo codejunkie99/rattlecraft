@@ -17,7 +17,7 @@ use crate::ui::kit::scroll;
 use crate::ui::tokens::*;
 use crate::ui::{Button, Edit, Look, Ui, icons, measure};
 
-const W: f32 = 420.0;
+const W: f32 = 388.0;
 const LINE: &str = "shader-line";
 /// The width of the line numbers, the height of a line, and the width of one character of the code font.
 const GUTTER: f32 = 36.0;
@@ -119,7 +119,10 @@ pub fn compile(source: &str) -> Result<Shader, Vec<Problem>> {
     }
     let mut p = Compiler { source, tokens: Vec::new(), i: 0, depth: 0, names: INPUTS.iter().map(|s| s.to_string()).collect(), body: source.as_bytes().to_vec(), controls: Vec::new(), problems: Vec::new() };
     p.read_tokens();
-    p.program();
+    // A character that is not allowed is a hole in the list of words, so the parts after it give no useful messages.
+    if p.problems.is_empty() {
+        p.program();
+    }
     if p.problems.is_empty() {
         // Only ASCII is left: comments and texts became spaces, and other characters are errors.
         Ok(Shader { controls: p.controls, body: String::from_utf8(p.body).unwrap_or_default() })
@@ -493,10 +496,9 @@ pub struct Editor {
 }
 
 pub fn open(st: &mut AppState) {
-    let code = st.session().shader_code.clone();
-    // The engine keeps the last shader. The first start shows the first example.
-    let known = compile(&code).is_ok() && code.contains('\n');
-    if known { open_source(st, "My shader", &code, Values::new()) } else { open_source(st, TEMPLATES[0].0, TEMPLATES[0].1, Values::new()) }
+    // The first start shows the first example. Later, the editor continues with the last text.
+    let (name, code) = st.panels.plugins.draft.clone().unwrap_or_else(|| (TEMPLATES[0].0.to_string(), TEMPLATES[0].1.to_string()));
+    open_source(st, &name, &code, Values::new());
 }
 
 /// Opens the editor with a text, for example of a plug-in.
@@ -683,6 +685,7 @@ impl Editor {
             let color = if problem.is_some() { t.danger } else { t.text3 };
             let number = row().w(GUTTER - 10.0).h(LINE_H).items_center().justify_end().child(text((i + 1).to_string()).font(TY_CODE).color(color));
             if typing && self.active == Some(i) {
+                let remove = ui.icon_btn_sm("shader-line-remove", &icons::TRASH, "Remove this line", Look::enabled(self.lines.len() > 1));
                 list = list.child(
                     row()
                         .w(W)
@@ -692,7 +695,7 @@ impl Editor {
                         .child(number)
                         .child(ui.input("typing-input", &ui.s.controls.typing_edit.0, "", W - GUTTER - 64.0, |st: &mut AppState| &mut st.controls.typing_edit.0))
                         .child(ui.spacer())
-                        .child(ui.icon_btn_sm("shader-line-remove", &icons::TRASH, "Remove this line", Look::enabled(self.lines.len() > 1)).on_press(move |st: &mut AppState| remove_line(st, i)))
+                        .child(if self.lines.len() > 1 { remove.on_press(move |st: &mut AppState| remove_line(st, i)) } else { remove })
                         .child(el().w(4.0)),
                 );
                 continue;
@@ -807,7 +810,7 @@ impl Dialog for Editor {
     }
 
     fn place(&self, _st: &AppState) -> Place {
-        Place::Workspace { w: W }
+        Place::Workspace { w: W + 32.0 }
     }
 
     fn view(&self, ui: &Ui) -> El {
@@ -818,6 +821,9 @@ impl Dialog for Editor {
         };
         let names: Vec<String> = TEMPLATES.iter().map(|x| x.0.to_string()).collect();
         let current = TEMPLATES.iter().position(|x| x.1 == source);
+        let undo = ui.icon_btn("shader-undo", &icons::UNDO, "Undo the last change of the text", Look::enabled(!self.before.is_empty()));
+        let undo = if self.before.is_empty() { undo } else { undo.on_press(|st: &mut AppState| with(st, |d, st| d.undo(st))) };
+        let keep = ui.icon_btn("shader-save", &icons::PLUGIN, "Save as plug-in", Look::enabled(problems.is_empty()));
         let bar = row()
             .w(W)
             .gap(4.0)
@@ -829,9 +835,9 @@ impl Dialog for Editor {
                     }
                 });
             }))))
-            .child(ui.icon_btn("shader-undo", &icons::UNDO, "Undo the last change of the text", Look::enabled(!self.before.is_empty())).on_press(|st: &mut AppState| with(st, |d, st| d.undo(st))))
+            .child(undo)
             .child(ui.icon_btn("shader-load", &icons::FOLDER, "Open a shader file", Look::Idle).on_press(load))
-            .child(ui.icon_btn("shader-save", &icons::PLUGIN, "Save as plug-in", Look::enabled(problems.is_empty())).on_press(save));
+            .child(if problems.is_empty() { keep.on_press(save) } else { keep });
         let examples = ui.select_inline("shader-templates", &names, current, W, |st, i| with(st, |d, st| d.replace(st, TEMPLATES[i].0, TEMPLATES[i].1)));
         let mut out = col().w(W).gap(8.0).child(bar).child(col().w(W).gap(4.0).child(ui.hint("Start from an example")).child(examples)).child(self.code(ui, &problems)).child(self.status(ui, &problems));
         if !list.is_empty() {
@@ -847,7 +853,7 @@ impl Dialog for Editor {
         } else if problems.is_empty() {
             out = out.child(ui.paragraph("Add a line like  param float amount = 0.5 [0, 1] \"Amount\";  to get a slider here.", W));
         }
-        ui.panel_body("shader-body", out.child(ui.gap(size::PAD)))
+        out
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
@@ -891,8 +897,7 @@ impl Dialog for Editor {
         let (id, params) = shader.command(&self.values);
         match st.preview_commit(id, &params) {
             Ok(_) => {
-                // The next start of the editor shows the text of the person, not the text for the virtual machine.
-                st.session_mut().shader_code = self.source();
+                st.panels.plugins.draft = Some((self.name.clone(), self.source()));
                 true
             }
             Err(e) => {
@@ -936,26 +941,21 @@ fn save(st: &mut AppState) {
 // ---- Scenes and tests ----
 
 /// The states of the window for screenshots.
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
+pub fn scenes() -> Vec<crate::scenes::Scene> {
     vec![
-        ("shader-editor", || {
-            let mut s = AppState::new(true);
+        ("shader-editor", |s| {
             s.select_layer(0);
-            open_source(&mut s, TEMPLATES[0].0, TEMPLATES[0].1, Values::new());
-            s
+            open_source(s, TEMPLATES[0].0, TEMPLATES[0].1, Values::new());
         }),
-        ("shader-editor-error", || {
-            let mut s = AppState::new(true);
+        ("shader-editor-error", |s| {
             s.select_layer(0);
-            open_source(&mut s, "Vignette", &TEMPLATES[3].1.replace("pow(d, 2)", "pow(d)").replace("dy = y - 0.5;", "dy = y - 0.5"), Values::new());
-            s
+            let source = TEMPLATES[3].1.replace("pow(d, 2)", "pow(d)").replace("dy = y - 0.5;", "dy = y - 0.5");
+            open_source(s, "Vignette", &source, Values::new());
         }),
-        ("shader-editor-typing", || {
-            let mut s = AppState::new(true);
+        ("shader-editor-typing", |s| {
             s.select_layer(0);
-            open_source(&mut s, TEMPLATES[4].0, TEMPLATES[4].1, Values::new());
-            edit_line(&mut s, 4);
-            s
+            open_source(s, TEMPLATES[4].0, TEMPLATES[4].1, Values::new());
+            edit_line(s, 4);
         }),
     ]
 }
@@ -1060,7 +1060,7 @@ mod tests {
         assert_eq!(editor(&s).lines[1], "a = 1;");
         // The main button uses the text and removes the empty line that Enter would add.
         assert!(s.confirm_dialog());
-        assert_eq!(s.session().shader_code.lines().count(), count + 1);
+        assert_eq!(s.panels.plugins.draft.as_ref().unwrap().1.lines().count(), count + 1);
     }
 
     #[test]

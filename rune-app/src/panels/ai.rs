@@ -5,11 +5,13 @@
 //!
 //! The controls for parameters are in this file too ([`Control`], [`controls`]). The plug-ins and the shader editor use them.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::time::Instant;
 
 use rattlecraft_engine::color::Rgba8;
+use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5;
 use rattlecraft_engine::studio5::params::{ParamKind, ParamSpec, Unit, parse_color};
 use rune::{El, Icon, Tx, col, el, row, text};
@@ -34,6 +36,8 @@ pub struct State {
     pub values: HashMap<&'static str, Values>,
     /// The function that ran last, and what it did.
     pub last: Option<(&'static str, String)>,
+    /// The neural models, and the revision for which they are correct.
+    models: RefCell<Option<(u64, Vec<Value>)>>,
 }
 
 // ---- Functions ----
@@ -75,11 +79,22 @@ const BASE_PARAMS: &[(&str, &[ParamSpec])] = &[
     ),
 ];
 
+/// Commands that need points on the picture or a file. Tools and the list of models use them.
+const NOT_IN_LIST: &[&str] = &[
+    "ai.selectObject",
+    "ai.refineObject",
+    "ai.removeStroke",
+    "neural.runModel",
+    "neural.loadModel",
+    "neural.listModels",
+    "neural.removeModel",
+];
+
 static FUNCTIONS: LazyLock<Vec<Function>> = LazyLock::new(|| {
     let mut ids: Vec<&'static str> = KNOWN.iter().map(|k| k.0).filter(|id| commands::exists(id)).collect();
     for area in studio5::AREAS.iter().filter(|a| matches!(a.name(), "ai" | "neural")) {
         for id in area.commands().iter().map(|c| c.id).chain(area.overrides().iter().copied()) {
-            if !ids.contains(&id) {
+            if !ids.contains(&id) && !NOT_IN_LIST.contains(&id) {
                 ids.push(id);
             }
         }
@@ -200,7 +215,65 @@ pub fn view(ui: &Ui) -> El {
             list = list.child(function_row(ui, f));
         }
     }
-    ui.panel_body("ai-body", list.child(ui.gap(size::PAD)))
+    list.child(models(ui))
+}
+
+/// The neural models of the engine: what they are for, how large they are, and what they cannot do.
+fn models(ui: &Ui) -> El {
+    let t = ui.t;
+    if !commands::exists("neural.listModels") {
+        return el();
+    }
+    let load = ui.icon_btn_sm("ai-model-load", &icons::PLUS, "Load a model file (.rcmodel)", Look::Idle).on_press(|st: &mut AppState, tx: &mut Tx| {
+        st.pick_file(|st, path| {
+            if st.apply("neural.loadModel", &json!({"path": path.display().to_string()})).is_some() {
+                st.info("Loaded the model. Functions that can use it find it automatically.");
+            }
+        });
+        st.flush(tx);
+    });
+    let mut out = col().w(W).gap(4.0).child(row().w(W).h(28.0).items_center().justify_between().child(ui.section("Models")).child(load));
+    let list = model_list(ui.s);
+    if list.is_empty() {
+        return out.child(ui.paragraph("No model is loaded. The functions above use classical methods. Load a model file for better results with noise and enlargement.", W));
+    }
+    for m in &list {
+        let word = |k: &str| m[k].as_str().unwrap_or_default();
+        let size = match m["parameters"].as_u64().unwrap_or(0) {
+            0 => "no weights".to_string(),
+            n if n < 1000 => format!("{n} weights"),
+            n if n < 1_000_000 => format!("{} thousand weights", (n + 500) / 1000),
+            n => format!("{:.1} million weights", n as f64 / 1e6),
+        };
+        let mut lines = col().w(W - 16.0).gap(2.0);
+        lines = lines.child(ui.text(measure::fit(word("name"), W - 48.0, 12.0, 450.0), TY, t.text));
+        lines = lines.child(ui.hint(measure::fit(&format!("{}, {size}", words(word("task"))), W - 48.0, 11.0, 450.0)));
+        if !word("description").is_empty() {
+            lines = lines.child(ui.paragraph(word("description"), W - 16.0));
+        }
+        let mut card = row().w(W).child(lines);
+        // A model of the program has another source than a file.
+        if word("source") != "built-in" {
+            let id = word("id").to_string();
+            let remove = ui.icon_btn_sm(format!("ai-model-remove-{id}"), &icons::TRASH, "Remove the model from the memory", Look::Idle);
+            card = card.child(el().absolute(W - 24.0, 0.0).child(remove.on_press(move |st: &mut AppState| drop(st.apply("neural.removeModel", &json!({"model": id}))))));
+        }
+        out = out.child(card).child(ui.gap(4.0));
+    }
+    out
+}
+
+/// The models as the engine describes them. The command changes nothing, so it runs in an empty session with the same models.
+fn model_list(s: &AppState) -> Vec<Value> {
+    let state = &s.panels.ai;
+    let Ok(mut cache) = state.models.try_borrow_mut() else { return Vec::new() };
+    if cache.as_ref().is_none_or(|c| c.0 != s.revision) {
+        let mut m = StudioSession::new_blank("Models", 1, 1, Rgba8::white());
+        m.v5.neural = s.session().v5.neural.clone();
+        let list = m.dispatch("neural.listModels", &json!({})).ok().and_then(|v| v["models"].as_array().cloned()).unwrap_or_default();
+        *cache = Some((s.revision, list));
+    }
+    cache.as_ref().map(|c| c.1.clone()).unwrap_or_default()
 }
 
 fn function_row(ui: &Ui, f: &'static Function) -> El {
@@ -465,18 +538,15 @@ pub fn text_field(ui: &Ui, key: &str, value: &str, w: f32, set: impl Fn(&mut App
 // ---- Scenes and tests ----
 
 /// The states of the panel for screenshots.
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
-    fn panel(open: Option<&'static str>) -> AppState {
-        let mut s = AppState::new(true);
-        s.panel = Some(super::Panel::Ai);
-        s.panels.ai.open = open;
-        s
-    }
-    vec![("ai-panel", || panel(None)), ("ai-panel-open", || {
-        let mut s = panel(Some("image.ai.denoise"));
-        run_function(&mut s, "image.ai.denoise");
-        s
-    })]
+pub fn scenes() -> Vec<crate::scenes::Scene> {
+    vec![
+        ("ai-panel", |s| s.panel = Some(super::Panel::Ai)),
+        ("ai-panel-open", |s| {
+            s.panel = Some(super::Panel::Ai);
+            s.panels.ai.open = Some("image.ai.denoise");
+            run_function(s, "image.ai.denoise");
+        }),
+    ]
 }
 
 #[cfg(test)]

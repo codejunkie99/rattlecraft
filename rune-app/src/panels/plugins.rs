@@ -30,6 +30,8 @@ pub struct State {
     open: Option<String>,
     /// The plug-ins of the settings folder. None until the first use.
     installed: RefCell<Option<Vec<Package>>>,
+    /// The name and the text that the shader editor used last.
+    pub draft: Option<(String, String)>,
 }
 
 /// A shader with a name, in a file.
@@ -279,7 +281,7 @@ pub fn view(ui: &Ui) -> El {
             || el().w(1.0).h(1.0),
         ));
     }
-    ui.panel_body("plugins-body", list.child(ui.gap(size::PAD)))
+    list
 }
 
 fn entry(ui: &Ui, e: &Entry, run: impl Fn(&mut AppState) + 'static, more: impl FnOnce() -> El) -> El {
@@ -362,21 +364,15 @@ fn example(i: usize, author: &str) -> Package {
 }
 
 /// The states of the panel for screenshots.
-pub fn scenes() -> Vec<(&'static str, fn() -> AppState)> {
+pub fn scenes() -> Vec<crate::scenes::Scene> {
     vec![
-        ("plugins-panel", || {
-            let mut s = AppState::new(true);
+        ("plugins-panel", |s| {
             s.panel = Some(super::Panel::Plugins);
-            install(&mut s, example(3, "You"));
-            install(&mut s, example(2, "Studio North"));
+            install(s, example(3, "You"));
+            install(s, example(2, "Studio North"));
             s.toasts.clear();
-            s
         }),
-        ("plugins-panel-empty", || {
-            let mut s = AppState::new(true);
-            s.panel = Some(super::Panel::Plugins);
-            s
-        }),
+        ("plugins-panel-empty", |s| s.panel = Some(super::Panel::Plugins)),
     ]
 }
 
