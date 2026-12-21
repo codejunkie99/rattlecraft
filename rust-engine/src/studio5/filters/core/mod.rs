@@ -7,12 +7,21 @@ use super::registry::{FilterSpec, Traits};
 
 mod blur;
 mod conv;
+mod distort;
 mod img;
 mod kernel;
+mod lens;
+mod morph;
+mod noise;
+mod other;
+mod pixelate;
 mod radial;
 mod random;
 mod rank;
+mod render;
 mod sharpen;
+mod stylize;
+mod surface;
 
 /// A filter of this module with its optional properties.
 #[derive(Clone, Copy)]
@@ -22,7 +31,7 @@ pub struct CoreFilter {
 }
 
 /// The categories in menu order.
-const LISTS: &[&[CoreFilter]] = &[blur::LIST, sharpen::LIST];
+const LISTS: &[&[CoreFilter]] = &[blur::LIST, surface::LIST, distort::LIST, noise::LIST, pixelate::LIST, render::LIST, sharpen::LIST, stylize::LIST, other::LIST, lens::LIST];
 
 const COUNT: usize = {
     let (mut n, mut i) = (0, 0);
