@@ -96,7 +96,7 @@ impl Format {
     }
 
     fn has_sound(self) -> bool {
-        matches!(self, Format::Mp4 | Format::Avi)
+        self == Format::Avi
     }
 
     /// Each frame of a video has the same length. The other formats keep the length of each frame.
@@ -368,7 +368,9 @@ fn export(session: StudioSession, format: Format, mut params: Value, progress: &
     Ok(if format == Format::Sequence {
         format!("Saved {} files, from {} to {}", reply["files"], text("first"), text("last"))
     } else {
-        format!("Saved {}", text("path"))
+        // For example: an MP4 file has no sound.
+        let warning = text("warning");
+        format!("Saved {}{}{warning}", text("path"), if warning.is_empty() { "" } else { ". " })
     })
 }
 
@@ -413,7 +415,7 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
         ("video_error", |st| {
             crate::panels::timeline::sample(st);
             open(st);
-            change(st, |d| d.error = Some("Cannot start ffmpeg. Install the program ffmpeg, or select the format AVI video.".into()));
+            change(st, |d| d.error = Some("Cannot write the file, because the folder is read-only.".into()));
         }),
     ];
     LIST.to_vec()

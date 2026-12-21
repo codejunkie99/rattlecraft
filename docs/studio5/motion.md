@@ -60,7 +60,7 @@ The value in parentheses is the default value. Times are in seconds. Indexes sta
 | `file.export.exportY4m` | `path`: file (y4m); `maxWidth`: 0 to 16384 (0); `scale`: 1 to 1600 (100); `chroma`: 420, 444 (420); `matte`: color (#ffffff) | `path`, `bytes`, `frames` |
 | `file.export.exportImageSequence` | `path`: file (png, jpg); `maxWidth`: 0 to 16384 (0); `scale`: 1 to 1600 (100); `start`: 0 to 1000000 (1); `quality`: 1 to 100 (90); `matte`: color (#ffffff) | `files`, `first`, `last`, `bytes` |
 | `file.export.exportSpriteSheet` | `path`: file (png); `maxWidth`: 0 to 16384 (0); `scale`: 1 to 1600 (100); `columns`: 0 to 1000 (0); `padding`: 0 to 256 (0) | `path`, `data` (JSON file), `columns`, `rows` |
-| `file.export.exportVideo` | `path`: file (mp4, webm, mov); `format`: mp4, webm, prores (mp4); `maxWidth`: 0 to 16384 (0); `scale`: 1 to 1600 (100); `quality`: 1 to 100 (80); `matte`: color (#ffffff); `sound`: true or false (true); `timeLimit`: 1 to 86400 (1800) | `path`, `bytes`, `frames`, `encoder`, `fps`, `duration` |
+| `file.export.exportVideo` | `path`: file (mp4, webm, mov); `format`: mp4, webm, prores (mp4); `encoder`: internal, ffmpeg (internal); `maxWidth`: 0 to 16384 (0); `scale`: 1 to 1600 (100); `quality`: 1 to 100 (80); `matte`: color (#ffffff); `sound`: true or false (true); `timeLimit`: 1 to 86400 (1800) | `path`, `bytes`, `frames`, `encoder`, `fps`, `duration` |
 | `file.export.exportAudio` | `path`: file (wav); `sampleRate`: 8000 to 192000 (48000); `format`: 16, 24, float (16); `dither`: true or false (true); `limiter`: true or false (true) | `path`, `bytes`, `sampleRate`, `duration` |
 | `file.import.animation` | `path`: file (gif, png, apng, webp) | timeline data |
 | `file.import.imageSequence` | `path`: file (png, jpg, jpeg, bmp, tif, tiff, webp, tga); `delay`: 0 to 3600 (0.1) | timeline data |
@@ -118,7 +118,8 @@ The state supplies `restore_from`, `save_chunks` and `load_chunks`. The history 
 | WAV | 16-bit, 24-bit, 32-bit float, dither | PCM 8, 16, 24, 32 bits; float 32 and 64 bits; extensible |
 | Sprite sheet | PNG and JSON | no |
 | Image sequence | PNG or JPEG with a name pattern (`####` or `%04d`) | yes |
-| MP4, WebM, ProRes | only with ffmpeg | only with ffmpeg |
+| MP4 | H.264 Constrained Baseline from `motion/h264`, without sound. With `encoder: ffmpeg`: H.264 and AAC from ffmpeg | with ffmpeg |
+| WebM, ProRes | only with ffmpeg | only with ffmpeg |
 
 The program ffmpeg starts without a shell, with a time limit, and only when the file policy of the session permits other programs.
 
@@ -128,7 +129,16 @@ For the project file, the area supplies the chunks `timeline` (compressed JSON),
 
 - The modules `time`, `interp`, `style`, `model`, `eval`, `transform`, `textwarp`, `media` and `codec/png`: 53 unit tests passed.
 - The other modules and the tests in `tests.rs` are written, but these tests did not run when this page was written.
-- No check with ffprobe, Pillow or the Python module `wave` was made.
+- The other file formats have no check with ffprobe, Pillow or the Python module `wave`.
+- The directory `h264` was compiled as a separate program with the option `-O`, and its 3 unit tests passed. ffmpeg decoded the files below without an error message. The PSNR is the mean value of ffmpeg for all planes, at the quality 80:
+
+| Test picture | Frames | Rate | Bytes | PSNR | Time |
+| --- | --- | --- | --- | --- | --- |
+| `testsrc2`, 320 x 240 | 30 | 30 | 127 285 | 46.4 dB | 0.36 s |
+| `mandelbrot`, 1280 x 720 | 48 | 24000/1001 | 3 946 223 | 45.5 dB | 0.75 s |
+| `testsrc2` with slanted lines, 351 x 197 | 198 | 30000/1001 | 5 004 345 | 43.1 dB | 0.68 s |
+
+- The command `file.export.exportVideo` with the own encoder was not compiled and did not run when this page was written.
 
 ## Performance
 
@@ -138,6 +148,9 @@ Not measured.
 
 - An animation has a maximum of 20 000 frames. An export has a maximum of 200 000 frames.
 - Frames that become layers can use a maximum of 3 GB. The frame cache uses a maximum of 512 MB.
+- The MP4 file of the own encoder has no sound. The result of the command then has the field `warning`. MOV and AVI files have sound.
+- The H.264 encoder uses 16 x 16 blocks for the prediction, one picture as the reference and one quantization for all frames. The filter for the edges of the blocks is off. The prediction of 4 x 4 blocks is written but off, because one compiler option gave wrong pictures.
+- An H.264 video always has an even width and height. An odd size gets one more column or row.
 - An AVI file has a maximum of 3.7 GB. OpenDML is not available.
 - `lossy` of the GIF export keeps pixels that change only a little. It does not change the LZW data.
 - The GIF encoder has no octree method.
