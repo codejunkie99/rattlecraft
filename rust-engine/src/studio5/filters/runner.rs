@@ -766,33 +766,50 @@ impl<'a> Job<'a> {
             if full { out } else { crop::<u8, 4>(&out, w as usize, input.x0, input.y0, effect) }
         };
         if let (Some(deep), Some(run), 1.0, Target::Layer) = (&self.deep, self.spec.run_deep(), k, target) {
-            let data = crop::<f32, 4>(&deep.rgba, deep.w as usize, self.bounds.x0, self.bounds.y0, input);
-            let src = DeepBuffer { w: w as u32, h: h as u32, rgba: Arc::new(data) };
+            // `layer` is the position in the grid: a preview can start at any document pixel.
+            let src = if input == layer {
+                deep.clone()
+            } else {
+                let data = crop::<f32, 4>(&deep.rgba, deep.w as usize, layer.x0, layer.y0, input);
+                DeepBuffer { w: w as u32, h: h as u32, rgba: Arc::new(data) }
+            };
             let out = run(&src, values, &ctx)?;
             if (out.w, out.h, out.rgba.len()) != (src.w, src.h, src.rgba.len()) {
                 return Err(format!("{} returned an image with a wrong size", self.spec.name()));
             }
-            let mut px = crop::<f32, 4>(&out.rgba, w as usize, input.x0, input.y0, effect);
-            let old = crop::<f32, 4>(&deep.rgba, deep.w as usize, self.bounds.x0, self.bounds.y0, effect);
-            let top = if self.linear { f32::MAX } else { 1.0 };
-            for (p, o) in px.chunks_exact_mut(4).zip(old.chunks_exact(4)) {
-                if self.keep_alpha {
-                    let alpha = o[3];
-                    if alpha <= 0.0 || p[3] <= 0.0 { p.copy_from_slice(o) } else { p[3] = alpha }
-                }
-                for v in &mut p[..3] {
-                    *v = if v.is_finite() { v.clamp(0.0, top) } else { 0.0 };
-                }
-                p[3] = if p[3].is_finite() { p[3].clamp(0.0, 1.0) } else { 0.0 };
+            let mut px = if input == effect {
+                Arc::try_unwrap(out.rgba).unwrap_or_else(|shared| shared.as_ref().clone())
+            } else {
+                crop::<f32, 4>(&out.rgba, w as usize, input.x0, input.y0, effect)
+            };
+            if self.keep_alpha {
+                let old = crop::<f32, 4>(&deep.rgba, deep.w as usize, layer.x0, layer.y0, effect);
+                px.par_chunks_mut(1 << 14).zip(old.par_chunks(1 << 14)).for_each(|(p, o)| {
+                    for (p, o) in p.chunks_exact_mut(4).zip(o.chunks_exact(4)) {
+                        if o[3] <= 0.0 || p[3] <= 0.0 { p.copy_from_slice(o) } else { p[3] = o[3] }
+                    }
+                });
             }
+            let top = if self.linear { f32::MAX } else { 1.0 };
+            px.par_chunks_mut(1 << 14).for_each(|part| {
+                for p in part.chunks_exact_mut(4) {
+                    for v in &mut p[..3] {
+                        *v = if v.is_finite() { v.clamp(0.0, top) } else { 0.0 };
+                    }
+                    p[3] = if p[3].is_finite() { p[3].clamp(0.0, 1.0) } else { 0.0 };
+                }
+            });
             return Ok((eight_bit(&px, self.linear), Some(px)));
         }
+        // A filter that reads exactly the layer needs no copy of it.
+        let is_layer = k == 1.0 && input == layer;
         let mut src = match &self.pixels {
-            Pixels::Layer(s) => surface(w, h, read_rgba(s, self.bounds.x0, self.bounds.y0, grid, input, repeat)),
-            Pixels::Mask(m) => gray_surface(w, h, &read_mask(m, grid, input)),
+            Pixels::Layer(s) if is_layer => Cow::Borrowed(s.as_ref()),
+            Pixels::Layer(s) => Cow::Owned(surface(w, h, read_rgba(s, self.bounds.x0, self.bounds.y0, grid, input, repeat))),
+            Pixels::Mask(m) => Cow::Owned(gray_surface(w, h, &read_mask(m, grid, input))),
         };
         if matches!(target, Target::Channel(_) | Target::Transparency) {
-            src.data.par_chunks_mut(4).with_min_len(4096).for_each(|p| p.copy_from_slice(&target.view(px4(p))));
+            src.to_mut().data.par_chunks_mut(4).with_min_len(4096).for_each(|p| p.copy_from_slice(&target.view(px4(p))));
         }
         let out = (self.spec.run)(&src, values, &ctx)?;
         if (out.w, out.h, out.data.len()) != (src.w, src.h, src.data.len()) {
