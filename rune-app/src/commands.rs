@@ -224,7 +224,10 @@ fn run_view(st: &mut AppState, id: &str) -> bool {
             st.open_file(p);
         }),
         // The contents of a smart object go back into their document.
-        "file.save" if st.session().v5.smart.edit.is_some() => return st.cmd("layer.smartObjects.commitContents"),
+        "file.save" if st.session().v5.smart.edit.is_some() => {
+            // After an error, the contents stay open. The engine must not save them as a file.
+            st.cmd("layer.smartObjects.commitContents");
+        }
         "file.save" => dialogs::path::save(st),
         "edit.colorPicker" => dialogs::color_picker::open(st, dialogs::color_picker::Target::Foreground),
         "edit.clear" if !st.session().doc.has_selection && st.active_layer().is_some_and(|l| !l.has_pixels) => return st.cmd("layer.delete.layer"),
