@@ -153,6 +153,12 @@ impl FilterSpec {
 
     /// Reads the parameter values from JSON. Accepts the old parameter names.
     pub fn values(&self, params: &Value) -> Result<Values, String> {
+        // A list with a wrong type must not disappear without a message.
+        for key in self.traits().lists {
+            if params.get(key).is_some_and(|v| !v.is_null() && !v.is_array()) {
+                return Err(format!("`{key}` must be a list"));
+            }
+        }
         let aliases = self.traits().aliases;
         if aliases.iter().all(|a| params.get(a.old).is_none_or(Value::is_null)) {
             return Values::from_json(self.params, params);

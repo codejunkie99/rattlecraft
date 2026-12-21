@@ -239,7 +239,7 @@ fn smart_sharpen(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface
                     (l.min(n), h.max(n))
                 });
                 // Outside the range, only a part of the change stays.
-                let v = if v > hi { hi + (v - hi) * 0.6 } else if v < lo { lo + (v - lo) * 0.6 } else { v };
+                let v = if v > hi { hi + (v - hi) * 0.75 } else if v < lo { lo + (v - lo) * 0.75 } else { v };
                 o[c] = byte(v);
             }
         }
