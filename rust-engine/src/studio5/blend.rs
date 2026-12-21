@@ -50,6 +50,71 @@ pub fn from_name(s: &str) -> Option<BlendMode> {
     BLEND_MODES.iter().find(|m| m.1.eq_ignore_ascii_case(s)).map(|m| m.0)
 }
 
+/// Blend mode and its id in Photoshop descriptors, for example in layer effects.
+const DESCRIPTOR_IDS: &[(BlendMode, &str)] = &[
+    (BlendMode::PassThrough, "passThrough"),
+    (BlendMode::Normal, "Nrml"),
+    (BlendMode::Dissolve, "Dslv"),
+    (BlendMode::Darken, "Drkn"),
+    (BlendMode::Multiply, "Mltp"),
+    (BlendMode::ColorBurn, "CBrn"),
+    (BlendMode::LinearBurn, "linearBurn"),
+    (BlendMode::DarkerColor, "darkerColor"),
+    (BlendMode::Lighten, "Lghn"),
+    (BlendMode::Screen, "Scrn"),
+    (BlendMode::ColorDodge, "CDdg"),
+    (BlendMode::LinearDodge, "linearDodge"),
+    (BlendMode::LighterColor, "lighterColor"),
+    (BlendMode::Overlay, "Ovrl"),
+    (BlendMode::SoftLight, "SftL"),
+    (BlendMode::HardLight, "HrdL"),
+    (BlendMode::VividLight, "vividLight"),
+    (BlendMode::LinearLight, "linearLight"),
+    (BlendMode::PinLight, "pinLight"),
+    (BlendMode::HardMix, "hardMix"),
+    (BlendMode::Difference, "Dfrn"),
+    (BlendMode::Exclusion, "Xclu"),
+    (BlendMode::Subtract, "blendSubtraction"),
+    (BlendMode::Divide, "blendDivide"),
+    (BlendMode::Hue, "H   "),
+    (BlendMode::Saturation, "Strt"),
+    (BlendMode::Color, "Clr "),
+    (BlendMode::Luminosity, "Lmns"),
+];
+
+/// The key in a PSD layer record. `None`: Photoshop does not have this mode.
+pub fn psd_key(mode: BlendMode) -> Option<[u8; 4]> {
+    BLEND_MODES.iter().find(|m| m.0 == mode).map(|m| *m.2).filter(|k| k != b"    ")
+}
+
+/// The mode for a key in a PSD layer record. ImageMagick writes keys with reversed bytes, so
+/// the function also accepts this order.
+pub fn from_psd_key(key: &[u8; 4]) -> Option<BlendMode> {
+    let reversed = [key[3], key[2], key[1], key[0]];
+    let find = |k: &[u8; 4]| BLEND_MODES.iter().find(|m| m.2 == k && k != b"    ").map(|m| m.0);
+    find(key).or_else(|| find(&reversed))
+}
+
+/// The id in a Photoshop descriptor. `None`: Photoshop does not have this mode.
+pub fn descriptor_id(mode: BlendMode) -> Option<&'static str> {
+    DESCRIPTOR_IDS.iter().find(|m| m.0 == mode).map(|m| m.1)
+}
+
+pub fn from_descriptor_id(id: &str) -> Option<BlendMode> {
+    DESCRIPTOR_IDS.iter().find(|m| m.1 == id).map(|m| m.0)
+}
+
+/// The mode of Photoshop that gives the most similar result.
+pub fn photoshop_mode(mode: BlendMode) -> BlendMode {
+    match mode {
+        BlendMode::Reflect | BlendMode::Glow | BlendMode::PaintNetColorDodge => BlendMode::ColorDodge,
+        BlendMode::PaintNetColorBurn => BlendMode::ColorBurn,
+        BlendMode::Negation => BlendMode::Exclusion,
+        BlendMode::Xor => BlendMode::Difference,
+        m => m,
+    }
+}
+
 /// For `#[serde(with = "crate::studio5::blend::json")]`.
 pub mod json {
     use super::*;
@@ -78,5 +143,19 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), BLEND_MODES.len());
+    }
+
+    #[test]
+    fn each_mode_of_photoshop_has_a_key_and_an_id() {
+        for m in BLEND_MODES {
+            let mode = photoshop_mode(m.0);
+            let key = psd_key(mode).unwrap();
+            assert_eq!(from_psd_key(&key), Some(mode));
+            assert_eq!(from_descriptor_id(descriptor_id(mode).unwrap()), Some(mode));
+            assert_eq!(psd_key(m.0).is_some(), m.0 == mode, "{:?}", m.0);
+        }
+        assert_eq!(from_psd_key(b"mron"), Some(BlendMode::Normal));
+        assert_eq!(from_psd_key(b"    "), None);
+        assert_eq!(from_psd_key(b"????"), None);
     }
 }
