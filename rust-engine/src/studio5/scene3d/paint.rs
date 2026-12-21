@@ -126,10 +126,11 @@ impl Mask {
     }
 
     fn dab(&mut self, b: &Brush, p: [f32; 3]) {
-        let r = b.size * 0.5 * p[2] * self.k;
-        if r <= 0.0 {
+        if p[2] <= 0.0 {
             return;
         }
+        // A very small brush still reaches the nearest sample.
+        let r = (b.size * 0.5 * p[2] * self.k).max(0.75);
         let (cx, cy) = ((p[0] - self.x0) * self.k, (p[1] - self.y0) * self.k);
         // A hard edge still has the width of one sample.
         let inner = r - (r * (1.0 - b.hardness)).max(1.0);
@@ -182,6 +183,8 @@ pub fn stroke(scene: &Scene, layers: &LayerTextures, w: u32, h: u32, node: Optio
     if points.iter().flatten().any(|v| !v.is_finite() || v.abs() > 1e6) || !(brush.size > 0.0 && brush.size <= 10_000.0) {
         return Err("The stroke has a position, a pressure or a size that is not valid".into());
     }
+    let part = |v: f32| v.clamp(0.0, 1.0);
+    let brush = &Brush { hardness: part(brush.hardness), opacity: part(brush.opacity), flow: part(brush.flow), ..*brush };
     let mut out = Painted { scene: scene.clone(), layers: Vec::new(), nodes: Vec::new(), texels: 0 };
     let points: Vec<[f32; 3]> = points.iter().map(|p| [p[0], p[1], p[2].clamp(0.0, 1.0)]).collect();
     let Some(mask) = Mask::new(brush, &points, w, h) else { return Ok(out) };
