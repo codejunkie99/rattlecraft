@@ -1,0 +1,17 @@
+[package]
+name = "ui-harness"
+description = "Compiles the unchanged sources of rune-app with the test doubles for rune and rune-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ui-harness"
+path = "../../../rune-app/src/main.rs"
+
+[dependencies]
+rattlecraft-engine = { path = "../../../rust-engine" }
+rune = { path = "../rune" }
+rune-kit = { path = "../rune-kit", default-features = false, features = ["menu"] }
+serde_json = "1"
