@@ -110,7 +110,8 @@ pub fn enlarge(session: &mut StudioSession, k: usize, label: &str, upscale: &dyn
                     count += 1;
                     upscale(&l.pixels)?
                 }
-                None => Surface::new(lw, lh, Rgba8::transparent()),
+                // An adjustment or a group has only a placeholder.
+                None => l.pixels.clone_surface(),
             };
         }
         layers.push(new);
