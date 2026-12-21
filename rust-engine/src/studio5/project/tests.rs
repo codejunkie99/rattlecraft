@@ -1,5 +1,6 @@
 //! Tests of the session as a whole: undo, transactions, preview, clipboard and files.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -12,8 +13,10 @@ use super::transaction::INTERNAL_ERROR;
 use crate::color_modes::SmartObjectData;
 use crate::io_policy::IoPolicy;
 use crate::rt_core::color::Rgba8;
+use crate::rt_core::doc::LayerKind;
 use crate::rt_core::raster::Mask8;
 use crate::session::{NamedAction, RecordedAction, StudioSession};
+use crate::studio5::Chunk;
 
 /// A directory that is deleted at the end of the test.
 pub(super) struct TempDir(pub PathBuf);
@@ -51,7 +54,19 @@ fn copy_of(s: &StudioSession) -> Snapshot {
 fn assert_state(s: &StudioSession, want: &Snapshot, what: &str) {
     let change = want.change_in(s);
     assert!(change == Change::None, "{what}: the state is different ({change:?})");
-    assert!(same_chunks(want.v5().save_chunks(), s.v5.save_chunks()), "{what}: the state of an area is different");
+    let (a, b) = (want.v5().save_chunks(), s.v5.save_chunks());
+    if let Some(name) = different_chunk(&a, &b) {
+        let text =
+            |list: &[Chunk]| list.iter().find(|c| c.name == name).map(|c| String::from_utf8_lossy(&c.data).chars().take(600).collect::<String>());
+        panic!("{what}: the area block {name} is different: {:?} and {:?}", text(&a), text(&b));
+    }
+}
+
+/// The name of the first area block that is not the same in both lists.
+fn different_chunk(a: &[Chunk], b: &[Chunk]) -> Option<String> {
+    let names: BTreeSet<&str> = a.iter().chain(b).map(|c| c.name.as_str()).collect();
+    let only = |list: &[Chunk], name: &str| list.iter().filter(|c| c.name == name).cloned().collect::<Vec<_>>();
+    names.into_iter().find(|&n| !same_chunks(only(a, n), only(b, n))).map(str::to_string)
 }
 
 fn run(s: &mut StudioSession, id: &str, params: Value) -> Value {
@@ -128,7 +143,8 @@ fn undo_restores_the_document_and_all_sidecar_data() {
 
 #[test]
 fn a_setting_that_undo_keeps_makes_no_step() {
-    let mut s = blank(40, 30);
+    // The three columns of the guide preset need space for their gutters.
+    let mut s = blank(400, 300);
     run(&mut s, "image.adjustments.invert", json!({"direct": true}));
     let start = copy_of(&s);
     for (id, params) in [
@@ -159,11 +175,13 @@ fn a_command_makes_one_step_and_a_failed_command_changes_nothing() {
     let revision = s.revision();
     let after = copy_of(&s);
     s.dirty = false;
-    // The step limit and the labels also stay when an action fails in the middle.
+    // The step limit and the labels also stay when an action fails in the middle. An action skips
+    // a command that does not exist, so the second step is a command that fails: nothing was copied.
+    assert!(s.clipboard.is_none());
     let step = |id: &str| RecordedAction { id: id.into(), params: json!({}), enabled: true };
-    s.action_sets = vec![NamedAction { name: "Bad".into(), steps: vec![step("layer.new.layer"), step("no.such.command")] }];
+    s.action_sets = vec![NamedAction { name: "Bad".into(), steps: vec![step("layer.new.layer"), step("edit.paste")] }];
     let e = s.dispatch("actions.play", &json!({"index": 0})).unwrap_err();
-    assert!(e.contains("no.such.command"), "{e}");
+    assert!(e.contains("edit.paste") && e.contains("clipboard is empty"), "{e}");
     assert_state(&s, &after, "failed action");
     assert_eq!((s.past.len(), s.dirty, s.revision()), (1, false, revision));
     assert!(s.undo());
@@ -181,9 +199,13 @@ fn an_action_is_one_step_and_cannot_play_itself() {
     ];
     run(&mut s, "actions.play", json!({"index": 0}));
     assert_eq!((s.past.len(), s.doc.layers.len()), (1, 2));
-    // An action skips steps that play actions. All other nested commands have a depth limit.
-    run(&mut s, "actions.play", json!({"index": 1}));
+    // An action that plays itself stops with an error and changes nothing.
+    let played = copy_of(&s);
+    let e = s.dispatch("actions.play", &json!({"index": 1})).unwrap_err();
+    assert!(e.contains("more than 16 levels deep"), "{e}");
+    assert_state(&s, &played, "an action that plays itself");
     assert_eq!(s.past.len(), 1);
+    // All other nested commands have a depth limit too.
     fn nest(s: &mut StudioSession) -> Result<(), String> {
         s.transaction("Nest", nest)
     }
@@ -509,6 +531,11 @@ fn a_project_file_keeps_the_complete_session() {
     let dir = TempDir::new("project");
     let mut s = full_session();
     dir.confine(&mut s);
+    // The smart object area owns the content of smart object layers. It takes the data from the
+    // old list when a file opens, so it must have this data before the comparison too.
+    s.doc.layers.iter_mut().find(|l| l.id == 1).unwrap().kind = LayerKind::SmartObject;
+    crate::studio5::smart::sync(&mut s);
+    assert!(s.smart_objects.is_empty() && s.v5.smart.objects.contains_key(&1));
     s.push_history("x");
     let before = copy_of(&s);
     let r = run(&mut s, "file.save", json!({"path": dir.0.join("Größe 1").display().to_string()}));

@@ -207,8 +207,10 @@ fn clean(saved: &mut Saved) {
     let mut seen = BTreeSet::new();
     c.guides.retain(|g| good(g.pos) && g.id > 0 && seen.insert(g.id));
     c.guides.truncate(guides::MAX_GUIDES);
-    let top = c.guides.iter().map(|g| g.id).max().unwrap_or(0);
-    c.next_guide_id = c.next_guide_id.max(top.saturating_add(1));
+    // Without a guide the counter stays as it is, so that a project file gives back the same state.
+    if let Some(top) = c.guides.iter().map(|g| g.id).max() {
+        c.next_guide_id = c.next_guide_id.max(top.saturating_add(1));
+    }
     let size = 1..=crate::rt_core::geom::MAX_DIM;
     seen.clear();
     c.artboards.retain(|a| size.contains(&a.rect.w) && size.contains(&a.rect.h) && seen.insert(a.layer_id));
@@ -218,8 +220,9 @@ fn clean(saved: &mut Saved) {
     });
     seen.clear();
     c.notes = std::mem::take(&mut c.notes).into_iter().filter_map(notes::clean).filter(|n| n.id > 0 && seen.insert(n.id)).collect();
-    let top = c.notes.iter().map(|n| n.id).max().unwrap_or(0);
-    c.next_note_id = c.next_note_id.max(top.saturating_add(1));
+    if let Some(top) = c.notes.iter().map(|n| n.id).max() {
+        c.next_note_id = c.next_note_id.max(top.saturating_add(1));
+    }
     for g in &mut c.counts {
         g.marks.retain(|m| good(m.x) && good(m.y));
     }
