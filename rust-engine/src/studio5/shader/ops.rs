@@ -562,3 +562,28 @@ impl Op {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_operation_gives_nan_or_infinity() {
+        let values = [0.0f32, -0.0, 1.0, -1.0, 0.5, 2.5, f32::MAX, f32::MIN, f32::MIN_POSITIVE, 1.0e-40, 1.0e20, -1.0e20];
+        for op in Op::ALL {
+            let bits = |k: usize, v: f32| match op.args().get(k) {
+                Some(Kind::I) => v as i32 as u32,
+                Some(Kind::B) => if v > 0.0 { u32::MAX } else { 0 },
+                _ => v.to_bits(),
+            };
+            for a in values {
+                for b in values {
+                    for c in values {
+                        let r = op.eval(bits(0, a), bits(1, b), bits(2, c));
+                        assert!(op.result() != Kind::F || f32::from_bits(r).is_finite(), "{op:?} of {a}, {b}, {c}");
+                    }
+                }
+            }
+        }
+    }
+}
