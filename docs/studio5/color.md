@@ -125,6 +125,7 @@ The CMYK profile calculation took approximately 2.4 s in a debug build on a comp
 - Windows: the program does not read the profile of the system. Select the ICC file in Preferences.
 - The start of the program on Linux can wait one second if `colormgr` or `xprop` does not answer. The text format of these programs is from memory. The tests use an example text, and no test ran with the real programs.
 - The monitor step changes a complete tile after each change of the picture. There is no measurement of its time.
+- A monitor profile with tables can be wrong by 4 steps in the codes 1 to 4. This is a calculation for the gray axis and a curve of 2.2. Profiles with curves and a matrix do not have this error.
 - Rounding to 8 bits loses accuracy in colors that have one dark channel. For sRGB to Adobe RGB and back, 7.6 % of 5832 test colors changed by more than one step. The largest change was 9 steps. Use 16 or 32 bits for more than one conversion.
 - GIF files and BMP version 5 files do not keep a profile.
 - No other program opened the built-in profiles or the files with embedded profiles yet.
