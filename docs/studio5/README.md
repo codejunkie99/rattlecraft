@@ -60,7 +60,7 @@ Some pages were written before the common build of all areas. For the results of
 ## The canvas
 
 - The CPU calculates the composite of the layers one time for each change of the document, and also the thumbnails.
-- The window gives the composite to Rune as textures of at most 2048 × 2048 pixels. Neighbours share 32 pixels, so no seam is visible.
+- The window gives the composite to Rune as textures of at most 2048 × 2048 pixels. Neighbours share 32 pixels for smooth sampling at the edges.
 - Zoom, pan, rotation and mirror only change the place and the matrix of these tiles. No picture is calculated for them.
 - After a change, only the changed rectangle of each tile goes to the GPU. The transparency grid is a repeated texture.
 - From 200 % the pixels are sharp. Below, sampling is smooth with smaller copies. The CPU finds the selection edge, a shader moves its dashes.

@@ -24,7 +24,7 @@ pub const GRID_CELL: f32 = 8.0;
 const TEXTURE: u32 = 2048;
 
 /// A texture also has this many pixels of each neighbour. Smooth sampling at the edge of a tile then reads the same
-/// pixels as the next tile, so no seam is visible. The renderer scales down with copies of 1/2, 1/4 and so on: 32
+/// pixels as the next tile, so that no seam appears. The renderer scales down with copies of 1/2, 1/4 and so on: 32
 /// pixels are enough down to a zoom of 3 %.
 const BORDER: u32 = 32;
 const TILE: u32 = TEXTURE - 2 * BORDER;
