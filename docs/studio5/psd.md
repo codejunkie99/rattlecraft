@@ -27,6 +27,15 @@ The commands to open and save files use this area for `.psd` and `.psb`. If the 
 - `psd::import::import(&File, merged_only)`: reads a file.
 - `psd::describe(&File)`: the structure as JSON.
 
+A file also sets these fields of other areas, and the export writes them back when they change:
+
+| Field | Place in the file |
+|---|---|
+| `session.v5.compositor.options` | Layer blocks `knko`, `clbl`, `infx`, `tsly`, `lmgm`, `vmgm`, `brst` |
+| `session.v5.compositor.masks` | Mask parameters of the layer, and the flags in `vmsk` or `vsms` |
+| `session.v5.compositor.global_light` | Resources 1037 and 1049 |
+| `session.v5.automate.comps` | Resource 1065, and the entry `cmls` in the layer block `shmd` |
+
 The project file has the original file in the chunk `source.psd`.
 
 ## File formats
@@ -36,6 +45,9 @@ The model reads and writes PSD (version 1) and PSB (version 2), with 1, 8, 16 an
 Decisions:
 
 - A layer group is above its layers in the list. The layers have the group id in `parent_id`.
+- The export makes a second import of the original file and compares each layer with it. Undo thus makes a layer "unchanged" again without a revision number.
+- The second import also runs the code that other areas run after a file opens.
+- If the color settings convert the colors when a file opens, a changed document gets no parts of the original file.
 - If the document did not change, the writer gives the original bytes. Then the options have no effect.
 - If the user paints on a type layer, a smart object or a shape, the file has a pixel layer.
 - A new type layer, shape or smart object goes into the file as a pixel layer.
@@ -51,7 +63,13 @@ These checks ran on the code of the first two commits:
 
 These checks did not run: all tests in `adjust.rs` and `document_tests.rs`, the check of exported files with other programs, and the performance measurement.
 
-No file from Adobe Photoshop was available. The test files come from a separate generator and from ImageMagick.
+### Real files
+
+The test `psd::corpus` reads the folder in `RATTLECRAFT_PSD_CORPUS` with all its folders. It opens and saves each file and compares the bytes. It also does one change and one undo, and it compares the picture with the merged image of the file. `RATTLECRAFT_PSD_REPORT` is the path of the JSON report. Without the first variable, the test does nothing.
+
+This test did not run. A separate script read the structure of 77 files with the rules of this reader. The files are from the packages `psd` 0.3.5 (crates.io) and `pytoshop` 1.2.1 (PyPI). In 67 files, the metadata names Adobe Photoshop (CS3 to CC 2019, 21.1) or Photoshop Elements as the creator. The files are not in the repository. The structure of all 77 files agrees with the rules of the reader.
+
+The set has RGB files with 8, 16 and 32 bits and gray files with 8 and 16 bits. It has no PSB file, no file in another color mode and no adjustment layer. So these parts have no check with a real file.
 
 ## Performance
 
@@ -61,9 +79,10 @@ Not measured.
 
 - Font, size, color and paragraphs of type layers are not read. The file keeps them.
 - Smart objects show their stored pixels. The embedded files, filters and transforms are only kept.
-- Artboards, layer comps, slices, the grid, print data, XMP and EXIF are only kept.
-- Vector masks become pixel masks in the document. If the user changes such a mask, the path is lost.
-- The feather of a mask is kept in the file, but the document does not show it.
+- Artboards, slices, the grid, print data, XMP and EXIF are only kept.
+- Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
+- The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.
+- The texture of a bevel is only kept.
 - The merged image has a precision of 8 bits, except for files without layers.
 - The document can have up to 16,384 pixels on a side. The decoded layers can use up to 4 GB.
 - The first item of a list with more than one effect is the top effect. This is an assumption.

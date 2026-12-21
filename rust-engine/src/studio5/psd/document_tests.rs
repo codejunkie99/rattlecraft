@@ -1,5 +1,7 @@
 //! Tests of open and save with complete documents.
 
+use std::sync::Arc;
+
 use serde_json::json;
 
 use super::bytes::Blob;
@@ -11,6 +13,7 @@ use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind};
 use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
+use crate::studio5::compositor::options::{BlendOptions, Knockout, MaskOptions};
 use crate::studio5::{Area, AreaState};
 
 fn open(name: &str) -> StudioSession {
@@ -66,6 +69,44 @@ fn a_file_with_groups_masks_and_effects_becomes_a_document() {
     assert!(s.v5.color.document_profile.is_some());
     let s = open("adjust.psd");
     assert_eq!(s.doc.layers.iter().filter(|l| l.kind == LayerKind::Adjustment).count(), 16);
+}
+
+#[test]
+fn options_masks_light_and_comps_go_into_the_file_and_back() {
+    const CHILD: &str = "Child, Übung 😀";
+    let id = |s: &StudioSession, name: &str| s.doc.layers[index(s, name)].id;
+    let mut s = open("layers.psd");
+    let (child, clipped) = (id(&s, CHILD), id(&s, "Clipped"));
+    let light = s.v5.compositor.global_light;
+    assert_eq!((light.angle_deg, light.altitude_deg), (77.0, 33.0));
+    assert_eq!(s.v5.compositor.options[&child].knockout, Knockout::Shallow);
+    let comp = &s.v5.automate.comps.list[0];
+    assert_eq!((comp.id, comp.name.as_str(), comp.layers.len()), (77, "Comp A", s.doc.layers.len()));
+
+    let before = s.v5.clone();
+    let options = BlendOptions { knockout: Knockout::Deep, channels: [true, false, true], vector_mask_hides_effects: true, ..Default::default() };
+    s.v5.compositor.options.insert(clipped, options);
+    let mask = MaskOptions { density: 0.4, feather: 2.5, linked: false, ..Default::default() };
+    s.v5.compositor.masks.insert(child, mask);
+    s.v5.compositor.global_light.angle_deg = -45.0;
+    let comp = &mut Arc::make_mut(&mut s.v5.automate.comps).list[0];
+    comp.position = true;
+    let state = comp.layers.get_mut(&child).unwrap();
+    state.x += 7;
+    let x = state.x;
+
+    let new = reopen(&s);
+    let o = &new.v5.compositor.options[&id(&new, "Clipped")];
+    assert_eq!((o.knockout, o.channels, o.vector_mask_hides_effects), (Knockout::Deep, [true, false, true], true));
+    let m = new.v5.compositor.masks[&id(&new, CHILD)];
+    assert!((m.density - 0.4).abs() < 0.003 && m.feather == 2.5 && !m.linked, "{m:?}");
+    assert_eq!(new.v5.compositor.global_light.angle_deg, -45.0);
+    let comp = &new.v5.automate.comps.list[0];
+    assert!(comp.position && comp.layers[&id(&new, CHILD)].x == x);
+
+    // The first state gives the original bytes again.
+    s.v5 = before;
+    assert!(export(&s, &Options::default()).unwrap().identical);
 }
 
 #[test]

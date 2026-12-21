@@ -21,13 +21,15 @@ use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
 use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::session::StudioSession;
 use crate::pro_tools::VectorPath;
+use crate::session::StudioSession;
 use crate::studio_pro3::AlphaChannel;
+use crate::studio5::automate::comps::{self, Appearance, Comp, Comps, LayerState};
 use crate::studio5::blend;
+use crate::studio5::compositor::options::{BlendOptions, GlobalLight, Knockout, MaskOptions};
 use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
-use crate::studio5::descriptor::Descriptor;
+use crate::studio5::descriptor::{Descriptor, Item};
 
 /// The largest size of all decoded layers together.
 const BUDGET: u64 = 4 << 30;
@@ -49,12 +51,18 @@ pub struct Import {
     pub alpha_channels: Vec<AlphaChannel>,
     pub paths: Vec<VectorPath>,
     pub profile: Option<Arc<Vec<u8>>>,
+    pub options: HashMap<u32, BlendOptions>,
+    pub masks: HashMap<u32, MaskOptions>,
+    pub global_light: GlobalLight,
+    pub comps: Arc<Comps>,
     /// The index of the layer record for each layer id.
     pub records: HashMap<u32, usize>,
     /// The index of the record that ends each group.
     pub dividers: HashMap<u32, usize>,
     /// Layers that are in the file only as the merged image.
     pub flat: bool,
+    /// The color settings changed the colors when the file opened.
+    pub converted: bool,
     pub warnings: Vec<String>,
 }
 
@@ -165,14 +173,125 @@ fn expand(plane: &[u8], rect: Rect, default: u8, w: u32, h: u32) -> Mask8 {
     m
 }
 
-fn apply_density(m: &mut Mask8, density: Option<u8>) {
-    if let Some(d) = density.filter(|d| *d < 255) {
-        m.data.iter_mut().for_each(|v| *v = 255 - ((255 - *v as u32) * d as u32 / 255) as u8);
+/// The blending options in the small blocks of a record.
+pub fn blend_options(rec: &LayerRecord) -> BlendOptions {
+    let byte = |k: &[u8; 4]| rec.blocks.block(k).and_then(|d| d.first().copied());
+    let on = |k: &[u8; 4], default: bool| byte(k).map_or(default, |v| v != 0);
+    let mut o = BlendOptions {
+        knockout: match byte(b"knko") {
+            Some(1) => Knockout::Shallow,
+            Some(2) => Knockout::Deep,
+            _ => Knockout::None,
+        },
+        blend_clipped_as_group: on(b"clbl", true),
+        blend_interior_as_group: on(b"infx", false),
+        transparency_shapes_layer: on(b"tsly", true),
+        layer_mask_hides_effects: on(b"lmgm", false),
+        vector_mask_hides_effects: on(b"vmgm", false),
+        ..Default::default()
+    };
+    // The block has the numbers of the channels that the layer does not change.
+    for c in rec.blocks.block(b"brst").map_or(&[][..], |d| &d[..]).chunks_exact(4) {
+        if let Some(v) = o.channels.get_mut(u32::from_be_bytes([c[0], c[1], c[2], c[3]]) as usize) {
+            *v = false;
+        }
+    }
+    o
+}
+
+/// The settings of the user mask and of the vector mask.
+pub fn mask_options(rec: &LayerRecord) -> MaskOptions {
+    let info = rec.mask.as_ref().map(|m| MaskInfo::parse(m)).unwrap_or_default();
+    let p = &info.parameters;
+    let bits = vector_block(rec).map_or(0, |d| u32::from_be_bytes([d[4], d[5], d[6], d[7]]));
+    let density = |v: Option<u8>| v.map_or(1.0, |v| v as f32 / 255.0);
+    let feather = |v: Option<f64>| v.filter(|v| v.is_finite()).map_or(0.0, |v| v.clamp(0.0, 1000.0) as f32);
+    MaskOptions {
+        density: density(p.user_density),
+        feather: feather(p.user_feather),
+        linked: info.flags & flags::RELATIVE == 0,
+        vector_density: density(p.vector_density),
+        vector_feather: feather(p.vector_feather),
+        vector_linked: bits & 2 == 0,
+        vector_enabled: bits & 4 == 0,
     }
 }
 
-fn multiply(a: &mut Mask8, b: &Mask8) {
-    a.data.iter_mut().zip(&b.data).for_each(|(a, b)| *a = ((*a as u32 * *b as u32 + 127) / 255) as u8);
+/// One entry of the metadata block `shmd`: the key and the data.
+pub fn metadata(rec: &LayerRecord) -> Option<Vec<([u8; 4], [u8; 4], Vec<u8>)>> {
+    let mut r = Reader::new(rec.blocks.block(b"shmd")?);
+    let mut out = Vec::new();
+    for _ in 0..r.u32().ok()?.min(256) {
+        r.skip(4).ok()?;
+        let (key, copy) = (r.array().ok()?, r.array().ok()?);
+        let n = r.u32().ok()? as usize;
+        out.push((key, copy, r.take(n).ok()?.to_vec()));
+    }
+    Some(out)
+}
+
+/// The layer comps: the list in resource 1065, and the settings in the metadata of each layer.
+fn read_comps(file: &File, out: &Import) -> Comps {
+    let Some(Ok((list, applied))) = file.resources.get(1065).map(|d| comps::read_psd_resource(d)) else {
+        return Comps::default();
+    };
+    let offset = |d: &Descriptor| {
+        let p = d.descriptor("Ofst")?;
+        Some((p.number("Hrzn").unwrap_or(0.0), p.number("Vrtc").unwrap_or(0.0)))
+    };
+    let settings: HashMap<u32, Descriptor> = out
+        .records
+        .iter()
+        .filter_map(|(id, i)| {
+            let list = metadata(file.records().get(*i)?)?;
+            let data = &list.iter().find(|m| &m.0 == b"cmls")?.2;
+            Some((*id, Descriptor::parse_versioned(data).ok()?.0))
+        })
+        .collect();
+    let mut result = Comps { applied: applied.and_then(|v| u32::try_from(v).ok()), ..Default::default() };
+    for c in list {
+        let Ok(id) = u32::try_from(c.id) else { continue };
+        let state = |l: &Layer| {
+            let look = Appearance {
+                blend: l.blend,
+                opacity: l.opacity,
+                fill: l.fill_opacity,
+                effects: l.effects,
+                extended: None,
+                style: out.styles.get(&l.id).cloned(),
+            };
+            let name = String::from_utf8_lossy(&l.name).into_owned();
+            let mut state =
+                LayerState { name, visible: l.flags.visible, x: l.offset_x, y: l.offset_y, text_at: None, look, smart_comp: None };
+            let Some(d) = settings.get(&l.id) else { return (l.id, state) };
+            // The offsets are relative to the first position of the layer. The outer offset is
+            // the offset of the layer now.
+            let now = offset(d).unwrap_or_default();
+            for item in d.list("layerSettings").unwrap_or_default() {
+                let Item::Descriptor(s) = item else { continue };
+                if !s.list("compList").unwrap_or_default().iter().any(|i| matches!(i, Item::Int(v) if *v == c.id)) {
+                    continue;
+                }
+                state.visible = s.bool("enab").unwrap_or(state.visible);
+                if let Some((x, y)) = offset(s) {
+                    state.x = l.offset_x.saturating_add((x - now.0).round() as i32);
+                    state.y = l.offset_y.saturating_add((y - now.1).round() as i32);
+                }
+            }
+            (l.id, state)
+        };
+        result.list.push(Comp {
+            id,
+            name: c.name.clone(),
+            comment: c.comment.clone(),
+            visibility: c.captured & 1 != 0,
+            position: c.captured & 2 != 0,
+            appearance: c.captured & 4 != 0,
+            smart: false,
+            layers: out.doc.layers.iter().map(state).collect(),
+        });
+    }
+    result
 }
 
 /// The planes of a layer record: the colors, then the transparency.
@@ -202,6 +321,8 @@ struct Part {
     vector: Option<Mask8>,
     adjustment: Option<Adjustment>,
     text: Option<String>,
+    options: Option<BlendOptions>,
+    masks: Option<MaskOptions>,
     warning: Option<String>,
 }
 
@@ -349,10 +470,11 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         None => (-2, info.rect, info.default_color, info.flags),
     };
     if info.present
-        && (real.is_some() || mask_flags & flags::FROM_VECTOR == 0)
+        // The mask of a path is not necessary when the file has the path.
+        && (real.is_some() || mask_flags & flags::FROM_VECTOR == 0 || vector_block(rec).is_none())
         && let Some(c) = rec.channel(channel)
     {
-        let mut m = if rect.is_empty() {
+        let m = if rect.is_empty() {
             Mask8::new(cx.w, cx.h, default)
         } else {
             check_size(rect, head.depth)?;
@@ -360,7 +482,6 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
                 .map_err(|e| format!("the mask of the layer \"{title}\": {e}"))?;
             expand(&to_mask(&plane, head.depth), rect, default, cx.w, cx.h)
         };
-        apply_density(&mut m, info.parameters.user_density);
         (layer.has_mask, layer.mask) = (true, m);
         layer.flags.mask_enabled = mask_flags & flags::DISABLED == 0;
     }
@@ -370,34 +491,31 @@ fn read_record(cx: &Context, rec: &LayerRecord, id: u32, full_size: bool) -> Res
         if inverted {
             m.data.iter_mut().for_each(|v| *v = 255 - *v);
         }
-        apply_density(&mut m, info.parameters.vector_density);
         vector = Some(m);
     }
-    if let Some(v) = vector.take_if(|_| !matches!(layer.kind, LayerKind::Fill | LayerKind::Adjustment)) {
-        // The base compositor has no vector mask for a layer with pixels. A shape with a
-        // stroke has the edge of the path in its pixels.
-        if fill_block(rec).is_none() {
-            if layer.has_mask && layer.flags.mask_enabled {
-                multiply(&mut layer.mask, &v);
-            } else if !layer.has_mask {
-                (layer.has_mask, layer.mask) = (true, v);
-            }
-        }
+    // The pixels of a shape with a stroke already have the edge of the path.
+    if layer.has_pixels && fill_block(rec).is_some() {
+        vector = None;
     }
+    let options = Some(blend_options(rec)).filter(|o| !o.is_default());
+    let masks = Some(mask_options(rec)).filter(|m| *m != MaskOptions::default());
     let style = style(cx.file, rec, &cx.patterns, cx.light);
     if let Some(s) = &style {
         layer.effects = effects::to_base(s);
     }
-    Ok(Part { layer, deep, style, fill, vector, adjustment, text, warning })
+    Ok(Part { layer, deep, style, fill, vector, adjustment, text, options, masks, warning })
 }
 
-/// The path of an active vector mask, and "inverted".
+fn vector_block(rec: &LayerRecord) -> Option<&Blob> {
+    rec.blocks.block(b"vsms").or(rec.blocks.block(b"vmsk")).filter(|d| d.len() >= 8)
+}
+
+/// The path of a vector mask, and "inverted".
 fn vector_path(rec: &LayerRecord) -> Option<(PathData, bool)> {
-    let d = rec.blocks.block(b"vsms").or(rec.blocks.block(b"vmsk")).filter(|d| d.len() >= 8)?;
-    let bits = u32::from_be_bytes([d[4], d[5], d[6], d[7]]);
+    let d = vector_block(rec)?;
     let path = PathData::parse(&d[8..]);
     // A vector mask without a subpath shows the complete layer.
-    (bits & 4 == 0 && !path.subpaths.is_empty()).then_some((path, bits & 1 != 0))
+    (!path.subpaths.is_empty()).then_some((path, d[7] & 1 != 0))
 }
 
 fn crop<T: Copy>(px: Vec<T>, from: Rect, to: Rect) -> Vec<T> {
@@ -453,9 +571,14 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         alpha_channels: Vec::new(),
         paths: Vec::new(),
         profile: file.resources.get(1039).filter(|d| !d.is_empty()).map(|d| Arc::new(d.to_vec())),
+        options: HashMap::new(),
+        masks: HashMap::new(),
+        global_light: GlobalLight { angle_deg: light(file).angle, altitude_deg: light(file).altitude },
+        comps: Arc::default(),
         records: HashMap::new(),
         dividers: HashMap::new(),
         flat: false,
+        converted: false,
         warnings: Vec::new(),
     };
     let doc = &mut out.doc;
@@ -526,6 +649,8 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
         out.vector_masks.extend(p.vector.map(|v| (id, v)));
         out.adjustments.extend(p.adjustment.map(|v| (id, v)));
         out.text.extend(p.text.map(|v| (id, v)));
+        out.options.extend(p.options.map(|v| (id, v)));
+        out.masks.extend(p.masks.map(|v| (id, v)));
         out.warnings.extend(p.warning);
         out.doc.layers.push(p.layer);
     }
@@ -565,6 +690,7 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
             out.alpha_channels.push(AlphaChannel { name, mask, visible: false, tint: Rgba8::new(255, 0, 0, 128) });
         }
     }
+    out.comps = Arc::new(read_comps(file, &out));
     out.doc.guides = guides(file);
     for r in &file.resources.items {
         if (2000..=2997).contains(&r.id) || r.id == 1025 {
@@ -614,9 +740,11 @@ fn guides(file: &File) -> Vec<Guide> {
 
 impl Import {
     /// Makes this the document of the session.
-    pub fn apply(self, session: &mut StudioSession, title: &str) {
+    pub fn apply(&mut self, session: &mut StudioSession, title: &str) {
+        use std::mem::{replace, take};
         let (mode, depth) = (color_mode(self.mode), bit_depth(self.depth));
-        session.replace_document(self.doc, title, None);
+        let doc = replace(&mut self.doc, Document::new(1, 1, Rgba8::transparent()));
+        session.replace_document(doc, title, None);
         session.doc.mode = mode;
         session.doc.depth = depth;
         session.color_mode = mode;
@@ -624,15 +752,55 @@ impl Import {
         if !self.palette.is_empty() {
             session.indexed_palette = self.palette.iter().map(|c| Rgba8::new(c[0], c[1], c[2], 255)).collect();
         }
-        session.vector_masks = self.vector_masks;
-        session.alpha_channels = self.alpha_channels;
-        session.paths = self.paths;
-        session.v5.compositor.styles = self.styles;
-        session.v5.compositor.fills = self.fills;
-        session.v5.deep.layers = self.deep;
-        session.v5.color.document_profile = self.profile;
-        session.v5.psd.adjustments = Arc::new(self.adjustments);
-        session.v5.psd.text = Arc::new(self.text);
-        session.v5.psd.warnings = self.warnings;
+        session.vector_masks = take(&mut self.vector_masks);
+        session.alpha_channels = take(&mut self.alpha_channels);
+        session.paths = take(&mut self.paths);
+        session.v5.compositor.styles = take(&mut self.styles);
+        session.v5.compositor.fills = take(&mut self.fills);
+        session.v5.compositor.options = take(&mut self.options);
+        session.v5.compositor.masks = take(&mut self.masks);
+        session.v5.compositor.global_light = self.global_light;
+        session.v5.automate.comps = self.comps.clone();
+        session.v5.deep.layers = take(&mut self.deep);
+        session.v5.color.document_profile = self.profile.take();
+        session.v5.psd.adjustments = Arc::new(take(&mut self.adjustments));
+        session.v5.psd.text = Arc::new(take(&mut self.text));
+        session.v5.psd.warnings = take(&mut self.warnings);
     }
+
+    /// Takes the document of a session that [`Import::apply`] and the other areas changed.
+    fn collect(&mut self, session: StudioSession) {
+        let v5 = session.v5;
+        self.doc = session.doc;
+        self.vector_masks = session.vector_masks;
+        self.alpha_channels = session.alpha_channels;
+        self.paths = session.paths;
+        self.styles = v5.compositor.styles;
+        self.fills = v5.compositor.fills;
+        self.options = v5.compositor.options;
+        self.masks = v5.compositor.masks;
+        self.global_light = v5.compositor.global_light;
+        self.comps = v5.automate.comps;
+        self.deep = v5.deep.layers;
+        self.profile = v5.color.document_profile;
+        self.adjustments = (*v5.psd.adjustments).clone();
+        self.text = (*v5.psd.text).clone();
+        self.warnings = v5.psd.warnings;
+    }
+}
+
+/// The document as it was directly after the user opened the file. Other areas also change the
+/// session when a file opens, for example its color profile, so this includes their work.
+pub fn baseline(session: &StudioSession, source: &super::Source) -> Result<Import, String> {
+    let mut out = import(&source.file, false)?;
+    let profile = out.profile.clone();
+    let mut s = StudioSession::new_blank("", 1, 1, Rgba8::transparent());
+    s.v5 = session.v5.clone();
+    s.io = session.io.clone();
+    out.apply(&mut s, &session.title);
+    s.path = session.path.clone();
+    crate::studio5::after_open(&mut s, &source.name, &source.bytes);
+    out.collect(s);
+    out.converted = profile.is_some() && out.profile.is_some() && out.profile != profile;
+    Ok(out)
 }
