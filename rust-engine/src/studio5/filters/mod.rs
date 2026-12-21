@@ -1,23 +1,86 @@
-//! Filters with a common registry, previews and smart filters.
+//! Filters with a common registry, a runner, previews and smart filters.
+//!
+//! [`all`] lists the filters, [`run`] applies one to the active layer, and [`preview`]
+//! computes a part of the canvas for a dialog. See `docs/studio5/filters.md`.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use super::deep::DeepBuffer;
 use super::{Area, AreaState};
+use crate::rt_core::doc::Document;
 use crate::session::{COMMAND_CATALOG, CommandSpec, StudioSession};
-use registry::{FilterContext, FilterSpec, ParamSpec, Values};
+use registry::{FilterSpec, ParamSpec};
 
 pub mod core;
 pub mod gallery;
 pub mod registry;
+pub mod runner;
+
+pub use runner::{Control, Image, Job, Output, Target, fade, preview, preview_with, run, run_with};
+
+/// The filter that the command `filter.last` repeats.
+#[derive(Clone, Debug)]
+pub struct LastFilter {
+    pub id: &'static str,
+    /// The parameters of the caller, with the target and the other options of the runner.
+    pub params: Value,
+}
+
+/// The data to mix the result of the last filter with the pixels from before.
+#[derive(Clone)]
+pub struct Fade {
+    /// The name of the filter, for the menu text "Fade Gaussian Blur…".
+    pub label: &'static str,
+    /// The id of the layer that was active.
+    pub layer: u32,
+    pub target: Target,
+    pub before: Arc<Image>,
+    pub before_deep: Option<DeepBuffer>,
+    /// The changed document area: x, y, width, height.
+    pub area: [i64; 4],
+    /// The weight of the filter for each pixel of `area`: selection times filter mask.
+    /// `None` means full weight.
+    pub weight: Option<Arc<Vec<u8>>>,
+    /// A number for the pixels after the filter. The fade is possible only while they stay.
+    pub after: u64,
+}
 
 #[derive(Clone, Default)]
-pub struct State {}
+pub struct State {
+    /// An application setting: it stays after an undo step and for a new document.
+    pub last: Option<LastFilter>,
+    /// Valid until the next change. [`fade`] checks this.
+    pub fade: Option<Fade>,
+}
 
-impl AreaState for State {}
+impl State {
+    /// The name of the last filter for the menu, for example "Gaussian Blur".
+    pub fn last_label(&self) -> Option<&'static str> {
+        find(self.last.as_ref()?.id).map(|f| f.name())
+    }
+}
+
+impl AreaState for State {
+    fn on_document_replaced(&mut self, _doc: &Document) {
+        self.fade = None;
+    }
+
+    fn restore_from(&mut self, _snapshot: &Self) {
+        self.fade = None;
+    }
+}
 
 pub struct Module;
+
+const LAST: CommandSpec = CommandSpec {
+    id: "filter.last",
+    label: "Last Filter",
+    menu: "Filter",
+    shortcut: Some("Ctrl+Cmd+F"),
+    description: "Use the last filter again with the same values",
+};
 
 /// All filters, in menu order.
 pub fn all() -> impl Iterator<Item = &'static FilterSpec> {
@@ -26,17 +89,6 @@ pub fn all() -> impl Iterator<Item = &'static FilterSpec> {
 
 pub fn find(id: &str) -> Option<&'static FilterSpec> {
     all().find(|f| f.id == id)
-}
-
-/// Runs one filter on the active layer with the locks, the selection and one undo step.
-pub fn run(session: &mut StudioSession, spec: &'static FilterSpec, params: &Value) -> Result<Value, String> {
-    let values = Values::from_json(spec.params, params)?;
-    let (foreground, background) = (session.foreground, session.background);
-    let seed = params.get("seed").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
-    super::edit::edit_active(session, spec.label.trim_end_matches('…'), |s| {
-        (spec.run)(s, &values, &FilterContext { foreground, background, seed, map: None })
-    })?;
-    Ok(json!({"ok": true, "filter": spec.id}))
 }
 
 fn in_base_catalog(id: &str) -> bool {
@@ -50,10 +102,9 @@ impl Area for Module {
 
     fn commands(&self) -> &'static [CommandSpec] {
         static NEW: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
-            all()
-                .filter(|f| !in_base_catalog(f.id))
-                .map(|f| CommandSpec { id: f.id, label: f.label, menu: "Filter", shortcut: None, description: f.description })
-                .collect()
+            let new = all().filter(|f| !in_base_catalog(f.id));
+            let new = new.map(|f| CommandSpec { id: f.id, label: f.label, menu: "Filter", shortcut: None, description: f.description });
+            std::iter::once(LAST).chain(new).collect()
         });
         &NEW
     }
@@ -68,9 +119,17 @@ impl Area for Module {
     }
 
     fn dispatch(&self, session: &mut StudioSession, id: &str, params: &Value) -> Result<Value, String> {
+        if id == LAST.id {
+            let last = session.v5.filters.last.clone().ok_or("No filter was used yet")?;
+            let spec = find(last.id).ok_or("No filter was used yet")?;
+            return run(session, spec, &last.params);
+        }
         match find(id) {
             Some(spec) => run(session, spec, params),
             None => Err(format!("Unknown command: {id}")),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
