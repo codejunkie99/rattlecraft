@@ -396,6 +396,18 @@ impl Profile {
         })
     }
 
+    /// The same primaries without curves, for pixels that hold linear light. `None` when the
+    /// profile has no primaries.
+    pub fn linear(&self) -> Option<Profile> {
+        let to_xyz = self.matrix.as_ref()?.to_xyz;
+        let mut p = self.clone();
+        p.matrix = Some(MatrixModel { to_xyz, curves: [Curve::Linear, Curve::Linear, Curve::Linear] });
+        (p.to_pcs, p.from_pcs) = (Default::default(), Default::default());
+        // Another identity for the caches.
+        p.id.iter_mut().for_each(|b| *b = !*b);
+        Some(p)
+    }
+
     pub fn is_link(&self) -> bool {
         matches!(self.class, Class::Link | Class::Abstract)
     }
