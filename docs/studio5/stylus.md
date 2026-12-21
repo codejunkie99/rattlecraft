@@ -85,6 +85,15 @@ The user interface paints with `stroke::Stroke`:
 2. `add(session, samples)` gives the changed rectangle of the document.
 3. `finish(session)` makes one step in the history. `cancel(session)` restores the document.
 
+### Documents with 16 and 32 bits
+
+- `begin` puts a working copy of the layer in `session.v5.deep.layers`. Each call of `add` paints in this copy with float values, so the canvas shows the dabs at once. `Layer.pixels` gets the rounded values.
+- `finish` and `cancel` put the old entry back. `finish` does this before `push_history`, so the history has the exact old values. Then it stores the painted copy.
+- A pixel without paint keeps its exact value. In a 16-bit document, a pixel with paint gets the nearest 16-bit value.
+- All modes, the paint on one color channel and the mixer brush calculate with float values. The other blend modes use `compositor::math::blend_color`, so a small difference from the result in an 8-bit document is possible.
+- Masks, alpha channels and the selection have 8 bits in all documents.
+- The retouch tools do not use this stroke. They have their own canvas in `retouch/canvas.rs`.
+
 `preview::stroke_preview(brush, width, height, color, background)` and `preview::tip_preview(brush, side)` make images for a brush panel.
 
 Other tools use `dabs::Dabs`: `push(samples)`, `finish()`, then the iterator gives each `Dab` with position, size, angle, opacity and flow. `mask(dab, clip)` gives the coverage of a dab.
@@ -102,7 +111,8 @@ The built-in library has 56 brushes and 10 patterns. Formulas draw all of them.
 
 - 51 tests passed on 2026-12-21 for the pen data, the pressure curve, the symmetry, the brush settings, the tips and the dabs.
 - No test ran on the painter, the mixer and the last change of the stroke (the mask of a new selection).
-- The tests of these parts did not run when this page was written: the library, the previews, the commands, the ABR and GIMP files, the state, and the 23 tests in `tests.rs`.
+- The high-precision paint and its three tests in `tests.rs` were not compiled and did not run when this page was written.
+- The tests of these parts did not run when this page was written: the library, the previews, the commands, the ABR and GIMP files, the state, and the other tests in `tests.rs`.
 - No file from a different program was read. The ABR layout comes from the public description of the format.
 
 Two tests do not run by default. `contact_sheet` writes a picture of all brushes to the file in `STYLUS_SHEET`. `stroke_speed` measures the time for each input batch.

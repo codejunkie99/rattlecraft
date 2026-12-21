@@ -14,8 +14,10 @@ use super::mixer::MixerState;
 use super::stamp::{DabTip, SPAN, Stamp, TextureMap, combine};
 use super::symmetry::Map;
 use super::util::{IRect, pixel_noise};
-use crate::rt_core::color::{BlendMode, Rgba8, blend_channel, blend_rgb};
+use crate::rt_core::color::{BitDepth, BlendMode, Rgba8, blend_channel, blend_rgb};
 use crate::rt_core::raster::Mask8;
+use crate::studio5::compositor::math::blend_color;
+use crate::studio5::deep::pixels::{self as fine, Transfer, decode, encode, linear_to_8, quantize};
 
 pub const TILE: usize = SPAN;
 pub const CELLS: usize = TILE * TILE;
@@ -53,6 +55,27 @@ struct Tile {
     dirty: IRect,
 }
 
+/// The original pixels of a layer in a document with more than 8 bits.
+#[derive(Clone)]
+pub struct DeepBase {
+    /// RGBA with straight alpha. The size is the size of the image.
+    pub rgba: Arc<Vec<f32>>,
+    pub depth: BitDepth,
+}
+
+impl DeepBase {
+    fn linear(&self) -> bool {
+        Transfer::of(self.depth) == Transfer::Linear
+    }
+
+    /// The encoded color multiplied by alpha, and alpha. `i` is the position of the first value.
+    fn premultiplied(&self, i: usize) -> Option<[f32; 4]> {
+        let p = self.rgba.get(i..i + 4)?;
+        let c = [p[0], p[1], p[2]].map(|v| if self.linear() { encode(v) } else { v });
+        Some([c[0] * p[3], c[1] * p[3], c[2] * p[3], p[3]])
+    }
+}
+
 /// How the stroke changes the pixels.
 #[derive(Clone)]
 pub struct Setup {
@@ -81,6 +104,8 @@ pub struct Setup {
     pub wet_edges: bool,
     /// The dabs mix with the canvas.
     pub wet: bool,
+    /// The original values for [`Painter::composite_deep`].
+    pub deep: Option<DeepBase>,
     pub seed: u32,
 }
 
@@ -220,7 +245,10 @@ impl Painter {
                 let i = (y * self.setup.w + x) * 4;
                 match &tiles[y / TILE * cols + x / TILE] {
                     Some(t) => t.cover.wet.as_ref().map(|w| w[y % TILE * TILE + x % TILE]),
-                    None => data.get(i..i + 4).map(premultiply),
+                    None => match &self.setup.deep {
+                        Some(d) => d.premultiplied(i),
+                        None => data.get(i..i + 4).map(premultiply),
+                    },
                 }
             };
             well.pick_up(item, (ox, oy), read);
@@ -341,25 +369,48 @@ impl Painter {
         }
     }
 
-    /// The stroke as values for a buffer with higher precision: the strength of the paint
-    /// with opacity and selection, and the color. The callback gets the document position.
-    pub fn for_each_pixel(&self, selection: Option<&Mask8>, mut f: impl FnMut(i32, i32, f32, [f32; 3])) {
-        let (ox, oy) = self.setup.origin;
-        for (i, t) in self.tiles.iter().enumerate() {
-            let Some(t) = t else { continue };
-            let (x0, y0) = (i % self.cols * TILE, i / self.cols * TILE);
-            let n = TILE.min(self.setup.w - x0);
-            let mut a = [0.0f32; TILE];
-            for y in 0..TILE.min(self.setup.h - y0) {
-                let doc = (x0 as i32 + ox, (y0 + y) as i32 + oy);
-                t.strength(&self.setup, y, 0, doc, selection, &mut a[..n]);
-                for (x, a) in a[..n].iter().enumerate() {
-                    if *a > 0.0 {
-                        let c = t.cover.color.as_ref().map_or(self.setup.color, |c| c[y * TILE + x]);
-                        f(doc.0 + x as i32, doc.1, *a, c);
-                    }
-                }
+    /// Paints the rectangle `rect` of the document with high precision. `out` is a copy of the
+    /// pixels in [`DeepBase`], and `data` is the 8-bit image that belongs to it. A pixel
+    /// without paint gets its exact old values in both images.
+    pub fn composite_deep(&self, out: &mut [f32], data: &mut [u8], rect: &IRect, selection: Option<&Mask8>) {
+        let s = &self.setup;
+        let Some(deep) = &s.deep else { return };
+        let (w, (ox, oy)) = (s.w, s.origin);
+        let r = rect.shift(-ox, -oy).intersect(&IRect::new(0, 0, w as i32, s.h as i32));
+        let len = w * s.h * 4;
+        if r.is_empty() || s.channels != 4 || deep.rgba.len() != len || out.len() != len || data.len() != len {
+            return;
+        }
+        let (x0, x1, top) = (r.x0 as usize, r.x1 as usize, r.y0 as usize);
+        let stride = w * 4;
+        let rows = top * stride..r.y1 as usize * stride;
+        let line = |i: usize, out: &mut [f32], data: &mut [u8]| {
+            let y = top + i;
+            let base = &deep.rgba[y * stride..(y + 1) * stride];
+            for c in x0 / TILE..=(x1 - 1) / TILE {
+                // The other tiles have no paint, so their pixels never changed.
+                let Some(t) = &self.tiles[y / TILE * self.cols + c] else { continue };
+                let (a, b) = (x0.max(c * TILE), x1.min((c + 1) * TILE));
+                let doc = (a as i32 + ox, y as i32 + oy);
+                let part = a * 4..b * 4;
+                t.result_deep(s, deep.depth, (a - c * TILE, y % TILE), doc, selection, &base[part.clone()], &mut out[part.clone()], &mut data[part]);
             }
+        };
+        let lines = out[rows.clone()].par_chunks_mut(stride).zip(data[rows].par_chunks_mut(stride));
+        lines.with_min_len((PARALLEL as usize / r.w()).max(1)).enumerate().for_each(|(i, (o, d))| line(i, o, d));
+    }
+
+    /// Whether the stroke changed a value with high precision. The change can be too small for
+    /// the 8-bit image.
+    pub fn changed_deep(&self, painted: &[f32]) -> bool {
+        let Some(deep) = &self.setup.deep else { return false };
+        let (_, oy) = self.setup.origin;
+        let stride = self.setup.w * 4;
+        let row = |y: i32| (y - oy).max(0) as usize * stride;
+        let rows = row(self.touched.y0)..row(self.touched.y1);
+        match (deep.rgba.get(rows.clone()), painted.get(rows)) {
+            (Some(a), Some(b)) => a.iter().zip(b).any(|(a, b)| a.to_bits() != b.to_bits()),
+            _ => false,
         }
     }
 }
@@ -384,8 +435,10 @@ impl Tile {
         }
         let wet = setup.wet.then(|| {
             let mut w = Box::new([[0.0f32; 4]; CELLS]);
-            for (o, p) in w.iter_mut().zip(base.chunks_exact(4)) {
-                *o = premultiply(p);
+            for (i, (o, p)) in w.iter_mut().zip(base.chunks_exact(4)).enumerate() {
+                let (x, y) = (x0 + i % TILE, y0 + i / TILE);
+                let exact = setup.deep.as_ref().filter(|_| x < setup.w && y < setup.h).and_then(|d| d.premultiplied((y * setup.w + x) * 4));
+                *o = exact.unwrap_or_else(|| premultiply(p));
             }
             w
         });
@@ -575,6 +628,98 @@ impl Tile {
                         o[3] = alpha;
                     }
                 }
+            }
+        }
+    }
+}
+
+impl Tile {
+    /// The same as [`Tile::result`] with high precision. `at` is the position in the tile.
+    #[allow(clippy::too_many_arguments)]
+    fn result_deep(&self, s: &Setup, depth: BitDepth, at: (usize, usize), doc: (i32, i32), selection: Option<&Mask8>, base: &[f32], out: &mut [f32], bytes: &mut [u8]) {
+        let n = out.len() / 4;
+        let mut a = [0.0f32; TILE];
+        let a = &mut a[..n];
+        self.strength(s, at.1, at.0, doc, selection, a);
+        if self.cover.wet.is_none() && s.mode == PaintMode::Blend(BlendMode::Dissolve) {
+            for (i, a) in a.iter_mut().enumerate() {
+                *a = (pixel_noise(doc.0 + i as i32, doc.1, s.seed) < *a) as u8 as f32;
+            }
+        }
+        let linear = Transfer::of(depth) == Transfer::Linear;
+        let first = at.1 * TILE + at.0;
+        let old8 = &self.base[first * 4..(first + n) * 4];
+        let pixels = out.chunks_exact_mut(4).zip(bytes.chunks_exact_mut(4)).zip(base.chunks_exact(4).zip(old8.chunks_exact(4)));
+        for (i, (((o, o8), (b, b8)), a)) in pixels.zip(a.iter()).enumerate() {
+            o.copy_from_slice(b);
+            o8.copy_from_slice(b8);
+            if *a <= 0.0 {
+                continue;
+            }
+            let c = |k: usize| if linear { encode(b[k]) } else { b[k] };
+            let old = [c(0), c(1), c(2), b[3]];
+            let Some(new) = self.mix_deep(s, old, first + i, *a, linear) else { continue };
+            for k in 0..4 {
+                // The curve of a 32-bit document must not change a channel without paint.
+                if new[k] == old[k] {
+                    continue;
+                }
+                let light = linear && k < 3;
+                o[k] = quantize(if light { decode(new[k]) } else { new[k] }, depth);
+                o8[k] = if light { linear_to_8(o[k]) } else { fine::round8(o[k]) };
+            }
+        }
+    }
+
+    /// Paints with the strength `a` on one pixel with encoded color. The result is empty if the
+    /// pixel does not change.
+    fn mix_deep(&self, s: &Setup, b: [f32; 4], i: usize, a: f32, hdr: bool) -> Option<[f32; 4]> {
+        let da = b[3];
+        if let Some(wet) = &self.cover.wet {
+            let (w, p) = (wet[i], [b[0] * da, b[1] * da, b[2] * da, da]);
+            if (0..4).all(|k| (p[k] - w[k]).abs() < 1e-6) || (s.alpha_lock && da <= 0.0) {
+                return None;
+            }
+            let m = [0, 1, 2, 3].map(|k| p[k] + (w[k] - p[k]) * a);
+            if m[3] <= 1e-6 {
+                return Some([0.0; 4]);
+            }
+            return Some([m[0] / m[3], m[1] / m[3], m[2] / m[3], if s.alpha_lock { da } else { m[3] }]);
+        }
+        let c = self.cover.color.as_ref().map_or(s.color, |c| c[i]);
+        if let Some(k) = s.component {
+            let mode = if let PaintMode::Blend(m) = s.mode { m } else { BlendMode::Normal };
+            let gray = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+            let v = if plain(mode) { gray } else { blend_color(mode, [b[k]; 3], [gray; 3], hdr)[0] };
+            let mut o = b;
+            o[k] += (v - o[k]) * a;
+            return Some(o);
+        }
+        let mix = |c: [f32; 3], t: f32, alpha: f32| Some([b[0] + (c[0] - b[0]) * t, b[1] + (c[1] - b[1]) * t, b[2] + (c[2] - b[2]) * t, alpha]);
+        let over = |c: [f32; 3]| {
+            if da >= 1.0 || (s.alpha_lock && da > 0.0) {
+                return mix(c, a, da);
+            }
+            if s.alpha_lock {
+                return None;
+            }
+            let oa = a + da * (1.0 - a);
+            mix(c, a / oa, oa)
+        };
+        match s.mode {
+            PaintMode::Blend(m) if plain(m) => over(c),
+            PaintMode::Blend(m) => {
+                let mixed = blend_color(m, [b[0], b[1], b[2]], c, hdr);
+                let t = if s.alpha_lock { 1.0 } else { da.clamp(0.0, 1.0) };
+                over([0, 1, 2].map(|k| c[k] + (mixed[k] - c[k]) * t))
+            }
+            PaintMode::Behind => {
+                let add = a * (1.0 - da);
+                if add <= 0.0 || s.alpha_lock { None } else { mix(c, add / (da + add), da + add) }
+            }
+            PaintMode::Clear => {
+                let alpha = da * (1.0 - a);
+                Some(if alpha <= 0.0 { [0.0; 4] } else { [b[0], b[1], b[2], alpha] })
             }
         }
     }
