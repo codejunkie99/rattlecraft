@@ -27,7 +27,7 @@ use crate::session::StudioSession;
 use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, GradientFill, GradientStop, GradientStyle, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
-use crate::studio5::descriptor::{self, Descriptor};
+use crate::studio5::descriptor;
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -126,7 +126,7 @@ fn compare(s: &StudioSession, base: &Import, old: &Layer, new: &Layer) -> Change
         mask_switch: new.has_mask && a.mask_enabled != b.mask_enabled,
         vector: base.vector_masks.get(id).map(|m| &m.data) != s.vector_masks.get(id).map(|m| &m.data),
         style: json(&base.styles.get(id)) != json(&s.v5.compositor.styles.get(id))
-            || format!("{:?}", old.effects) != format!("{:?}", new.effects)
+            || old.effects != new.effects
             || s.ext_styles.contains_key(id),
         fill: new.kind == LayerKind::Fill
             && (old.fill != new.fill || json(&base.fills.get(id)) != json(&s.v5.compositor.fills.get(id))),
@@ -289,8 +289,9 @@ impl Writer<'_> {
                 let key = blend::psd_key(mode).unwrap_or(*b"norm");
                 rec.blend = if key == *b"pass" { *b"norm" } else { key };
                 if l.kind == LayerKind::Group {
-                    let mut v = rec.blocks.block(b"lsct").map_or_else(|| u32_block(1), |d| d.to_vec());
-                    v.truncate(v.len().max(4));
+                    let nested = rec.blocks.block(b"lsct").is_none() && rec.blocks.block(b"lsdk").is_some();
+                    let block = if nested { b"lsdk" } else { b"lsct" };
+                    let mut v = rec.blocks.block(block).map_or_else(|| u32_block(1), |d| d.to_vec());
                     if v.len() < 12 {
                         v.resize(4, 0);
                         v.put(&SIGNATURE);
@@ -298,7 +299,7 @@ impl Writer<'_> {
                     } else {
                         v[8..12].copy_from_slice(&key);
                     }
-                    rec.blocks.set_block(b"lsct", v, wide);
+                    rec.blocks.set_block(block, v, wide);
                 }
             }
             if old_layer.map_or(255, |o| o.fill_opacity) != l.fill_opacity {
@@ -333,7 +334,11 @@ impl Writer<'_> {
             });
         }
         match l.kind {
-            LayerKind::Group => {}
+            LayerKind::Group => {
+                if self.force {
+                    self.clear_pixels(&mut rec);
+                }
+            }
             LayerKind::Adjustment => {
                 if ch.adjustment || ch.kind {
                     let stored = self.s.v5.psd.adjustments.get(&l.id).filter(|_| same_kind);
@@ -342,7 +347,7 @@ impl Writer<'_> {
                     let before = self.base.and_then(|b| b.adjustments.get(&l.id)).filter(|_| same_kind);
                     a.write(before, &mut rec.blocks, wide)?;
                 }
-                if ch.kind {
+                if ch.kind || self.force {
                     self.clear_pixels(&mut rec);
                 }
             }
@@ -352,7 +357,7 @@ impl Writer<'_> {
                 if ch.fill || ch.kind || ch.vector {
                     self.write_fill(&mut rec, before, &now, ch.vector, patterns)?;
                 }
-                if ch.kind {
+                if ch.kind || (self.force && rec.rect.is_empty()) {
                     self.clear_pixels(&mut rec);
                 } else if (ch.fill || self.force) && !rec.rect.is_empty() {
                     let r = rec.rect;
@@ -411,7 +416,15 @@ impl Writer<'_> {
             let now = if stored.is_some() && (is_new || json(&before) != json(&stored)) {
                 stored.cloned()
             } else {
-                effects::from_base(&l.effects, self.s.ext_styles.get(&l.id))
+                let ext = self.s.ext_styles.get(&l.id);
+                let mut v = effects::from_base(&l.effects, ext);
+                // The effects of the base format have no "Blend If" ranges.
+                if ext.is_none()
+                    && let Some(b) = before
+                {
+                    v.get_or_insert_with(LayerStyle::default).blend_if = b.blend_if;
+                }
+                v
             };
             self.write_style(&mut rec, before, now.as_ref(), patterns);
         }
@@ -585,6 +598,18 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// A command that works with 8 bits changes only the 8-bit pixels. So the precise value is
+    /// valid only when both have the same color.
+    fn precise(&self, mut deep: Vec<f32>, rgba: &[u8]) -> Vec<f32> {
+        deep.par_chunks_exact_mut(4).zip(rgba.par_chunks_exact(4)).for_each(|(d, p)| {
+            let near = self.enc.flatten([d[0], d[1], d[2], d[3]]);
+            if near.iter().zip(p).any(|(a, b)| a.abs_diff(*b) > 1) {
+                d.copy_from_slice(&self.enc.deepen([p[0], p[1], p[2], p[3]]));
+            }
+        });
+        deep
+    }
+
     fn encode(&self, plane: &[u8], w: usize, h: usize) -> Vec<u8> {
         let method = if self.enc.depth == 8 { Compression::Rle } else { Compression::ZipPrediction };
         if w * h == 0 { vec![0, 0] } else { codec::encode_with_code(method, plane, w, h, self.enc.depth, self.wide) }
@@ -612,40 +637,16 @@ impl Writer<'_> {
         copy(&px.data, full, &mut rgba, r);
         let deep = deep.map(|d| {
             let mut v = vec![0f32; rgba.len()];
-            copy(&d.rgba, full, &mut v, r);
-            // A command that works with 8 bits changes only the 8-bit pixels. Use the precise
-            // value only when both have the same color.
-            v.par_chunks_exact_mut(4).zip(rgba.par_chunks_exact(4)).for_each(|(d, p)| {
-                let near = self.enc.flatten([d[0], d[1], d[2], d[3]]);
-                if near.iter().zip(p).any(|(a, b)| a.abs_diff(*b) > 1) {
-                    d.copy_from_slice(&self.enc.deepen([p[0], p[1], p[2], p[3]]));
-                }
-            });
-            v
+            copy(d.rgba.as_slice(), full, &mut v, r);
+            self.precise(v, &rgba)
         });
         let mut planes = self.enc.planes(Samples { rgba: &rgba, deep: deep.as_deref() })?;
-        let size = self.enc.depth.div_ceil(8) as usize;
         if keep && let (Some(b), Some(f)) = (before, self.original) {
             // Pixels without a change keep the samples of the file.
             let (colors, alpha) = decode_planes(f, rec)?;
-            let old_deep = self.base.and_then(|i| i.deep.get(&b.id));
-            let equal: Vec<bool> = (0..rgba.len() / 4)
-                .into_par_iter()
-                .map(|i| {
-                    let at = i * 4..i * 4 + 4;
-                    b.pixels.data[at.clone()] == rgba[at.clone()]
-                        && match (&deep, old_deep) {
-                            (Some(d), Some(o)) => d[at.clone()] == o.rgba[at],
-                            _ => true,
-                        }
-                })
-                .collect();
-            for (plane, old) in planes.iter_mut().zip(colors.iter().chain([&alpha])) {
-                let Some(old) = old else { continue };
-                for (i, _) in equal.iter().enumerate().filter(|e| *e.1) {
-                    plane[i * size..][..size].copy_from_slice(&old[i * size..][..size]);
-                }
-            }
+            let old_deep = self.base.and_then(|i| i.deep.get(&b.id)).map(|d| d.rgba.as_slice());
+            let equal = same_pixels(&b.pixels.data, &rgba, old_deep, deep.as_deref());
+            keep_samples(&mut planes, colors.iter().chain([&alpha]).map(Option::as_ref), &equal, self.enc.depth);
         }
         let alpha = planes.pop().ok_or("the layer has no transparency")?;
         let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255) && !rgba.is_empty();
@@ -664,6 +665,29 @@ impl Writer<'_> {
         rec.channels = new.into_iter().chain(extra).collect();
         rec.flags &= !0x10;
         Ok(())
+    }
+}
+
+/// For each pixel: true when it has the same value in the original file.
+fn same_pixels(old: &[u8], new: &[u8], old_deep: Option<&[f32]>, deep: Option<&[f32]>) -> Vec<bool> {
+    let deep = old_deep.zip(deep).filter(|(a, b)| a.len() == b.len() && a.len() == new.len());
+    (0..old.len().min(new.len()) / 4)
+        .into_par_iter()
+        .map(|i| {
+            let at = i * 4..i * 4 + 4;
+            old[at.clone()] == new[at.clone()] && deep.is_none_or(|(a, b)| a[at.clone()] == b[at.clone()])
+        })
+        .collect()
+}
+
+/// Copies the samples of the original planes for all pixels in `equal`.
+fn keep_samples<'a>(planes: &mut [Vec<u8>], old: impl Iterator<Item = Option<&'a Vec<u8>>>, equal: &[bool], depth: u16) {
+    let size = depth.div_ceil(8) as usize;
+    for (plane, old) in planes.iter_mut().zip(old) {
+        let Some(old) = old.filter(|o| o.len() == plane.len()) else { continue };
+        for (i, _) in equal.iter().enumerate().filter(|e| *e.1) {
+            plane[i * size..][..size].copy_from_slice(&old[i * size..][..size]);
+        }
     }
 }
 
@@ -723,7 +747,7 @@ fn document_parts(s: &StudioSession, b: &Import) -> [bool; 5] {
         d.ppi == b.doc.ppi,
         s.v5.color.document_profile.as_deref() == b.profile.as_deref(),
         alpha(&s.alpha_channels) == alpha(&b.alpha_channels),
-        json(&s.paths) == json(&b.paths),
+        s.paths == b.paths,
     ]
 }
 
@@ -798,7 +822,9 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             && plain(l, w, h)
             && !s.v5.compositor.styles.contains_key(&l.id)
             && !s.ext_styles.contains_key(&l.id)
-            && format!("{:?}", l.effects) == format!("{:?}", LayerEffects::none())
+            && l.effects == LayerEffects::none()
+            // A file without layers cannot have transparent pixels.
+            && (!opt.layers || l.pixels.data.par_chunks_exact(4).all(|p| p[3] == 255))
     });
     let was_flat = base.is_some_and(|b| b.flat);
     let flat = !opt.layers || (one.is_some() && (was_flat || matches!(mode, Mode::Bitmap | Mode::Indexed)));
@@ -827,7 +853,9 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
     let wide = version.wide();
     let force = source.is_none() || file.header.mode != mode || file.header.depth != depth;
     if force {
-        file.color_data = Blob::default();
+        if mode != Mode::Duotone {
+            file.color_data = Blob::default();
+        }
         if mode == Mode::Indexed {
             let mut v: Vec<u8> = (0..3).flat_map(|c| (0..256).map(move |i| (c, i))).map(|(c, i)| palette.get(i).map_or(0, |p| p[c])).collect();
             v.truncate(768);
@@ -870,7 +898,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             match *e {
                 Entry::End(i) => {
                     let id = s.doc.layers[i].id;
-                    let old = original.and_then(|f| f.records().get(*base?.dividers.get(&id)?));
+                    let old = original.filter(|_| !force).and_then(|f| f.records().get(*base?.dividers.get(&id)?));
                     records.push(old.cloned().unwrap_or_else(|| {
                         next += 1;
                         writer.divider(next - 1)
@@ -900,7 +928,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
             r.set(1044, next.to_be_bytes().to_vec());
         }
         let info = LayerInfo { present: true, merged_alpha: false, layers: records, tail: Blob::default() };
-        set_layers(&mut file, info, depth, wide);
+        set_layers(&mut file, info, depth, wide, force)?;
         if s.doc.layers.iter().any(|l| l.kind == LayerKind::Text) && unchanged < s.doc.layers.len() {
             // The document has a copy of all text that is not correct after a change.
             let text = |l: &&Layer| l.kind == LayerKind::Text;
@@ -922,7 +950,7 @@ pub fn export(s: &StudioSession, opt: &Options) -> Result<Output, String> {
         || parts.is_none_or(|p| !p[3])
         || changes.as_ref().is_none_or(|c| c.iter().any(Changes::visible));
     if visible || !opt.maximize_compatibility {
-        write_merged(s, &mut file, &writer, opt, if flat { one } else { None })?;
+        write_merged(s, &mut file, &writer, opt, flat, if flat { one } else { None })?;
     } else if let (Some(old), Some(info)) = (original.and_then(File::layer_info).map(|l| l.merged_alpha), file.layer_info_mut()) {
         info.merged_alpha = old;
     }
@@ -963,7 +991,18 @@ fn skeleton(s: &StudioSession) -> File {
 }
 
 /// 16-bit and 32-bit layers are in a block of the document.
-fn set_layers(file: &mut File, info: LayerInfo, depth: u16, wide: bool) {
+fn set_layers(file: &mut File, mut info: LayerInfo, depth: u16, wide: bool, force: bool) -> Result<(), String> {
+    // The length of this part is a multiple of 4.
+    let mut head = info.clone();
+    let mut size = 0;
+    for c in head.layers.iter_mut().flat_map(|l| &mut l.channels) {
+        size += c.data.len();
+        c.data = Blob::default();
+    }
+    let mut bytes = Vec::new();
+    head.write(&mut bytes, wide)?;
+    size += bytes.len();
+    info.tail = Blob::new(vec![0; size.next_multiple_of(4) - size]);
     let key = match depth {
         16 => Some(*b"Lr16"),
         32 => Some(*b"Lr32"),
@@ -971,7 +1010,7 @@ fn set_layers(file: &mut File, info: LayerInfo, depth: u16, wide: bool) {
     };
     let is_layers = |b: &Block| matches!(b.data, BlockData::Layers(_));
     let place = file.layers.blocks.iter().position(is_layers);
-    let in_main = file.layers.main.as_ref().is_some_and(|m| !m.layers.is_empty());
+    let in_main = !force && file.layers.main.as_ref().is_some_and(|m| !m.layers.is_empty());
     match (key, place) {
         (Some(k), Some(i)) if file.layers.blocks[i].key == k => file.layers.blocks[i].data = BlockData::Layers(info),
         (Some(k), _) if !in_main => {
@@ -983,11 +1022,13 @@ fn set_layers(file: &mut File, info: LayerInfo, depth: u16, wide: bool) {
         }
         _ => {
             file.layers.blocks.retain(|b| !is_layers(b));
-            let tail = file.layers.main.as_ref().map(|m| m.tail.clone()).unwrap_or_default();
-            file.layers.main = Some(LayerInfo { tail, ..info });
+            file.layers.main = Some(info);
         }
     }
-    file.layers.global_mask.get_or_insert_with(Blob::default);
+    if file.layers.global_mask.is_none() {
+        file.layers.global_mask = Some(Blob::default());
+    }
+    Ok(())
 }
 
 fn add_patterns(file: &mut File, patterns: &Patterns, wide: bool) {
@@ -1052,7 +1093,7 @@ fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 5]>) 
         let mut list: Vec<(String, PathData)> = Vec::new();
         for p in &s.paths {
             let name = split_name(&p.name).0;
-            if list.last().is_none_or(|l| l.0 != name || split_name(&p.name).1 == 0) {
+            if list.last().is_none_or(|l| l.0 != name || split_name(&p.name).1 == 1) {
                 list.push((name.to_string(), PathData::default()));
             }
             if let Some(l) = list.last_mut() {
@@ -1061,31 +1102,39 @@ fn write_resources(s: &StudioSession, file: &mut File, same: Option<[bool; 5]>) 
         }
         for (i, (name, p)) in list.into_iter().take(998).enumerate() {
             let id = if name == "Work Path" { 1025 } else { 2000 + i as u16 };
-            r.set_named(id, Some(&name), p.write());
+            r.set_named(id, Some(name.as_str()), p.write());
         }
     }
 }
 
 /// Writes the merged image, its description and the thumbnail.
-fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, one: Option<&Layer>) -> Result<(), String> {
+fn write_merged(
+    s: &StudioSession,
+    file: &mut File,
+    w: &Writer,
+    opt: &Options,
+    flat: bool,
+    one: Option<&Layer>,
+) -> Result<(), String> {
     let (width, height) = (s.doc.w as usize, s.doc.h as usize);
     let (mode, depth, colors) = (w.enc.mode, w.enc.depth, w.enc.colors());
     let image = match one {
         Some(l) => l.pixels.clone(),
-        None if opt.maximize_compatibility => s.composite_output(),
+        None if opt.maximize_compatibility || flat => s.composite_output(),
         None => Surface::new(s.doc.w, s.doc.h, crate::rt_core::color::Rgba8::white()),
     };
     if image.data.len() != width * height * 4 {
         return Err("The composite has a different size than the document.".into());
     }
-    let transparent = image.data.par_chunks_exact(4).any(|p| p[3] != 255) && !matches!(mode, Mode::Bitmap | Mode::Indexed);
+    let transparent = image.data.par_chunks_exact(4).any(|p| p[3] != 255) && !flat;
     // Photoshop shows the merged image on white.
     let mut matte = image.data.clone();
     matte.par_chunks_exact_mut(4).filter(|p| p[3] != 255).for_each(|p| {
         let a = p[3] as u32;
         (0..3).for_each(|i| p[i] = ((p[i] as u32 * a + 255 * (255 - a) + 127) / 255) as u8);
     });
-    let deep = one.filter(|_| !transparent).and_then(|l| s.v5.deep.layers.get(&l.id)).filter(|d| depth > 8 && d.rgba.len() == matte.len());
+    let deep = one.and_then(|l| s.v5.deep.layers.get(&l.id)).filter(|d| depth > 8 && d.rgba.len() == matte.len());
+    let deep = deep.map(|d| w.precise(d.rgba.to_vec(), &matte));
     let mut data = Vec::new();
     if mode == Mode::Bitmap {
         for row in matte.chunks_exact(width * 4) {
@@ -1095,9 +1144,18 @@ fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, o
             }
         }
     } else {
-        let mut planes = w.enc.planes(Samples { rgba: &matte, deep: deep.map(|d| d.rgba.as_slice()) })?;
+        let mut planes = w.enc.planes(Samples { rgba: &matte, deep: deep.as_deref() })?;
         if !transparent {
             planes.truncate(colors);
+        }
+        // Pixels without a change keep the samples of the file.
+        if let (Some(l), Some(b), Some(f)) = (one, w.base.filter(|b| b.flat && !w.force), w.original)
+            && let Some(o) = b.doc.layers.first().filter(|o| o.pixels.data.len() == matte.len())
+            && let Ok(old) = import::merged_planes(f)
+        {
+            let old_deep = b.deep.get(&o.id).map(|d| d.rgba.as_slice());
+            let equal = same_pixels(&o.pixels.data, &l.pixels.data, old_deep, deep.as_deref());
+            keep_samples(&mut planes, old.iter().map(Some), &equal, depth);
         }
         planes.iter().for_each(|p| data.extend_from_slice(p));
     }
@@ -1125,7 +1183,7 @@ fn write_merged(s: &StudioSession, file: &mut File, w: &Writer, opt: &Options, o
     file.image = codec::encode_with_code(method, &data, width, height * channels, depth, w.wide).into();
     let mut v = Vec::new();
     Put::u32(&mut v, 1);
-    v.push((opt.maximize_compatibility || one.is_some()) as u8);
+    v.push((opt.maximize_compatibility || flat) as u8);
     v.unicode("RattleCraft");
     v.unicode("RattleCraft");
     Put::u32(&mut v, 1);
@@ -1174,9 +1232,4 @@ fn thumbnail(matte: &[u8], w: u32, h: u32) -> Result<Vec<u8>, String> {
     Put::u16(&mut v, 1);
     v.extend(jpeg);
     Ok(v)
-}
-
-/// The version of a descriptor block, for the description of a file.
-pub fn descriptor_class(data: &[u8]) -> Option<String> {
-    Descriptor::parse_versioned(data).ok().map(|d| d.0.class)
 }

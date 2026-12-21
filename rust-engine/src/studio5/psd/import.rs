@@ -18,10 +18,12 @@ use super::model::{Blocks, File, LayerRecord, Mode, Rect};
 use super::path::PathData;
 use super::pattern::Patterns;
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8};
-use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind, MAX_DIM};
+use crate::rt_core::doc::{Document, FillSpec, Guide, Layer, LayerKind};
+use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
-use crate::studio_pro3::{AlphaChannel, VectorPath};
+use crate::pro_tools::VectorPath;
+use crate::studio_pro3::AlphaChannel;
 use crate::studio5::blend;
 use crate::studio5::compositor::style::{BlendRange, EffectFill, LayerStyle};
 use crate::studio5::deep::DeepBuffer;
@@ -31,7 +33,6 @@ use crate::studio5::descriptor::Descriptor;
 const BUDGET: u64 = 4 << 30;
 
 /// Everything in a file that the session has a place for.
-#[derive(Clone)]
 pub struct Import {
     pub doc: Document,
     pub mode: Mode,
@@ -73,7 +74,7 @@ pub fn space(file: &File) -> Space {
             let Ok(c) = super::color::FileColor::read(&mut r) else { break };
             let (opacity, kind) = (r.u16().unwrap_or(100), r.u8().unwrap_or(0));
             let _ = r.skip(1);
-            s.inks.push(Ink { color: c.to_rgb().unwrap_or([0; 3]), opacity: opacity.min(100) as f32 / 100.0, kind });
+            s.inks.push(Ink { color: c.to_rgb().unwrap_or([0; 3]), opacity: opacity.min(100), kind });
         }
     }
     s
@@ -532,7 +533,14 @@ pub fn import(file: &File, merged_only: bool) -> Result<Import, String> {
 
     let colors = head.mode.colors(head.channels);
     let transparent = file.layer_info().is_some_and(|l| l.merged_alpha);
-    let planes = if out.doc.layers.is_empty() || head.channels as usize > colors { Some(merged_planes(file)?) } else { None };
+    let planes = if out.doc.layers.is_empty() {
+        Some(merged_planes(file)?)
+    } else if head.channels as usize > colors {
+        // The layers are correct without the merged image, so only the alpha channels are lost.
+        merged_planes(file).map_err(|e| out.warnings.push(format!("The alpha channels cannot be read: {e}."))).ok()
+    } else {
+        None
+    };
     if out.doc.layers.is_empty() {
         let planes = planes.as_ref().ok_or("the file has no image")?;
         let alpha = planes.get(colors).filter(|_| transparent);

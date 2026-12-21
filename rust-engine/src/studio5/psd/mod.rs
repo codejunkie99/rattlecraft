@@ -147,12 +147,7 @@ fn open_file(session: &mut StudioSession, name: &str, bytes: &[u8], merged_only:
 
 fn options(p: &Params) -> Result<Options, String> {
     Ok(Options {
-        version: match p.str_or("format", "auto")? {
-            "auto" => None,
-            "psd" => Some(Version::Psd),
-            "psb" => Some(Version::Psb),
-            other => return Err(format!("`format` must be auto, psd or psb, not {other}.")),
-        },
+        version: None,
         maximize_compatibility: p.bool("maximizeCompatibility", true)?,
         thumbnail: p.bool("thumbnail", true)?,
         layers: p.bool("layers", true)?,
@@ -250,7 +245,13 @@ impl Area for Module {
         match id {
             EXPORT => {
                 let mut opt = options(&p)?;
-                let mut path = match p.str("path")? {
+                opt.version = match p.str_or("format", "auto")? {
+                    "auto" => None,
+                    "psd" => Some(Version::Psd),
+                    "psb" => Some(Version::Psb),
+                    other => return Err(format!("`format` must be auto, psd or psb, not {other}.")),
+                };
+                let mut path: std::path::PathBuf = match p.str("path")? {
                     Some(v) => v.into(),
                     None => {
                         let stem = Path::new(&session.title).file_stem().and_then(|s| s.to_str()).unwrap_or("document");
