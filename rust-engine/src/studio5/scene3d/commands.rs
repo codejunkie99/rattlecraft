@@ -18,7 +18,7 @@ use super::stage::{LayerTextures, Resources, SceneHit, Stage};
 use super::texture::{Channel, HdrImage, MapRef, MapSource, Texture, color_from_srgb8, color_to_srgb8};
 use super::{export, import};
 use crate::rt_core::color::Rgba8;
-use crate::rt_core::doc::Layer;
+use crate::rt_core::doc::{Document, Layer};
 use crate::rt_core::raster::Surface;
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::outline::{FillRule, Outline};
@@ -386,6 +386,29 @@ fn new_layer(s: &mut StudioSession, name: &str, scene: Scene, label: &str) -> Re
     Ok(id)
 }
 
+/// Opens a model file as a new document with a white background and one 3D layer.
+pub fn open_model(s: &mut StudioSession, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let base = Path::new(name).parent().unwrap_or(Path::new("")).to_path_buf();
+    let io = s.io.clone();
+    let model = import::read(name, bytes, &|file: &str| io.read(base.join(file)))?;
+    let stem = Path::new(name).file_stem().map_or("Model".to_string(), |n| n.to_string_lossy().into_owned());
+    let mut scene = Scene::with_light();
+    model.add_to(&mut scene, &stem, 0, true)?;
+    scene.check()?;
+    let (w, h) = (1280u32, 960u32);
+    let b = scene.bounds();
+    scene.frame(&b, w as f32 / h as f32);
+    let mut doc = Document::new(w, h, Rgba8::new(255, 255, 255, 255));
+    let mut l = Layer::new_raster(0, stem.as_bytes(), 1, 1, Rgba8::transparent());
+    l.pixels = raster::render(&scene, &LayerTextures::new(), w, h);
+    l.has_pixels = true;
+    let i = doc.add_layer(l);
+    let id = doc.layers[i].id;
+    s.replace_document(doc, stem, None);
+    s.v5.scene3d.insert(id, scene);
+    Ok(())
+}
+
 /// The color of the parameter, as linear light.
 fn color(p: &Params, key: &str, default: Vec3) -> Result<Vec3, String> {
     let d = color_to_srgb8(default);
@@ -725,11 +748,11 @@ pub fn dispatch(s: &mut StudioSession, id: &str, params: &Value) -> Result<Value
             let files = export::write(&scene, &layer_textures(s, &scene), &ext, &stem)?;
             let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
             let mut out = Vec::new();
-            for (name, bytes) in &files {
+            for (name, bytes) in &files.files {
                 let at = s.io.write(dir.join(name), bytes)?;
                 out.push(json!({"path": at.display().to_string(), "bytes": bytes.len()}));
             }
-            Ok(json!({"path": out[0]["path"], "files": out, "triangles": scene.triangle_count()}))
+            Ok(json!({"path": out[0]["path"], "files": out, "triangles": scene.triangle_count(), "notes": files.notes}))
         }
         "scene3d.info" => {
             let layer = need_layer(s, &p)?;
