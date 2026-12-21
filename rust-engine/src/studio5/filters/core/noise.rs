@@ -77,7 +77,8 @@ pub const LIST: &[CoreFilter] = &[
             ],
             run: reduce_noise,
         },
-        traits: Traits { reach: |_| Reach::Pixels(20), ..Traits::DEFAULT },
+        // Two boxes of 8 for the color, two boxes of 3 for its guide, and 3 for the JPEG blocks.
+        traits: Traits { reach: |_| Reach::Pixels(25), ..Traits::DEFAULT },
     },
 ];
 
@@ -189,8 +190,21 @@ fn reduce_noise(s: &Surface, v: &Values, ctx: &FilterContext) -> Result<Surface,
     let level = strength * (1.0 - 0.85 * v.float("preserveDetails") / 100.0) * 0.12;
     let tone = if level > 0.0 { Some(guided(ctx, &ycc, [level * level, 1.0, 1.0], 3.0)?) } else { None };
     ctx.report(0.4);
-    let level = 0.01 + 0.08 * color;
-    let chroma = if color > 0.0 { Some(guided(ctx, &ycc, [1.0, level * level, level * level], 8.0)?) } else { None };
+    let chroma = if color > 0.0 {
+        // The luminance that guides the color must be smooth, also when its own noise stays.
+        let own;
+        let guide = match &tone {
+            Some(t) if level >= 0.03 => t,
+            _ => {
+                own = guided(ctx, &ycc, [0.05 * 0.05, 1.0, 1.0], 3.0)?;
+                &own
+            }
+        };
+        let level = 0.01 + 0.08 * color;
+        Some(guided_color(ctx, &ycc, guide, level * level, 8.0)?)
+    } else {
+        None
+    };
     ctx.report(0.8);
     let soft = if sharpen > 0.0 { Some(gaussian(ctx, tone.as_ref().unwrap_or(&ycc), 1.0)?) } else { None };
     map_color(ctx, s, |c, x, y| {
@@ -245,6 +259,53 @@ fn guided(ctx: &FilterContext, src: &Buf<4>, eps: [f32; 3], r: f32) -> Result<Bu
             let n = l[6].max(1e-6);
             for c in 0..3 {
                 o[c] = (l[c] * p[c] + l[c + 3] * p[3]) / n;
+            }
+            o[3] = p[3];
+        }
+    })
+}
+
+/// A guided filter for the two color differences in the channels 1 and 2. The guides of a
+/// difference are the smooth luminance `tone` and the difference itself. With only itself as
+/// the guide, a wide filter mixes the colors of the two sides of an edge.
+fn guided_color(ctx: &FilterContext, src: &Buf<4>, tone: &Buf<4>, eps: f32, r: f32) -> Result<Buf<4>, String> {
+    let joint = Buf::<4>::from_rows(ctx, src.w, src.h, |y, row| {
+        for ((o, p), t) in row.iter_mut().zip(src.row(y)).zip(tone.row(y)) {
+            *o = [t[0], p[1], p[2], p[3]];
+        }
+    })?;
+    let mean = box_blur(ctx, &joint, r, r)?;
+    let square = box_blur(ctx, &joint.map(|[l, u, v, _]| [l * l, u * u, v * v, l * u, l * v]), r, r)?;
+    // For each difference: the factor of the luminance, the factor of the difference, the offset.
+    let mut line = Buf::<8>::new(src.w, src.h);
+    super::img::each_row(ctx, &mut line.px, src.w, |y, row| {
+        for ((o, m), q) in row.iter_mut().zip(mean.row(y)).zip(square.row(y)) {
+            let n = m[3];
+            if n <= 0.0 {
+                continue;
+            }
+            let l = m[0] / n;
+            // The small value keeps the equations stable where the luminance is flat.
+            let var_l = (q[0] / n - l * l).max(0.0) + 1e-4;
+            for c in 0..2 {
+                let avg = m[c + 1] / n;
+                let var = (q[c + 1] / n - avg * avg).max(0.0);
+                let cov = q[c + 3] / n - l * avg;
+                let det = (var_l * (var + eps) - cov * cov).max(1e-9);
+                let (a, b) = (cov * eps / det, (var_l * var - cov * cov).max(0.0) / det);
+                o[c * 3] = a;
+                o[c * 3 + 1] = b;
+                o[c * 3 + 2] = avg - a * l - b * avg;
+            }
+            o[6] = 1.0;
+        }
+    })?;
+    let line = box_blur(ctx, &line, r, r)?;
+    Buf::from_rows(ctx, src.w, src.h, |y, row| {
+        for ((o, l), p) in row.iter_mut().zip(line.row(y)).zip(joint.row(y)) {
+            let n = l[6].max(1e-6);
+            for c in 0..2 {
+                o[c + 1] = (l[c * 3] * p[0] + l[c * 3 + 1] * p[c + 1] + l[c * 3 + 2] * p[3]) / n;
             }
             o[3] = p[3];
         }
