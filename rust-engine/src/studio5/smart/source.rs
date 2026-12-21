@@ -386,6 +386,22 @@ impl SmartSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rt_core::color::Rgba8;
+
+    #[test]
+    fn many_jobs_read_the_float_pixels_of_one_document() {
+        // A worker that waits for the compositor takes other jobs. The document must thus have no lock in this time.
+        let mut doc = StudioSession::new_blank("inner", 300, 300, Rgba8::new(10, 120, 230, 255));
+        doc.bit_depth = BitDepth::F32;
+        let ctx = Context::of(&doc);
+        let source = SmartSource::new("id".into(), Content::from_document(doc, "inner.rcraft".into(), &ctx).unwrap());
+        let want = source.flat(&ctx, None).unwrap().1;
+        assert!((want.rgba[1] - to_linear(120.0 / 255.0)).abs() < 1e-5);
+        (0..64).into_par_iter().with_max_len(1).for_each(|_| {
+            let (depth, b) = source.flat(&ctx, None).unwrap();
+            assert!(depth == BitDepth::F32 && (b.w, b.h) == (300, 300) && b.rgba == want.rgba);
+        });
+    }
 
     #[test]
     fn a_relative_path_exists_only_below_the_project_folder() {
