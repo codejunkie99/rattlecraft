@@ -53,6 +53,8 @@ pub struct State {
     /// The brush, the pencil and the eraser paint on the mask of the layer.
     pub on_mask: bool,
     pub live: Option<live::Live>,
+    /// The document and the position where the last stroke ended.
+    pub last_end: Option<(usize, [f32; 2])>,
     /// The red picture of the quick mask, with the document and the revision that it belongs to.
     mask_picture: RefCell<Option<((usize, u64), Pixels)>>,
 }
@@ -69,6 +71,7 @@ impl Default for State {
             desaturate: false,
             on_mask: false,
             live: None,
+            last_end: None,
             mask_picture: RefCell::default(),
         }
     }
@@ -147,6 +150,10 @@ pub fn blocked(layer: Option<&Layer>) -> Option<&'static str> {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    // Alt takes a color for the tools that paint with it.
+    if st.tools.keys.press.alt && matches!(tool, Tool::Brush | Tool::Pencil | Tool::ColorReplace | Tool::MixerBrush) {
+        return super::sample::pick(st, e, false);
+    }
     if tool != Tool::MagicEraser {
         live::input(st, tool, e);
         return;

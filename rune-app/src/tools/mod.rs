@@ -64,6 +64,47 @@ impl StageInput {
     }
 }
 
+/// The modifier keys of the active drag.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Keys {
+    /// The keys at the start of the drag.
+    pub press: Mods,
+    /// The keys that are down now. A person can press and release keys during the drag.
+    pub now: Mods,
+    /// The keys that are down since the start of the drag.
+    held: Mods,
+    /// 2 for a double press.
+    pub clicks: u32,
+}
+
+impl Keys {
+    pub fn new(press: Mods, clicks: u32) -> Self {
+        Self { press, now: press, held: press, clicks }
+    }
+
+    fn update(&mut self, now: Mods) {
+        self.now = now;
+        let h = &mut self.held;
+        *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl };
+    }
+
+    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and an
+    /// other function later.
+    pub fn later(&self) -> Mods {
+        let (n, h) = (self.now, self.held);
+        Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl }
+    }
+
+    pub fn double(&self) -> bool {
+        self.clicks == 2
+    }
+}
+
+/// Cmd on a Mac, Ctrl on other systems.
+pub fn command(m: Mods) -> bool {
+    m.cmd || m.ctrl
+}
+
 /// The drag that is active now.
 #[derive(Clone, Copy, Debug)]
 pub struct Gesture {
@@ -83,14 +124,15 @@ macro_rules! families {
             pub tool: Tool,
             last: [Option<Tool>; GROUPS.len()],
             pub gesture: Option<Gesture>,
-            /// The modifier keys that are down at the last event of the stage.
-            pub mods: Mods,
+            pub keys: Keys,
+            /// The dialog wants its main action after this event, for example after a double press.
+            pub confirm_dialog: bool,
             $(pub $module: $module::State,)+
         }
 
         impl Default for ToolState {
             fn default() -> Self {
-                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, mods: Mods::default(), $($module: Default::default(),)+ }
+                Self { tool: Tool::Move, last: [None; GROUPS.len()], gesture: None, keys: Keys::default(), confirm_dialog: false, $($module: Default::default(),)+ }
             }
         }
 
@@ -180,13 +222,19 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
     let xf = st.xform();
     let doc = xf.to_doc(at);
     st.hover = Some(at);
-    st.tools.mods = tx.mods();
     if d.phase == Phase::Down {
         st.commit_typing();
         st.controls.open_select = None;
         st.tools.gesture = Some(Gesture { tool: st.tools.tool, start: doc, start_at: at, last: doc, moved: false });
+        st.tools.keys = Keys::new(d.press_mods(), d.clicks);
     }
-    let Some(mut g) = st.tools.gesture else { return };
+    st.tools.keys.update(tx.mods());
+    let Some(mut g) = st.tools.gesture else {
+        if d.phase == Phase::Up {
+            end_drag(st);
+        }
+        return;
+    };
     g.moved |= crate::geometry::distance(at, g.start_at) > 3.0;
     let e = StageInput {
         doc,
@@ -209,6 +257,9 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         if st.dialog.is_none() {
             st.dialog = Some(dialog);
         }
+        if std::mem::take(&mut st.tools.confirm_dialog) {
+            st.confirm_dialog();
+        }
         if !used {
             // The hand and the zoom tool work while a dialog is open. Other tools would change the document.
             if matches!(g.tool, Tool::Hand | Tool::Zoom) {
@@ -219,15 +270,24 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
         input_for(st, g.tool, &e);
     }
     if e.up() {
-        st.tools.gesture = None;
-        st.touch();
+        end_drag(st);
         st.autosave_if_due();
     }
     st.flush(tx);
 }
 
+fn end_drag(st: &mut AppState) {
+    st.tools.gesture = None;
+    st.tools.keys = Keys::default();
+    // A polygon keeps its mode until its last point.
+    if !lasso::is_open(st) {
+        st.tools.marquee.by_keys = None;
+    }
+    st.touch();
+}
+
 /// Runs the active tool along positions of the document: press at the first one, release at the last one. Scenes and tests
-/// use it, because only the framework can make a drag event.
+/// use it, because only the framework can make a drag event. The modifier keys are the ones in `st.tools.keys`.
 pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
     play(st, points, |_| {});
 }
@@ -252,8 +312,7 @@ fn play(st: &mut AppState, points: &[[f32; 2]], mut frame: impl FnMut(&AppState)
         input_for(st, tool, &e);
         frame(st);
     }
-    st.tools.gesture = None;
-    st.touch();
+    end_drag(st);
 }
 
 /// The states of the tools for screenshots.
@@ -457,5 +516,225 @@ mod tests {
                 }
             }
         }
+    }
+
+    const SHIFT: Mods = Mods { shift: true, alt: false, cmd: false, ctrl: false };
+    const ALT: Mods = Mods { shift: false, alt: true, cmd: false, ctrl: false };
+    const BOTH: Mods = Mods { shift: true, alt: true, cmd: false, ctrl: false };
+    const CTRL: Mods = Mods { shift: false, alt: false, cmd: false, ctrl: true };
+
+    /// A drag with keys that are down from the start to the end.
+    fn with_keys(s: &mut AppState, keys: Mods, clicks: u32, points: &[[f32; 2]]) {
+        s.tools.keys = Keys::new(keys, clicks);
+        simulate(s, points);
+    }
+
+    /// A drag in the window. The keys can change between the press and the first move.
+    fn in_window(s: AppState, press: Mods, later: Mods, from: [f32; 2], to: [f32; 2]) -> AppState {
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let (r, xf) = (crate::shell::stage_rect(&rt.state), rt.state.xform());
+        let at = |p: [f32; 2]| {
+            let p = xf.to_stage(p);
+            (r.x + p[0], r.y + p[1])
+        };
+        let (a, b) = (at(from), at(to));
+        rt.set_mods(press);
+        rt.pointer_down(a.0, a.1);
+        rt.set_mods(later);
+        rt.pointer_move(b.0, b.1);
+        rt.pointer_up(b.0, b.1);
+        std::mem::replace(&mut rt.state, AppState::new(true))
+    }
+
+    #[test]
+    fn a_key_at_the_start_is_not_a_later_key() {
+        let mut k = Keys::new(SHIFT, 1);
+        k.update(SHIFT);
+        assert!(k.now.shift && !k.later().shift);
+        k.update(Mods::default());
+        k.update(SHIFT);
+        assert!(k.later().shift, "the person pressed the key again");
+    }
+
+    #[test]
+    fn shift_and_alt_join_selections() {
+        for (keys, want) in [(Mods::default(), 1600), (SHIFT, 1600 + 1600 - 400), (ALT, 1600 - 400), (BOTH, 400)] {
+            let mut s = state(Tool::RectMarquee);
+            simulate(&mut s, &[[20.0, 20.0], [60.0, 60.0]]);
+            let mut s = in_window(s, keys, keys, [40.0, 40.0], [80.0, 80.0]);
+            assert_eq!(selected(&s), want, "{keys:?}");
+            assert_eq!(s.tools.marquee.mode(), marquee::Combine::New, "the keys have no effect after the drag");
+            s.cmd("edit.undo");
+            assert_eq!(selected(&s), 1600);
+        }
+    }
+
+    #[test]
+    fn a_later_key_changes_the_form_of_the_marquee() {
+        for (keys, want) in [(Mods::default(), 60 * 30), (SHIFT, 60 * 60), (ALT, 120 * 60), (BOTH, 120 * 120)] {
+            let s = in_window(state(Tool::RectMarquee), Mods::default(), keys, [100.0, 100.0], [160.0, 130.0]);
+            assert_eq!(selected(&s), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_polygon_keeps_its_mode_and_a_double_press_closes_it() {
+        let mut s = state(Tool::RectMarquee);
+        simulate(&mut s, &[[20.0, 20.0], [120.0, 120.0]]);
+        s.set_tool(Tool::PolyLasso);
+        with_keys(&mut s, ALT, 1, &[[20.0, 20.0]]);
+        assert_eq!(s.tools.marquee.mode(), marquee::Combine::Subtract);
+        for p in [[70.0, 20.0], [70.0, 120.0], [20.0, 120.0]] {
+            simulate(&mut s, &[p]);
+        }
+        with_keys(&mut s, Mods::default(), 2, &[[20.0, 120.0]]);
+        assert!((4500..=5500).contains(&selected(&s)), "{}", selected(&s));
+        assert_eq!(s.tools.marquee.mode(), marquee::Combine::New);
+    }
+
+    #[test]
+    fn shift_and_alt_change_the_form_of_a_shape() {
+        for (keys, want) in [(Mods::default(), (100, 100, 60, 30)), (SHIFT, (100, 100, 60, 60)), (ALT, (40, 70, 120, 60)), (BOTH, (40, 40, 120, 120))] {
+            let s = in_window(state(Tool::Rectangle), Mods::default(), keys, [100.0, 100.0], [160.0, 130.0]);
+            let l = s.active_layer().unwrap();
+            assert_eq!((l.shape.x, l.shape.y, l.shape.w, l.shape.h), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn shift_and_alt_change_the_crop_frame() {
+        for (keys, want) in [(Mods::default(), [160, 200]), (SHIFT, [200, 150]), (ALT, [40, 160])] {
+            let mut s = state(Tool::Crop);
+            // The handle at the lower right corner of the canvas. With Shift, the larger change of the two sides decides.
+            let to = if keys == SHIFT { [200.0, 100.0] } else { [160.0, 200.0] };
+            let to = if keys == ALT { [180.0, 200.0] } else { to };
+            with_keys(&mut s, keys, 1, &[[320.0, 240.0], to]);
+            assert!(confirm(&mut s));
+            assert_eq!(s.doc_size(), want, "{keys:?}");
+        }
+    }
+
+    #[test]
+    fn the_keys_of_the_pen() {
+        let mut s = state(Tool::Pen);
+        let paths = s.session().paths.len();
+        simulate(&mut s, &[[50.0, 50.0]]);
+        // Shift: the next point is on a horizontal line.
+        with_keys(&mut s, SHIFT, 1, &[[120.0, 58.0]]);
+        // Alt during the drag moves only one handle.
+        with_keys(&mut s, Mods::default(), 1, &[[120.0, 150.0], [150.0, 150.0]]);
+        let path = |s: &AppState| s.session().paths[paths].clone();
+        let n = path(&s).nodes;
+        assert_eq!((n.len(), n[1].y), (3, 50.0));
+        assert!(n[2].out_dx > 20.0 && n[2].in_dx < -20.0);
+        // Ctrl: direct selection of the first point, without a new point.
+        with_keys(&mut s, CTRL, 1, &[[50.0, 50.0], [60.0, 80.0]]);
+        let n = path(&s).nodes;
+        assert_eq!((n.len(), n[0].x, n[0].y), (3, 60.0, 80.0));
+        // Alt on a point removes its handles.
+        with_keys(&mut s, ALT, 1, &[[120.0, 150.0]]);
+        assert_eq!((path(&s).nodes[2].out_dx, path(&s).nodes[2].in_dx), (0.0, 0.0));
+        // A double press ends the path. The next press starts a new one.
+        with_keys(&mut s, Mods::default(), 2, &[[200.0, 200.0]]);
+        assert_eq!(path(&s).nodes.len(), 3);
+        simulate(&mut s, &[[250.0, 20.0]]);
+        assert_eq!(s.session().paths.len(), paths + 2);
+    }
+
+    #[test]
+    fn shift_paints_a_straight_line_from_the_last_stroke() {
+        let mut s = state(Tool::Pencil);
+        s.tools.paint.pressure_size = false;
+        let dark = |s: &AppState, x: u32, y: u32| s.flat().get_pixel(x, y).r < 100;
+        simulate(&mut s, &[[20.0, 20.0], [30.0, 20.0]]);
+        let steps = s.session().past.len();
+        with_keys(&mut s, SHIFT, 1, &[[30.0, 220.0]]);
+        assert!((25..215).step_by(10).all(|y| dark(&s, 30, y)), "the line has no gap");
+        assert_eq!(s.session().past.len(), steps + 1);
+        // Without Shift there is no line.
+        simulate(&mut s, &[[300.0, 220.0]]);
+        assert!(!dark(&s, 160, 220));
+    }
+
+    #[test]
+    fn alt_takes_a_color_and_paints_nothing() {
+        for tool in [Tool::Brush, Tool::Pencil, Tool::Gradient] {
+            let before = pixels(&state(tool));
+            let s = in_window(state(tool), ALT, ALT, [150.0, 120.0], [152.0, 122.0]);
+            let c = s.session().foreground;
+            assert_eq!((c.r, c.g, c.b), (200, 40, 40), "{tool:?}");
+            assert!(pixels(&s) == before, "{tool:?}");
+        }
+        let mut s = state(Tool::Eyedropper);
+        with_keys(&mut s, ALT, 1, &[[150.0, 120.0]]);
+        let (f, b) = (s.session().foreground, s.session().background);
+        assert_eq!(((f.r, f.g), (b.r, b.g)), ((0, 60), (200, 40)));
+    }
+
+    #[test]
+    fn alt_sets_the_source_of_the_clone_stamp() {
+        let mut s = state(Tool::CloneStamp);
+        with_keys(&mut s, ALT, 1, &[[150.0, 120.0]]);
+        assert_eq!(s.tools.stamp.source, Some([150.0, 120.0]));
+        let before = pixels(&s);
+        simulate(&mut s, &[[40.0, 40.0], [44.0, 40.0]]);
+        assert_eq!(s.flat().get_pixel(40, 40).g, 40, "a copy of the red square");
+        with_keys(&mut s, ALT, 1, &[[10.0, 200.0]]);
+        assert_eq!((s.tools.stamp.source, s.tools.stamp.offset), (Some([10.0, 200.0]), None));
+        s.cmd("edit.undo");
+        assert!(pixels(&s) == before, "a new source makes no undo step");
+    }
+
+    #[test]
+    fn alt_changes_dodge_to_burn_and_back() {
+        let light = |tool, keys| {
+            let mut s = state(tool);
+            with_keys(&mut s, keys, 1, &[[130.0, 120.0], [150.0, 120.0], [170.0, 120.0]]);
+            let c = s.flat().get_pixel(150, 120);
+            c.r as i32 + c.g as i32 + c.b as i32
+        };
+        let none = Mods::default();
+        assert!(light(Tool::Dodge, none) > 280 && light(Tool::Dodge, ALT) < 280);
+        assert!(light(Tool::Burn, none) < 280 && light(Tool::Burn, ALT) > 280);
+    }
+
+    #[test]
+    fn alt_keeps_the_center_of_a_free_transform_and_a_double_press_confirms() {
+        let mut s = state(Tool::Move);
+        crate::dialogs::transform::open(&mut s);
+        let mut s = in_window(s, ALT, ALT, [320.0, 240.0], [300.0, 225.0]);
+        assert!(s.dialog.is_some(), "one press does not confirm");
+        // The double of the framework has no double press, so this part has no window.
+        let (doc, xf) = ([100.0, 80.0], s.xform());
+        let at = xf.to_stage(doc);
+        s.tools.keys = Keys::new(Mods::default(), 2);
+        for phase in [Phase::Down, Phase::Up] {
+            let e = StageInput { doc, at, last: doc, start: doc, start_at: at, phase, moved: false, cancelled: false, pen: Pen::default(), time: Instant::now(), xf };
+            let mut d = s.dialog.take().unwrap();
+            assert!(d.stage_input(&mut s, &e));
+            s.dialog = Some(d);
+        }
+        assert!(std::mem::take(&mut s.tools.confirm_dialog));
+        assert!(s.confirm_dialog());
+        let doc = &s.session().doc;
+        let r = crate::layers::bounds(doc, doc.layers[0].id).unwrap();
+        assert!((r.center()[0] - 160.0).abs() <= 1.0 && (r.center()[1] - 120.0).abs() <= 1.0 && (r.w - 280.0).abs() <= 2.0, "{r:?}");
+    }
+
+    #[test]
+    fn alt_zooms_out_and_a_double_press_of_the_hand_fits_the_picture() {
+        let zoom = |keys| {
+            let s = state(Tool::Zoom);
+            let before = s.doc_view().zoom;
+            let s = in_window(s, keys, keys, [150.0, 120.0], [150.0, 120.0]);
+            (before, s.doc_view().zoom)
+        };
+        let ((a, larger), (b, smaller)) = (zoom(Mods::default()), zoom(ALT));
+        assert!(larger > a && smaller < b, "{larger} {smaller}");
+        let mut s = state(Tool::Hand);
+        s.change_view(|v, stage, _| v.zoom_at(9.0, [10.0, 10.0], stage));
+        with_keys(&mut s, Mods::default(), 2, &[[20.0, 20.0]]);
+        assert!(s.doc_view().fit == crate::geometry::Fit::Screen);
     }
 }

@@ -104,7 +104,7 @@ fn copy(st: &mut AppState, m: &mut Move) -> bool {
 }
 
 fn begin(st: &mut AppState, e: &StageInput) {
-    let mods = st.tools.mods;
+    let mods = st.tools.keys.now;
     let command = mods.cmd || mods.ctrl;
     if (st.tools.move_.auto_select || command)
         && let Some(i) = layers::at(&st.session().doc, e.pixel())
@@ -149,7 +149,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         let d = e.delta();
         let mut d = [d[0].round(), d[1].round()];
         // Shift keeps the direction with the larger distance.
-        let still = st.tools.mods.shift.then(|| if d[0].abs() >= d[1].abs() { 1 } else { 0 });
+        let still = st.tools.keys.now.shift.then(|| if d[0].abs() >= d[1].abs() { 1 } else { 0 });
         if let Some(axis) = still {
             d[axis] = 0.0;
         }

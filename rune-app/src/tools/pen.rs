@@ -1,9 +1,9 @@
 //! Paths: pen, freeform pen, path selection and direct selection.
 
 use rattlecraft_engine::pro_tools::{BezierNode, VectorPath};
-use rune::{El, Shape};
+use rune::{El, Mods, Shape};
 
-use super::{StageInput, Tool, handles};
+use super::{StageInput, Tool, command, handles};
 use crate::app::AppState;
 use crate::geometry::{ViewXform, distance, distance_to_segment};
 use crate::ui::{Bar, Button, Look, Num, Ui};
@@ -172,6 +172,12 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         return free(st, e);
     }
     if e.down() {
+        // Cmd or Ctrl changes to direct selection for this drag. The direct selection changes to path selection.
+        let tool = match tool {
+            Tool::DirectSelect if command(st.tools.keys.press) => Tool::PathSelect,
+            _ if command(st.tools.keys.press) => Tool::DirectSelect,
+            t => t,
+        };
         match tool {
             Tool::Pen => pen_down(st, e),
             Tool::PathSelect => {
@@ -194,7 +200,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
             st.session_mut().push_history(if part == Part::Path { "Move Path" } else { "Edit Path" });
         }
         let mut p = from.clone();
-        change(&mut p, part, e);
+        change(&mut p, part, e, st.tools.keys.now);
         if let Some(a) = active_mut(st) {
             *a = p;
         }
@@ -206,13 +212,18 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     }
 }
 
-fn change(p: &mut VectorPath, part: Part, e: &StageInput) {
-    let d = e.delta();
+/// Shift gives steps of 45 degrees. Alt changes only one of the two handles of a point.
+fn change(p: &mut VectorPath, part: Part, e: &StageInput, k: Mods) {
+    let snap = |d: [f32; 2]| if k.shift { handles::snap_angle([0.0, 0.0], d, 45.0) } else { d };
+    let d = snap(e.delta());
     match part {
         Part::NewHandles(i) => {
             let n = &mut p.nodes[i];
-            let h = [e.doc[0] - n.x, e.doc[1] - n.y];
-            (n.out_dx, n.out_dy, n.in_dx, n.in_dy) = (h[0], h[1], -h[0], -h[1]);
+            let h = snap([e.doc[0] - n.x, e.doc[1] - n.y]);
+            (n.out_dx, n.out_dy) = (h[0], h[1]);
+            if !k.alt {
+                (n.in_dx, n.in_dy) = (-h[0], -h[1]);
+            }
         }
         Part::Point(i) => {
             p.nodes[i].x += d[0];
@@ -222,8 +233,8 @@ fn change(p: &mut VectorPath, part: Part, e: &StageInput) {
             let n = &mut p.nodes[i];
             // The opposite handle keeps its length and stays on the same line, if it was on it before.
             let cross = n.in_dx * n.out_dy - n.in_dy * n.out_dx;
-            let smooth = cross.abs() < 0.05 * (n.in_dx.hypot(n.in_dy) * n.out_dx.hypot(n.out_dy)).max(1.0);
-            let h = [e.doc[0] - n.x, e.doc[1] - n.y];
+            let smooth = !k.alt && cross.abs() < 0.05 * (n.in_dx.hypot(n.in_dy) * n.out_dx.hypot(n.out_dy)).max(1.0);
+            let h = snap([e.doc[0] - n.x, e.doc[1] - n.y]);
             let len = h[0].hypot(h[1]).max(1e-3);
             let outward = matches!(part, Part::Out(_));
             let other = if outward { n.in_dx.hypot(n.in_dy) } else { n.out_dx.hypot(n.out_dy) };
@@ -251,6 +262,27 @@ fn change(p: &mut VectorPath, part: Part, e: &StageInput) {
 
 fn pen_down(st: &mut AppState, e: &StageInput) {
     let path = active(st).cloned();
+    let keys = st.tools.keys;
+    if st.tools.pen.drawing && keys.double() {
+        // The first press of a double press added the last point.
+        st.tools.pen.drawing = false;
+        st.tools.pen.selected = None;
+        st.touch();
+        return;
+    }
+    // Alt and a press on a point makes a corner. A drag from there makes a curve.
+    if keys.press.alt
+        && let Some(i) = path.as_ref().and_then(|p| point_at(p, e))
+    {
+        st.edit_once("Convert Point", |s| {
+            let a = s.active_path_idx;
+            let n = &mut s.paths[a].nodes[i];
+            *n = BezierNode::corner(n.x, n.y);
+        });
+        st.tools.pen.selected = Some(i);
+        st.tools.pen.drag = active(st).map(|p| (Part::NewHandles(i), p.clone()));
+        return;
+    }
     if st.tools.pen.drawing
         && let Some(p) = &path
     {
@@ -263,9 +295,12 @@ fn pen_down(st: &mut AppState, e: &StageInput) {
             st.tools.pen.selected = None;
             return;
         }
+        // With Shift, the line from the last point has steps of 45 degrees.
+        let last = p.nodes.last().filter(|_| keys.press.shift);
+        let at = last.map_or(e.doc, |n| handles::snap_angle(point(n), e.doc, 45.0));
         st.edit_once("Add Point", |s| {
             let i = s.active_path_idx;
-            s.paths[i].nodes.push(BezierNode::corner(e.doc[0], e.doc[1]));
+            s.paths[i].nodes.push(BezierNode::corner(at[0], at[1]));
         });
         let last = p.nodes.len();
         st.tools.pen.selected = Some(last);

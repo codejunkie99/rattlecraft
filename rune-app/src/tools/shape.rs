@@ -40,12 +40,13 @@ fn kind(tool: Tool, radius: f32) -> ShapeKind {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
-    let a = e.start.map(f32::round);
-    let mut b = e.doc.map(f32::round);
-    if st.tools.shape.square && tool != Tool::Line {
-        let side = (b[0] - a[0]).abs().max((b[1] - a[1]).abs());
-        b = [a[0] + side.copysign(b[0] - a[0]), a[1] + side.copysign(b[1] - a[1])];
+    // Shift gives equal sides, or a line with steps of 45 degrees. Alt starts at the center.
+    let k = st.tools.keys.now;
+    let (start, mut to) = (e.start.map(f32::round), e.doc.map(f32::round));
+    if tool == Tool::Line && k.shift {
+        to = handles::snap_angle(start, to, 45.0).map(f32::round);
     }
+    let (a, b) = handles::corners(start, to, tool != Tool::Line && (k.shift || st.tools.shape.square), k.alt);
     st.tools.shape.frame = (!e.up()).then_some((a, b));
     if !e.up() || e.cancelled {
         return;

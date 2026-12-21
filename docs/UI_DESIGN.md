@@ -200,6 +200,30 @@ pixels. The sizes in `Place` are the sizes of the content.
 - Lines and handles are in `overlay`. They are above the picture and do not change it.
 - The options bar has only the controls that a person changes often.
 
+### Keys during a drag
+
+`st.tools.keys` has the modifier keys of the active drag: `press` (at the start), `now`, and `later()` (pressed after the
+start). The help window *Keyboard shortcuts* has the same list in `dialogs/shortcuts.rs`. Change both together.
+
+| Tool | Shift | Alt | Ctrl or Cmd | Double press |
+| --- | --- | --- | --- | --- |
+| All selection tools, at the start | Add | Remove (with Shift: common part) | – | – |
+| Marquee, object selection, during the drag | Equal sides | From the center | – | – |
+| Polygonal lasso | Steps of 45° | – | – | Close the shape |
+| Shapes, crop | Equal sides, or the same proportions | From the center | – | – |
+| Line, gradient, ruler | Steps of 45° | Line: from the center. Gradient: take a color | – | – |
+| Pen | Steps of 45° | One handle. On a point: make a corner | Direct selection | End the path |
+| Brush, pencil | Straight line from the last stroke | Take a color | – | – |
+| Clone stamp, healing brush | Straight line from the last stroke | Set the source | – | – |
+| Dodge, burn, blur, sharpen | Straight line from the last stroke | Change to the opposite tool | – | – |
+| Eyedropper | – | Set the background color | – | – |
+| Free Transform | Change the option for the proportions. Rotation: steps of 15° | Keep the center | Distort. With Shift on a side: skew. With Shift and Alt on a corner: perspective | Confirm |
+| Zoom | – | Zoom out | – | – |
+| Hand | – | – | – | Fit on the screen |
+
+The wheel zooms. With the option *The wheel moves the view* in the preferences, the wheel moves the view up and down, Shift
+and the wheel move it to the side, and Ctrl, Cmd or Alt and the wheel zoom.
+
 ## 8. How to add a part
 
 ### A panel

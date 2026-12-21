@@ -34,6 +34,8 @@ pub enum Style {
 pub struct State {
     /// All selection tools use these two values.
     pub combine: Combine,
+    /// The mode of the active selection if Shift or Alt was down at its start.
+    pub by_keys: Option<Combine>,
     pub feather: f32,
     pub style: Style,
     pub w: f32,
@@ -44,13 +46,38 @@ pub struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { combine: Combine::New, feather: 0.0, style: Style::Normal, w: 1.0, h: 1.0, frame: None }
+        Self { combine: Combine::New, by_keys: None, feather: 0.0, style: Style::Normal, w: 1.0, h: 1.0, frame: None }
     }
+}
+
+impl State {
+    /// The mode of the active selection: from the keys, or from the options bar.
+    pub fn mode(&self) -> Combine {
+        self.by_keys.unwrap_or(self.combine)
+    }
+}
+
+/// Reads the keys at the start of a selection: Shift adds, Alt removes, and both keep the common part.
+pub fn read_keys(st: &mut AppState) {
+    let m = st.tools.keys.press;
+    st.tools.marquee.by_keys = match (m.shift, m.alt) {
+        (true, true) => Some(Combine::Intersect),
+        (true, false) => Some(Combine::Add),
+        (false, true) => Some(Combine::Subtract),
+        _ => None,
+    };
+}
+
+/// The corners of the frame of a selection. Shift gives equal sides and Alt starts at the center. If these keys selected
+/// the mode at the start, the person must release them and press them again.
+pub fn corners(st: &AppState, e: &StageInput) -> ([f32; 2], [f32; 2]) {
+    let k = if st.tools.marquee.by_keys.is_some() { st.tools.keys.later() } else { st.tools.keys.now };
+    handles::corners(e.start.map(f32::round), e.doc.map(f32::round), k.shift && st.tools.marquee.style == Style::Normal, k.alt)
 }
 
 /// Makes a selection and joins it with the selection that exists. One undo step.
 pub fn select_with(st: &mut AppState, label: &str, id: &str, params: serde_json::Value) {
-    let (combine, feather) = (st.tools.marquee.combine, st.tools.marquee.feather);
+    let (combine, feather) = (st.tools.marquee.mode(), st.tools.marquee.feather);
     let result = st.session_mut().transaction(label, |s| {
         let old = s.doc.has_selection.then(|| s.doc.selection.clone_mask());
         s.dispatch(id, &params)?;
@@ -90,7 +117,7 @@ pub fn join(new: &mut Mask8, old: &Mask8, how: Combine) {
 
 fn frame_of(st: &AppState, e: &StageInput) -> Rect {
     let m = &st.tools.marquee;
-    let (a, b) = ([e.start[0].round(), e.start[1].round()], [e.doc[0].round(), e.doc[1].round()]);
+    let (a, b) = corners(st, e);
     match m.style {
         Style::Normal => Rect::from_points(a, b),
         Style::Ratio => {
@@ -106,6 +133,13 @@ fn frame_of(st: &AppState, e: &StageInput) -> Rect {
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
+    if e.down() {
+        // Without a selection there is nothing to add to. Then the keys only change the form of the frame.
+        read_keys(st);
+        if !st.session().doc.has_selection {
+            st.tools.marquee.by_keys = None;
+        }
+    }
     let r = frame_of(st, e);
     if !e.up() {
         st.tools.marquee.frame = Some(r);
@@ -118,7 +152,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     let size = st.doc_size();
     let Some(r) = r.intersect(&Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32)).filter(|_| e.moved || st.tools.marquee.style == Style::Size) else {
         // A press without a drag removes the selection.
-        if st.session().doc.has_selection && st.tools.marquee.combine == Combine::New {
+        if st.session().doc.has_selection && st.tools.marquee.mode() == Combine::New {
             st.cmd("select.deselect");
         }
         return;
@@ -133,7 +167,7 @@ pub fn shared_options<'u, 'a>(ui: &Ui<'a>, bar: Bar<'u, 'a>) -> Bar<'u, 'a> {
     bar.icons(
         "sel-combine",
         &[(&icons::AREA_NEW, "New selection"), (&icons::AREA_ADD, "Add to the selection"), (&icons::AREA_SUBTRACT, "Remove from the selection"), (&icons::AREA_INTERSECT, "Keep the common part")],
-        COMBINE.iter().position(|c| *c == m.combine).unwrap_or(0),
+        COMBINE.iter().position(|c| *c == m.mode()).unwrap_or(0),
         |st, i| st.tools.marquee.combine = COMBINE[i],
     )
     .sep()

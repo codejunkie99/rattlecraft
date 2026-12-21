@@ -133,15 +133,11 @@ fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
         )
 }
 
-fn on_wheel(st: &mut AppState, ev: WheelEvent, _: &mut rune::Tx) -> bool {
+fn on_wheel(st: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx) -> bool {
     if ev.dy == 0.0 {
         return false;
     }
-    // A touchpad sends many small steps, a wheel sends few large steps.
-    let f = if ev.dy.abs() < 4.0 { 1.04 } else { 1.1 };
-    let stage = st.stage_size();
-    let at = st.hover.unwrap_or([stage[0] * 0.5, stage[1] * 0.5]);
-    st.change_view(|v, stage, _| v.zoom_at(v.zoom * if ev.dy < 0.0 { f } else { 1.0 / f }, at, stage));
+    tools::navigate::wheel(st, ev.dy, tx.mods());
     true
 }
 
