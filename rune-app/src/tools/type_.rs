@@ -79,9 +79,11 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         && text_box(spec, 0.0).inset(-6.0 / e.xf.zoom).contains(e.start)
     {
         let caret = caret_at(spec, e.doc);
+        // Shift and a press select the text from the caret to the pointer.
+        let extend = st.tools.keys.press.shift;
         if let Some(t) = &mut st.tools.type_.typing {
             t.caret = caret;
-            if e.down() {
+            if e.down() && !extend {
                 t.anchor = caret;
             }
         }

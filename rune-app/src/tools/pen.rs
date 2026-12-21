@@ -200,7 +200,12 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
             st.session_mut().push_history(if part == Part::Path { "Move Path" } else { "Edit Path" });
         }
         let mut p = from.clone();
-        change(&mut p, part, e, st.tools.keys.now);
+        let mut k = st.tools.keys.now;
+        if matches!(part, Part::NewHandles(_)) {
+            // Alt at the start had another function: it made a corner from the point.
+            k.alt = st.tools.keys.later().alt;
+        }
+        change(&mut p, part, e, k);
         if let Some(a) = active_mut(st) {
             *a = p;
         }

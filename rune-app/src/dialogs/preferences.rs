@@ -289,7 +289,7 @@ impl Preferences {
             .child(switch("pref-motion", "Reduce motion", ui.s.settings.reduce_motion, |st, on| st.settings.reduce_motion = on))
             .child(ui.gap(12.0))
             .child(ui.section("Wheel"))
-            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| change(st, |s| s.wheel_moves = on)))
+            .child(switch("pref-wheel", "The wheel moves the view, and zooms with Ctrl, Cmd or Alt", ui.s.settings.wheel_moves, |st, on| st.settings.wheel_moves = on))
     }
 
     fn files(&self, ui: &Ui) -> El {

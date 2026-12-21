@@ -121,6 +121,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
     let some = !st.tools.lasso.points.is_empty();
     st.tools.lasso.points.clear();
+    st.tools.marquee.by_keys = None;
     some
 }
 

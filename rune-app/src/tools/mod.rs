@@ -88,8 +88,8 @@ impl Keys {
         *h = Mods { shift: h.shift && now.shift, alt: h.alt && now.alt, cmd: h.cmd && now.cmd, ctrl: h.ctrl && now.ctrl };
     }
 
-    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and an
-    /// other function later.
+    /// The keys that the person pressed after the start of the drag. A key can have one function at the start and
+    /// another function later.
     pub fn later(&self) -> Mods {
         let (n, h) = (self.now, self.held);
         Mods { shift: n.shift && !h.shift, alt: n.alt && !h.alt, cmd: n.cmd && !h.cmd, ctrl: n.ctrl && !h.ctrl }
@@ -622,7 +622,7 @@ mod tests {
         simulate(&mut s, &[[50.0, 50.0]]);
         // Shift: the next point is on a horizontal line.
         with_keys(&mut s, SHIFT, 1, &[[120.0, 58.0]]);
-        // Alt during the drag moves only one handle.
+        // A drag makes two handles.
         with_keys(&mut s, Mods::default(), 1, &[[120.0, 150.0], [150.0, 150.0]]);
         let path = |s: &AppState| s.session().paths[paths].clone();
         let n = path(&s).nodes;
@@ -640,6 +640,16 @@ mod tests {
         assert_eq!(path(&s).nodes.len(), 3);
         simulate(&mut s, &[[250.0, 20.0]]);
         assert_eq!(s.session().paths.len(), paths + 2);
+    }
+
+    #[test]
+    fn alt_during_the_drag_moves_only_one_handle_of_a_new_point() {
+        let handles = |later| {
+            let s = in_window(state(Tool::Pen), Mods::default(), later, [120.0, 150.0], [150.0, 150.0]);
+            let n = &s.session().paths.last().unwrap().nodes[0];
+            (n.in_dx.round(), n.out_dx.round())
+        };
+        assert_eq!((handles(Mods::default()), handles(ALT)), ((-30.0, 30.0), (0.0, 30.0)));
     }
 
     #[test]

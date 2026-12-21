@@ -53,7 +53,7 @@ pub fn source_button<'u, 'a>(ui: &Ui<'a>, bar: Bar<'u, 'a>) -> Bar<'u, 'a> {
         st.tools.stamp.source = None;
         st.tools.stamp.offset = None;
     });
-    if waiting { bar.note("Press the picture to set the source point. Later, use Alt and a press.") } else { bar }
+    if waiting { bar.note("Press the picture to set the source point.") } else { bar }
 }
 
 pub fn options(ui: &Ui, tool: Tool, bar: Bar) -> El {
