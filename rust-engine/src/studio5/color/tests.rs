@@ -12,11 +12,11 @@ use super::spaces::*;
 use super::transform::{Transform, between, from_lab, round_trip, to_lab};
 use super::writer::{Version, Writer};
 use super::*;
-use crate::rt_core::color::Rgba8;
+use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::FillSpec;
 use crate::rt_core::doc::Layer;
 use crate::studio5::AreaState;
-use crate::studio5::compositor::style::{EffectFill, LayerStyle, Shadow};
+use crate::studio5::compositor::style::{Contour, EffectFill, LayerStyle, Shadow};
 use crate::studio5::deep::DeepBuffer;
 use crate::studio_pro3::ColorProfile;
 
@@ -415,7 +415,20 @@ fn convert_changes_all_colors_in_one_undo_step() {
     l.effects.stroke_color = orange;
     l.flags.locked_all = true;
     s.doc.layers.push(l);
-    let shadow = Shadow { color: [255, 128, 0], ..Default::default() };
+    let shadow = Shadow {
+        enabled: true,
+        blend: BlendMode::Normal,
+        color: [255, 128, 0],
+        opacity: 0.5,
+        angle_deg: 120.0,
+        use_global_light: false,
+        distance: 1.0,
+        spread: 0.0,
+        size: 1.0,
+        contour: Contour::default(),
+        noise: 0.0,
+        knocks_out: true,
+    };
     let style = LayerStyle { drop_shadows: vec![shadow], ..Default::default() };
     s.v5.compositor.styles.insert(7, style);
     s.v5.compositor.fills.insert(7, EffectFill::Color([255, 128, 0]));
@@ -437,7 +450,7 @@ fn convert_changes_all_colors_in_one_undo_step() {
     assert_eq!(s.type_specs[&7].color.g, want[1]);
     assert!((s.v5.deep.layers[&7].rgba[0] as f64 - t.eval3(from_u8([255, 128, 0]))[0]).abs() < 1e-6);
     assert_eq!(super::profiles::document(&s).profile.description, "Compatible with Adobe RGB (1998)");
-    // The appearance stays: at most one step of rounding on the canvas.
+    // The appearance stays: at most one step of rounding for this color.
     assert!(s.composite_rgba().data.iter().zip(&look).all(|(a, b)| a.abs_diff(*b) <= 1));
     assert_eq!(s.past.len(), 1);
     assert!(s.undo());

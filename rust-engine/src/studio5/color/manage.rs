@@ -228,9 +228,6 @@ pub fn convert(session: &mut StudioSession, to: &Loaded, o: &Options) -> Result<
     if o.flatten && session.doc.layers.len() > 1 {
         // The flatten command makes the undo step.
         session.dispatch("layer.flattenImage", &json!({}))?;
-        if let Some(last) = session.past.last_mut() {
-            last.0 = "Convert to Profile".into();
-        }
         if let Some(last) = session.history_labels.last_mut() {
             *last = "Convert to Profile".into();
         }
