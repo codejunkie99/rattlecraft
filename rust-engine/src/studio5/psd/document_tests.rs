@@ -33,10 +33,6 @@ fn index(s: &StudioSession, name: &str) -> usize {
     s.doc.layers.iter().position(|l| l.name == name.as_bytes()).unwrap_or_else(|| panic!("no layer {name}"))
 }
 
-fn record<'a>(f: &'a File, name: &str) -> &'a LayerRecord {
-    f.records().iter().find(|r| import::name(r) == name).unwrap()
-}
-
 #[test]
 fn an_unchanged_document_gives_the_same_bytes() {
     for (name, data) in FILES {
@@ -197,7 +193,7 @@ fn commands_have_results_and_reject_bad_values() {
 #[test]
 fn damaged_files_give_an_error_or_a_document() {
     let mut rng = Random(5);
-    for (name, data) in FILES {
+    for (_, data) in FILES {
         let run = |bytes: Vec<u8>| {
             if let Ok(f) = File::parse(&Blob::new(bytes)) {
                 let _ = import::import(&f, false);
@@ -215,6 +211,5 @@ fn damaged_files_give_an_error_or_a_document() {
             }
             run(bad);
         }
-        let _ = name;
     }
 }
