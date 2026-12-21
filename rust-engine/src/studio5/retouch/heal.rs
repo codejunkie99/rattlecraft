@@ -653,7 +653,7 @@ impl DragTool for Patch {
         let on = to.intersect(target.canvas);
         let source = self.dest.read(on.shift(from.0, from.1));
         let cover = crop(&self.cover, to, on, 0.0);
-        preview(target, session, on, &cover, &source)?;
+        paint_plain(target, session, on, &cover, &source)?;
         self.shown = on;
         Ok(old.union(on))
     }
@@ -688,13 +688,13 @@ impl DragTool for Patch {
             seamless(area, &inside, &self.dest.read(area), &self.dest.read(area.shift(from.0, from.1)), self.options, self.transparent)
         };
         // The area is the selection of this tool, so the selection must not limit it again.
-        preview(target, session, area, &cover, &healed)?;
+        paint_plain(target, session, area, &cover, &healed)?;
         Ok(out)
     }
 }
 
 /// Paints pixels with a cover and without the selection.
-fn preview(target: &mut Target, session: &mut StudioSession, area: Bounds, cover: &[f32], px: &[Px]) -> Result<(), String> {
+pub fn paint_plain(target: &mut Target, session: &mut StudioSession, area: Bounds, cover: &[f32], px: &[Px]) -> Result<(), String> {
     let (before, lock, w) = (target.before.clone(), target.alpha_lock, area.w());
     target.render(session, area, &|y, x0, out| {
         before.read_row(y, x0, out);
@@ -833,7 +833,7 @@ pub fn red_eye(session: &mut StudioSession, params: &Value) -> Result<Value, Str
             })
             .collect();
         let merged = target.selection().is_none();
-        if merged { preview(&mut target, session, on, &c, &fixed)? } else { paint_result(&mut target, session, on, &c, &fixed, BlendMode::Normal, 1.0)? }
+        if merged { paint_plain(&mut target, session, on, &c, &fixed)? } else { paint_result(&mut target, session, on, &c, &fixed, BlendMode::Normal, 1.0)? }
     }
     let mut out = report(target.commit(session, "Red Eye")?);
     out["eyes"] = eyes.iter().map(|(b, _, n)| json!({"area": b.json(), "pixels": n})).collect();

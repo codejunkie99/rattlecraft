@@ -377,7 +377,8 @@ fn every_tool_uses_document_coordinates_on_a_moved_layer() {
 
 #[test]
 fn points_outside_the_canvas_change_nothing() {
-    for id in stroke_ids() {
+    // A gradient fills the complete layer, so its points can be anywhere.
+    for id in stroke_ids().filter(|id| *id != "retouch.gradient") {
         let mut s = tool_session();
         let old = fingerprint(&s);
         let p = with(&drawn(id).to_string(), json!({"points": [[-500, -500], [-400, -900], [99999, -99999]]}));
@@ -701,4 +702,262 @@ fn color_replacement_changes_the_color_and_keeps_the_light() {
     let y = |c: Rgba8| crate::rt_core::color::luma_u8(c.r, c.g, c.b) as i32;
     assert!((y(c) - y(Rgba8::new(180, 60, 60, 255))).abs() <= 1);
     assert_eq!(px(&s, 0, 22, 20), Rgba8::new(30, 200, 30, 255));
+}
+
+#[test]
+fn a_gradient_has_the_known_color_at_each_position() {
+    let mut s = session(101, 8, Rgba8::white());
+    let stops = json!([[0, "#000000"], [1, "#ffffff"]]);
+    let line = json!({"points": [[0.5, 0], [100.5, 0]], "stops": stops, "method": "classic", "dither": false});
+    run(&mut s, "retouch.gradient", line.clone());
+    for x in 0..=100 {
+        let c = px(&s, 0, x, 5);
+        assert!((c.r as f64 - 2.55 * x as f64).abs() <= 0.51 && c.r == c.g && c.g == c.b, "{x}: {c:?}");
+    }
+    assert_eq!(px(&s, 0, 20, 3).r, 51);
+    run(&mut s, "retouch.gradient", with(&line.to_string(), json!({"reverse": true})));
+    assert_eq!(px(&s, 0, 20, 3).r, 204);
+    // Half of the opacity in the middle, over white.
+    run(&mut s, "retouch.gradient", with(&line.to_string(), json!({"stops": [[0, "#ffffff"]]})));
+    run(&mut s, "retouch.gradient", with(&line.to_string(), json!({"stops": [[0, "#000000"]], "opacityStops": [[0, 100], [1, 0]]})));
+    assert!(px(&s, 0, 50, 3).r.abs_diff(128) <= 1 && px(&s, 0, 0, 3).r == 0 && px(&s, 0, 100, 3).r == 255);
+    // The dither changes a channel by one level at most, and the mean stays.
+    run(&mut s, "retouch.gradient", with(&line.to_string(), json!({"dither": true})));
+    let sum: i32 = (0..=100).flat_map(|x| (0..8).map(move |y| (x, y))).map(|(x, y)| px(&s, 0, x, y).r as i32).sum();
+    assert!((sum as f64 / 808.0 - 127.5).abs() < 0.2, "{sum}");
+    let e = s.dispatch("retouch.gradient", &json!({"points": [[5, 5]]})).unwrap_err();
+    assert!(e.contains("`points`"), "{e}");
+    let e = s.dispatch("retouch.gradient", &json!({"points": [[5, 5], [9, 9]], "preset": "nö"})).unwrap_err();
+    assert!(e.contains("`preset`"), "{e}");
+}
+
+#[test]
+fn a_gradient_layer_shows_the_same_pixels_and_goes_into_the_project_file() {
+    let p = json!({"points": [[10, 8], [60, 40]], "style": "diamond", "stops": [[0, "#102030", 0.3], [0.6, "#ff8800"], [1, "#00ff44"]], "opacityStops": [[0, 100], [1, 40]]});
+    let mut s = session(80, 60, Rgba8::transparent());
+    let r = run(&mut s, "retouch.gradientLayer", p.clone());
+    let id = r["layer"].as_u64().unwrap() as u32;
+    assert_eq!((s.doc.layers.len(), s.doc.layers[1].id, s.doc.active_layer), (2, id, 1));
+    let live = s.v5.retouch.live_gradients[&id].surface(Bounds::new(0, 0, 80, 60));
+    let mut painted = session(80, 60, Rgba8::transparent());
+    run(&mut painted, "retouch.gradient", p);
+    assert!(largest_error(&live, &painted.doc.layers[0].pixels).0 <= 1);
+    // The colors are in the file, also if the session colors change.
+    let mut loaded = State::default();
+    loaded.load_chunks(&s.v5.retouch.save_chunks()).unwrap();
+    assert_eq!(loaded.live_gradients[&id].surface(Bounds::new(0, 0, 80, 60)).data, live.data);
+    assert!(State::default().load_chunks(&[crate::studio5::Chunk::new("gradients.json", vec![1, 2, 3])]).is_err());
+    // A second call changes the same layer.
+    run(&mut s, "retouch.gradientLayer", json!({"layer": id, "style": "radial"}));
+    assert_eq!(s.doc.layers.len(), 2);
+    s.undo();
+    assert_eq!(s.v5.retouch.live_gradients[&id].surface(Bounds::new(0, 0, 80, 60)).data, live.data);
+    s.undo();
+    assert!(s.doc.layers.len() == 1 && s.v5.retouch.live_gradients.is_empty());
+    assert!(s.dispatch("retouch.gradientLayer", &json!({"layer": 9999})).unwrap_err().contains("`layer`"));
+}
+
+#[test]
+fn the_two_frequency_layers_give_exactly_the_original() {
+    use crate::rt_core::color::{BlendMode, blend_channel};
+    for method in ["gaussian", "median", "edgePreserving"] {
+        let mut s = picture(90, 70);
+        let old = s.doc.layers[0].pixels.clone_surface();
+        let r = run(&mut s, "retouch.frequencySeparation", json!({"radius": 9, "method": method}));
+        assert_eq!(s.doc.layers.len(), 3);
+        assert_eq!(r["highLayer"], s.doc.layers[2].id);
+        assert!(!s.doc.layers[0].flags.visible && s.doc.layers[2].blend == BlendMode::LinearLight);
+        let (low, high) = (&s.doc.layers[1].pixels.data, &s.doc.layers[2].pixels.data);
+        for (i, o) in old.data.iter().enumerate() {
+            let sum = if i % 4 == 3 { low[i] } else { blend_channel(BlendMode::LinearLight, low[i], high[i]) };
+            assert_eq!(sum, *o, "{method} {i}");
+        }
+        // The low layer is soft: two neighbors have almost the same color.
+        let step = (10..60).map(|x| px(&s, 1, x, 30).b.abs_diff(px(&s, 1, x + 1, 30).b)).max().unwrap();
+        assert!(method == "edgePreserving" || step < 40, "{method}: {step}");
+        assert!(s.undo());
+        assert_eq!((s.doc.layers.len(), s.doc.layers[0].flags.visible), (1, true));
+    }
+    let e = picture(9, 9).dispatch("retouch.frequencySeparation", &json!({"radius": 200, "method": "median"})).unwrap_err();
+    assert!(e.contains("`radius`"), "{e}");
+}
+
+#[test]
+fn the_dodge_and_burn_layers_do_not_change_the_picture() {
+    use crate::rt_core::color::{BlendMode, blend_channel};
+    for d in 0..=255 {
+        assert_eq!(blend_channel(BlendMode::Overlay, d, 128), d);
+        assert_eq!(blend_channel(BlendMode::SoftLight, d, 127), d);
+    }
+    let mut s = picture(20, 10);
+    run(&mut s, "retouch.dodgeBurnLayers", json!({}));
+    assert_eq!((s.doc.layers[1].blend, s.doc.layers[1].pixels.get_pixel(3, 3).r), (BlendMode::Overlay, 128));
+    run(&mut s, "retouch.dodgeBurnLayers", json!({"method": "curves"}));
+    assert_eq!(s.doc.layers.len(), 4);
+    assert!(s.doc.layers[2..].iter().all(|l| l.has_mask && l.flags.mask_enabled && l.mask.data.iter().all(|m| *m == 0)));
+    s.undo();
+    s.undo();
+    assert_eq!(s.doc.layers.len(), 1);
+}
+
+#[test]
+fn skin_smoothing_removes_a_blotch_and_keeps_the_texture() {
+    let mut s = session(120, 100, Rgba8::white());
+    let value = |x: u32, y: u32| {
+        let d = (x as f32 - 60.0).hypot(y as f32 - 50.0);
+        let grain = if (x + y) % 2 == 0 { 4.0 } else { -4.0 };
+        (14.0 * (-d * d / 60.0).exp(), grain)
+    };
+    for y in 0..100 {
+        for x in 0..120 {
+            let (blotch, grain) = value(x, y);
+            let c = |v: f32| (v - blotch + grain) as u8;
+            s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(c(214.0), c(164.0), c(136.0), 255));
+        }
+    }
+    let old = s.doc.layers[0].pixels.clone_surface();
+    let mean = |p: &Surface, x: u32, y: u32| (0..36).map(|i| p.get_pixel(x + i % 6, y + i / 6).g as f32).sum::<f32>() / 36.0;
+    let grain = |p: &Surface| (30..90).map(|x| p.get_pixel(x, 50).g.abs_diff(p.get_pixel(x + 1, 50).g) as f32).sum::<f32>();
+    run(&mut s, "retouch.skinSmoothing", json!({"amount": 100, "radius": 20, "edge": 20}));
+    let new = &s.doc.layers[0].pixels;
+    let (before, after) = (mean(&old, 5, 5) - mean(&old, 57, 47), mean(new, 5, 5) - mean(new, 57, 47));
+    println!("skin smoothing: blotch {before} -> {after}, texture {} -> {}", grain(&old), grain(new));
+    assert!(before > 10.0 && after < 0.5 * before, "{before} {after}");
+    assert!(grain(new) > 0.9 * grain(&old));
+    // A color that is not skin stays.
+    let mut s = picture(40, 40);
+    s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(0, 0, 40, 40), Rgba8::new(20, 60, 220, 255));
+    s.doc.layers[0].pixels.set_pixel(20, 20, Rgba8::new(40, 80, 240, 255));
+    assert_eq!(run(&mut s, "retouch.skinSmoothing", json!({"amount": 100}))["changedPixels"], 0);
+}
+
+#[test]
+fn dust_removal_heals_small_spots_and_keeps_large_shapes() {
+    let dust = [(20.0, 20.0, 2.0), (70.0, 30.0, 3.0), (110.0, 80.0, 1.0), (30.0, 90.0, 2.5)];
+    let (mut s, mut clean) = spotted(140, 110, |x, y| dust.iter().any(|(u, v, r)| (x - u).hypot(y - v) <= *r));
+    for p in [&mut s.doc.layers[0].pixels, &mut clean] {
+        p.fill_rect(crate::rt_core::geom::Rect::new(80, 50, 20, 20), Rgba8::black());
+    }
+    let r = run(&mut s, "retouch.removeDust", json!({"maxSize": 8}));
+    assert_eq!(r["spots"], 4);
+    let (max, sum) = largest_error(&s.doc.layers[0].pixels, &clean);
+    println!("dust removal: largest error {max}, sum {sum}");
+    assert!(max <= 3, "{max}");
+    let r = run(&mut s, "retouch.removeDust", json!({"maxSize": 8}));
+    assert_eq!((r["spots"].as_u64(), r["changedPixels"].as_u64()), (Some(0), Some(0)));
+}
+
+#[test]
+fn line_removal_gives_the_gradient_back() {
+    let on_line = |x: f32, y: f32| x > 20.0 && x < 120.0 && ((y - 30.0) - 0.4 * (x - 20.0)).abs() < 1.5;
+    let (mut s, clean) = spotted(140, 110, on_line);
+    let r = run(&mut s, "retouch.removeLine", json!({"points": [[17, 28.8], [123, 71.2]], "width": 8, "diffusion": 7}));
+    let (max, sum) = largest_error(&s.doc.layers[0].pixels, &clean);
+    println!("line removal: largest error {max}, sum {sum}, {r}");
+    assert!(max <= 4, "{max}");
+    assert!(s.dispatch("retouch.removeLine", &json!({"points": [[5, 5]]})).unwrap_err().contains("`points`"));
+}
+
+#[test]
+fn whitening_changes_yellow_teeth_and_not_the_lips() {
+    let (tooth, lip) = (Rgba8::new(226, 208, 160, 255), Rgba8::new(176, 60, 66, 255));
+    let mut s = session(60, 40, tooth);
+    s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(0, 20, 60, 20), lip);
+    run(&mut s, "retouch.whiten", json!({"region": [[10, 5], [50, 5], [50, 35], [10, 35]], "amount": 80, "feather": 0}));
+    let c = px(&s, 0, 30, 12);
+    assert!((c.r as i32 - c.b as i32) < 40 && c.b > 185, "{c:?}");
+    let l = px(&s, 0, 30, 30);
+    assert!(l.r.abs_diff(lip.r) <= 2 && l.g.abs_diff(lip.g) <= 2 && l.b.abs_diff(lip.b) <= 2, "{l:?}");
+    assert_eq!(px(&s, 0, 5, 12), tooth);
+}
+
+#[test]
+fn content_aware_move_moves_the_object_and_fills_the_old_place() {
+    let ball = |x: f32, y: f32| (x - 45.0).hypot(y - 50.0) < 8.0;
+    let region = json!({"region": [[33, 38], [57, 38], [57, 62], [33, 62]], "offset": [60, 0], "diffusion": 7});
+    let (mut s, clean) = spotted(150, 110, ball);
+    run(&mut s, "retouch.contentAwareMove", region.clone());
+    let blue = px(&s, 0, 105, 50);
+    assert!(blue.b > 180 && blue.r < 120, "the object is at the new place: {blue:?}");
+    let (a, b) = (px(&s, 0, 45, 50), clean.get_pixel(45, 50));
+    assert!(a.r.abs_diff(b.r) <= 6 && a.g.abs_diff(b.g) <= 6 && a.b.abs_diff(b.b) <= 6, "{a:?} {b:?}");
+    let (mut s, _) = spotted(150, 110, ball);
+    run(&mut s, "retouch.contentAwareMove", with(&region.to_string(), json!({"mode": "extend"})));
+    assert_eq!(px(&s, 0, 45, 50), Rgba8::new(20, 10, 200, 255));
+    assert!(px(&s, 0, 105, 50).b > 180);
+}
+
+#[test]
+fn the_mixer_brush_lays_paint_and_mixes_it_with_the_canvas() {
+    let stroke = json!({"points": [[20, 20], [60, 20]], "size": 16, "hardness": 100, "color": "#fadc28"});
+    let blue = Rgba8::new(30, 60, 200, 255);
+    // A dry canvas and a full brush give the color of the paint.
+    let mut s = session(100, 40, blue);
+    let r = run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"wet": 0, "load": 100})));
+    let c = px(&s, 0, 22, 20);
+    assert!(c.r.abs_diff(250) <= 3 && c.g.abs_diff(220) <= 3 && c.b.abs_diff(40) <= 6, "{c:?}");
+    assert!(r["reservoir"].as_f64().unwrap() > 95.0);
+    // Wet blue paint and yellow paint give green.
+    let mut s = session(100, 40, blue);
+    run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"wet": 50, "mix": 60, "load": 100})));
+    let c = px(&s, 0, 40, 20);
+    assert!(c.g > c.r && c.g as i32 > c.b as i32 + 10, "{c:?}");
+    // A small load ends before the stroke does.
+    let mut s = session(100, 40, blue);
+    let r = run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"wet": 0, "load": 10})));
+    assert_eq!(r["reservoir"], 0.0);
+    assert_eq!(px(&s, 0, 62, 20), blue);
+    // Paint with the color of the canvas changes nothing.
+    let mut s = session(100, 40, blue);
+    assert_eq!(run(&mut s, "retouch.mixerBrush", with(&stroke.to_string(), json!({"color": "#1e3cc8"})))["changedPixels"], 0);
+}
+
+#[test]
+fn the_art_history_brush_paints_only_colors_of_the_source() {
+    for style in mixer::ART_STYLES {
+        let mut s = session(90, 70, Rgba8::new(200, 30, 60, 255));
+        run(&mut s, "retouch.setHistorySource", json!({}));
+        s.doc.layers[0].pixels.fill_rect(crate::rt_core::geom::Rect::new(0, 0, 90, 70), Rgba8::white());
+        let p = json!({"points": [[30, 30], [60, 40]], "size": 6, "hardness": 100, "area": 20, "style": style});
+        let r = run(&mut s, "retouch.artHistoryBrush", p.clone());
+        assert!(r["changedPixels"].as_u64().unwrap() > 50, "{style}: {r}");
+        // Each pixel is a mix of white and the color of the source.
+        for c in s.doc.layers[0].pixels.data.chunks(4) {
+            let t = (255 - c[1] as i32) as f32 / 225.0;
+            assert!((255.0 - 55.0 * t - c[0] as f32).abs() <= 2.0 && (255.0 - 195.0 * t - c[2] as f32).abs() <= 2.0, "{style}: {c:?}");
+        }
+        let first = s.doc.layers[0].pixels.data.clone();
+        s.undo();
+        run(&mut s, "retouch.artHistoryBrush", p);
+        assert_eq!(s.doc.layers[0].pixels.data, first, "{style}: a second run gives the same result");
+    }
+}
+
+/// Time of one update of each tool on a layer with 1920 x 1080 pixels and a brush with 100 px.
+/// Run it with `cargo test --release --lib studio5::retouch -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn measure_all_tools() {
+    for e in ENTRIES.iter().filter(|e| matches!(e.run, Run::Stroke(_))) {
+        let mut s = picture(1920, 1080);
+        run(&mut s, "retouch.setHistorySource", json!({}));
+        let c = s.doc.layers[0].pixels.data.clone();
+        s.doc.layers[0].pixels.data.copy_from_slice(&c.iter().rev().copied().collect::<Vec<_>>());
+        s.doc.layers[0].pixels.data.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        let region = json!({"size": 100, "source": [400, 300], "region": [[600, 500], [700, 500], [700, 600], [600, 600]]});
+        let start = std::time::Instant::now();
+        let mut stroke = Stroke::begin(&mut s, e.id, &region).unwrap();
+        let begin = start.elapsed();
+        let (mut worst, start, n) = (std::time::Duration::ZERO, std::time::Instant::now(), 60);
+        for i in 0..n {
+            let t = std::time::Instant::now();
+            // 16 pixels for each update is a fast movement: 960 pixels in one second.
+            stroke.add(&mut s, Sample::new(600.0 + 16.0 * i as f64, 540.0 + 60.0 * (i as f64 * 0.2).sin())).unwrap();
+            worst = worst.max(t.elapsed());
+        }
+        let mean = start.elapsed() / n;
+        let start = std::time::Instant::now();
+        stroke.finish(&mut s).unwrap();
+        println!("{:28} begin {:7.2?}  mean {:7.2?}  worst {:7.2?}  finish {:7.2?}", e.id, begin, mean, worst, start.elapsed());
+    }
 }

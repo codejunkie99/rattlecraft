@@ -317,7 +317,8 @@ impl ArtHistory {
         if color[3] <= 0.0 || far < self.tolerance || !target.canvas.contains(px, py) {
             return Bounds::EMPTY;
         }
-        let r = |k: u32| hash01(n, k, self.seed);
+        let seed = self.seed;
+        let r = |k: u32| hash01(n, k, seed);
         let mut angle = r(3) * std::f32::consts::TAU;
         let turn = if r(4) < 0.5 { self.curl } else { -self.curl };
         let (mut x, mut y, mut all) = (x, y, Bounds::EMPTY);
@@ -325,14 +326,12 @@ impl ArtHistory {
             let end = (i + 1) as f32 / self.steps as f32;
             let dab = round_tip(Sample { x, y, pressure: 1.0 }, radius * (1.0 - 0.5 * end * end), self.hardness, self.flow, target.canvas);
             if !dab.area.is_empty() {
-                let w = dab.area.w();
                 let mut data = self.state.load(dab.area);
                 for (s, c) in data.chunks_exact_mut(4).zip(&dab.cover) {
                     if *c > 0.0 {
                         stack(s, color, *c);
                     }
                 }
-                debug_assert_eq!(data.len(), w * dab.area.h() * 4);
                 self.state.store(dab.area, &data, |_, _| {});
                 all = all.union(dab.area);
             }

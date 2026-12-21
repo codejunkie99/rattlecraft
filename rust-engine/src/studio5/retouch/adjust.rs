@@ -6,15 +6,15 @@ use serde_json::{Value, json};
 
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind};
-use crate::rt_core::raster::{Mask8, Surface};
+use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
 use crate::studio5::params::{ParamSpec, Unit};
 
 use super::brush::{Sample, parse_points};
-use super::canvas::{Bounds, CLEAR, Image, Plane, Px, SAMPLE_NAMES, SampleFrom, Target, layer_image, to_byte};
+use super::canvas::{Bounds, CLEAR, Plane, Px, SAMPLE_NAMES, SampleFrom, layer_image, to_byte};
 use super::clone::sampled;
 use super::gradient::{from_oklab, to_oklab};
-use super::heal::{DIFFUSION, SpotKind, check_size, heal_group, heal_spots, options, paint_result, read_offset, read_region, seamless};
+use super::heal::{DIFFUSION, SpotKind, check_size, heal_group, heal_spots, options, paint_plain, paint_result, read_offset, read_region, seamless};
 use super::mix::{lerp, rgb};
 use super::region::{Component, components, crop, distance_to, masked_blur, selection_on};
 use super::stroke::{report, with_target};
@@ -45,7 +45,10 @@ fn box_radii(sigma: f32) -> [usize; 3] {
         low -= 1.0;
     }
     let m = ((v - 3.0 * low * low - 12.0 * low - 9.0) / (-4.0 * low - 4.0)).round();
-    std::array::from_fn(|i| ((if (i as f32) < m { low } else { low + 2.0 } - 1.0) / 2.0) as usize)
+    std::array::from_fn(|i| {
+        let size = if (i as f32) < m { low } else { low + 2.0 };
+        ((size - 1.0) / 2.0) as usize
+    })
 }
 
 /// A Gauss blur that uses only the cells with a weight. For a large `sigma` it uses three
@@ -611,7 +614,8 @@ pub fn whiten(session: &mut StudioSession, params: &Value) -> Result<Value, Stri
         let at = (y - area.y0) as usize * w + (x0 - area.x0) as usize;
         for (i, o) in out.iter_mut().enumerate() {
             let s = selection.as_ref().map_or(1.0, |m| m.get((x0 + i as i32) as u32, y as u32) as f32 / 255.0);
-            *o = lerp(*o, new[at + i], (cover[at + i] * s).clamp(0.0, 1.0));
+            // The cover already contains the selection. This stops the feather at its edge.
+            *o = lerp(*o, new[at + i], cover[at + i].min(s).clamp(0.0, 1.0));
         }
     });
     if let Err(e) = done {
@@ -667,7 +671,8 @@ pub fn content_aware_move(session: &mut StudioSession, params: &Value) -> Result
         }
         Ok((area, out_cover, px))
     })?;
-    if let Err(e) = paint_result(&mut target, session, area, &cover, &healed, BlendMode::Normal, 1.0) {
+    // The new place is outside the selection, so the selection must not limit the result.
+    if let Err(e) = paint_plain(&mut target, session, area, &cover, &healed) {
         target.cancel(session);
         return Err(e);
     }
