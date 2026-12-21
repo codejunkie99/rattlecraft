@@ -1128,6 +1128,7 @@ mod tests {
     use super::super::img::Rng;
     use super::super::testimg::{iou, object_scene, psnr_where};
     use super::*;
+    use crate::rt_core::doc::LayerKind;
 
     /// A session with one layer that shows an object, and the true mask of the object.
     fn scene() -> (StudioSession, Plane) {
@@ -1490,8 +1491,61 @@ mod tests {
             s.doc.has_selection = true;
             s.doc.selection = Mask8::new(w, h, 255);
             for id in COMMANDS.iter().map(|c| c.id).chain(OVERRIDES.iter().copied()) {
-                let _ = s.dispatch(id, &json!({}));
-                let _ = s.dispatch(id, &json!({"points": [[0, 0]], "rect": [0, 0, 1, 1], "radius": 1}));
+                no_panic(&mut s, id, json!({}));
+                no_panic(&mut s, id, json!({"points": [[0, 0]], "rect": [0, 0, 1, 1], "radius": 1}));
+            }
+        }
+    }
+
+    /// The session changes a panic to an error with this text.
+    fn no_panic(s: &mut StudioSession, id: &str, p: Value) {
+        if let Err(e) = s.dispatch(id, &p) {
+            assert!(!e.starts_with("Internal error"), "{id} with {p} on {}: {e}", s.title);
+        }
+    }
+
+    /// Documents whose image has no opaque pixel.
+    fn without_opaque_pixels() -> [StudioSession; 4] {
+        let make = |title: &str, color: Rgba8| StudioSession::new_blank(title, 40, 30, color);
+        let mut group = make("group", Rgba8::transparent());
+        let mut layer = Layer::new_raster(1, b"Group", 1, 1, Rgba8::transparent());
+        (layer.kind, layer.has_pixels) = (LayerKind::Group, false);
+        group.doc.layers = vec![layer];
+        let mut thin = make("half transparent layer", Rgba8::new(180, 90, 30, 255));
+        thin.doc.layers[0].opacity = 201;
+        let mut locked = make("locked layer", Rgba8::new(180, 90, 30, 255));
+        locked.doc.layers[0].opacity = 201;
+        locked.doc.layers[0].flags.locked_all = true;
+        [make("empty layer", Rgba8::transparent()), group, thin, locked]
+    }
+
+    #[test]
+    fn a_document_without_opaque_pixels_gives_clear_errors() {
+        for mut s in without_opaque_pixels() {
+            fails(&mut s, "image.ai.generativeExpand", json!({}), "opaque");
+            fails(&mut s, "image.ai.generativeExpand", json!({"left": 9, "top": 3}), "opaque");
+        }
+        let select = |s: &mut StudioSession| {
+            let mut m = Mask8::new(40, 30, 0);
+            (8..20).for_each(|y| (10..24).for_each(|x| m.set(x, y, 255)));
+            (s.doc.selection, s.doc.has_selection) = (m, true);
+        };
+        let [mut empty, ..] = without_opaque_pixels();
+        fails(&mut empty, "ai.removeStroke", json!({"points": [[20, 15]]}), "opaque");
+        select(&mut empty);
+        fails(&mut empty, "edit.contentAwareFill", json!({}), "opaque");
+        fails(&mut empty, "ai.removeObject", json!({}), "opaque");
+        // All commands, each on a new document, with and without a selection.
+        for id in COMMANDS.iter().map(|c| c.id).chain(OVERRIDES.iter().copied()) {
+            for selected in [false, true] {
+                for p in [json!({}), json!({"points": [[12, 9], [20, 15]], "rect": [5, 5, 20, 15], "radius": 3})] {
+                    for mut s in without_opaque_pixels() {
+                        if selected {
+                            select(&mut s);
+                        }
+                        no_panic(&mut s, id, p.clone());
+                    }
+                }
             }
         }
     }
