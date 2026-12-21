@@ -1,0 +1,44 @@
+-- Pillar 5: Compositor Opacity Laws & History Stack Undo/Redo Invariants
+
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use div-lt_iff_lt-mul, mul-le-mul
+from std.Path use ◌≡◌
+
+abbrev pub eff_opacity : ℕ → ℕ → ℕ
+eff_opacity op fill_op = (op * fill_op + 127) / 255
+
+pub eff_opacity_fits_u8 : (op fill_op : ℕ) → op ≤ 255 → fill_op ≤ 255 →
+  eff_opacity op fill_op ≤ 255
+eff_opacity_fits_u8 op fill_op ho hf =
+  let hmul : op * fill_op ≤ 255 * 255 = mul-le-mul ho hf in
+  let hlt : op * fill_op + 127 < 256 * 255 = omega hmul in
+  let hq : eff_opacity op fill_op < 256 = (div-lt_iff_lt-mul omega).1 hlt in
+  omega hq
+
+pub zero_opacity_neutral : (fill_op : ℕ) → eff_opacity 0 fill_op ≡ 0
+zero_opacity_neutral fill_op = omega
+
+pub full_opacity_identity : (op : ℕ) → op ≤ 255 → eff_opacity op 255 ≡ op
+full_opacity_identity op ho = omega ho
+
+pub masked_opacity_fits_u8 : (eff_op m : ℕ) → eff_op ≤ 255 → m ≤ 255 →
+  (eff_op * m + 127) / 255 ≤ 255
+masked_opacity_fits_u8 eff_op m he hm =
+  let hmul : eff_op * m ≤ 255 * 255 = mul-le-mul he hm in
+  let hlt : eff_op * m + 127 < 256 * 255 = omega hmul in
+  let hq : (eff_op * m + 127) / 255 < 256 = (div-lt_iff_lt-mul omega).1 hlt in
+  omega hq
+
+-- History stack undo/redo conservation: popping past & pushing future preserves total steps
+pub undo_conserves_history : (past future : ℕ) → 0 < past →
+  (past - 1) + (future + 1) ≡ past + future
+undo_conserves_history past future hp = omega hp
+
+pub redo_conserves_history : (past future : ℕ) → 0 < future →
+  (past + 1) + (future - 1) ≡ past + future
+redo_conserves_history past future hf = omega hf
+
+-- Active layer index clamped safely within non-empty layer stack
+pub active_layer_safe : (active len : ℕ) → 0 < len →
+  min active (len - 1) < len
+active_layer_safe active len hl = omega hl

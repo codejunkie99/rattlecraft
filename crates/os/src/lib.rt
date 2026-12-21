@@ -1,0 +1,220 @@
+#![targets("x86_64-linux")]
+
+use alloc::vec::Vec;
+use core::operations;
+use core::ptr::NonNull;
+use core::slice;
+
+#[system_call = "read"]
+unsafe fn raw_read(fd: u32, buf: *mut u8, len: usize) -> isize;
+
+#[system_call = "write"]
+unsafe fn raw_write(fd: u32, buf: *const u8, len: usize) -> isize;
+
+#[system_call = "openat"]
+unsafe fn raw_openat(dirfd: u32, path: *const u8, flags: u32, mode: u32, path_len: usize) -> isize;
+
+#[system_call = "close"]
+unsafe fn raw_close(fd: u32) -> isize;
+
+#[system_call = "exit_group"]
+unsafe fn raw_exit_group(status: u8) -> isize;
+
+pub const AT_FDCWD: u32 = 0xffffff9cu32;
+pub const O_RDONLY: u32 = 0;
+pub const O_WRONLY: u32 = 1;
+pub const O_CREAT: u32 = 64;
+pub const O_TRUNC: u32 = 512;
+pub const O_NOCTTY: u32 = 256;
+
+pub fn exit_group(status: u8) -> ! {
+    unsafe { raw_exit_group(status) };
+    loop {}
+}
+
+pub fn write_all(fd: u32, mut data: &[u8]) -> bool {
+    while data.len() > 0 {
+        let n = unsafe { raw_write(fd, data.as_ptr(), data.len()) };
+        if n <= 0 {
+            return false;
+        }
+        data = data.split_at(n as usize).1;
+    }
+    true
+}
+
+pub fn write_stdout(data: &[u8]) -> bool {
+    write_all(1, data)
+}
+
+pub fn write_stderr(data: &[u8]) -> bool {
+    write_all(2, data)
+}
+
+pub fn read_all_fd(fd: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4096);
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = unsafe { raw_read(fd, buf.as_mut_ptr(), buf.len()) };
+        if n <= 0 {
+            break;
+        }
+        let chunk = buf.split_at(n as usize).0;
+        out.extend_from_bytes(chunk);
+    }
+    out
+}
+
+pub fn read_stdin() -> Vec<u8> {
+    read_all_fd(0)
+}
+
+fn to_nul_path(path: &[u8]) -> Vec<u8> {
+    let mut nul_path = Vec::with_capacity(path.len() + 1);
+    nul_path.extend_from_bytes(path);
+    nul_path.push(0);
+    nul_path
+}
+
+fn errno_from_ret(ret: isize) -> u32 {
+    if ret < 0 {
+        (0 - ret) as u32
+    } else {
+        0
+    }
+}
+
+pub fn read_file(path: &[u8]) -> Result<Vec<u8>, u32> {
+    let nul_path = to_nul_path(path);
+    let fd = unsafe {
+        raw_openat(AT_FDCWD, nul_path.as_ptr(), O_RDONLY | O_NOCTTY, 0, nul_path.len())
+    };
+    if fd < 0 {
+        return Err(errno_from_ret(fd));
+    }
+    let data = read_all_fd(fd as u32);
+    unsafe { raw_close(fd as u32) };
+    Ok(data)
+}
+
+pub fn write_file(path: &[u8], data: &[u8]) -> Result<(), u32> {
+    let nul_path = to_nul_path(path);
+    let fd = unsafe {
+        raw_openat(
+            AT_FDCWD,
+            nul_path.as_ptr(),
+            O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY,
+            0o644,
+            nul_path.len(),
+        )
+    };
+    if fd < 0 {
+        return Err(errno_from_ret(fd));
+    }
+    let ok = write_all(fd as u32, data);
+    unsafe { raw_close(fd as u32) };
+    if ok { Ok(()) } else { Err(5) }
+}
+
+pub fn get_args() -> Vec<&'static [u8]> {
+    let mut out = Vec::new();
+    unsafe {
+        let bounds: *const [NonNull<u8>; 6] = operations::transmute(operations::inputs());
+        let argv_start: *const *const u8 = operations::transmute((*bounds)[3]);
+        let argv_end: *const *const u8 = operations::transmute((*bounds)[4]);
+        let count_bytes = operations::addr(argv_end) - operations::addr(argv_start);
+        if count_bytes < 8 {
+            return out;
+        }
+        let argc = count_bytes / 8 - 1;
+        let ptrs = slice::from_raw_parts(argv_start, argc);
+        let str_end = operations::addr(operations::transmute::<NonNull<u8>, *const u8>((*bounds)[1]));
+        let mut i: usize = 0;
+        while i < argc {
+            let p = ptrs[i];
+            let start = operations::addr(p);
+            let mut end = start;
+            while end < str_end {
+                let b = operations::load(operations::with_addr(p, end));
+                if b == 0 {
+                    break;
+                }
+                end += 1;
+            }
+            out.push(slice::from_raw_parts(p, end - start));
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn push_u32_dec(out: &mut Vec<u8>, mut n: u32) {
+    if n == 0 {
+        out.push(b'0');
+        return;
+    }
+    let mut digits = [0u8; 10];
+    let mut len: usize = 0;
+    while n > 0 {
+        digits[len] = b'0' + (n % 10) as u8;
+        n /= 10;
+        len += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        out.push(digits[len]);
+    }
+}
+
+pub fn parse_u32_ascii(s: &[u8]) -> Option<u32> {
+    if s.len() == 0 {
+        return None;
+    }
+    let mut val: u64 = 0;
+    let mut i: usize = 0;
+    while i < s.len() {
+        let b = s[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        val = val * 10 + (b - b'0') as u64;
+        if val > 4294967295u64 {
+            return None;
+        }
+        i += 1;
+    }
+    Some(val as u32)
+}
+
+pub fn parse_i32_ascii(s: &[u8]) -> Option<i32> {
+    if s.len() == 0 {
+        return None;
+    }
+    if s[0] == b'-' {
+        let mag = parse_u32_ascii(s.split_at(1).1)?;
+        if mag > 2147483647u32 {
+            return None;
+        }
+        Some(0 - (mag as i32))
+    } else {
+        let mag = parse_u32_ascii(s)?;
+        if mag > 2147483647u32 {
+            return None;
+        }
+        Some(mag as i32)
+    }
+}
+
+pub fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}

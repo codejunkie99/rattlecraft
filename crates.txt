@@ -1,0 +1,16 @@
+core /home/antigravity/rattle-upstream/rattle/library/core/src/lib.rt
+global /home/antigravity/rattle-upstream/rattle/library/global/src/lib.rt
+alloc /home/antigravity/rattle-upstream/rattle/library/alloc/src/lib.rt global
+bump /home/antigravity/rattle-upstream/rattle/library/bump/src/lib.rt
+os /home/antigravity/rattlecraft/crates/os/src/lib.rt global alloc
+geom /home/antigravity/rattlecraft/crates/geom/src/lib.rt global alloc
+color /home/antigravity/rattlecraft/crates/color/src/lib.rt global alloc geom
+raster /home/antigravity/rattlecraft/crates/raster/src/lib.rt global alloc geom color
+doc /home/antigravity/rattlecraft/crates/doc/src/lib.rt global alloc geom color raster
+algo /home/antigravity/rattlecraft/crates/algo/src/lib.rt global alloc geom color raster doc
+paint /home/antigravity/rattlecraft/crates/paint/src/lib.rt global alloc geom color raster doc
+vector /home/antigravity/rattlecraft/crates/vector/src/lib.rt global alloc geom color raster doc
+compose /home/antigravity/rattlecraft/crates/compose/src/lib.rt global alloc geom color raster doc algo vector
+format /home/antigravity/rattlecraft/crates/format/src/lib.rt global alloc geom color raster doc
+engine /home/antigravity/rattlecraft/crates/engine/src/lib.rt global alloc geom color raster doc algo paint vector compose format
+cli /home/antigravity/rattlecraft/crates/cli/src/main.rt global alloc bump os geom color raster doc algo paint vector compose format engine

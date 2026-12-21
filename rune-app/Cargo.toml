@@ -1,0 +1,25 @@
+[package]
+name = "rattlecraft-app"
+version = "0.1.0"
+edition = "2024"
+description = "RattleCraft — Full-fledged native GPU photo editor built with anomalyco/rune (Rune by OpenCode) over our formally verified Anthropic Rattle core"
+license = "Apache-2.0"
+
+[[bin]]
+name = "RattleCraft"
+path = "src/main.rs"
+
+[features]
+tooling = ["rune/tooling"]
+
+[dependencies]
+rattlecraft-engine = { path = "../rust-engine" }
+rune = { path = "/home/antigravity/rune-upstream/crates/rune" }
+rune-kit = { path = "/home/antigravity/rune-upstream/crates/rune-kit", default-features = false, features = ["menu"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+strip = true

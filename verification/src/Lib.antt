@@ -1,0 +1,10 @@
+-- RattleCraft Formal Verification Suite — Root Module
+-- Machine-checked proofs covering Geom, Color, Raster, Algo, Compose, and Format.
+
+pub mod Geom
+pub mod Color
+pub mod Raster
+pub mod Algo
+pub mod Compose
+pub mod Format
+pub mod All

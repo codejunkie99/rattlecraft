@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_library")
+
+rattle_library(name = "geom", srcs = ["crates/geom/src/lib.rt"])
+rattle_library(name = "color", srcs = ["crates/color/src/lib.rt"], deps = [":geom"])
+rattle_library(name = "raster", srcs = ["crates/raster/src/lib.rt"], deps = [":geom", ":color"])
+rattle_library(name = "doc", srcs = ["crates/doc/src/lib.rt"], deps = [":geom", ":color", ":raster"])
+rattle_library(name = "algo", srcs = ["crates/algo/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc"])
+rattle_library(name = "paint", srcs = ["crates/paint/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc"])
+rattle_library(name = "vector", srcs = ["crates/vector/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc"])
+rattle_library(name = "compose", srcs = ["crates/compose/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc", ":algo", ":vector"])
+rattle_library(name = "format", srcs = ["crates/format/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc"])
+rattle_library(name = "engine", srcs = ["crates/engine/src/lib.rt"], deps = [":geom", ":color", ":raster", ":doc", ":algo", ":paint", ":vector", ":compose", ":format"])

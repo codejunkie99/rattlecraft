@@ -1,0 +1,55 @@
+-- Pillar 4: Image Algorithms — Adjustments, Blur Conservation, Threshold & Posterize
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from native.Nat use mul-div_cancel_left
+from std.Bool use cond
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub clamp_u8 : ℕ → ℕ
+clamp_u8 v = min v 255
+
+abbrev pub invert_u8 : ℕ → ℕ
+invert_u8 v = 255 - v
+
+abbrev pub threshold_u8 : ℕ → ℕ → ℕ
+threshold_u8 l thr = cond (ltb l thr) 0 255
+
+abbrev pub posterize_u8 : ℕ → ℕ → ℕ
+posterize_u8 v lv =
+  let k = max lv 2 in
+  clamp_u8 (((v * k) / 256) * 255 / (k - 1))
+
+pub invert_involution : (v : ℕ) → v ≤ 255 → invert_u8 (invert_u8 v) ≡ v
+invert_involution v hv = omega hv
+
+pub invert_fits_u8 : (v : ℕ) → invert_u8 v ≤ 255
+invert_fits_u8 v = omega
+
+pub mask_invert_involution : (m : ℕ) → m ≤ 255 → (255 - (255 - m)) ≡ m
+mask_invert_involution m hm = omega hm
+
+pub threshold_binary : (l thr : ℕ) →
+  (threshold_u8 l thr ≡ 0) ⊎ (threshold_u8 l thr ≡ 255)
+threshold_binary l thr = grind
+
+pub posterize_fits_u8 : (v lv : ℕ) → posterize_u8 v lv ≤ 255
+posterize_fits_u8 v lv = omega
+
+pub clamp_u8_idempotent : (v : ℕ) → clamp_u8 (clamp_u8 v) ≡ clamp_u8 v
+clamp_u8_idempotent v = omega
+
+-- Box blur preserves any constant image exactly: ((2*r + 1) * c) / (2*r + 1) == c
+pub box_blur_constant_preserved : (r c : ℕ) →
+  ((2 * r + 1) * c) / (2 * r + 1) ≡ c
+box_blur_constant_preserved r c = mul-div_cancel_left c omega
+
+-- Running-sum window diameter is strictly positive (never divides by zero)
+pub box_blur_diameter_pos : (r : ℕ) → 0 < 2 * r + 1
+box_blur_diameter_pos r = omega
+
+-- Vignette falloff scale stays inside 0..=100
+pub vignette_scale_bounded : (falloff : ℕ) →
+  100 - min falloff 100 ≤ 100
+vignette_scale_bounded falloff = omega

@@ -1,0 +1,108 @@
+-- Pillar 2: Color Space & Blend Mode Algebraic Laws (Range, Identity, Commutativity)
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use div-lt_iff_lt-mul, mul-le-mul, mul-le-mul_right, mul_comm
+from std.Path use refl, ◌≡◌
+
+abbrev pub lerp_u8 : ℕ → ℕ → ℕ → ℕ
+lerp_u8 d s a = (s * a + d * (255 - a) + 127) / 255
+
+abbrev pub luma_u8 : ℕ → ℕ → ℕ → ℕ
+luma_u8 r g b = (77 * r + 150 * g + 29 * b + 128) / 256
+
+abbrev pub blend_multiply : ℕ → ℕ → ℕ
+blend_multiply d s = (d * s + 127) / 255
+
+abbrev pub blend_screen : ℕ → ℕ → ℕ
+blend_screen d s = 255 - ((255 - d) * (255 - s) + 127) / 255
+
+abbrev pub blend_diff : ℕ → ℕ → ℕ
+blend_diff d s = (d - s) + (s - d)
+
+abbrev pub blend_linear_dodge : ℕ → ℕ → ℕ
+blend_linear_dodge d s = min (d + s) 255
+
+abbrev pub blend_linear_burn : ℕ → ℕ → ℕ
+blend_linear_burn d s = (d + s) - 255
+
+abbrev pub blend_negation : ℕ → ℕ → ℕ
+blend_negation d s = 255 - blend_diff d s
+
+pub lerp_u8_fits_u8 : (d s a : ℕ) → d ≤ 255 → s ≤ 255 → a ≤ 255 → lerp_u8 d s a ≤ 255
+lerp_u8_fits_u8 d s a hd hs ha =
+  let h1 : s * a ≤ 255 * a = mul-le-mul_right a hs in
+  let h2 : d * (255 - a) ≤ 255 * (255 - a) = mul-le-mul_right (255 - a) hd in
+  let hlt : s * a + d * (255 - a) + 127 < 256 * 255 = omega (h1, h2, ha) in
+  let hq : lerp_u8 d s a < 256 = (div-lt_iff_lt-mul omega).1 hlt in
+  omega hq
+
+pub lerp_u8_alpha_zero : (d s : ℕ) → d ≤ 255 → lerp_u8 d s 0 ≡ d
+lerp_u8_alpha_zero d s hd = omega hd
+
+pub lerp_u8_alpha_full : (d s : ℕ) → s ≤ 255 → lerp_u8 d s 255 ≡ s
+lerp_u8_alpha_full d s hs = omega hs
+
+pub luma_u8_fits_u8 : (r g b : ℕ) → r ≤ 255 → g ≤ 255 → b ≤ 255 → luma_u8 r g b ≤ 255
+luma_u8_fits_u8 r g b hr hg hb = omega (hr, hg, hb)
+
+pub luma_black : luma_u8 0 0 0 ≡ 0
+luma_black = refl
+
+pub luma_white : luma_u8 255 255 255 ≡ 255
+luma_white = refl
+
+pub multiply_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_multiply d s ≤ 255
+multiply_fits_u8 d s hd hs =
+  let hmul : d * s ≤ 255 * 255 = mul-le-mul hd hs in
+  let hlt : d * s + 127 < 256 * 255 = omega hmul in
+  let hq : blend_multiply d s < 256 = (div-lt_iff_lt-mul omega).1 hlt in
+  omega hq
+
+pub multiply_comm : (d s : ℕ) → blend_multiply d s ≡ blend_multiply s d
+multiply_comm d s =
+  let c : d * s ≡ s * d = mul_comm d s in
+  omega c
+
+pub multiply_identity_white : (d : ℕ) → d ≤ 255 → blend_multiply d 255 ≡ d
+multiply_identity_white d hd = omega hd
+
+pub multiply_absorb_black : (d : ℕ) → blend_multiply d 0 ≡ 0
+multiply_absorb_black d = omega
+
+pub screen_fits_u8 : (d s : ℕ) → blend_screen d s ≤ 255
+screen_fits_u8 d s = omega
+
+pub screen_comm : (d s : ℕ) → blend_screen d s ≡ blend_screen s d
+screen_comm d s =
+  let c : (255 - d) * (255 - s) ≡ (255 - s) * (255 - d) = mul_comm (255 - d) (255 - s) in
+  omega c
+
+pub screen_identity_black : (d : ℕ) → d ≤ 255 → blend_screen d 0 ≡ d
+screen_identity_black d hd = omega hd
+
+pub screen_absorb_white : (d : ℕ) → blend_screen d 255 ≡ 255
+screen_absorb_white d = omega
+
+pub diff_self_zero : (d : ℕ) → blend_diff d d ≡ 0
+diff_self_zero d = omega
+
+pub diff_comm : (d s : ℕ) → blend_diff d s ≡ blend_diff s d
+diff_comm d s = omega
+
+pub diff_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_diff d s ≤ 255
+diff_fits_u8 d s hd hs = omega (hd, hs)
+
+pub darken_comm : (d s : ℕ) → min d s ≡ min s d
+darken_comm d s = omega
+
+pub lighten_comm : (d s : ℕ) → max d s ≡ max s d
+lighten_comm d s = omega
+
+pub linear_dodge_fits_u8 : (d s : ℕ) → blend_linear_dodge d s ≤ 255
+linear_dodge_fits_u8 d s = omega
+
+pub linear_burn_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_linear_burn d s ≤ 255
+linear_burn_fits_u8 d s hd hs = omega (hd, hs)
+
+pub negation_fits_u8 : (d s : ℕ) → blend_negation d s ≤ 255
+negation_fits_u8 d s = omega

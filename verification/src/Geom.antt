@@ -1,0 +1,86 @@
+-- Pillar 1: Fixed-Point Geometry, Rect Clamping, Tiles & Resampling Bounds
+
+from Prim.Native.Nat use max, min, suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, div-lt_iff_lt-mul, lt-div-mul-add, mul-add, mul-le-mul_right, mul_comm, suc-mul
+from std.Logic use ◌⊎◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+abbrev pub TILE_SIZE : ℕ
+TILE_SIZE = 256
+
+abbrev pub min_n : ℕ → ℕ → ℕ
+min_n a b = min a b
+
+abbrev pub max_n : ℕ → ℕ → ℕ
+max_n a b = max a b
+
+abbrev pub clamp_n : ℕ → ℕ → ℕ → ℕ
+clamp_n v lo hi = max lo (min v hi)
+
+pub clamp_in_bounds : (v lo hi : ℕ) → lo ≤ hi → (lo ≤ clamp_n v lo hi) × (clamp_n v lo hi ≤ hi)
+clamp_in_bounds v lo hi h = (omega h, omega h)
+
+pub clamp_rect_x_contained : (doc_w rx rw : ℕ) →
+  let x = min rx doc_w in
+  let w = min rw (doc_w - x) in
+  x + w ≤ doc_w
+clamp_rect_x_contained doc_w rx rw = omega
+
+pub clamp_rect_y_contained : (doc_h ry rh : ℕ) →
+  let y = min ry doc_h in
+  let h = min rh (doc_h - y) in
+  y + h ≤ doc_h
+clamp_rect_y_contained doc_h ry rh = omega
+
+pub abs_diff_bounded : (a b : ℕ) →
+  let d = (a - b) + (b - a) in
+  (d ≤ a) ⊎ (d ≤ b)
+abs_diff_bounded a b = omega
+
+pub min_comm_nat : (a b : ℕ) → min a b ≡ min b a
+min_comm_nat a b = omega
+
+pub max_comm_nat : (a b : ℕ) → max a b ≡ max b a
+max_comm_nat a b = omega
+
+pub min_le_max : (a b : ℕ) → min a b ≤ max a b
+min_le_max a b = omega
+
+-- Bilinear weights conservation: (256 - tx)(256 - ty) + tx(256 - ty) + (256 - tx)ty + tx*ty == 65536
+pub bilinear_weights_sum_65536 : (tx ty : ℕ) → tx ≤ 256 → ty ≤ 256 →
+  (256 - tx) * (256 - ty) + tx * (256 - ty) + (256 - tx) * ty + tx * ty ≡ 65536
+bilinear_weights_sum_65536 tx ty htx hty =
+  let hx : (256 - tx) + tx ≡ 256 = omega htx in
+  let hy : (256 - ty) + ty ≡ 256 = omega hty in
+  let f1 : (256 - tx) * (256 - ty) + tx * (256 - ty) ≡ 256 * (256 - ty) =
+    sym (add-mul (256 - tx) tx (256 - ty)) ∙ ap (λ n. n * (256 - ty)) hx in
+  let f2 : (256 - tx) * ty + tx * ty ≡ 256 * ty =
+    sym (add-mul (256 - tx) tx ty) ∙ ap (λ n. n * ty) hx in
+  let f3 : 256 * (256 - ty) + 256 * ty ≡ 65536 =
+    sym (mul-add 256 (256 - ty) ty) ∙ ap (λ n. 256 * n) hy in
+  omega (f1, f2, f3)
+
+-- Nearest-neighbor coordinate safety: (dst_idx * src_dim) / dst_dim < src_dim when dst_idx < dst_dim
+pub nearest_coord_in_bounds : (dst_idx dst_dim src_dim : ℕ) →
+  0 < dst_dim → 0 < src_dim → dst_idx < dst_dim →
+  (dst_idx * src_dim) / dst_dim < src_dim
+nearest_coord_in_bounds dst_idx dst_dim src_dim hd hs hi =
+  let h1 : dst_idx * src_dim < dst_dim * src_dim =
+    let le : suc dst_idx * src_dim ≤ dst_dim * src_dim = mul-le-mul_right src_dim hi in
+    let step : suc dst_idx * src_dim ≡ dst_idx * src_dim + src_dim = suc-mul dst_idx src_dim in
+    omega (hs, le, step) in
+  let h2 : dst_idx * src_dim < src_dim * dst_dim =
+    let c : dst_dim * src_dim ≡ src_dim * dst_dim = mul_comm dst_dim src_dim in
+    omega (h1, c) in
+  (div-lt_iff_lt-mul hd).1 h2
+
+-- Tile grid coverage: for dim > 0, dim <= ((dim - 1) / 256 + 1) * 256
+pub tiles_needed_covers : (dim : ℕ) → 0 < dim →
+  dim ≤ ((dim - 1) / TILE_SIZE + 1) * TILE_SIZE
+tiles_needed_covers dim hd =
+  let hlt : dim - 1 < (dim - 1) / TILE_SIZE * TILE_SIZE + TILE_SIZE = lt-div-mul-add omega in
+  omega (hd, hlt)
+
+pub zoom_fit_clamped : (z : ℕ) →
+  (100 ≤ clamp_n z 100 640000) × (clamp_n z 100 640000 ≤ 640000)
+zoom_fit_clamped z = clamp_in_bounds z 100 640000 omega

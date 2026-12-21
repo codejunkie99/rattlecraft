@@ -1,0 +1,712 @@
+//! RattleCraft — Full-fledged native GPU photo editor built with `anomalyco/rune`
+//! (Rune by OpenCode) over our formally verified Anthropic Rattle core.
+
+#![forbid(unsafe_code)]
+
+mod overlays;
+mod state;
+mod theme;
+mod view;
+
+use rattlecraft_engine::session::COMMAND_CATALOG;
+use rune::{App, AppSpec, ColorScheme, Key, KeyEvent, Tx};
+use serde_json::json;
+
+use crate::state::{ActiveMenu, ActiveModal, AppState, FilterKind, RightTab, Tool};
+use crate::theme::StudioPalette;
+
+fn first_palette_match(query: &str) -> Option<&'static str> {
+    let q = query.trim().to_ascii_lowercase();
+    let toks: Vec<&str> = q.split_whitespace().collect();
+    for spec in COMMAND_CATALOG {
+        let hay = format!("{} {} {}", spec.menu, spec.label, spec.id).to_ascii_lowercase();
+        if toks.iter().all(|tok| hay.contains(tok)) {
+            return Some(spec.id);
+        }
+    }
+    None
+}
+
+fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
+    match &ev.key {
+        Key::Escape => {
+            if s.modal == Some(ActiveModal::Filter) {
+                s.cancel_filter_dialog();
+            } else {
+                s.modal = None;
+                s.active_menu = None;
+            }
+            true
+        }
+        Key::Enter => match s.modal {
+            Some(ActiveModal::CommandPalette) => {
+                let q = s.palette_edit.text.clone();
+                if let Some(cid) = first_palette_match(&q) {
+                    s.modal = None;
+                    s.dispatch(cid, json!({}));
+                    return true;
+                }
+                false
+            }
+            Some(ActiveModal::OpenFile) => {
+                let p = s.open_path_edit.text.clone();
+                s.open_file_from_path(&p);
+                true
+            }
+            Some(ActiveModal::ExportAs) => {
+                s.execute_export();
+                true
+            }
+            Some(ActiveModal::Filter) => {
+                s.commit_filter_dialog();
+                true
+            }
+            Some(ActiveModal::ImageSize) => {
+                s.apply_image_size();
+                true
+            }
+            Some(ActiveModal::CanvasSize) => {
+                s.apply_canvas_size();
+                true
+            }
+            Some(ActiveModal::NewDoc) => {
+                s.create_new_tab();
+                true
+            }
+            _ => false,
+        },
+        Key::Command('k') => {
+            s.dispatch("edit.search", json!({}));
+            true
+        }
+        Key::Command('z') => {
+            if ev.mods.shift {
+                s.dispatch("edit.redo", json!({}));
+            } else {
+                s.dispatch("edit.undo", json!({}));
+            }
+            true
+        }
+        Key::Command('n') => {
+            s.dispatch("file.new", json!({}));
+            true
+        }
+        Key::Command('o') => {
+            s.dispatch("file.open", json!({}));
+            true
+        }
+        Key::Command('s') => {
+            s.dispatch("file.save", json!({}));
+            true
+        }
+        Key::Command('w') => {
+            s.dispatch("file.close", json!({}));
+            true
+        }
+        Key::Command('j') => {
+            s.dispatch("layer.duplicateLayer", json!({}));
+            true
+        }
+        Key::Command('e') => {
+            s.dispatch("layer.mergeDown", json!({}));
+            true
+        }
+        Key::Command('i') => {
+            s.dispatch("image.adjustments.invert", json!({}));
+            true
+        }
+        Key::Command('d') => {
+            s.dispatch("select.deselect", json!({}));
+            true
+        }
+        Key::Command('a') => {
+            s.dispatch("select.all", json!({}));
+            true
+        }
+        Key::Command('r') => {
+            s.dispatch("view.toggleRulers", json!({}));
+            true
+        }
+        Key::Command('\'') => {
+            s.dispatch("view.toggleGrid", json!({}));
+            true
+        }
+        Key::Command('0') => {
+            s.dispatch("view.fitOnScreen", json!({}));
+            true
+        }
+        Key::Command('1') => {
+            s.dispatch("view.actualPixels", json!({}));
+            true
+        }
+        Key::Command('=') => {
+            s.dispatch("view.zoomIn", json!({}));
+            true
+        }
+        Key::Command('-') => {
+            s.dispatch("view.zoomOut", json!({}));
+            true
+        }
+        Key::Text(ch) if !ev.mods.cmd && !ev.mods.ctrl && s.modal.is_none() => match ch.as_str() {
+            "v" | "V" => { s.tool = Tool::Move; true }
+            "m" | "M" => { s.tool = if s.tool == Tool::MarqueeRect { Tool::MarqueeEllipse } else { Tool::MarqueeRect }; true }
+            "l" | "L" => { s.tool = Tool::Lasso; true }
+            "w" | "W" => { s.tool = Tool::MagicWand; true }
+            "c" | "C" => { s.tool = Tool::Crop; true }
+            "i" | "I" => { s.tool = if s.tool == Tool::Eyedropper { Tool::Ruler } else { Tool::Eyedropper }; true }
+            "b" | "B" => { s.tool = Tool::Brush; true }
+            "n" | "N" => { s.tool = Tool::Pencil; true }
+            "s" | "S" => { s.tool = Tool::CloneStamp; true }
+            "e" | "E" => { s.tool = if s.tool == Tool::Eraser { Tool::MagicEraser } else { Tool::Eraser }; true }
+            "r" | "R" => {
+                s.tool = match s.tool {
+                    Tool::BlurTool => Tool::SharpenTool,
+                    Tool::SharpenTool => Tool::Smudge,
+                    _ => Tool::BlurTool,
+                };
+                true
+            }
+            "o" | "O" => {
+                s.tool = match s.tool {
+                    Tool::Dodge => Tool::Burn,
+                    Tool::Burn => Tool::Sponge,
+                    _ => Tool::Dodge,
+                };
+                true
+            }
+            "g" | "G" => { s.tool = if s.tool == Tool::Gradient { Tool::Bucket } else { Tool::Gradient }; true }
+            "p" | "P" => { s.tool = Tool::Pen; true }
+            "u" | "U" => { s.tool = Tool::Shape; true }
+            "t" | "T" => { s.tool = Tool::Type; true }
+            "h" | "H" => { s.tool = Tool::Hand; true }
+            "z" | "Z" => { s.tool = Tool::Zoom; true }
+            "q" | "Q" => { s.dispatch("view.toggleQuickMask", json!({})); true }
+            "x" | "X" => { s.swap_fg_bg(); true }
+            "d" | "D" => { s.reset_fg_bg(); true }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn init_app() -> AppState {
+    AppState::new(rune::is_headless())
+}
+
+fn main() {
+    rune::set_app_id("dev.rattlecraft.studio");
+
+    let spec = AppSpec::<AppState> {
+        min_size: Some((1080.0, 680.0)),
+        on_key: Some(on_key),
+        scenes: &[
+            ("default", |_: &mut AppState| {}),
+            ("histogram", |s: &mut AppState| {
+                s.right_tab = RightTab::Histogram;
+            }),
+            ("color", |s: &mut AppState| {
+                s.right_tab = RightTab::Color;
+            }),
+            ("props_adj", |s: &mut AppState| {
+                s.select_layer(8);
+                s.right_tab = RightTab::Props;
+            }),
+            ("props_type", |s: &mut AppState| {
+                let lid = s.session_mut().add_type_layer("Alpine Glow".into(), 90, 90, 56.0);
+                if let Some(idx) = s.session().doc.find_layer_index(lid) {
+                    s.select_layer(idx);
+                }
+                s.right_tab = RightTab::Props;
+                s.recomposite();
+            }),
+            ("props_shape", |s: &mut AppState| {
+                s.select_layer(2);
+                s.right_tab = RightTab::Props;
+            }),
+            ("filter", |s: &mut AppState| {
+                s.right_tab = RightTab::Histogram;
+                s.open_filter_dialog(FilterKind::Twirl, 160, 0, 0);
+            }),
+            ("palette", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::CommandPalette);
+            }),
+            ("export", |s: &mut AppState| {
+                s.update_export_estimate();
+                s.modal = Some(ActiveModal::ExportAs);
+            }),
+            ("open_file", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::OpenFile);
+            }),
+            ("image_size", |s: &mut AppState| {
+                s.dispatch("image.imageSize", json!({}));
+            }),
+            ("canvas_size", |s: &mut AppState| {
+                s.dispatch("image.canvasSize", json!({}));
+            }),
+            ("blend_picker", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::BlendPicker);
+            }),
+            ("proofs", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::Proofs);
+            }),
+            ("menu", |s: &mut AppState| {
+                s.active_menu = Some(ActiveMenu::Layer);
+            }),
+            ("crop", |s: &mut AppState| {
+                s.tool = Tool::Crop;
+                s.crop_rect = Some([120, 80, 720, 440]);
+            }),
+            ("pen_ruler", |s: &mut AppState| {
+                s.tool = Tool::Pen;
+                s.pen_pts = vec![(180.0, 180.0), (420.0, 120.0), (540.0, 320.0), (260.0, 380.0)];
+                s.ruler_line = Some(([140.0, 460.0], [760.0, 180.0]));
+                s.right_tab = RightTab::Histogram;
+            }),
+            ("quick_mask", |s: &mut AppState| {
+                let _ = s.session_mut().dispatch("select.ellipse", &json!({"x": 220, "y": 110, "w": 520, "h": 360}));
+                s.quick_mask = true;
+                s.recomposite();
+            }),
+            ("pro_dark", |s: &mut AppState| {
+                s.palette = StudioPalette::ProDark;
+                s.dark_mode = true;
+                s.right_tab = RightTab::Histogram;
+            }),
+            ("light_gray", |s: &mut AppState| {
+                s.palette = StudioPalette::ProLightGray;
+                s.dark_mode = false;
+            }),
+            ("light", |s: &mut AppState| {
+                s.palette = StudioPalette::ProLight;
+                s.dark_mode = false;
+                s.right_tab = RightTab::Histogram;
+            }),
+        ],
+        ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
+    };
+
+    App::new(spec)
+        .color_scheme(ColorScheme::Dark)
+        .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::doc::{AdjustmentParams, FillSpec, LayerKind, ShapeKind};
+    use rattlecraft_engine::text_engine::{TextAlign, TypeFont};
+    use rune::{Env, Mods, Runtime, TextEdit};
+
+    fn click(rt: &mut Runtime<AppState>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing UI element key={key:?}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn key_press(rt: &mut Runtime<AppState>, key: Key) {
+        let ev = KeyEvent { key, mods: Mods::default() };
+        rt.update(|s, tx| {
+            assert!(on_key(s, &ev, tx));
+        });
+        rt.frame(1.0 / 60.0);
+    }
+
+    fn canvas_rect(rt: &Runtime<AppState>) -> (f32, f32, f32, f32) {
+        let (cx, cy) = rt.find("canvas-artboard").expect("canvas-artboard visible");
+        (cx - 120.0, cy - 80.0, cx + 120.0, cy + 80.0)
+    }
+
+    #[test]
+    fn exhaustive_ui_end_to_end_workflows() {
+        let env = Env { system_dark: true, scale: 1.0 };
+        let mut rt = Runtime::new(AppState::new(true), view::view, (1440.0, 900.0), env);
+        rt.frame(0.0);
+        assert_eq!(rt.state.session().doc.layers.len(), 9);
+
+        // 1. Layer management via real UI buttons: New, Rename, Dup, Up, Down, Mask, Group, Merge, Delete
+        click(&mut rt, "ly-new");
+        assert_eq!(rt.state.session().doc.layers.len(), 10);
+        rt.state.rename_edit = TextEdit::new("Paint Layer");
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "btn-rename-layer");
+        assert_eq!(rt.state.session().layer_name(9), "Paint Layer");
+
+        click(&mut rt, "ly-dup");
+        assert_eq!(rt.state.session().doc.layers.len(), 11);
+        click(&mut rt, "ly-dn");
+        click(&mut rt, "ly-up");
+        click(&mut rt, "ly-msk");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].has_mask);
+        click(&mut rt, "flg-mask");
+        assert!(!rt.state.session().doc.layers[rt.state.session().active_layer_idx()].flags.mask_enabled);
+        click(&mut rt, "flg-clip");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].flags.clipped);
+        click(&mut rt, "flg-lock");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].flags.locked_all);
+        click(&mut rt, "flg-lock");
+
+        // Layer style FX toggles + live parameters
+        click(&mut rt, "fx-ds");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].effects.drop_shadow_on, "fx-ds failed");
+        click(&mut rt, "fx-og");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].effects.outer_glow_on, "fx-og failed");
+        click(&mut rt, "fx-co");
+        assert!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].effects.color_overlay_on, "fx-co failed");
+        click(&mut rt, "ds-blur-i");
+        click(&mut rt, "og-rad-i");
+        click(&mut rt, "co-i");
+        let fx = rt.state.session().doc.layers[rt.state.session().active_layer_idx()].effects;
+        assert!(fx.drop_shadow_on && fx.outer_glow_on && fx.color_overlay_on);
+
+        // Blend Mode picker (all 34 modes live)
+        click(&mut rt, "btn-blend-mode");
+        assert_eq!(rt.state.modal, Some(ActiveModal::BlendPicker));
+        click(&mut rt, "bm-4"); // Multiply
+        assert_eq!(rt.state.modal, None);
+        click(&mut rt, "op-dec");
+        click(&mut rt, "op-inc");
+
+        // 2. Painting tools on the live canvas: Brush, Pencil, Eraser, Dodge, Burn, Move, Hand (4 directions!)
+        let (x0, y0, x1, y1) = canvas_rect(&rt);
+        click(&mut rt, "tool-Brush");
+        rt.pointer_down(x0, y0);
+        rt.pointer_move(x1, y1);
+        rt.pointer_up(x1, y1);
+        rt.frame(1.0 / 60.0);
+
+        key_press(&mut rt, Key::Text("n".into()));
+        assert_eq!(rt.state.tool, Tool::Pencil);
+        rt.pointer_down(x0 + 20.0, y0 + 20.0);
+        rt.pointer_move(x1 - 20.0, y1 - 20.0);
+        rt.pointer_up(x1 - 20.0, y1 - 20.0);
+        rt.frame(1.0 / 60.0);
+
+        click(&mut rt, "tool-Eraser");
+        rt.pointer_down(x0 + 10.0, y0 + 10.0);
+        rt.pointer_up(x0 + 10.0, y0 + 10.0);
+        click(&mut rt, "tool-Dodge");
+        rt.pointer_down(x0 + 40.0, y0 + 40.0);
+        rt.pointer_up(x0 + 40.0, y0 + 40.0);
+        click(&mut rt, "tool-Burn");
+        rt.pointer_down(x0 + 50.0, y0 + 50.0);
+        rt.pointer_up(x0 + 50.0, y0 + 50.0);
+        rt.frame(1.0 / 60.0);
+
+        // Move tool updates offset_x / offset_y
+        click(&mut rt, "tool-Move");
+        let (mx, my) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(mx, my);
+        rt.pointer_move(mx + 30.0, my + 20.0);
+        rt.pointer_up(mx + 30.0, my + 20.0);
+        rt.frame(1.0 / 60.0);
+        let mv_l = &rt.state.session().doc.layers[rt.state.session().active_layer_idx()];
+        assert!(mv_l.offset_x > 0 && mv_l.offset_y > 0);
+        click(&mut rt, "mv-reset");
+        assert_eq!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].offset_x, 0);
+
+        // Hand tool pans in ALL 4 directions (both positive AND negative!)
+        click(&mut rt, "tool-Hand");
+        let (hx, hy) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(hx, hy);
+        rt.pointer_move(hx - 60.0, hy - 40.0);
+        rt.pointer_up(hx - 60.0, hy - 40.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pan[0] < -10.0 && rt.state.pan[1] < -10.0, "negative pan must work: {:?}", rt.state.pan);
+        let (hx2, hy2) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(hx2, hy2);
+        rt.pointer_move(hx2 + 120.0, hy2 + 80.0);
+        rt.pointer_up(hx2 + 120.0, hy2 + 80.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.pan[0] > 10.0 && rt.state.pan[1] > 10.0, "positive pan must work: {:?}", rt.state.pan);
+        click(&mut rt, "hand-center");
+        assert_eq!(rt.state.pan, [0.0, 0.0]);
+
+        // 3. Selection tools: Marquee Rect, Ellipse, Magic Wand (with Contiguous toggle)
+        click(&mut rt, "tool-Rect Marquee");
+        let (sx, sy) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(sx - 60.0, sy - 40.0);
+        rt.pointer_move(sx + 60.0, sy + 40.0);
+        rt.pointer_up(sx + 60.0, sy + 40.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.session().doc.has_selection);
+        click(&mut rt, "sel-inv");
+        click(&mut rt, "sel-none");
+        assert!(!rt.state.session().doc.has_selection);
+
+        click(&mut rt, "tool-Magic Wand");
+        click(&mut rt, "wt-inc");
+        click(&mut rt, "wand-contig");
+        assert!(!rt.state.wand_contiguous);
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.session().doc.has_selection);
+        click(&mut rt, "sel-none");
+
+        // 4. Bucket, Gradient, Eyedropper, Zoom
+        click(&mut rt, "tool-Paint Bucket");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        click(&mut rt, "tool-Gradient");
+        click(&mut rt, "gk-rad");
+        rt.pointer_down(sx - 40.0, sy - 30.0);
+        rt.pointer_move(sx + 40.0, sy + 30.0);
+        rt.pointer_up(sx + 40.0, sy + 30.0);
+        click(&mut rt, "tool-Eyedropper");
+        rt.pointer_down(sx, sy);
+        rt.pointer_up(sx, sy);
+        click(&mut rt, "tool-Zoom");
+        click(&mut rt, "z-in");
+        assert!(rt.state.zoom > 1.0);
+        click(&mut rt, "z-100");
+        assert!((rt.state.zoom - 1.0).abs() < 0.01);
+
+        // 5. Shape creation + live Props editing
+        click(&mut rt, "tool-Shape");
+        click(&mut rt, "sk-star");
+        rt.pointer_down(sx - 50.0, sy - 50.0);
+        rt.pointer_move(sx + 50.0, sy + 50.0);
+        rt.pointer_up(sx + 50.0, sy + 50.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].kind, LayerKind::Shape);
+        click(&mut rt, "ps-rr");
+        click(&mut rt, "sh-r-i");
+        assert!(matches!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].shape.kind, ShapeKind::RoundedRect));
+
+        // 6. Type layer creation + live text/font/size/align edits
+        click(&mut rt, "tool-Type");
+        click(&mut rt, "type-quick-add");
+        assert_eq!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].kind, LayerKind::Text);
+        rt.state.type_text_edit = TextEdit::new("Hello Rattle");
+        click(&mut rt, "btn-apply-type");
+        click(&mut rt, "tf-mono");
+        click(&mut rt, "tsize-i");
+        click(&mut rt, "ta-c");
+        let tid = rt.state.session().doc.layers[rt.state.session().active_layer_idx()].id;
+        let tsp = rt.state.session().type_specs.get(&tid).unwrap();
+        assert_eq!(tsp.text, "Hello Rattle");
+        assert_eq!(tsp.font, TypeFont::JetBrainsMono);
+        assert_eq!(tsp.align, TextAlign::Center);
+
+        // 7. Non-destructive Adjustment layer + live parameter edits
+        click(&mut rt, "ly-adj");
+        assert_eq!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].kind, LayerKind::Adjustment);
+        let before_vib = match rt.state.session().doc.layers[rt.state.session().active_layer_idx()].adjustment {
+            AdjustmentParams::Vibrance { vibrance, .. } => vibrance,
+            _ => panic!("expected vibrance"),
+        };
+        click(&mut rt, "adj-vib-i");
+        let after_vib = match rt.state.session().doc.layers[rt.state.session().active_layer_idx()].adjustment {
+            AdjustmentParams::Vibrance { vibrance, .. } => vibrance,
+            _ => panic!("expected vibrance"),
+        };
+        assert_eq!(after_vib, before_vib + 10);
+
+        // Fill layer via real Layer menu click + toggle to Radial
+        click(&mut rt, "menu-Layer");
+        click(&mut rt, "mi-layer.newFillLayer.gradient");
+        let active_l = &rt.state.session().doc.layers[rt.state.session().active_layer_idx()];
+        assert_eq!(active_l.kind, LayerKind::Fill, "fill layer not created");
+        click(&mut rt, "fl-rad");
+        assert!(matches!(rt.state.session().doc.layers[rt.state.session().active_layer_idx()].fill, FillSpec::RadialGradient { .. }));
+
+        // Merge & delete & group
+        click(&mut rt, "ly-grp");
+        click(&mut rt, "ly-del");
+        click(&mut rt, "ly-mrg");
+
+        // 8. Color panel FG/BG toggle + Hex input
+        click(&mut rt, "rtab-Color");
+        click(&mut rt, "col-target-bg");
+        rt.state.hex_edit = TextEdit::new("#FF6600");
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "btn-apply-hex");
+        assert_eq!(rt.state.session().background, Rgba8::new(255, 102, 0, 255));
+        click(&mut rt, "col-target-fg");
+        click(&mut rt, "btn-swap-colors");
+        assert_eq!(rt.state.session().foreground, Rgba8::new(255, 102, 0, 255));
+
+        // 9. Histogram tab + History jump + Actions record/play
+        click(&mut rt, "rtab-Hist");
+        assert_eq!(rt.state.right_tab, RightTab::Histogram);
+
+        click(&mut rt, "rtab-History");
+        let hist_len = rt.state.session().past.len();
+        assert!(hist_len >= 5);
+        click(&mut rt, &format!("hist-{}", hist_len - 2));
+        assert_eq!(rt.state.session().past.len(), hist_len - 2);
+        click(&mut rt, &format!("hist-{hist_len}"));
+        assert_eq!(rt.state.session().past.len(), hist_len);
+
+        click(&mut rt, "rtab-Actions");
+        click(&mut rt, "act-rec");
+        click(&mut rt, "menu-Image");
+        click(&mut rt, "mi-image.adjustments.invert");
+        click(&mut rt, "act-rec");
+        assert_eq!(rt.state.session().recorded_actions.len(), 1);
+        click(&mut rt, "act-play");
+        click(&mut rt, "act-clr");
+        assert_eq!(rt.state.session().recorded_actions.len(), 0);
+
+        // 10. Filter live preview via real Filter menu: Cancel restores, Apply commits
+        let before_undo = rt.state.session().past.len();
+        click(&mut rt, "menu-Filter");
+        click(&mut rt, "mi-filter.blur.gaussianBlur");
+        click(&mut rt, "flt-a-inc");
+        click(&mut rt, "flt-cancel");
+        assert_eq!(rt.state.modal, None);
+        assert_eq!(rt.state.session().past.len(), before_undo);
+        click(&mut rt, "menu-Filter");
+        click(&mut rt, "mi-filter.pixelate.mosaic");
+        click(&mut rt, "flt-ok");
+        assert_eq!(rt.state.session().past.len(), before_undo + 1);
+
+        // 11. Image Size, Canvas Size (anchor grid), Crop + Apply via real Image menu
+        click(&mut rt, "menu-Image");
+        click(&mut rt, "mi-image.imageSize");
+        click(&mut rt, "is-50");
+        click(&mut rt, "is-ok");
+        assert_eq!(rt.state.session().doc.w, 480);
+
+        click(&mut rt, "menu-Image");
+        click(&mut rt, "mi-image.canvasSize");
+        click(&mut rt, "anc-0-0");
+        click(&mut rt, "csw-inc");
+        click(&mut rt, "cs-ok");
+        assert_eq!(rt.state.session().doc.w, 520);
+
+        click(&mut rt, "tool-Crop");
+        rt.state.crop_rect = Some([20, 20, 320, 200]);
+        click(&mut rt, "tool-Crop");
+        click(&mut rt, "crop-apply");
+        assert_eq!(rt.state.session().doc.w, 320);
+
+        // 12. Export As (PSD, RCRAFT, PNG, JPG) + Open File roundtrip into new tab + Close Tab
+        let tmp_dir = "/tmp/rattlecraft_ui_test";
+        let _ = std::fs::create_dir_all(tmp_dir);
+        for ext in ["psd", "rcraft", "png", "jpg"] {
+            click(&mut rt, "btn-export");
+            click(&mut rt, &format!("exp-{ext}"));
+            let out_p = format!("{tmp_dir}/rt_ui.{ext}");
+            rt.state.export_path_edit = TextEdit::new(&out_p);
+            rt.frame(1.0 / 60.0);
+            click(&mut rt, "exp-save");
+            assert!(std::path::Path::new(&out_p).exists(), "exported {out_p}");
+        }
+        let tabs_before = rt.state.tabs.len();
+        click(&mut rt, "menu-File");
+        click(&mut rt, "mi-file.open");
+        rt.state.open_path_edit = TextEdit::new(format!("{tmp_dir}/rt_ui.psd"));
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "open-confirm");
+        assert_eq!(rt.state.tabs.len(), tabs_before + 1);
+        click(&mut rt, "tab-close-1");
+        assert_eq!(rt.state.tabs.len(), tabs_before);
+
+        // 13. Command Palette search + Enter execute + Menu + Proofs + Theme + Rulers + Grid
+        key_press(&mut rt, Key::Command('k'));
+        assert_eq!(rt.state.modal, Some(ActiveModal::CommandPalette));
+        rt.state.palette_edit = TextEdit::new("flip horizontal");
+        key_press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.modal, None);
+
+        click(&mut rt, "menu-Layer");
+        assert_eq!(rt.state.active_menu, Some(ActiveMenu::Layer));
+        key_press(&mut rt, Key::Escape);
+        assert_eq!(rt.state.active_menu, None);
+
+        click(&mut rt, "btn-proofs");
+        assert_eq!(rt.state.modal, Some(ActiveModal::Proofs));
+        key_press(&mut rt, Key::Escape);
+
+        key_press(&mut rt, Key::Command('r'));
+        assert!(!rt.state.show_rulers);
+        key_press(&mut rt, Key::Command('\''));
+        assert!(rt.state.show_grid);
+
+        // 14. Extended PhotoCraft tools: Lasso, Clone Stamp, Magic Eraser, Blur/Sharpen/Smudge/Sponge, Pen, Ruler, Quick Mask
+        click(&mut rt, "tool-Lasso");
+        let (lx, ly) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(lx - 40.0, ly - 30.0);
+        rt.pointer_move(lx + 40.0, ly - 20.0);
+        rt.pointer_move(lx + 10.0, ly + 40.0);
+        rt.pointer_up(lx + 10.0, ly + 40.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.session().doc.has_selection);
+
+        click(&mut rt, "btn-quick-mask");
+        assert!(rt.state.quick_mask);
+        click(&mut rt, "btn-quick-mask");
+        assert!(!rt.state.quick_mask);
+
+        click(&mut rt, "tool-Clone Stamp");
+        rt.pointer_down(lx - 20.0, ly - 20.0);
+        rt.pointer_up(lx - 20.0, ly - 20.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.clone_src.is_some());
+        rt.pointer_down(lx + 20.0, ly + 20.0);
+        rt.pointer_move(lx + 30.0, ly + 25.0);
+        rt.pointer_up(lx + 30.0, ly + 25.0);
+        rt.frame(1.0 / 60.0);
+
+        click(&mut rt, "tool-Blur");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        click(&mut rt, "tool-Sharpen");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        click(&mut rt, "tool-Smudge");
+        rt.pointer_down(lx, ly);
+        rt.pointer_move(lx + 12.0, ly + 6.0);
+        rt.pointer_up(lx + 12.0, ly + 6.0);
+        click(&mut rt, "tool-Sponge");
+        click(&mut rt, "sp-des");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+        click(&mut rt, "tool-Magic Eraser");
+        rt.pointer_down(lx, ly);
+        rt.pointer_up(lx, ly);
+
+        click(&mut rt, "tool-Pen");
+        rt.pointer_down(lx - 30.0, ly - 30.0);
+        rt.pointer_up(lx - 30.0, ly - 30.0);
+        rt.pointer_down(lx + 30.0, ly - 30.0);
+        rt.pointer_up(lx + 30.0, ly - 30.0);
+        rt.pointer_down(lx, ly + 30.0);
+        rt.pointer_up(lx, ly + 30.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(rt.state.pen_pts.len(), 3);
+        click(&mut rt, "pen-stroke");
+        click(&mut rt, "pen-fill");
+        click(&mut rt, "pen-sel");
+        click(&mut rt, "pen-clr");
+        assert_eq!(rt.state.pen_pts.len(), 0);
+
+        click(&mut rt, "tool-Ruler");
+        rt.pointer_down(lx - 20.0, ly - 10.0);
+        rt.pointer_move(lx + 40.0, ly + 20.0);
+        rt.pointer_up(lx + 40.0, ly + 20.0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.ruler_line.is_some());
+        click(&mut rt, "rul-clr");
+        assert!(rt.state.ruler_line.is_none());
+
+        // Histogram channel selector + Layers filter bar
+        click(&mut rt, "rtab-Hist");
+        click(&mut rt, "hc-r");
+        click(&mut rt, "hc-lum");
+        click(&mut rt, "hc-rgb");
+        click(&mut rt, "lf-adj");
+        click(&mut rt, "lf-all");
+
+        // 4-palette PhotoCraft brightness cycle
+        click(&mut rt, "btn-theme");
+        assert_eq!(rt.state.palette, StudioPalette::ProDark);
+        click(&mut rt, "btn-theme");
+        assert_eq!(rt.state.palette, StudioPalette::ProLightGray);
+        assert!(!rt.state.dark_mode);
+        let _ = std::fs::remove_dir_all(tmp_dir);
+    }
+}

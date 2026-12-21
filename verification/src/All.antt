@@ -1,0 +1,96 @@
+-- Master Verification Suite Entry Point for RattleCraft
+-- Re-exports all 63 machine-checked theorems across 6 pillars and stores proof witnesses
+-- in `rattlecraft_verified_suite` so `antt-core --kernel both` verifies the full cone.
+
+from Prim.Native.Nat use min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+pub from rattlecraft.Geom use
+    TILE_SIZE, abs_diff_bounded, bilinear_weights_sum_65536, clamp_in_bounds, clamp_n,
+    clamp_rect_x_contained, clamp_rect_y_contained, max_comm_nat, min_comm_nat,
+    min_le_max, nearest_coord_in_bounds, tiles_needed_covers, zoom_fit_clamped
+pub from rattlecraft.Color use
+    blend_diff, blend_linear_burn, blend_linear_dodge, blend_multiply, blend_negation,
+    blend_screen, darken_comm, diff_comm, diff_fits_u8, diff_self_zero, lerp_u8,
+    lerp_u8_alpha_full, lerp_u8_alpha_zero, lerp_u8_fits_u8, lighten_comm,
+    linear_burn_fits_u8, linear_dodge_fits_u8, luma_black, luma_u8, luma_u8_fits_u8,
+    luma_white, multiply_absorb_black, multiply_comm, multiply_fits_u8,
+    multiply_identity_white, negation_fits_u8, screen_absorb_white, screen_comm,
+    screen_fits_u8, screen_identity_black
+pub from rattlecraft.Raster use
+    MAX_DIM, U32_MAX, flip_h_involution, flip_v_involution, linear_index_lt,
+    mask_index, mask_index_in_bounds, rgba_index, rgba_index_in_bounds,
+    rgba_size_no_overflow_16k, rotate_90_cw_in_bounds, rotate_90_four_times_identity
+pub from rattlecraft.Algo use
+    box_blur_constant_preserved, box_blur_diameter_pos, clamp_u8, clamp_u8_idempotent,
+    invert_fits_u8, invert_involution, invert_u8, mask_invert_involution, posterize_fits_u8,
+    posterize_u8, threshold_binary, threshold_u8, vignette_scale_bounded
+pub from rattlecraft.Compose use
+    active_layer_safe, eff_opacity, eff_opacity_fits_u8, full_opacity_identity,
+    masked_opacity_fits_u8, redo_conserves_history, undo_conserves_history,
+    zero_opacity_neutral
+pub from rattlecraft.Format use
+    RCRF_HEADER_LEN, bmp_row_stride, bmp_stride_aligned, bmp_stride_ge_rgb,
+    png_scanline_covers_rgba, png_stored_len_nlen, png_zlib_fcheck_mod31,
+    rcraft_header_accepts_payload
+
+pub record RattleCraftProofSuite : Type 0 where
+  pub p1_clamp : (v lo hi : ℕ) → lo ≤ hi → (lo ≤ clamp_n v lo hi) × (clamp_n v lo hi ≤ hi)
+  pub p1_rect_x : (doc_w rx rw : ℕ) → min rx doc_w + min rw (doc_w - min rx doc_w) ≤ doc_w
+  pub p1_bilinear : (tx ty : ℕ) → tx ≤ 256 → ty ≤ 256 →
+    (256 - tx) * (256 - ty) + tx * (256 - ty) + (256 - tx) * ty + tx * ty ≡ 65536
+  pub p1_nearest : (i d s : ℕ) → 0 < d → 0 < s → i < d → (i * s) / d < s
+  pub p1_tiles : (dim : ℕ) → 0 < dim → dim ≤ ((dim - 1) / TILE_SIZE + 1) * TILE_SIZE
+  pub p2_lerp_u8 : (d s a : ℕ) → d ≤ 255 → s ≤ 255 → a ≤ 255 → lerp_u8 d s a ≤ 255
+  pub p2_luma_u8 : (r g b : ℕ) → r ≤ 255 → g ≤ 255 → b ≤ 255 → luma_u8 r g b ≤ 255
+  pub p2_mul_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_multiply d s ≤ 255
+  pub p2_mul_comm : (d s : ℕ) → blend_multiply d s ≡ blend_multiply s d
+  pub p2_scr_comm : (d s : ℕ) → blend_screen d s ≡ blend_screen s d
+  pub p2_diff_self : (d : ℕ) → blend_diff d d ≡ 0
+  pub p3_rgba_oob : (W H x y : ℕ) → x < W → y < H →
+    (rgba_index W x y + 3 < W * H * 4) × (rgba_index W x y + 4 ≤ W * H * 4)
+  pub p3_16k_no_ovf : (W H : ℕ) → W ≤ MAX_DIM → H ≤ MAX_DIM →
+    (W * H * 4 ≤ 1073741824) × (W * H * 4 < U32_MAX)
+  pub p3_rot4 : (W H x y : ℕ) → x < W → y < H →
+    let r1x = H - 1 - y in let r1y = x in let r2x = W - 1 - r1y in let r2y = r1x in
+    let r3x = H - 1 - r2y in let r3y = r2x in let r4x = W - 1 - r3y in let r4y = r3x in
+    (r4x ≡ x) × (r4y ≡ y)
+  pub p4_invert_inv : (v : ℕ) → v ≤ 255 → invert_u8 (invert_u8 v) ≡ v
+  pub p4_thresh_bin : (l thr : ℕ) → (threshold_u8 l thr ≡ 0) ⊎ (threshold_u8 l thr ≡ 255)
+  pub p4_post_u8 : (v lv : ℕ) → posterize_u8 v lv ≤ 255
+  pub p4_blur_const : (r c : ℕ) → ((2 * r + 1) * c) / (2 * r + 1) ≡ c
+  pub p5_eff_op : (op f : ℕ) → op ≤ 255 → f ≤ 255 → eff_opacity op f ≤ 255
+  pub p5_undo : (p f : ℕ) → 0 < p → (p - 1) + (f + 1) ≡ p + f
+  pub p5_active : (a len : ℕ) → 0 < len → min a (len - 1) < len
+  pub p6_bmp_align : (w : ℕ) → bmp_row_stride w % 4 ≡ 0
+  pub p6_zlib_fcheck : (120 * 256 + 1) % 31 ≡ 0
+  pub p6_stored_len : (len : ℕ) → len ≤ 65535 → len + (65535 - len) ≡ 65535
+
+pub rattlecraft_verified_suite : RattleCraftProofSuite
+rattlecraft_verified_suite = record {
+  p1_clamp = clamp_in_bounds;
+  p1_rect_x = clamp_rect_x_contained;
+  p1_bilinear = bilinear_weights_sum_65536;
+  p1_nearest = nearest_coord_in_bounds;
+  p1_tiles = tiles_needed_covers;
+  p2_lerp_u8 = lerp_u8_fits_u8;
+  p2_luma_u8 = luma_u8_fits_u8;
+  p2_mul_u8 = multiply_fits_u8;
+  p2_mul_comm = multiply_comm;
+  p2_scr_comm = screen_comm;
+  p2_diff_self = diff_self_zero;
+  p3_rgba_oob = rgba_index_in_bounds;
+  p3_16k_no_ovf = rgba_size_no_overflow_16k;
+  p3_rot4 = rotate_90_four_times_identity;
+  p4_invert_inv = invert_involution;
+  p4_thresh_bin = threshold_binary;
+  p4_post_u8 = posterize_fits_u8;
+  p4_blur_const = box_blur_constant_preserved;
+  p5_eff_op = eff_opacity_fits_u8;
+  p5_undo = undo_conserves_history;
+  p5_active = active_layer_safe;
+  p6_bmp_align = bmp_stride_aligned;
+  p6_zlib_fcheck = png_zlib_fcheck_mod31;
+  p6_stored_len = png_stored_len_nlen;
+}

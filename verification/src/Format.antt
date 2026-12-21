@@ -1,0 +1,35 @@
+-- Pillar 6: Format Framing Proofs (.rcraft, BMP24 Row Stride, PNG RFC 1950/1951)
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub bmp_row_stride : ℕ → ℕ
+bmp_row_stride w =
+  let raw = w * 3 in
+  let rem = raw % 4 in
+  raw + ((4 - rem) % 4)
+
+pub bmp_stride_aligned : (w : ℕ) → bmp_row_stride w % 4 ≡ 0
+bmp_stride_aligned w = omega
+
+pub bmp_stride_ge_rgb : (w : ℕ) → w * 3 ≤ bmp_row_stride w
+bmp_stride_ge_rgb w = omega
+
+-- RFC 1950 zlib header check: (CMF * 256 + FLG) % 31 == 0 for 0x78, 0x01
+pub png_zlib_fcheck_mod31 : (120 * 256 + 1) % 31 ≡ 0
+png_zlib_fcheck_mod31 = refl
+
+-- RFC 1951 stored DEFLATE block complement invariant: len + nlen == 65535
+pub png_stored_len_nlen : (len : ℕ) → len ≤ 65535 → len + (65535 - len) ≡ 65535
+png_stored_len_nlen len hl = omega hl
+
+-- PNG scanline length bound: H * (1 + W * 4) >= H * W * 4
+pub png_scanline_covers_rgba : (W H : ℕ) → H * (W * 4) ≤ H * (1 + W * 4)
+png_scanline_covers_rgba W H = omega
+
+-- .rcraft header fixed size = 28 bytes
+abbrev pub RCRF_HEADER_LEN : ℕ
+RCRF_HEADER_LEN = 28
+
+pub rcraft_header_accepts_payload : (payload : ℕ) → RCRF_HEADER_LEN ≤ RCRF_HEADER_LEN + payload
+rcraft_header_accepts_payload payload = omega

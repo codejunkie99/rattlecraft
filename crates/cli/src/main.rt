@@ -1,0 +1,200 @@
+#![targets("x86_64-linux")]
+
+/// Standalone zero-libc x86-64 ELF binary compiled directly by Anthropic's Rattle Stage-0 compiler.
+/// Commands:
+///   rattle-craft --version
+///   rattle-craft --help
+///   rattle-craft --self-test
+///   rattle-craft demo <out.png|out.ppm|out.bmp|out.rcraft>
+
+#[global_allocator]
+static HEAP: bump::PerThread = bump::PerThread;
+
+use algo::compute_histogram;
+use color::{BlendMode, Rgba8};
+use compose::composite_document;
+use doc::{AdjustmentParams, Document, FillSpec, Layer, LayerKind, ShapeKind, ShapeStyle};
+use engine::{CommandOp, HistoryStack};
+use format::{decode_rcraft, encode_bmp24, encode_png_rgba, encode_ppm, encode_rcraft};
+use os::{bytes_eq, exit_group, get_args, push_u32_dec, write_file, write_stderr, write_stdout};
+use paint::{BrushParams, GradientKind, render_gradient, stroke_segment};
+use raster::Mask8;
+
+fn build_demo_doc(w: u32, h: u32) -> Document {
+    let mut doc = Document::new(w, h, Rgba8::new(16, 20, 32, 255));
+    let no_sel = Mask8::new(1, 1, 0);
+    render_gradient(
+        &mut doc.layers[0].pixels,
+        GradientKind::Linear,
+        0,
+        0,
+        w as i32,
+        h as i32,
+        Rgba8::new(15, 23, 42, 255),
+        Rgba8::new(30, 58, 138, 255),
+        false,
+        &no_sel,
+    );
+    let mut shape_layer = Layer::new_raster(2, b"Sunburst", 1, 1, Rgba8::transparent());
+    shape_layer.kind = LayerKind::Shape;
+    shape_layer.has_pixels = false;
+    shape_layer.shape = ShapeStyle {
+        kind: ShapeKind::Ellipse,
+        fill: Rgba8::new(251, 191, 36, 255),
+        stroke: Rgba8::new(255, 255, 255, 255),
+        stroke_width: 0,
+        corner_radius: 0,
+        sides: 6,
+        x: (w / 3) as i32,
+        y: (h / 4) as i32,
+        w: w / 3,
+        h: h / 2,
+    };
+    shape_layer.effects.outer_glow_on = true;
+    shape_layer.effects.outer_glow_radius = 8;
+    doc.add_layer(shape_layer);
+
+    let mut brush_layer = Layer::new_raster(3, b"Brush Stroke", w, h, Rgba8::transparent());
+    brush_layer.blend = BlendMode::Screen;
+    let bp = BrushParams::default_round(12, Rgba8::new(56, 189, 248, 230));
+    stroke_segment(
+        &mut brush_layer.pixels,
+        (w / 6) as i32,
+        (h * 3 / 4) as i32,
+        (w * 5 / 6) as i32,
+        (h / 3) as i32,
+        bp,
+        false,
+        &no_sel,
+    );
+    doc.add_layer(brush_layer);
+
+    let adj = Layer::new_adjustment(
+        4,
+        b"Warm Boost",
+        AdjustmentParams::BrightnessContrast { brightness: 6, contrast: 12 },
+    );
+    doc.add_layer(adj);
+
+    let mut fill = Layer::new_fill(
+        5,
+        b"Gradient Wash",
+        FillSpec::RadialGradient {
+            inner: Rgba8::new(255, 255, 255, 0),
+            outer: Rgba8::new(2, 6, 23, 140),
+        },
+    );
+    fill.blend = BlendMode::Multiply;
+    doc.add_layer(fill);
+    doc
+}
+
+fn run_self_test() -> u8 {
+    let mut hist = HistoryStack::new(build_demo_doc(128, 96), 16);
+    if !hist.dispatch(CommandOp::GaussianBlur { radius: 2 }) {
+        write_stderr(b"FAIL: GaussianBlur\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::Undo) {
+        write_stderr(b"FAIL: Undo\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::InvertColors) {
+        write_stderr(b"FAIL: InvertColors\n");
+        return 1;
+    }
+    if !hist.dispatch(CommandOp::InvertColors) {
+        write_stderr(b"FAIL: InvertColors 2\n");
+        return 1;
+    }
+    let flat = composite_document(&hist.doc);
+    let h = compute_histogram(&flat);
+    if h.total_pixels != (128u64 * 96u64) {
+        write_stderr(b"FAIL: histogram count\n");
+        return 1;
+    }
+    let encoded = encode_rcraft(&hist.doc);
+    let decoded = match decode_rcraft(encoded.as_slice()) {
+        Some(d) => d,
+        None => {
+            write_stderr(b"FAIL: rcraft roundtrip\n");
+            return 1;
+        }
+    };
+    if decoded.layers.len() != hist.doc.layers.len() {
+        write_stderr(b"FAIL: rcraft layer count\n");
+        return 1;
+    }
+    let png = encode_png_rgba(&flat);
+    if png.len() < 32 {
+        write_stderr(b"FAIL: png encode\n");
+        return 1;
+    }
+    let mut msg = alloc::vec::Vec::new();
+    msg.extend_from_bytes(b"PASS: rattle-craft self-test (layers=");
+    push_u32_dec(&mut msg, decoded.layers.len() as u32);
+    msg.extend_from_bytes(b", png_bytes=");
+    push_u32_dec(&mut msg, png.len() as u32);
+    msg.extend_from_bytes(b", rcraft_bytes=");
+    push_u32_dec(&mut msg, encoded.len() as u32);
+    msg.extend_from_bytes(b")\n");
+    write_stdout(msg.as_slice());
+    0
+}
+
+fn ends_with(s: &[u8], suffix: &[u8]) -> bool {
+    if s.len() < suffix.len() {
+        return false;
+    }
+    let start = s.len() - suffix.len();
+    bytes_eq(s.split_at(start).1, suffix)
+}
+
+fn main() -> u8 {
+    let args = get_args();
+    if args.len() < 2 {
+        write_stdout(b"rattle-craft 0.1.0 (Rattle Stage-0 zero-libc ELF)\nUsage: rattle-craft --version | --help | --self-test | demo <out.{png,ppm,bmp,rcraft}>\n");
+        exit_group(0);
+    }
+    let cmd = args[1];
+    if bytes_eq(cmd, b"--version") {
+        write_stdout(b"rattle-craft 0.1.0 (pure Rattle, 0 libc deps)\n");
+        exit_group(0);
+    }
+    if bytes_eq(cmd, b"--help") || bytes_eq(cmd, b"-h") {
+        write_stdout(b"RattleCraft pure Rattle CLI\n  --version\n  --help\n  --self-test\n  demo <out.{png,ppm,bmp,rcraft}>\n");
+        exit_group(0);
+    }
+    if bytes_eq(cmd, b"--self-test") {
+        let code = run_self_test();
+        exit_group(code);
+    }
+    if bytes_eq(cmd, b"demo") && args.len() >= 3 {
+        let out_path = args[2];
+        let doc = build_demo_doc(320, 200);
+        let bytes = if ends_with(out_path, b".rcraft") {
+            encode_rcraft(&doc)
+        } else {
+            let flat = composite_document(&doc);
+            if ends_with(out_path, b".ppm") {
+                encode_ppm(&flat)
+            } else if ends_with(out_path, b".bmp") {
+                encode_bmp24(&flat)
+            } else {
+                encode_png_rgba(&flat)
+            }
+        };
+        match write_file(out_path, bytes.as_slice()) {
+            Ok(()) => {
+                write_stdout(b"Wrote demo output successfully.\n");
+                exit_group(0);
+            }
+            Err(_) => {
+                write_stderr(b"Error: failed to write output file.\n");
+                exit_group(1);
+            }
+        }
+    }
+    write_stderr(b"Unknown command. Run --help.\n");
+    exit_group(2);
+}

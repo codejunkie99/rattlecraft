@@ -1,0 +1,68 @@
+-- Pillar 3: Raster Memory Safety, 16K Overflow Freedom & Transform Involutions
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mul-le-mul, mul-le-mul_right, mul_comm, suc-mul
+from std.Path use sym, ◌≡◌
+
+abbrev pub MAX_DIM : ℕ
+MAX_DIM = 16384
+
+abbrev pub U32_MAX : ℕ
+U32_MAX = 4294967295
+
+abbrev pub rgba_index : ℕ → ℕ → ℕ → ℕ
+rgba_index W x y = (y * W + x) * 4
+
+abbrev pub mask_index : ℕ → ℕ → ℕ → ℕ
+mask_index W x y = y * W + x
+
+pub linear_index_lt : (W H x y : ℕ) → x < W → y < H → y * W + x < W * H
+linear_index_lt W H x y hx hy =
+  let h1 : y * W + x + 1 ≤ y * W + W = omega hx in
+  let h2 : y * W + W ≡ suc y * W = sym (suc-mul y W) in
+  let h3 : suc y * W ≤ H * W = mul-le-mul_right W hy in
+  let h4 : H * W ≡ W * H = mul_comm H W in
+  omega (h1, h2, h3, h4)
+
+pub rgba_index_in_bounds : (W H x y : ℕ) → x < W → y < H →
+  (rgba_index W x y + 3 < W * H * 4) × (rgba_index W x y + 4 ≤ W * H * 4)
+rgba_index_in_bounds W H x y hx hy =
+  let hlin : y * W + x < W * H = linear_index_lt W H x y hx hy in
+  let hmul : suc (y * W + x) * 4 ≤ W * H * 4 = mul-le-mul_right 4 hlin in
+  let hstep : suc (y * W + x) * 4 ≡ (y * W + x) * 4 + 4 = suc-mul (y * W + x) 4 in
+  (omega (hmul, hstep), omega (hmul, hstep))
+
+pub mask_index_in_bounds : (W H x y : ℕ) → x < W → y < H → mask_index W x y < W * H
+mask_index_in_bounds W H x y hx hy = linear_index_lt W H x y hx hy
+
+pub rgba_size_no_overflow_16k : (W H : ℕ) → W ≤ MAX_DIM → H ≤ MAX_DIM →
+  (W * H * 4 ≤ 1073741824) × (W * H * 4 < U32_MAX)
+rgba_size_no_overflow_16k W H hw hh =
+  let hwh : W * H ≤ 16384 * 16384 = mul-le-mul hw hh in
+  let h4 : W * H * 4 ≤ 16384 * 16384 * 4 = mul-le-mul_right 4 hwh in
+  (omega h4, omega h4)
+
+-- Flip horizontal & vertical involutions
+pub flip_h_involution : (W x : ℕ) → x < W → (W - 1) - ((W - 1) - x) ≡ x
+flip_h_involution W x hx = omega hx
+
+pub flip_v_involution : (H y : ℕ) → y < H → (H - 1) - ((H - 1) - y) ≡ y
+flip_v_involution H y hy = omega hy
+
+-- Rotate 90 CW destination pixel `(H - 1 - y, x)` is strictly inside `(H, W)`
+pub rotate_90_cw_in_bounds : (W H x y : ℕ) → x < W → y < H →
+  (H - 1 - y < H) × (x < W)
+rotate_90_cw_in_bounds W H x y hx hy = (omega hy, hx)
+
+-- Rotate 90 CW four times returns every pixel strictly to `(x, y)`
+pub rotate_90_four_times_identity : (W H x y : ℕ) → x < W → y < H →
+  let r1x = H - 1 - y in
+  let r1y = x in
+  let r2x = W - 1 - r1y in
+  let r2y = r1x in
+  let r3x = H - 1 - r2y in
+  let r3y = r2x in
+  let r4x = W - 1 - r3y in
+  let r4y = r3x in
+  (r4x ≡ x) × (r4y ≡ y)
+rotate_90_four_times_identity W H x y hx hy = (omega (hx, hy), omega (hx, hy))
