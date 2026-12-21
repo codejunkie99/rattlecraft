@@ -11,6 +11,7 @@ mod dialogs;
 #[cfg(test)]
 mod e2e;
 mod geometry;
+mod jobs;
 mod keymap;
 mod layers;
 mod panels;

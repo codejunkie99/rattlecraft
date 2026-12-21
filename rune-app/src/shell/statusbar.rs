@@ -54,7 +54,8 @@ pub fn view(ui: &Ui, r: Rect) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .hit()
         .child(left)
-        .child(small(hint))
+        // The progress of long work is more important than the hint of the tool.
+        .child(crate::jobs::line(ui).unwrap_or_else(|| small(hint)))
 }
 
 /// Messages. A press removes a message before its time ends.
