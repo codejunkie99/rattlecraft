@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::studio5::once::once;
 use super::math::{Vec2, Vec3, Vec4, vec2, vec3, vec4};
 use crate::rt_core::raster::Surface;
 
@@ -190,11 +191,11 @@ impl Texture {
 
     /// True if a pixel is not opaque.
     pub fn is_transparent(&self) -> bool {
-        *self.transparent.get_or_init(|| self.base.data.par_chunks(1 << 16).any(|c| c.iter().skip(3).step_by(4).any(|&a| a != 255)))
+        *once(&self.transparent, || self.base.data.par_chunks(1 << 16).any(|c| c.iter().skip(3).step_by(4).any(|&a| a != 255)))
     }
 
     pub fn levels(&self, color: bool) -> &[Level] {
-        self.levels[color as usize].get_or_init(|| {
+        once(&self.levels[color as usize], || {
             let mut out = vec![self.base.clone()];
             while let Some(l) = out.last().filter(|l| l.w > 1 || l.h > 1) {
                 let next = half(l, color);

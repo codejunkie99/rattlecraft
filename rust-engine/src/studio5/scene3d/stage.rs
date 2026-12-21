@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
 use std::sync::{Arc, OnceLock};
 
+use crate::studio5::once::once;
 use super::brdf::{Lobes, MIN_ROUGHNESS, Reflection, Table, d_ggx, schlick_weight, v_smith};
 use super::bvh::{BoxTree, Bvh};
 use super::env::{EnvKind, EnvMap, EnvRotation, horizon_fade, maps};
@@ -128,7 +129,7 @@ pub struct Inst {
 
 impl Inst {
     pub fn bvh(&self) -> &Bvh {
-        self.bvh.get_or_init(|| self.mesh.bvh())
+        once(&self.bvh, || self.mesh.bvh())
     }
 
     #[inline(always)]
@@ -427,7 +428,7 @@ impl<'a> Stage<'a> {
     }
 
     pub fn tree(&self) -> &BoxTree {
-        self.tree.get_or_init(|| BoxTree::build(&self.insts.iter().map(|i| i.bounds).collect::<Vec<_>>()))
+        once(&self.tree, || BoxTree::build(&self.insts.iter().map(|i| i.bounds).collect::<Vec<_>>()))
     }
 
     /// The nearest triangle on a ray. `accept` can reject a triangle.

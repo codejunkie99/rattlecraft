@@ -8,7 +8,7 @@
 
 use rune::time::Instant;
 
-use rune::{Drag, El, Mods, Phase, Shape, Tx};
+use rune::{Drag, El, Phase, Shape, Tx};
 
 use crate::app::AppState;
 use crate::geometry::ViewXform;

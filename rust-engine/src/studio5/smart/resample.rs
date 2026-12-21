@@ -48,7 +48,7 @@ impl SourceImage {
     }
 
     fn mips(&self) -> &[Surface] {
-        self.mips.get_or_init(|| {
+        crate::studio5::once::once(&self.mips, || {
             let mut out: Vec<Surface> = Vec::new();
             loop {
                 let s = out.last().unwrap_or(&self.surface);

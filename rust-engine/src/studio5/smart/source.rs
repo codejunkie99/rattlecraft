@@ -167,25 +167,22 @@ impl LiveDocument {
 
     /// Encodes the document for a file extension.
     pub fn encode(&self, ext: &str, quality: u8) -> Result<Vec<u8>, String> {
-        encode(&self.lock(), ext, quality)
+        // The encoder works in parallel, so it must not hold the lock.
+        encode(&self.copy(), ext, quality)
     }
 
     /// The document as a project file. `image` has the key of its pixels. The first call does
     /// the work, and later calls return the same bytes.
     pub fn project_file(&self, image: Option<u64>) -> Result<Encoded, String> {
-        self.0
-            .encoded
-            .get_or_init(|| {
-                let s = self.lock();
-                let bytes = encode(&s, "rcraft", 100)?;
-                let ctx = Context { io: s.io.clone(), depth: s.v5.smart.depth.saturating_sub(1) };
-                let name = s.title.clone();
-                drop(s);
-                let exact = nested::open_bytes(&name, &bytes, &ctx)
-                    .is_ok_and(|n| Some(SourceImage::new(nested::flatten(&n)).key) == image);
-                Ok(Encoded { bytes: Arc::new(bytes), exact })
-            })
-            .clone()
+        let make = || {
+            let s = self.copy();
+            let bytes = encode(&s, "rcraft", 100)?;
+            let ctx = Context { io: s.io.clone(), depth: s.v5.smart.depth.saturating_sub(1) };
+            let exact = nested::open_bytes(&s.title, &bytes, &ctx)
+                .is_ok_and(|n| Some(SourceImage::new(nested::flatten(&n)).key) == image);
+            Ok(Encoded { bytes: Arc::new(bytes), exact })
+        };
+        crate::studio5::once::once(&self.0.encoded, make).clone()
     }
 
     pub fn same_as(&self, other: &Self) -> bool {

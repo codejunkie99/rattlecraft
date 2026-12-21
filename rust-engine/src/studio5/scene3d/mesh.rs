@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
 
+use crate::studio5::once::once;
 use super::bvh::Bvh;
 use super::math::{Aabb, Mat4, Vec2, Vec3, Vec4};
 
@@ -82,7 +83,7 @@ impl Mesh {
 
     /// The ray acceleration structure. The first call builds it.
     pub fn bvh(&self) -> Arc<Bvh> {
-        self.cache.bvh.get_or_init(|| Arc::new(Bvh::build(&self.positions, &self.triangles))).clone()
+        once(&self.cache.bvh, || Arc::new(Bvh::build(&self.positions, &self.triangles))).clone()
     }
 
     /// The tangents of the file, or tangents from the UV coordinates.
