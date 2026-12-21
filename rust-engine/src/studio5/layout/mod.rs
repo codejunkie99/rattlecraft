@@ -1,11 +1,12 @@
 //! Artboards, guides, grids, snapping, alignment, notes and measurements.
 //!
-//! The state has four parts:
+//! The state has three parts:
 //! - [`Content`] belongs to the document. Undo restores it, and the project file has it.
-//! - [`View`] has the settings of the canvas for this document: rulers, grid and the scale for
-//!   measurements. The project file has it, but undo does not change it.
-//! - `log` has the recorded measurements. The project file has them, but undo does not remove them.
-//! - [`Prefs`] has the settings of the application. They stay when another document opens.
+//! - [`View`] has the settings of the canvas: the rulers and the grids.
+//! - [`Prefs`] has the other settings of the application.
+//!
+//! The settings are not in the project file, and a change of them adds no undo step. They stay
+//! when another document opens. Only the zero point of the rulers goes back to the corner.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -38,7 +39,9 @@ use artboards::Artboard;
 use guides::{Guide, LayoutPreset};
 use rulers::{Grid, PixelGrid, Rulers};
 
-/// The part of the state that undo restores.
+/// The part of the state that belongs to the document. Undo restores it, and the project file
+/// stores it. The history finds changes of an area by a comparison of `save_chunks`, so each
+/// value must have both properties or none of them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Content {
@@ -52,19 +55,22 @@ pub struct Content {
     pub counts: Vec<measure::CountGroup>,
     pub active_count: usize,
     pub ruler: Option<measure::RulerLine>,
+    pub measure_scale: measure::MeasureScale,
+    /// The recorded measurements.
+    pub log: Vec<measure::Record>,
     /// Layers whose mask does not move with the layer.
     pub unlinked_masks: BTreeSet<u32>,
     pub unlinked_vector_masks: BTreeSet<u32>,
 }
 
-/// Settings of the canvas for one document.
+/// Settings of the canvas. They are the choice of the user, not a part of the document: a change
+/// adds no undo step.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct View {
     pub rulers: Rulers,
     pub grid: Grid,
     pub pixel_grid: PixelGrid,
-    pub measure_scale: measure::MeasureScale,
 }
 
 /// Settings of the application.
@@ -88,7 +94,6 @@ impl Default for Prefs {
 pub struct State {
     pub content: Content,
     pub view: View,
-    pub log: Vec<measure::Record>,
     pub prefs: Prefs,
 }
 
@@ -98,20 +103,11 @@ pub struct State {
 struct Saved {
     version: u32,
     content: Content,
-    view: View,
-    log: Vec<measure::Record>,
-    guide_presets: Vec<LayoutPreset>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self {
-            version: VERSION,
-            content: Content::default(),
-            view: View::default(),
-            log: Vec::new(),
-            guide_presets: Vec::new(),
-        }
+        Self { version: VERSION, content: Content::default() }
     }
 }
 
@@ -124,8 +120,6 @@ impl AreaState for State {
         self.content.next_guide_id = self.content.guides.len() as u32 + 1;
         // The units and the grid are the choice of the user. The zero point belongs to the old document.
         self.view.rulers = Rulers { unit: self.view.rulers.unit, ..Rulers::default() };
-        self.view.measure_scale = measure::MeasureScale::default();
-        self.log.clear();
     }
 
     fn restore_from(&mut self, snapshot: &Self) {
@@ -133,13 +127,7 @@ impl AreaState for State {
     }
 
     fn save_chunks(&self) -> Vec<Chunk> {
-        let saved = Saved {
-            version: VERSION,
-            content: self.content.clone(),
-            view: self.view.clone(),
-            log: self.log.clone(),
-            guide_presets: self.prefs.guide_presets.clone(),
-        };
+        let saved = Saved { version: VERSION, content: self.content.clone() };
         let Ok(data) = serde_json::to_vec(&saved) else { return Vec::new() };
         let mut chunks = vec![Chunk::new("state", data)];
         chunks.extend(frames::save_images(&self.content.frames));
@@ -160,14 +148,6 @@ impl AreaState for State {
         }
         clean(&mut saved);
         self.content = saved.content;
-        self.view = saved.view;
-        self.log = saved.log;
-        // The presets in the application have priority over the presets in the file.
-        for p in saved.guide_presets {
-            if !self.prefs.guide_presets.iter().any(|o| o.name.eq_ignore_ascii_case(&p.name)) {
-                self.prefs.guide_presets.push(p);
-            }
-        }
         Ok(())
     }
 }
@@ -282,7 +262,7 @@ mod tests {
     }
 
     fn text(s: &State) -> String {
-        let saved = Saved { content: s.content.clone(), view: s.view.clone(), log: s.log.clone(), ..Saved::default() };
+        let saved = Saved { content: s.content.clone(), ..Saved::default() };
         serde_json::to_string(&saved).unwrap()
     }
 
@@ -295,7 +275,7 @@ mod tests {
         assert_eq!(text(&new), text(old));
         let image = |s: &State| s.content.frames[0].image.as_ref().unwrap().data.clone();
         assert_eq!(image(&new), image(old));
-        assert_eq!(new.log[0].length, Some(5.0));
+        assert_eq!(new.content.log[0].length, Some(5.0));
         // Other chunks and an empty list are not errors.
         State::default().load_chunks(&[]).unwrap();
         State::default().load_chunks(&[Chunk::new("later", vec![1, 2, 3])]).unwrap();
@@ -344,9 +324,29 @@ mod tests {
         let doc = Document::new(50, 50, crate::rt_core::color::Rgba8::white());
         s.v5.layout.on_document_replaced(&doc);
         let l = &s.v5.layout;
-        assert!(l.content.artboards.is_empty() && l.content.notes.is_empty() && l.log.is_empty() && l.content.ruler.is_none());
+        assert!(l.content.artboards.is_empty() && l.content.notes.is_empty() && l.content.log.is_empty() && l.content.ruler.is_none());
         assert_eq!((l.view.grid.subdivisions, l.prefs.guide_presets.len()), (5, 1));
-        assert_eq!(l.view.measure_scale, measure::MeasureScale::default());
+        assert_eq!(l.content.measure_scale, measure::MeasureScale::default());
+    }
+
+    #[test]
+    fn settings_are_not_a_part_of_the_document() {
+        let mut s = full();
+        let (chunks, steps) = (s.v5.layout.save_chunks(), s.past.len());
+        s.dirty = false;
+        for (id, params) in [
+            ("view.gridSettings", json!({"spacing": 31})),
+            ("view.rulerSettings", json!({"unit": "mm", "originX": 7})),
+            ("view.pixelGrid", json!({})),
+            ("view.snapSettings", json!({"tolerance": 3})),
+            ("view.saveGuidePreset", json!({"name": "mine", "columns": 3})),
+            ("view.deleteGuidePreset", json!({"name": "mine"})),
+        ] {
+            run_ok(&mut s, id, params);
+            assert!(s.v5.layout.save_chunks() == chunks, "{id} changed the project file");
+            assert_eq!(s.past.len(), steps, "{id} added an undo step");
+            assert!(!s.dirty, "{id} marked the document as changed");
+        }
     }
 
     #[test]

@@ -114,10 +114,10 @@ A group moves with all its layers. A linked layer mask or vector mask moves with
 
 The state is `session.v5.layout`.
 
-- `content` has the artboards, guides, frames, notes, counts, the ruler line and the mask links. Undo restores it.
-- `view` has the rulers, the grid, the pixel grid and the measurement scale. Undo does not change it.
-- `log` has the recorded measurements. Undo does not remove them.
-- `prefs` has the settings of the application: guide color, guide presets, automatic nesting, align options and snapping.
+- `content` has the artboards, guides, frames, notes, counts, the ruler line, the measurement scale, the measurement log and the mask links. It belongs to the document: undo restores it, and the project file stores it.
+- `view` has the rulers, the grid and the pixel grid. `prefs` has the guide color, guide presets, automatic nesting, align options and snapping. These are settings: a change adds no undo step, and the project file does not store them.
+
+The history compares the data of `save_chunks` before and after a command. A difference adds an undo step. Thus `save_chunks` writes only values that undo restores.
 
 Functions for the UI:
 
@@ -153,7 +153,7 @@ Functions for the UI:
 - The unit tests of guides, rulers, units, parameters and geometry ran with 31 tests: 30 passed, and one had a wrong expected value. The value is corrected.
 - The ruler test checks more than 10,000 views. No labels and no ticks overlap.
 - An independent Python program checked the rule for the perimeter. The error for circles with a radius from 10 to 200 pixels is less than 0.6 %. Rectangles are exact.
-- The other modules have unit tests, but these tests did not run before this page was written.
+- The first run of all tests of the merged engine found four failures in this area. Two were defects: the settings of the view and the guide presets added an undo step. Two tests had a wrong expected value. The corrections did not run before this page was written.
 - No other program has read the exported PNG, JPEG, WebP, PDF, XFDF and CSV files yet.
 
 ## Performance

@@ -257,7 +257,7 @@ fn measure_selection(session: &StudioSession) -> Result<Record, String> {
         })
     };
     let median = nth((n - 1) / 2).zip(nth(n / 2)).map(|(a, b)| (a + b) as f64 / 2.0);
-    let f = session.v5.layout.view.measure_scale.factor();
+    let f = session.v5.layout.content.measure_scale.factor();
     let border = perimeter(mask);
     Ok(Record {
         source: "Selection".into(),
@@ -279,7 +279,7 @@ fn measure_selection(session: &StudioSession) -> Result<Record, String> {
 fn measure_ruler(session: &StudioSession) -> Result<Record, String> {
     let layout = &session.v5.layout;
     let r = layout.content.ruler.ok_or("There is no ruler line to measure")?;
-    let f = layout.view.measure_scale.factor();
+    let f = layout.content.measure_scale.factor();
     Ok(Record {
         source: "Ruler".into(),
         length: Some(r.length() * f),
@@ -310,8 +310,8 @@ fn measure(session: &StudioSession, p: Params) -> Result<Record, String> {
         _ if !layout.content.counts.is_empty() => measure_count(session)?,
         _ => return Err("There is nothing to measure. Make a selection, a ruler line or a count first.".into()),
     };
-    r.unit = layout.view.measure_scale.unit.clone();
-    r.scale = layout.view.measure_scale.factor();
+    r.unit = layout.content.measure_scale.unit.clone();
+    r.scale = layout.content.measure_scale.factor();
     if let Some(label) = p.str("label")?.map(str::trim).filter(|l| !l.is_empty()) {
         r.label = label.to_string();
     }
@@ -494,7 +494,7 @@ pub fn run(session: &mut StudioSession, id: &str, p: Params) -> Option<Result<Va
         "image.analysis.measure" => measure(session, p).map(|r| json!({"ok": true, "measurement": r})),
         "image.analysis.record" => record(session, p),
         "image.analysis.log" => {
-            let log = &session.v5.layout.log;
+            let log = &session.v5.layout.content.log;
             Ok(json!({"ok": true, "count": log.len(), "records": log}))
         }
         "image.analysis.clearLog" => clear_log(session, p),
@@ -698,7 +698,7 @@ fn ruler(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         }
     }
     let r = session.v5.layout.content.ruler.ok_or("There is no ruler line. Use `x1`, `y1`, `x2` and `y2`.")?;
-    let s = &session.v5.layout.view.measure_scale;
+    let s = &session.v5.layout.content.measure_scale;
     let f = s.factor();
     Ok(json!({
         "ok": true, "x": r.start.0, "y": r.start.1, "width": neat((r.end.0 - r.start.0) * f),
@@ -709,7 +709,7 @@ fn ruler(session: &mut StudioSession, p: Params) -> Result<Value, String> {
 }
 
 fn scale(session: &mut StudioSession, p: Params) -> Result<Value, String> {
-    let old = session.v5.layout.view.measure_scale.clone();
+    let old = session.v5.layout.content.measure_scale.clone();
     let unit = match p.str("unit")?.map(str::trim) {
         Some(u) if u.is_empty() || u.chars().count() > 32 => return Err("`unit` must have 1 to 32 characters".into()),
         Some(u) => u.to_string(),
@@ -720,16 +720,20 @@ fn scale(session: &mut StudioSession, p: Params) -> Result<Value, String> {
         length: number(p, "length", old.length, 1e-6..=1e9)?,
         unit,
     };
-    session.v5.layout.view.measure_scale = new.clone();
+    if new != session.v5.layout.content.measure_scale {
+        session.push_history("Measurement Scale");
+        session.v5.layout.content.measure_scale = new.clone();
+    }
     Ok(json!({"ok": true, "pixels": new.pixels, "length": new.length, "unit": new.unit, "unitsPerPixel": new.factor()}))
 }
 
 fn record(session: &mut StudioSession, p: Params) -> Result<Value, String> {
-    if session.v5.layout.log.len() >= MAX_RECORDS {
+    if session.v5.layout.content.log.len() >= MAX_RECORDS {
         return Err(format!("The measurement log can have at most {MAX_RECORDS} records"));
     }
     let mut r = measure(session, p)?;
-    let log = &mut session.v5.layout.log;
+    session.push_history("Record Measurements");
+    let log = &mut session.v5.layout.content.log;
     r.id = log.iter().map(|r| r.id).max().unwrap_or(0).saturating_add(1);
     r.time = utc(crate::studio5::clock::unix_seconds());
     if r.label.is_empty() {
@@ -737,26 +741,27 @@ fn record(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     }
     log.push(r.clone());
     let count = log.len();
-    session.dirty = true;
     Ok(json!({"ok": true, "record": r, "count": count}))
 }
 
 fn clear_log(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     let id = p.u32("id", 0, 0..=i32::MAX as u32)?;
-    let log = &mut session.v5.layout.log;
+    let log = &session.v5.layout.content.log;
     let before = log.len();
     if id != 0 && !log.iter().any(|r| r.id == id) {
         return Err(format!("The measurement log has no record {id}"));
     }
+    if before > 0 {
+        session.push_history("Clear Measurement Log");
+    }
+    let log = &mut session.v5.layout.content.log;
     log.retain(|r| id != 0 && r.id != id);
-    let removed = before - log.len();
     let count = log.len();
-    session.dirty |= removed > 0;
-    Ok(json!({"ok": true, "removed": removed, "count": count}))
+    Ok(json!({"ok": true, "removed": before - count, "count": count}))
 }
 
 fn export_csv(session: &mut StudioSession, p: Params) -> Result<Value, String> {
-    let log = &session.v5.layout.log;
+    let log = &session.v5.layout.content.log;
     if log.is_empty() {
         return Err("The measurement log is empty. Record a measurement first.".into());
     }
@@ -919,15 +924,23 @@ mod tests {
         let r = run_ok(&mut s, "image.analysis.record", json!({"label": "a \"b\", c\nd"}));
         assert_eq!((r["record"]["id"].as_u64(), r["record"]["length"].as_f64()), (Some(1), Some(1.25)));
         run_ok(&mut s, "image.analysis.record", json!({}));
-        let csv = log_csv(&s.v5.layout.log);
+        let csv = log_csv(&s.v5.layout.content.log);
         assert!(csv.starts_with("Record,Label,Time,"));
         assert!(csv.contains("\r\n1,\"a \"\"b\"\", c\nd\","), "{csv}");
         assert!(csv.ends_with("\r\n") && csv.contains(",µm,0.25,,1.25,,"));
-        // Undo does not remove records.
+        // The log belongs to the document, so undo removes the last record.
         undo(&mut s);
-        assert_eq!(run_ok(&mut s, "image.analysis.log", json!({}))["count"], 2);
+        assert_eq!(run_ok(&mut s, "image.analysis.log", json!({}))["count"], 1);
+        let steps = s.past.len();
+        assert_eq!(run_ok(&mut s, "image.analysis.record", json!({}))["record"]["id"], 2);
         assert!(run_err(&mut s, "image.analysis.clearLog", json!({"id": 7})).contains("no record 7"));
         assert_eq!(run_ok(&mut s, "image.analysis.clearLog", json!({"id": 1}))["count"], 1);
         assert_eq!(run_ok(&mut s, "image.analysis.clearLog", json!({}))["count"], 0);
+        assert_eq!(s.past.len(), steps + 3, "each change of the log is one undo step");
+        assert_eq!(run_ok(&mut s, "image.analysis.clearLog", json!({}))["removed"], 0);
+        run_ok(&mut s, "image.analysis.scale", json!({"unit": "µm"}));
+        assert_eq!(s.past.len(), steps + 3, "a command without a change adds no undo step");
+        undo(&mut s);
+        assert_eq!(run_ok(&mut s, "image.analysis.log", json!({}))["records"][0]["id"], 2);
     }
 }
