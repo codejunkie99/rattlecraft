@@ -7,6 +7,7 @@
 //! - `log` has the recorded measurements. The project file has them, but undo does not remove them.
 //! - [`Prefs`] has the settings of the application. They stay when another document opens.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
@@ -17,11 +18,20 @@ use super::{Area, AreaState, Chunk};
 use crate::rt_core::doc::Document;
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod align;
 pub mod args;
 pub mod artboards;
+pub mod canvas;
+pub mod export;
+pub mod frames;
 pub mod geom;
 pub mod guides;
+pub mod measure;
+pub mod moves;
+pub mod notes;
+pub mod resample;
 pub mod rulers;
+pub mod snap;
 pub mod units;
 
 use artboards::Artboard;
@@ -36,6 +46,15 @@ pub struct Content {
     pub guides: Vec<Guide>,
     pub next_guide_id: u32,
     pub guides_locked: bool,
+    pub frames: Vec<frames::Frame>,
+    pub notes: Vec<notes::Note>,
+    pub next_note_id: u32,
+    pub counts: Vec<measure::CountGroup>,
+    pub active_count: usize,
+    pub ruler: Option<measure::RulerLine>,
+    /// Layers whose mask does not move with the layer.
+    pub unlinked_masks: BTreeSet<u32>,
+    pub unlinked_vector_masks: BTreeSet<u32>,
 }
 
 /// Settings of the canvas for one document.
@@ -45,6 +64,7 @@ pub struct View {
     pub rulers: Rulers,
     pub grid: Grid,
     pub pixel_grid: PixelGrid,
+    pub measure_scale: measure::MeasureScale,
 }
 
 /// Settings of the application.
@@ -54,11 +74,13 @@ pub struct Prefs {
     pub guide_presets: Vec<LayoutPreset>,
     /// A layer that moves onto an artboard becomes a part of that artboard.
     pub auto_nest: bool,
+    pub align: align::AlignOptions,
+    pub snap: snap::SnapPrefs,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { guide_color: guides::DEFAULT_COLOR, guide_presets: Vec::new(), auto_nest: true }
+        Self { guide_color: guides::DEFAULT_COLOR, guide_presets: Vec::new(), auto_nest: true, align: align::AlignOptions::default(), snap: snap::SnapPrefs::default() }
     }
 }
 
@@ -66,6 +88,7 @@ impl Default for Prefs {
 pub struct State {
     pub content: Content,
     pub view: View,
+    pub log: Vec<measure::Record>,
     pub prefs: Prefs,
 }
 
@@ -76,12 +99,19 @@ struct Saved {
     version: u32,
     content: Content,
     view: View,
+    log: Vec<measure::Record>,
     guide_presets: Vec<LayoutPreset>,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { version: VERSION, content: Content::default(), view: View::default(), guide_presets: Vec::new() }
+        Self {
+            version: VERSION,
+            content: Content::default(),
+            view: View::default(),
+            log: Vec::new(),
+            guide_presets: Vec::new(),
+        }
     }
 }
 
@@ -94,6 +124,8 @@ impl AreaState for State {
         self.content.next_guide_id = self.content.guides.len() as u32 + 1;
         // The units and the grid are the choice of the user. The zero point belongs to the old document.
         self.view.rulers = Rulers { unit: self.view.rulers.unit, ..Rulers::default() };
+        self.view.measure_scale = measure::MeasureScale::default();
+        self.log.clear();
     }
 
     fn restore_from(&mut self, snapshot: &Self) {
@@ -105,6 +137,7 @@ impl AreaState for State {
             version: VERSION,
             content: self.content.clone(),
             view: self.view.clone(),
+            log: self.log.clone(),
             guide_presets: self.prefs.guide_presets.clone(),
         };
         match serde_json::to_vec(&saved) {
@@ -118,6 +151,7 @@ impl AreaState for State {
             let saved: Saved = serde_json::from_slice(&c.data).map_err(|e| format!("The layout data is damaged: {e}"))?;
             self.content = saved.content;
             self.view = saved.view;
+            self.log = saved.log;
         }
         Ok(())
     }
@@ -131,8 +165,16 @@ struct Part {
 }
 
 const PARTS: &[Part] = &[
+    Part { commands: artboards::COMMANDS, params: artboards::params, run: artboards::run },
+    Part { commands: moves::COMMANDS, params: moves::params, run: moves::run },
+    Part { commands: align::COMMANDS, params: align::params, run: align::run },
     Part { commands: guides::COMMANDS, params: guides::params, run: guides::run },
     Part { commands: rulers::COMMANDS, params: rulers::params, run: rulers::run },
+    Part { commands: snap::COMMANDS, params: snap::params, run: snap::run },
+    Part { commands: measure::COMMANDS, params: measure::params, run: measure::run },
+    Part { commands: notes::COMMANDS, params: notes::params, run: notes::run },
+    Part { commands: export::COMMANDS, params: export::params, run: export::run },
+    Part { commands: frames::COMMANDS, params: frames::params, run: frames::run },
 ];
 
 pub struct Module;

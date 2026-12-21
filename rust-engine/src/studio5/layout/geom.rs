@@ -101,7 +101,7 @@ impl IRect {
 }
 
 /// A rectangle with fractional edges, for the pointer and for snapping.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct RectF {
     pub x: f64,
     pub y: f64,
@@ -356,6 +356,10 @@ fn shape_pixels(layer: &Layer) -> Option<(Surface, i64, i64)> {
 /// or that it covers the complete canvas without a shape of its own (fill and adjustment
 /// layers without a mask).
 pub fn leaf_bounds(session: &StudioSession, layer: &Layer, mode: BoundsMode) -> Option<IRect> {
+    // The shape of a frame is the frame itself, also when the image is smaller.
+    if let Some(f) = session.v5.layout.content.frame(layer.id).filter(|_| mode == BoundsMode::Shape) {
+        return Some(IRect::new(layer.offset_x, layer.offset_y, f.w, f.h));
+    }
     let masks = active_masks(session, layer);
     match layer.kind {
         LayerKind::Group => None,

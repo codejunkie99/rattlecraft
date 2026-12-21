@@ -52,7 +52,7 @@ impl Guide {
 }
 
 /// The list for old code: the visible guides with whole positions.
-fn old_list(guides: &[Guide]) -> Vec<OldGuide> {
+pub fn old_list(guides: &[Guide]) -> Vec<OldGuide> {
     guides.iter().filter(|g| !g.hidden).map(Guide::old).collect()
 }
 
@@ -124,7 +124,7 @@ pub fn publish(session: &mut StudioSession) {
 }
 
 /// Adds guides to the state. The caller calls [`publish`] after the last change.
-fn add(content: &mut Content, items: impl IntoIterator<Item = Guide>) -> Vec<u32> {
+pub fn add(content: &mut Content, items: impl IntoIterator<Item = Guide>) -> Vec<u32> {
     let mut ids = Vec::new();
     for mut g in items {
         g.id = content.next_guide_id.max(1);
