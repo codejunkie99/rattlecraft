@@ -49,7 +49,7 @@ The value in parentheses is the default value. Times are in seconds. Indexes sta
 | `timeline.setAudioClip` | `id`: 0 to 2147483647 (0); `start`: 0 to 360000 (0); `offset`: 0 to 360000 (0); `duration`: 0.001 to 360000 (5); `gain`: -96 to 24 (0); `pan`: -100 to 100 (0); `fadeIn`: 0 to 3600 (0); `fadeOut`: 0 to 3600 (0); `mute`: true or false (false) | timeline data |
 | `timeline.deleteAudioClip` | `id`: 0 to 2147483647 (0) | `id`, `left` |
 | `timeline.waveform` | `id`: 0 to 2147483647 (0); `columns`: 1 to 16384 (1000) | `min`, `max`, `rms`, `sampleRate`, `duration` |
-| `timeline.renderFrame` | `path`: file (png); `index`: 0 to 19999 (0); `time`: 0 to 360000 (0); `scale`: 1 to 1600 (100) | `path`, `width`, `height` |
+| `timeline.renderFrame` | `path`: file (png); `time`: 0 to 360000 (0); `scale`: 1 to 1600 (100); also `index` (it has priority) | `path`, `width`, `height` |
 | `timeline.play` | `clock`: 0 to 1000000000 (0) | timeline data |
 | `timeline.tick` | `clock`: 0 to 1000000000 (0) | timeline data, `playing`, `shown`, `dropped`, `time` |
 | `timeline.stop` | none | timeline data |

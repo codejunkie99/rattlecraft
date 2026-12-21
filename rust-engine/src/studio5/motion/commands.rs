@@ -846,7 +846,7 @@ pub fn dispatch(session: &mut StudioSession, id: &str, p: Params) -> Reply {
         "timeline.renderFrame" => {
             let at = match &session.v5.motion.synced(session).timeline {
                 Timeline::Video(v) if !p.has("index") => At::Time(position(p, v)?),
-                Timeline::Frames(a) if p.has("time") => At::Index(a.frame_at(seconds(p, "time")?.unwrap_or(0))),
+                Timeline::Frames(a) if p.has("time") && !p.has("index") => At::Index(a.frame_at(seconds(p, "time")?.unwrap_or(0))),
                 Timeline::Frames(a) => At::Index(index(p, a)?),
                 _ => At::Index(p.u32("index", 0, 0..=i32::MAX as u32)? as usize),
             };

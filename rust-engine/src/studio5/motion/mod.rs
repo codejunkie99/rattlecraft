@@ -235,7 +235,7 @@ impl Area for Module {
                 ParamSpec::bool("mute", "Mute", false),
             ],
             "timeline.waveform" => specs![ID, ParamSpec::int("columns", "Columns", Unit::None, 1, 16_384, 1000)],
-            "timeline.renderFrame" => specs![save(&["png"]), INDEX, TIME, SCALE],
+            "timeline.renderFrame" => specs![save(&["png"]), TIME, SCALE],
             "timeline.play" | "timeline.tick" => specs![ParamSpec::float("clock", "Clock in seconds", Unit::None, 0.0, 1.0e9, 0.0)],
             "file.export.exportGif" => specs![
                 save(&["gif"]),
