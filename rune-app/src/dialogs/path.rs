@@ -319,10 +319,39 @@ pub fn ask(st: &mut AppState, done: PathFn) {
     st.open_dialog(d);
 }
 
+/// Asks for the name of a new file of one type, and then calls `done`. The window of the system comes first. Systems without
+/// it use the own window. A handler calls `flush` after this function.
+pub fn ask_new(st: &mut AppState, what: &str, name: &str, ext: &'static str, done: PathFn) {
+    let own = move |st: &mut AppState, name: String, done: PathFn| {
+        let d = Files::new(st, name, Purpose::Name { ext, done: Some(done) });
+        st.open_dialog(d);
+    };
+    let name = format!("{name}.{ext}");
+    if st.headless {
+        return own(st, name, done);
+    }
+    let options = FileDialogOptions { title: format!("Export {what}"), directory: start_folder(st), file_name: Some(name.clone()), ..Default::default() };
+    st.ask_system(FileKind::Save, options.filter(what, &[ext]), move |st, picked| match picked {
+        Picked::Path(p) if p.extension().is_some() => done(st, p),
+        Picked::Path(p) => {
+            // The dialog did not ask for a name that gets an extension here.
+            let path = p.with_extension(ext);
+            if path.exists() {
+                return st.error(format!("{} exists already. Choose another name.", file_name(&path)));
+            }
+            done(st, path);
+        }
+        Picked::Cancelled => {}
+        Picked::NoDialog => own(st, name, done),
+    });
+}
+
 // ---- The window ----
 
 enum Purpose {
     Save { ext: &'static str, then: Option<After> },
+    /// The name of a new file that another function writes.
+    Name { ext: &'static str, done: Option<PathFn> },
     Open { done: Option<PathFn> },
 }
 
@@ -421,6 +450,11 @@ impl Files {
             }
             folder.join(check_name(&self.name.text)?)
         };
+        if let Purpose::Name { ext, .. } = &self.purpose
+            && p.extension().is_none()
+        {
+            p.set_extension(ext);
+        }
         if self.saves()
             && format_of_path(&p).is_none()
             && let Some(f) = self.format()
@@ -532,7 +566,7 @@ impl Files {
 
 impl Dialog for Files {
     fn title(&self, _st: &AppState) -> String {
-        if self.saves() { "Save as".into() } else { "Open a file".into() }
+        if matches!(self.purpose, Purpose::Open { .. }) { "Open a file".into() } else { "Save as".into() }
     }
 
     fn place(&self, _st: &AppState) -> Place {
@@ -658,6 +692,20 @@ impl Dialog for Files {
                 }
                 if !crate::platform::is_file(&target) {
                     st.error(format!("{} does not exist.", file_name(&target)));
+                    return false;
+                }
+                if let Some(f) = done.take() {
+                    f(st, target);
+                }
+                true
+            }
+            Purpose::Name { done, .. } => {
+                if crate::platform::is_dir(&target) {
+                    st.error("A folder has this name. Type another name.");
+                    return false;
+                }
+                if crate::platform::exists(&target) && self.asked.as_ref() != Some(&target) {
+                    self.asked = Some(target);
                     return false;
                 }
                 if let Some(f) = done.take() {

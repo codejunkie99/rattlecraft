@@ -199,10 +199,50 @@ pub fn run(st: &mut AppState, id: &str, params: Value) -> bool {
     execute(st, id, &params)
 }
 
+/// The parameter with a list of layers of a command. None: the command has no list.
+fn layers_key(id: &str) -> Option<&'static str> {
+    const LISTS: &[&str] = &[
+        "layer.delete.layer",
+        "layer.duplicateLayer",
+        "layer.groupLayers",
+        "layer.ungroupLayers",
+        "layer.mergeDown",
+        "layer.linkLayers",
+        "layer.unlinkLayers",
+        "layer.toggleVisible",
+        "layer.hideOthers",
+        "layer.setLocks",
+        "layer.setColorLabel",
+        "layer.clippingMask",
+        "layer.layerStyle.paste",
+        "layer.layerStyle.clearLayerStyle",
+        "layer.layerStyle.applyPreset",
+    ];
+    if LISTS.contains(&id) || id.starts_with("layer.arrange.") {
+        return Some("layers");
+    }
+    (id == "layer.align" || id.starts_with("layer.align.") || id.starts_with("layer.distribute")).then_some("ids")
+}
+
+/// Adds the chosen layers of the Layers panel to a command that names no layer.
+fn with_chosen_layers(st: &AppState, id: &str, params: &Value) -> Value {
+    let mut p = params.clone();
+    if let (Some(key), Some(o)) = (layers_key(id), p.as_object_mut())
+        && !["layer", "layers", "layerIds", "id", "ids"].iter().any(|k| o.contains_key(*k))
+    {
+        let ids = crate::panels::layers::selection(st);
+        if ids.len() > 1 {
+            o.insert(key.into(), json!(ids));
+        }
+    }
+    p
+}
+
 /// Sends a command to the engine, and shows its window or its message.
 pub fn execute(st: &mut AppState, id: &str, params: &Value) -> bool {
     let steps = st.session().past.len();
-    let Some(result) = st.apply(id, params) else { return false };
+    let params = with_chosen_layers(st, id, params);
+    let Some(result) = st.apply(id, &params) else { return false };
     st.settings.note_command(id);
     if st.system_clipboard && transfer::is_copy(id) {
         st.clipboard_request = Some(transfer::Request::Write);

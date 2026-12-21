@@ -13,7 +13,7 @@ use crate::app::AppState;
 use crate::commands;
 use crate::geometry::{Rect, ViewXform};
 use crate::layers;
-use crate::panels::layers::{Pick, choose, moving, selection};
+use crate::panels::layers::{Pick, choose, choose_list, moving, selection};
 use crate::ui::{Bar, Look, Ui, icons};
 
 /// Distance on the stage at which an edge sticks.
@@ -44,6 +44,8 @@ struct Move {
     /// Positions of vertical and horizontal lines that attract an edge.
     targets: [Vec<f32>; 2],
     changed: bool,
+    /// Alt at the start: a copy moves, and the layer stays.
+    copy: bool,
 }
 
 /// The lines that attract edges: canvas, guides, and the edges and centers of other visible layers.
@@ -87,14 +89,30 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
 }
 
+/// Copies the chosen layers. The copies get the drag, and the copy is the undo step of the drag.
+fn copy(st: &mut AppState, m: &mut Move) -> bool {
+    let old: Vec<u32> = st.session().doc.layers.iter().map(|l| l.id).collect();
+    let ids = selection(st);
+    if !st.run("layer.duplicateLayer", json!({"layers": ids})) {
+        return false;
+    }
+    let new: Vec<&Layer> = st.session().doc.layers.iter().filter(|l| !old.contains(&l.id)).collect();
+    m.parts = new.iter().map(|l| (l.id, layers::position(l))).collect();
+    let outer = new.iter().filter(|l| new.iter().all(|p| p.id != l.parent_id)).map(|l| l.id).collect();
+    choose_list(st, outer);
+    true
+}
+
 fn begin(st: &mut AppState, e: &StageInput) {
-    if st.tools.move_.auto_select
+    let mods = st.tools.mods;
+    let command = mods.cmd || mods.ctrl;
+    if (st.tools.move_.auto_select || command)
         && let Some(i) = layers::at(&st.session().doc, e.pixel())
         // A press on one of the chosen layers keeps the others.
         && !selection(st).contains(&st.session().doc.layers[i].id)
     {
         let id = st.session().doc.layers[i].id;
-        choose(st, id, Pick::One);
+        choose(st, id, if command && mods.shift { Pick::Toggle } else { Pick::One });
     }
     let Some(l) = st.active_layer() else { return };
     if fixed(l) {
@@ -108,7 +126,7 @@ fn begin(st: &mut AppState, e: &StageInput) {
     let parts = doc.layers.iter().filter(|l| ids.contains(&l.id) && !fixed(l)).map(|l| (l.id, layers::position(l))).collect();
     let bounds = ids.iter().filter_map(|id| layers::bounds(doc, *id)).reduce(union);
     let targets = snap_targets(st, &ids);
-    st.tools.move_.drag = Some(Move { parts, bounds, targets, changed: false });
+    st.tools.move_.drag = Some(Move { parts, bounds, targets, changed: false, copy: mods.alt });
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
@@ -130,11 +148,16 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if e.moved {
         let d = e.delta();
         let mut d = [d[0].round(), d[1].round()];
+        // Shift keeps the direction with the larger distance.
+        let still = st.tools.mods.shift.then(|| if d[0].abs() >= d[1].abs() { 1 } else { 0 });
+        if let Some(axis) = still {
+            d[axis] = 0.0;
+        }
         if let Some(b) = m.bounds {
             let reach = SNAP / e.xf.zoom;
             let r = Rect::new(b.x + d[0], b.y + d[1], b.w, b.h);
-            let x = stick([r.x, r.x + r.w * 0.5, r.right()], &m.targets[0], reach);
-            let y = stick([r.y, r.y + r.h * 0.5, r.bottom()], &m.targets[1], reach);
+            let x = stick([r.x, r.x + r.w * 0.5, r.right()], &m.targets[0], reach).filter(|_| still != Some(0));
+            let y = stick([r.y, r.y + r.h * 0.5, r.bottom()], &m.targets[1], reach).filter(|_| still != Some(1));
             d = [d[0] + x.map_or(0.0, |s| s.0.round()), d[1] + y.map_or(0.0, |s| s.0.round())];
             let size = st.doc_size().map(|v| v as f32);
             st.tools.move_.lines.extend(x.map(|(_, at)| [[at, 0.0], [at, size[1]]]));
@@ -142,7 +165,13 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         }
         if !m.changed {
             m.changed = true;
-            st.session_mut().push_history("Move");
+            if m.copy {
+                if !copy(st, &mut m) {
+                    return;
+                }
+            } else {
+                st.session_mut().push_history("Move");
+            }
         }
         let doc = &mut st.session_mut().doc;
         for (id, from) in &m.parts {
@@ -251,6 +280,49 @@ mod tests {
     fn the_nearest_edge_sticks() {
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 58.0, 200.0], 6.0), Some((-2.0, 58.0)));
         assert_eq!(stick([10.0, 60.0, 110.0], &[0.0, 200.0], 6.0), None);
+    }
+
+    /// Drags on the stage of the complete window. The positions are document pixels.
+    fn drag(rt: &mut rune::Runtime<AppState>, from: [f32; 2], to: [f32; 2], mods: rune::Mods) {
+        let (r, xf) = (crate::shell::stage_rect(&rt.state), rt.state.xform());
+        let [a, b] = [from, to].map(|p| xf.to_stage(p)).map(|p| (r.x + p[0], r.y + p[1]));
+        rt.set_mods(mods);
+        rt.pointer_down(a.0, a.1);
+        rt.pointer_move((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
+        rt.pointer_move(b.0, b.1);
+        rt.pointer_up(b.0, b.1);
+        rt.set_mods(rune::Mods::default());
+        rt.frame(0.0);
+    }
+
+    #[test]
+    fn modifier_keys_copy_keep_the_axis_and_select_the_layer() {
+        let mut s = AppState::new(true);
+        s.view.snap = false;
+        s.tools.move_.auto_select = false;
+        s.select_layer(3);
+        let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
+        rt.frame(0.0);
+        let none = rune::Mods::default();
+        let at = |rt: &rune::Runtime<AppState>, i: usize| layers::position(&rt.state.session().doc.layers[i]);
+        let (count, steps, start) = (rt.state.session().doc.layers.len(), rt.state.session().past.len(), at(&rt, 3));
+
+        drag(&mut rt, [300.0, 300.0], [380.0, 320.0], rune::Mods { shift: true, ..none });
+        assert_eq!(at(&rt, 3)[1], start[1], "Shift keeps the axis");
+        let x = at(&rt, 3)[0];
+        assert!(x > start[0]);
+        assert_eq!(rt.state.session().past.len(), steps + 1);
+
+        drag(&mut rt, [300.0, 300.0], [380.0, 320.0], rune::Mods { alt: true, ..none });
+        assert_eq!(rt.state.session().doc.layers.len(), count + 1, "Alt makes a copy");
+        assert_eq!(rt.state.session().past.len(), steps + 2, "the copy and the move are one step");
+        assert_eq!(at(&rt, 3), [x, start[1]], "the layer stays");
+        assert!(at(&rt, 4)[0] > x, "the copy moves");
+
+        // The layer with the number 5 covers the lower part of the picture.
+        let under = layers::at(&rt.state.session().doc, [480, 590]).expect("a layer");
+        drag(&mut rt, [480.0, 590.0], [480.0, 590.0], rune::Mods { ctrl: true, ..none });
+        assert_eq!(rt.state.session().active_layer_idx(), under);
     }
 
     #[test]
