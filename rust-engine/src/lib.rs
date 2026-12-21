@@ -5,7 +5,10 @@
 #![forbid(unsafe_code)]
 
 pub mod codecs_io;
+pub mod color_modes;
+pub mod formats_pro;
 pub mod mcp;
+pub mod pro_tools;
 pub mod psd;
 pub mod rt_core;
 pub mod session;
@@ -91,5 +94,129 @@ mod tests {
         let flat = s.composite_rgba();
         assert_eq!(flat.w, 960);
         assert_eq!(flat.h, 600);
+    }
+
+    #[test]
+    fn pro_tools_bezier_curves_and_transform() {
+        let mut s = session::StudioSession::new_blank("pro", 64, 64, rt_core::color::Rgba8::new(40, 60, 120, 255));
+        s.spot_heal(32, 32, 6);
+        s.healing_brush(20, 20, 10, 10, 6);
+        s.red_eye(32, 32, 8);
+        s.mixer_stroke(8.0, 8.0, 48.0, 48.0, 6);
+        s.art_history_stroke_seg(10.0, 32.0, 50.0, 32.0, 5, 99);
+        s.color_replace_stroke(32, 32, 8, 40);
+        let _ = s.magnetic_snap(30.0, 30.0);
+        s.dynamic_brush_stroke(4.0, 4.0, 60.0, 60.0, 4, 50, 200, 77);
+        s.dispatch("select.rect", &json!({"x": 10, "y": 10, "w": 20, "h": 20})).unwrap();
+        s.patch_active_selection(15, 10);
+
+        let lut = pro_tools::build_curves_lut(&[(0, 0), (64, 48), (192, 210), (255, 255)]);
+        assert_eq!(lut[0], 0);
+        assert_eq!(lut[255], 255);
+        assert!(lut[192] >= 205);
+        s.dispatch("image.adjustments.curvesSpline", &json!({})).unwrap();
+
+        let vp = pro_tools::VectorPath {
+            name: "Curve".into(),
+            closed: true,
+            nodes: vec![
+                pro_tools::BezierNode::smooth(10.0, 10.0, 8.0, 0.0),
+                pro_tools::BezierNode::smooth(50.0, 10.0, 0.0, 8.0),
+                pro_tools::BezierNode::smooth(30.0, 50.0, -8.0, 0.0),
+            ],
+        };
+        assert!(vp.flatten(12).len() >= 36);
+        s.paths.push(vp);
+        s.active_path_idx = 0;
+        s.dispatch("paths.stroke", &json!({"radius": 2})).unwrap();
+        s.dispatch("paths.fill", &json!({})).unwrap();
+        s.dispatch("paths.makeSelection", &json!({})).unwrap();
+        assert!(s.doc.has_selection);
+
+        s.dispatch("edit.freeTransform", &json!({"rotateDeg": 15.0, "scaleX": 1.1, "scaleY": 0.9})).unwrap();
+    }
+
+    #[test]
+    fn color_modes_smart_objects_and_variables() {
+        let mut s = session::StudioSession::new_showcase_doc();
+        // Roundtrip CIE Lab & CMYK math
+        let px = rt_core::color::Rgba8::new(120, 180, 240, 255);
+        let cmyk = color_modes::rgb_to_cmyk(px);
+        let back_c = color_modes::cmyk_to_rgb(cmyk[0], cmyk[1], cmyk[2], cmyk[3], 255);
+        assert!((back_c.r as i32 - px.r as i32).abs() <= 2);
+        let lab = color_modes::rgb_to_lab(px);
+        let back_l = color_modes::lab_to_rgb(lab[0], lab[1], lab[2], 255);
+        assert!((back_l.g as i32 - px.g as i32).abs() <= 2);
+
+        // Mode & depth switching
+        s.dispatch("image.mode.cmyk", &json!({})).unwrap();
+        s.dispatch("image.mode.lab", &json!({})).unwrap();
+        s.dispatch("image.mode.indexed", &json!({})).unwrap();
+        assert!(!s.indexed_palette.is_empty());
+        s.dispatch("image.mode.grayscale", &json!({})).unwrap();
+        s.dispatch("image.mode.bitmap", &json!({})).unwrap();
+        s.dispatch("image.mode.rgb", &json!({})).unwrap();
+        s.dispatch("image.mode.16BitsPerChannel", &json!({})).unwrap();
+        s.dispatch("image.mode.32BitsPerChannel", &json!({})).unwrap();
+        assert!(!s.hdr_buffers.is_empty());
+
+        // Smart Object + non-destructive Smart Filters
+        s.dispatch("layer.smartObjects.convertToSmartObject", &json!({})).unwrap();
+        assert_eq!(s.doc.layers[s.active_layer_idx()].kind, rt_core::doc::LayerKind::SmartObject);
+        s.dispatch("layer.smartObjects.addFilter", &json!({"filter": "gaussianBlur", "param": 3})).unwrap();
+        s.dispatch("layer.smartObjects.toggleFilter", &json!({"index": 0})).unwrap();
+        s.dispatch("layer.smartObjects.removeFilter", &json!({"index": 0})).unwrap();
+        s.dispatch("layer.smartObjects.rasterize", &json!({})).unwrap();
+
+        // Data Sets
+        s.dispatch("image.variables.applyDataSet", &json!({"index": 1})).unwrap();
+        assert_eq!(s.type_specs.get(&7).unwrap().text, "RATTLE 1.0");
+    }
+
+    #[test]
+    fn presets_raw_pdf_plugins_and_all_commands() {
+        // .aco / .grd / .pat / .abr roundtrips
+        let sw = formats_pro::default_swatches();
+        let aco = formats_pro::encode_aco(&sw);
+        let sw2 = formats_pro::decode_aco(&aco).expect("aco decode");
+        assert_eq!(sw2.len(), sw.len());
+        assert_eq!(sw2[0].0, sw[0].0);
+
+        let grd = formats_pro::default_gradients()[0].clone();
+        let gb = formats_pro::encode_grd_preset(&grd);
+        assert_eq!(formats_pro::decode_grd_preset(&gb).unwrap().name, grd.name);
+
+        let pat = formats_pro::default_patterns()[0].clone();
+        let pb = formats_pro::encode_pat_preset(&pat);
+        assert_eq!(formats_pro::decode_pat_preset(&pb).unwrap().w, pat.w);
+
+        let br = formats_pro::default_brushes();
+        let ab = formats_pro::encode_abr(&br);
+        assert_eq!(formats_pro::decode_abr(&ab).unwrap().len(), br.len());
+
+        // RCRAW RGGB Bayer demosaic
+        let mut raw = b"RCRAW".to_vec();
+        raw.extend_from_slice(&8u32.to_le_bytes());
+        raw.extend_from_slice(&8u32.to_le_bytes());
+        for y in 0..8u16 {
+            for x in 0..8u16 {
+                raw.extend_from_slice(&(16000u16 + (x + y) * 2000).to_le_bytes());
+            }
+        }
+        let decoded = formats_pro::decode_raw_bytes(&raw, 0.2, 0.1).expect("raw decode");
+        assert_eq!((decoded.w, decoded.h), (8, 8));
+
+        // PDF 1.4 Print export
+        let s = session::StudioSession::new_blank("print", 32, 24, rt_core::color::Rgba8::new(30, 80, 160, 255));
+        let pdf = formats_pro::export_print_pdf(&s.composite_rgba(), &formats_pro::PrintSettings::default()).expect("pdf");
+        assert!(pdf.starts_with(b"%PDF-1.4"));
+        assert!(pdf.windows(5).any(|w| w == b"%%EOF"));
+
+        // Plugins
+        let mut s2 = session::StudioSession::new_blank("plug", 32, 24, rt_core::color::Rgba8::new(90, 120, 180, 255));
+        for cid in ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"] {
+            s2.dispatch(cid, &json!({})).unwrap();
+        }
+        assert!(session::COMMAND_CATALOG.len() >= 158);
     }
 }

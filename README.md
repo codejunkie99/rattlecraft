@@ -19,8 +19,13 @@ A clean-room layered photo editor inspired by [`storytold/photocraft`](https://g
 | --- | --- | --- |
 | **Pure Rattle core** (`crates/`, 12 crates) | `#![total]`, zero libc, zero `std`/`String`; `unsafe` isolated strictly in `crates/os` | `4,691` LOC · Stage-0 ELF `bin/rattle-craft` (`984 KB`, `0` uncompiled functions, `0` NEEDED libs) |
 | **AnTT formal proofs** (`verification/`) | 6 verification pillars (`Geom`, `Color`, `Raster`, `Algo`, `Compose`, `Format`) | `502` LOC · `88/88` admitted · `63` theorems · `0` holes · `0` warnings · `antt-core --kernel both` **`passed`** (`1,388` items, `axioms: none`) |
-| **Native Rust engine** (`rust-engine/`) | `#![forbid(unsafe_code)]`, transpiled `rt_core` (`4,292` LOC) + `tools_ext`, layered `8BPS` v1 PSD, TrueType typography (`fontdue`), 10 formats, CLI & MCP | `3,656` hand-authored LOC · `118` PhotoCraft-compatible commands · `4/4` unit tests · MCP end-to-end verified |
-| **Rune GPU UI** (`rune-app/`) | `#![forbid(unsafe_code)]`, 4 authentic Photoshop 2026 palettes (`ProMedium` default, `ProDark`, `ProLightGray`, `ProLight`), 26 live tools, 9 menus, live previews | `4,859` LOC · 14-step exhaustive headless E2E test passed · 21 UI scenes rendered & visually inspected |
+| **Native Rust engine** (`rust-engine/`) | `#![forbid(unsafe_code)]`, transpiled `rt_core` (`4,292` LOC) + `tools_ext`/`pro_tools`/`color_modes`/`formats_pro`, layered `8BPS` v1 PSD, TrueType (`fontdue`), 10 codecs + `.aco`/`.grd`/`.pat`/`.abr`/RAW/PDF 1.4/Plugin ABI | `161` PhotoCraft-compatible commands (`0` missing) · `7/7` unit tests · MCP end-to-end verified |
+| **Rune GPU UI** (`rune-app/`) | `#![forbid(unsafe_code)]`, 4 authentic Photoshop 2026 palettes, **35** live tools, **10** inspector tabs, **9** menus, editable cubic Bézier Pen, Free Transform gizmo, inline Type editing, interactive Curves Spline, Print PDF, RAW modal | 15-step exhaustive headless E2E test passed · 30+ UI scenes rendered & visually inspected |
+
+## Platform Support (macOS & Linux)
+
+- **macOS (Apple Silicon & Intel)**: `RattleCraft` (`rune-app/`) and `rattlecraft-cli` (`rust-engine/`) are pure safe Rust and **build natively on macOS** (`anomalyco/rune` enables `metal-backend` and `macos-standard-menus` by default). Note that `rune-app/Cargo.toml` points at the local checkout `/home/antigravity/rune-upstream` — on your Mac, point those two path deps to your local clone of `anomalyco/rune`.
+- **Linux only**: the standalone zero-libc Stage-0 ELF binary [`bin/rattle-craft`](bin/rattle-craft) targets `x86_64-linux` direct syscalls (`crates/os/src/lib.rt`).
 
 ## Build & Run
 
@@ -34,7 +39,7 @@ cargo build --release --manifest-path rune-app/Cargo.toml
 cargo build --release --features tooling --manifest-path rune-app/Cargo.toml
 ./rune-app/target/release/RattleCraft --scene default --snap out/shots/default.png --scale 1
 
-# Run exhaustive 14-step UI end-to-end test
+# Run exhaustive 15-step UI end-to-end test
 cargo test --release --manifest-path rune-app/Cargo.toml
 ```
 
@@ -48,7 +53,7 @@ cargo build --release --manifest-path rust-engine/Cargo.toml
 ./rust-engine/target/release/rattlecraft-cli demo examples/sierra_dusk.psd
 ./rust-engine/target/release/rattlecraft-cli demo examples/sierra_dusk.png
 
-# Inspect catalog (118 commands) or run batch pipelines
+# Inspect catalog (161 commands) or run batch pipelines
 ./rust-engine/target/release/rattlecraft-cli commands
 ./rust-engine/target/release/rattlecraft-cli info examples/sierra_dusk.rcraft
 
@@ -60,7 +65,7 @@ cargo build --release --manifest-path rust-engine/Cargo.toml
 python3 tests/test_mcp.py
 ```
 
-### 3. Standalone Zero-Libc Pure Rattle ELF (`bin/rattle-craft`)
+### 3. Standalone Zero-Libc Pure Rattle ELF (`bin/rattle-craft`, Linux x86-64)
 ```bash
 ./bin/rattle-craft --version
 ./bin/rattle-craft --self-test
@@ -79,12 +84,11 @@ See [`verification/VERIFICATION.md`](verification/VERIFICATION.md) for all 63 th
 
 ## Features Implemented End-to-End
 
-- **26 Interactive Tools**: Move (`V`), Rect/Ellipse Marquee (`M`), Lasso (`L`), Magic Wand (`W`), Crop (`C` with Rule-of-Thirds & 8 handles), Eyedropper (`I`), Ruler (`I`), Brush (`B`), Pencil (`N`), Clone Stamp (`S`), Eraser (`E`), Magic Eraser (`E`), Blur (`R`), Sharpen (`R`), Smudge (`R`), Dodge (`O`), Burn (`O`), Sponge (`O`), Paint Bucket (`G`), Gradient (`G`), Pen (`P` with stroke/fill/select/clear), Shape (`U`), Type (`T`), Hand (`H`, 4-direction panning), Zoom (`Z`), plus Quick Mask (`Q`).
-- **Compositing & Color**: 34 blend modes (`PassThrough` + 27 Photoshop + 6 Paint.NET), 7 layer kinds (`Raster`, `Group`, `Adjustment`, `Fill`, `Shape`, `Text`, plus Masks), 16 non-destructive adjustment kinds, live Drop Shadow / Outer Glow / Color Overlay FX, clipping masks, lock flags, and multi-document tabs.
-- **9 Menus / 118 Commands**: File, Edit, Image, Layer, Type, Select, Filter (live preview dialogs for Gaussian/Motion/Radial Blur, Unsharp Mask, High Pass, Mosaic, Emboss, Find Edges, Noise, Twirl, Spherize, Pinch, Solarize, Median 3×3, Vignette, Clouds), View (rulers, grid, Quick Mask, zoom), Help, plus multi-word Command Palette (`⌘K`).
+- **35 Interactive Tools**: Move (`V`), Rect/Ellipse Marquee (`M`), Lasso / Magnetic Lasso (`L`), Magic Wand (`W`), Crop (`C` with Rule-of-Thirds & 8 handles), Eyedropper / Ruler (`I`), Spot Healing / Healing Brush / Patch / Red Eye (`J`), Brush / Mixer Brush / Color Replace (`B`), Pencil (`N`), Art History (`Y`), Clone Stamp (`S`), Eraser / Magic Eraser (`E`), Blur / Sharpen / Smudge (`R`), Dodge / Burn / Sponge (`O`), Paint Bucket / Gradient (`G`), Pen (`P`, editable cubic Bézier anchors & tangent handles), Shape (`U`), Type (`T`, inline canvas editing + caret), Free Transform (`⌘T`, live bounding box + corner scale + rotation knob), Hand (`H`, 4-direction panning), Zoom (`Z`), plus Quick Mask (`Q`).
+- **10 Inspector Tabs**: `Props` (incl. Smart Objects & Smart Filters + Character/Paragraph), `Color` (incl. `.aco` Swatches), `Hist` (RGB/Lum/R/G/B scope), `Chan` (RGB/Gray/CMYK/Lab/Indexed/Bitmap modes, 8/16/32F HDR, EV exposure, ACES/Reinhard tonemap, channel eye toggles & solo), `Paths` (editable cubic Bézier CRUD + stroke/fill/→select), `Brush` (`.abr` presets + spacing/flow/roundness/jitter/scatter/wet dynamics), `Preset` (`.grd` gradients, `.pat` patterns, 5 safe deterministic plugins), `Vars` (Variables & Data Sets binding/apply), `History` (clickable jump), and `Actions` (record/play/clear).
+- **161 Live Commands (`0` missing handlers)**: 9 menus, multi-word Command Palette (`⌘K`), interactive monotone cubic Hermite Curves Spline modal (`RGB`/`R`/`G`/`B`), live preview Filter dialogs, Print / PDF 1.4 export modal (`⌘P`, paper presets/orientation/scale/DPI/crop marks), RAW/DNG RGGB Bayer demosaic modal, Layer drag-and-drop reordering, native OS `tx.open_file` picker button, and 34 blend modes.
 - **4 Authentic Photoshop 2026 Palettes**: `ProMedium` (default), `ProDark`, `ProLightGray`, `ProLight` — decoded to linear sRGB via IEC 61966-2-1 LUT for `rune::Color`.
-- **10 File Formats**: `.rcraft` (`RCRF` v1), clean-room layered Adobe Photoshop `.psd` (`8BPS` v1 + PackBits RLE + `luni` Unicode names), PNG, JPEG, WebP, BMP, TGA, TIFF, QOI, PPM.
-- **TrueType Typography**: Embedded SIL OFL `Inter` (Regular/Medium/SemiBold) and `JetBrains Mono` via `fontdue`.
+- **10 Image Formats + Adobe Presets + PDF/RAW**: `.rcraft`, layered `.psd`, PNG, JPEG, WebP, BMP, TGA, TIFF, QOI, PPM, plus `.aco`, `.grd`, `.pat`, `.abr`, `RCRAW`/TIFF-DNG, and valid `%PDF-1.4`.
 
 ## Examples
 
@@ -95,6 +99,6 @@ See [`verification/VERIFICATION.md`](verification/VERIFICATION.md) for all 63 th
 
 ## Honest Scope Notes
 
-- Upstream `storytold/photocraft` spans ~1.5M lines of Rust across 24 crates (including niche subsystems such as video timeline, 3D rendering, RAW/IPP printing, plugin ABI, and disabled menu stubs). RattleCraft focuses on delivering the core interactive layered photo editor end-to-end without stubs or dead UI controls.
-- The standalone Stage-0 ELF binary (`bin/rattle-craft`) is compiled with `--unproved` (`stage0.sh --unproved`); the 63 mathematical laws are proved separately in AnTT (`verification/`).
-- The native `-O3` Rust engine and Rune GPU UI execute the transpiled pure Rattle core (`rust-engine/src/rt_core/`) together with clean safe-Rust extensions (`tools_ext.rs`, `psd.rs`, `codecs_io.rs`, `text_engine.rs`, `session.rs`, `mcp.rs`).
+- Upstream `storytold/photocraft` spans `5,280` `.rs` files / `1,455,861` lines across 24 crates (including niche subsystems such as video timeline, 3D rendering, IPP hardware print queues, and arbitrary native `.so`/`.dylib` plugin loading). RattleCraft covers the full interactive layered photo editor workflow cleanly end-to-end with zero dead buttons or stubbed catalog commands.
+- The standalone Stage-0 ELF binary (`bin/rattle-craft`) is compiled with `--unproved` (`stage0.sh --unproved`) for Linux `x86_64` only; the 63 mathematical laws are proved separately in AnTT (`verification/`).
+- The pure Rattle core (`crates/*.rt`, `4,691` LOC) is transpiled to `rust-engine/src/rt_core/` (`4,292` LOC); the pro tools/modes/presets/codecs/MCP/UI extensions (`tools_ext.rs`, `pro_tools.rs`, `color_modes.rs`, `formats_pro.rs`, `psd.rs`, `codecs_io.rs`, `text_engine.rs`, `session.rs`, `mcp.rs`, and `rune-app/`) are safe Rust (`#![forbid(unsafe_code)]`).

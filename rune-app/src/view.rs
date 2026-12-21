@@ -24,7 +24,7 @@ use crate::theme::{
     IC_HAND, IC_LASSO, IC_LAYERS, IC_MAGIC_ERASE, IC_MARQUEE, IC_MASK, IC_MERGE, IC_MOON, IC_MOVE,
     IC_PEN, IC_PENCIL, IC_PLUS, IC_QUICK_MASK, IC_REDO, IC_RULER, IC_SEARCH, IC_SHAPE, IC_SHARPEN,
     IC_SHIELD, IC_SMUDGE, IC_SPARKLES, IC_SPONGE, IC_STAMP, IC_SUN, IC_SWAP, IC_TRASH, IC_TYPE,
-    IC_UNDO, IC_UP, IC_WAND, IC_ZOOM, PRO_SWATCHES, StudioTheme, TY_MICRO, TY_MONO, TY_TINY, TY_UI,
+    IC_ART_HIST, IC_COL_REPLACE, IC_HEAL, IC_MAG_LASSO, IC_MIXER, IC_PATCH, IC_RED_EYE, IC_SPOT_HEAL, IC_TRANSFORM, IC_UNDO, IC_UP, IC_WAND, IC_ZOOM, PRO_SWATCHES, StudioTheme, TY_MICRO, TY_MONO, TY_TINY, TY_UI,
     TY_UI_SEMI, rgb, rgba,
 };
 
@@ -232,7 +232,7 @@ fn tool_options_bar(s: &AppState, t: &StudioTheme) -> El {
         .child(text(format!("{} ({})", s.tool.label(), s.tool.shortcut())).font(TY_UI_SEMI).color(t.text));
 
     match s.tool {
-        Tool::Brush | Tool::Pencil | Tool::CloneStamp | Tool::Eraser | Tool::BlurTool | Tool::SharpenTool | Tool::Smudge | Tool::Dodge | Tool::Burn | Tool::Sponge => {
+        Tool::SpotHealing | Tool::HealingBrush | Tool::RedEye | Tool::Brush | Tool::Pencil | Tool::MixerBrush | Tool::ArtHistory | Tool::ColorReplace | Tool::CloneStamp | Tool::Eraser | Tool::BlurTool | Tool::SharpenTool | Tool::Smudge | Tool::Dodge | Tool::Burn | Tool::Sponge => {
             bar = bar
                 .child(text("Size").font(TY_MICRO).color(t.text_muted))
                 .child(chip("br-dec", "−", false, t).on_press(|st: &mut AppState| st.brush_radius = st.brush_radius.saturating_sub(2).max(1)))
@@ -255,6 +255,9 @@ fn tool_options_bar(s: &AppState, t: &StudioTheme) -> El {
                 .child(chip("bo-dec", "−", false, t).on_press(|st: &mut AppState| st.brush_opacity = st.brush_opacity.saturating_sub(25).max(15)))
                 .child(text(format!("{}%", (s.brush_opacity as u32 * 100) / 255)).font(TY_MONO).color(t.text))
                 .child(chip("bo-inc", "+", false, t).on_press(|st: &mut AppState| st.brush_opacity = st.brush_opacity.saturating_add(25)));
+            if s.tool == Tool::HealingBrush {
+                bar = bar.child(chip("heal-pick", if s.heal_pick_mode { "Pick Src ●" } else { "Set Source" }, s.heal_pick_mode, t).on_press(|st: &mut AppState| st.heal_pick_mode = !st.heal_pick_mode));
+            }
             if s.tool == Tool::CloneStamp {
                 let src_txt = s.clone_src.map_or("unset".to_string(), |(x, y)| format!("({x},{y})"));
                 bar = bar
@@ -407,6 +410,29 @@ fn tool_options_bar(s: &AppState, t: &StudioTheme) -> El {
                 .child(chip("z-fit", "Fit", false, t).on_press(|st: &mut AppState| st.dispatch("view.fitOnScreen", json!({}))))
                 .child(chip("z-100", "100%", false, t).on_press(|st: &mut AppState| st.dispatch("view.actualPixels", json!({}))));
         }
+        Tool::MagneticLasso => {
+            bar = bar
+                .child(chip("ml-clr", "Clear Path", false, t).on_press(|st: &mut AppState| st.lasso_pts.clear()))
+                .child(text("Drag near edges to snap via Sobel gradients").font(TY_MICRO).color(t.text_muted));
+        }
+        Tool::PatchTool => {
+            bar = bar
+                .child(text(s.tool.hint()).font(TY_MICRO).color(t.text_muted));
+        }
+        Tool::FreeTransform => {
+            let tf = s.tf_active;
+            bar = bar
+                .child(text(format!("Scale {:.0}%", tf.scale_x * 100.0)).font(TY_MONO).color(t.text))
+                .child(chip("tf-sm", "−10%", false, t).on_press(|st: &mut AppState| { st.tf_active.scale_x = (st.tf_active.scale_x - 0.1).max(0.2); st.tf_active.scale_y = st.tf_active.scale_x; st.preview_free_transform(); }))
+                .child(chip("tf-lg", "+10%", false, t).on_press(|st: &mut AppState| { st.tf_active.scale_x = (st.tf_active.scale_x + 0.1).min(4.0); st.tf_active.scale_y = st.tf_active.scale_x; st.preview_free_transform(); }))
+                .child(text(format!("Rot {:.0}°", tf.rotate_deg)).font(TY_MONO).color(t.text))
+                .child(chip("tf-rl", "−15°", false, t).on_press(|st: &mut AppState| { st.tf_active.rotate_deg -= 15.0; st.preview_free_transform(); }))
+                .child(chip("tf-rr", "+15°", false, t).on_press(|st: &mut AppState| { st.tf_active.rotate_deg += 15.0; st.preview_free_transform(); }))
+                .child(chip("tf-sk", format!("Skew {:.0}°", tf.skew_x_deg).as_str(), tf.skew_x_deg.abs() > 0.1, t).on_press(|st: &mut AppState| { st.tf_active.skew_x_deg = if st.tf_active.skew_x_deg > 10.0 { 0.0 } else { st.tf_active.skew_x_deg + 10.0 }; st.preview_free_transform(); }))
+                .child(chip("tf-fh", "Flip H", tf.flip_h, t).on_press(|st: &mut AppState| { st.tf_active.flip_h = !st.tf_active.flip_h; st.preview_free_transform(); }))
+                .child(chip("tf-apply", "Apply", true, t).on_press(|st: &mut AppState| st.commit_free_transform()))
+                .child(chip("tf-cancel", "Cancel", false, t).on_press(|st: &mut AppState| st.cancel_free_transform()));
+        }
         Tool::Eyedropper => {
             let c = s.sampled_rgba;
             bar = bar
@@ -450,7 +476,7 @@ fn doc_tab_bar(s: &AppState, t: &StudioTheme) -> El {
                 st.recomposite();
             })
             .child(
-                text(format!("{}{} @ {}%", sess.title, dirty_dot, (s.zoom * 100.0).round() as u32))
+                text(format!("{}{} @ {}% ({})", sess.title, dirty_dot, (s.zoom * 100.0).round() as u32, sess.mode_badge()))
                     .font(TY_MICRO)
                     .color(if active { t.text } else { t.text_muted }),
             );
@@ -481,14 +507,22 @@ fn left_toolbar(s: &AppState, t: &StudioTheme) -> El {
             (Tool::MarqueeRect, &IC_MARQUEE),
             (Tool::MarqueeEllipse, &IC_ELLIPSE_SEL),
             (Tool::Lasso, &IC_LASSO),
+            (Tool::MagneticLasso, &IC_MAG_LASSO),
             (Tool::MagicWand, &IC_WAND),
             (Tool::Crop, &IC_CROP),
             (Tool::Eyedropper, &IC_EYEDROP),
             (Tool::Ruler, &IC_RULER),
         ],
         &[
+            (Tool::SpotHealing, &IC_SPOT_HEAL),
+            (Tool::HealingBrush, &IC_HEAL),
+            (Tool::PatchTool, &IC_PATCH),
+            (Tool::RedEye, &IC_RED_EYE),
             (Tool::Brush, &IC_BRUSH),
             (Tool::Pencil, &IC_PENCIL),
+            (Tool::MixerBrush, &IC_MIXER),
+            (Tool::ArtHistory, &IC_ART_HIST),
+            (Tool::ColorReplace, &IC_COL_REPLACE),
             (Tool::CloneStamp, &IC_STAMP),
             (Tool::Eraser, &IC_ERASER),
             (Tool::MagicEraser, &IC_MAGIC_ERASE),
@@ -501,14 +535,14 @@ fn left_toolbar(s: &AppState, t: &StudioTheme) -> El {
             (Tool::Burn, &IC_BURN),
             (Tool::Sponge, &IC_SPONGE),
         ],
-        &[(Tool::Pen, &IC_PEN), (Tool::Shape, &IC_SHAPE), (Tool::Type, &IC_TYPE)],
+        &[(Tool::Pen, &IC_PEN), (Tool::Shape, &IC_SHAPE), (Tool::Type, &IC_TYPE), (Tool::FreeTransform, &IC_TRANSFORM)],
         &[(Tool::Hand, &IC_HAND), (Tool::Zoom, &IC_ZOOM)],
     ];
 
-    let mut grid = col().w_full().gap(4.0).items_center();
+    let mut grid = col().w_full().gap(2.5).items_center();
     for (si, section) in sections.iter().enumerate() {
         if si > 0 {
-            grid = grid.child(el().w(42.0).h(1.0).my(3.0).fill(t.border));
+            grid = grid.child(el().w(42.0).h(1.0).my(1.5).fill(t.border));
         }
         for pair in section.chunks(2) {
             let mut r = row().gap(3.0).items_center();
@@ -517,7 +551,7 @@ fn left_toolbar(s: &AppState, t: &StudioTheme) -> El {
                 r = r.child(
                     row()
                         .key(format!("tool-{}", tool.label()))
-                        .size(24.0, 23.0)
+                        .size(23.0, 20.0)
                         .radius(3.0)
                         .center()
                         .help(format!("{} ({})", tool.label(), tool.shortcut()))
@@ -531,7 +565,7 @@ fn left_toolbar(s: &AppState, t: &StudioTheme) -> El {
                 );
             }
             if pair.len() == 1 {
-                r = r.child(el().size(24.0, 23.0));
+                r = r.child(el().size(23.0, 20.0));
             }
             grid = grid.child(r);
         }
@@ -714,6 +748,75 @@ fn doc_overlay_shape(s: &AppState, disp_w: f32, disp_h: f32) -> Shape {
         sh = sh.stroke_with(pts, false, 1.5, LineCap::Round, rgb(56, 189, 248));
     }
 
+    // Editable cubic Bézier VectorPath overlay (tangent stems + in/out handle circles + anchor squares)
+    if let Some(vp) = s.session().paths.get(s.session().active_path_idx) {
+        if !vp.nodes.is_empty() && (s.tool == Tool::Pen || s.right_tab == RightTab::Paths) {
+            let flat = vp.flatten(16);
+            if flat.len() >= 2 {
+                let fpts: Vec<[f32; 2]> = flat.iter().map(|&(x, y)| [x * sx, y * sy]).collect();
+                sh = sh.stroke_with(fpts, vp.closed, 1.8, LineCap::Round, rgb(56, 189, 248));
+            }
+            for nd in &vp.nodes {
+                let ax = nd.x * sx;
+                let ay = nd.y * sy;
+                let ix = (nd.x + nd.in_dx) * sx;
+                let iy = (nd.y + nd.in_dy) * sy;
+                let ox = (nd.x + nd.out_dx) * sx;
+                let oy = (nd.y + nd.out_dy) * sy;
+                sh = sh.line([ix, iy], [ax, ay], 1.0, LineCap::Butt, rgba(251, 191, 36, 0.85));
+                sh = sh.line([ax, ay], [ox, oy], 1.0, LineCap::Butt, rgba(251, 191, 36, 0.85));
+                sh = sh.rect([ix - 3.0, iy - 3.0, 6.0, 6.0], rgb(251, 191, 36));
+                sh = sh.rect([ox - 3.0, oy - 3.0, 6.0, 6.0], rgb(251, 191, 36));
+                sh = sh.rect([ax - 4.0, ay - 4.0, 8.0, 8.0], Color::WHITE);
+            }
+        }
+    }
+
+    // Free Transform Bounding Box + 4 corner scale handles + top rotation knob
+    if s.tool == Tool::FreeTransform {
+        let tf = s.tf_active;
+        let cx = disp_w * 0.5 + tf.tx * sx;
+        let cy = disp_h * 0.5 + tf.ty * sy;
+        let hw = disp_w * 0.38 * tf.scale_x;
+        let hh = disp_h * 0.38 * tf.scale_y;
+        let (sr, cr) = tf.rotate_deg.to_radians().sin_cos();
+        let rot = |lx: f32, ly: f32| -> [f32; 2] { [cx + lx * cr - ly * sr, cy + lx * sr + ly * cr] };
+        let c0 = rot(-hw, -hh);
+        let c1 = rot(hw, -hh);
+        let c2 = rot(hw, hh);
+        let c3 = rot(-hw, hh);
+        let tm = rot(0.0, -hh);
+        let knob = rot(0.0, -hh - 24.0);
+        sh = sh.stroke_with(vec![c0, c1, c2, c3], true, 1.5, LineCap::Butt, rgb(55, 142, 240));
+        sh = sh.line(tm, knob, 1.2, LineCap::Butt, rgb(55, 142, 240));
+        for pt in [c0, c1, c2, c3] {
+            sh = sh.rect([pt[0] - 4.5, pt[1] - 4.5, 9.0, 9.0], Color::WHITE);
+        }
+        sh = sh.rect([knob[0] - 4.5, knob[1] - 4.5, 9.0, 9.0], rgb(55, 142, 240));
+        sh = sh.line([cx - 6.0, cy], [cx + 6.0, cy], 1.2, LineCap::Butt, rgb(55, 142, 240));
+        sh = sh.line([cx, cy - 6.0], [cx, cy + 6.0], 1.2, LineCap::Butt, rgb(55, 142, 240));
+    }
+
+    // Inline Canvas Type Editing highlight box + caret
+    if s.inline_type_active {
+        if let Some(tid) = s.inline_type_id {
+            if let Some(spec) = s.session().type_specs.get(&tid) {
+                let tx = spec.x as f32 * sx;
+                let ty = spec.y as f32 * sy;
+                let tw = ((spec.text.chars().count() as f32) * (spec.size_px * 0.68 + spec.tracking) * sx).max(36.0);
+                let th = (spec.size_px * 1.25 * sy).max(18.0);
+                sh = sh.stroke_with(
+                    vec![[tx - 4.0, ty - 4.0], [tx + tw + 6.0, ty - 4.0], [tx + tw + 6.0, ty + th], [tx - 4.0, ty + th]],
+                    true,
+                    1.2,
+                    LineCap::Butt,
+                    rgb(56, 189, 248),
+                );
+                sh = sh.line([tx + tw + 2.0, ty], [tx + tw + 2.0, ty + th - 4.0], 2.0, LineCap::Butt, Color::WHITE);
+            }
+        }
+    }
+
     // Pen vector path preview + anchor points
     if !s.pen_pts.is_empty() {
         let pts: Vec<[f32; 2]> = s.pen_pts.iter().map(|&(x, y)| [x * sx, y * sy]).collect();
@@ -878,8 +981,105 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                             st.lasso_pts.clear();
                             st.lasso_pts.push((lx, ly));
                         }
+                        Tool::MagneticLasso => {
+                            st.lasso_pts.clear();
+                            let sn = st.session().magnetic_snap(lx, ly);
+                            st.lasso_pts.push(sn);
+                        }
+                        Tool::SpotHealing => {
+                            st.session_mut().push_history("Spot Healing");
+                            let r = st.brush_radius;
+                            st.session_mut().spot_heal(dx, dy, r);
+                            st.recomposite();
+                        }
+                        Tool::HealingBrush => {
+                            if st.heal_pick_mode || st.clone_src.is_none() {
+                                st.clone_src = Some((dx, dy));
+                                st.heal_pick_mode = false;
+                                st.toast(format!("Heal source set ({dx}, {dy})"), false);
+                            } else if let Some((sx0, sy0)) = st.clone_src {
+                                let (sdx, sdy) = (sx0 - dx, sy0 - dy);
+                                st.heal_offset = Some((sdx, sdy));
+                                st.session_mut().push_history("Healing Brush");
+                                let r = st.brush_radius;
+                                st.session_mut().healing_brush(dx, dy, sdx, sdy, r);
+                                st.recomposite();
+                            }
+                        }
+                        Tool::PatchTool => {
+                            st.patch_drag_start = Some((dx, dy));
+                        }
+                        Tool::RedEye => {
+                            let r = st.brush_radius.max(10);
+                            st.session_mut().red_eye(dx, dy, r);
+                            st.recomposite();
+                        }
+                        Tool::MixerBrush => {
+                            st.session_mut().push_history("Mixer Brush");
+                            let r = st.brush_radius;
+                            st.session_mut().mixer_stroke(lx, ly, lx, ly, r);
+                            st.recomposite();
+                        }
+                        Tool::ArtHistory => {
+                            st.session_mut().push_history("Art History");
+                            let r = st.brush_radius;
+                            st.stroke_seed = st.stroke_seed.wrapping_add(1);
+                            let seed = st.stroke_seed;
+                            st.session_mut().art_history_stroke_seg(lx, ly, lx, ly, r, seed);
+                            st.recomposite();
+                        }
+                        Tool::ColorReplace => {
+                            st.session_mut().push_history("Color Replace");
+                            let (r, tol) = (st.brush_radius, st.wand_tolerance);
+                            st.session_mut().color_replace_stroke(dx, dy, r, tol);
+                            st.recomposite();
+                        }
+                        Tool::FreeTransform => {
+                            if st.tf_backup.is_none() {
+                                st.tf_backup = Some(st.session().doc.clone_doc());
+                            }
+                            let (dw, dh) = (st.session().doc.w as f32, st.session().doc.h as f32);
+                            let cx = dw * 0.5 + st.tf_active.tx;
+                            let cy = dh * 0.5 + st.tf_active.ty;
+                            let hh = dh * 0.38 * st.tf_active.scale_y;
+                            let hw = dw * 0.38 * st.tf_active.scale_x;
+                            if (lx - cx).hypot(ly - (cy - hh - 24.0)) < 26.0 {
+                                st.tf_drag_mode = Some(5); // rotate knob
+                            } else if (lx - cx).abs() > hw * 0.65 && (ly - cy).abs() > hh * 0.65 {
+                                st.tf_drag_mode = Some(1); // corner scale
+                            } else {
+                                st.tf_drag_mode = Some(0); // translate
+                            }
+                        }
                         Tool::Pen => {
                             st.pen_pts.push((lx, ly));
+                            let api = st.session().active_path_idx;
+                            let mut hit_drag = None;
+                            if let Some(vp) = st.session().paths.get(api) {
+                                for (ni, nd) in vp.nodes.iter().enumerate() {
+                                    if (lx - (nd.x + nd.out_dx)).hypot(ly - (nd.y + nd.out_dy)) < 16.0 {
+                                        hit_drag = Some((ni, 2)); break;
+                                    }
+                                    if (lx - (nd.x + nd.in_dx)).hypot(ly - (nd.y + nd.in_dy)) < 16.0 {
+                                        hit_drag = Some((ni, 1)); break;
+                                    }
+                                    if (lx - nd.x).hypot(ly - nd.y) < 16.0 {
+                                        hit_drag = Some((ni, 0)); break;
+                                    }
+                                }
+                            }
+                            if let Some(hd) = hit_drag {
+                                st.bezier_drag = Some(hd);
+                            } else {
+                                if st.session().paths.is_empty() {
+                                    st.session_mut().paths.push(rattlecraft_engine::pro_tools::VectorPath { name: "Path 1".into(), closed: false, nodes: Vec::new() });
+                                    st.session_mut().active_path_idx = 0;
+                                }
+                                let pi = st.session().active_path_idx;
+                                if let Some(vp) = st.session_mut().paths.get_mut(pi) {
+                                    vp.nodes.push(rattlecraft_engine::pro_tools::BezierNode::smooth(lx, ly, 28.0, 0.0));
+                                }
+                            }
                         }
                         Tool::Ruler => {
                             st.ruler_line = Some(([lx, ly], [lx, ly]));
@@ -910,9 +1110,12 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                         Tool::Type => {
                             let txt = st.type_text_edit.text.clone();
                             let txt = if txt.trim().is_empty() { "RattleCraft".into() } else { txt };
-                            st.session_mut().add_type_layer(txt, dx, dy, 42.0);
+                            let lid = st.session_mut().add_type_layer(txt, dx, dy, 42.0);
+                            st.inline_type_active = true;
+                            st.inline_type_id = Some(lid);
                             st.right_tab = RightTab::Props;
                             st.recomposite();
+                            st.toast("Inline typing active — type text directly, Esc to finish", false);
                         }
                         Tool::Zoom => st.dispatch("view.zoomIn", json!({})),
                         _ => {}
@@ -961,6 +1164,81 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                         Tool::Lasso => {
                             st.lasso_pts.push((lx, ly));
                         }
+                        Tool::MagneticLasso => {
+                            let sn = st.session().magnetic_snap(lx, ly);
+                            st.lasso_pts.push(sn);
+                        }
+                        Tool::SpotHealing => {
+                            let r = st.brush_radius;
+                            st.session_mut().spot_heal(dx, dy, r);
+                            st.recomposite();
+                        }
+                        Tool::HealingBrush => {
+                            if let Some((sdx, sdy)) = st.heal_offset {
+                                let r = st.brush_radius;
+                                st.session_mut().healing_brush(dx, dy, sdx, sdy, r);
+                                st.recomposite();
+                            }
+                        }
+                        Tool::MixerBrush => {
+                            if let Some((px, py)) = st.drag_last_doc {
+                                let r = st.brush_radius;
+                                st.session_mut().mixer_stroke(px as f32, py as f32, lx, ly, r);
+                                st.recomposite();
+                            }
+                        }
+                        Tool::ArtHistory => {
+                            if let Some((px, py)) = st.drag_last_doc {
+                                let r = st.brush_radius;
+                                st.stroke_seed = st.stroke_seed.wrapping_add(1);
+                                let seed = st.stroke_seed;
+                                st.session_mut().art_history_stroke_seg(px as f32, py as f32, lx, ly, r, seed);
+                                st.recomposite();
+                            }
+                        }
+                        Tool::ColorReplace => {
+                            let (r, tol) = (st.brush_radius, st.wand_tolerance);
+                            st.session_mut().color_replace_stroke(dx, dy, r, tol);
+                            st.recomposite();
+                        }
+                        Tool::Pen => {
+                            if let Some((ni, part)) = st.bezier_drag {
+                                let pi = st.session().active_path_idx;
+                                if let Some(vp) = st.session_mut().paths.get_mut(pi) {
+                                    if let Some(nd) = vp.nodes.get_mut(ni) {
+                                        match part {
+                                            0 => { nd.x = lx; nd.y = ly; }
+                                            1 => { nd.in_dx = lx - nd.x; nd.in_dy = ly - nd.y; }
+                                            _ => { nd.out_dx = lx - nd.x; nd.out_dy = ly - nd.y; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Tool::FreeTransform => {
+                            if let Some(mode) = st.tf_drag_mode {
+                                let (dw, dh) = (st.session().doc.w as f32, st.session().doc.h as f32);
+                                let cx = dw * 0.5 + st.tf_active.tx;
+                                let cy = dh * 0.5 + st.tf_active.ty;
+                                match mode {
+                                    5 => {
+                                        st.tf_active.rotate_deg = (ly - cy).atan2(lx - cx).to_degrees() + 90.0;
+                                    }
+                                    1 => {
+                                        let sc = ((lx - cx).abs() / (dw * 0.38).max(1.0)).max((ly - cy).abs() / (dh * 0.38).max(1.0)).clamp(0.2, 4.0);
+                                        st.tf_active.scale_x = sc;
+                                        st.tf_active.scale_y = sc;
+                                    }
+                                    _ => {
+                                        if let Some((px, py)) = st.drag_last_doc {
+                                            st.tf_active.tx += (dx - px) as f32;
+                                            st.tf_active.ty += (dy - py) as f32;
+                                        }
+                                    }
+                                }
+                                st.preview_free_transform();
+                            }
+                        }
                         Tool::Ruler => {
                             if let Some(a) = st.drag_origin {
                                 st.ruler_line = Some((a, [lx, ly]));
@@ -1001,11 +1279,20 @@ fn center_canvas_stage(s: &AppState, t: &StudioTheme, win_w: f32, win_h: f32) ->
                                 let _ = st.session_mut().dispatch("select.ellipse", &json!({"x": x0, "y": y0, "w": w, "h": h}));
                                 st.recomposite();
                             }
-                            Tool::Lasso => {
+                            Tool::Lasso | Tool::MagneticLasso => {
                                 let pts = std::mem::take(&mut st.lasso_pts);
                                 st.session_mut().apply_lasso_selection(&pts);
                                 st.recomposite();
                             }
+                            Tool::PatchTool => {
+                                if let Some((sx0, sy0)) = st.patch_drag_start.take() {
+                                    st.session_mut().patch_active_selection(b[0] as i32 - sx0, b[1] as i32 - sy0);
+                                    st.recomposite();
+                                }
+                            }
+                            Tool::HealingBrush => { st.heal_offset = None; }
+                            Tool::Pen => { st.bezier_drag = None; }
+                            Tool::FreeTransform => { st.tf_drag_mode = None; }
                             Tool::CloneStamp => {
                                 st.clone_offset = None;
                             }
@@ -1283,6 +1570,7 @@ fn color_panel(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
         .child(prop_stepper("cb", "Blue", format!("{}", cur.b), t, |st| { let mut c = st.active_color(); c.b = c.b.saturating_sub(16); st.set_active_color(c); }, |st| { let mut c = st.active_color(); c.b = c.b.saturating_add(16); st.set_active_color(c); }))
         .child(prop_stepper("ca", "Alpha", format!("{}", cur.a), t, |st| { let mut c = st.active_color(); c.a = c.a.saturating_sub(16); st.set_active_color(c); }, |st| { let mut c = st.active_color(); c.a = c.a.saturating_add(16); st.set_active_color(c); }))
         .child(grid)
+        .child(crate::panels_pro::swatches_section(s, t))
 }
 
 fn adjustment_editor(adj: AdjustmentParams, t: &StudioTheme) -> El {
@@ -1605,7 +1893,7 @@ fn props_panel(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
         );
     }
 
-    body
+    body.child(crate::panels_pro::smart_object_section(s, t))
 }
 
 fn history_panel(s: &AppState, t: &StudioTheme) -> El {
@@ -1739,6 +2027,29 @@ fn layers_panel(s: &AppState, t: &StudioTheme) -> El {
                 .hover(t.hover)
                 .hit()
                 .on_press(move |st: &mut AppState| st.select_layer(idx))
+                .on_drag(move |st: &mut AppState, d: &mut Drag, _| {
+                    match d.phase {
+                        Phase::Down => {
+                            st.layer_drag_from = Some(idx);
+                            st.layer_drag_over = Some(idx);
+                        }
+                        Phase::Move => {
+                            let step = (d.dy / 40.0).round() as isize;
+                            let max_i = st.session().doc.layers.len().saturating_sub(1) as isize;
+                            // Layer list is reversed (top layer = index len-1)
+                            let target = (idx as isize - step).clamp(0, max_i) as usize;
+                            st.layer_drag_over = Some(target);
+                        }
+                        Phase::Up => {
+                            if let (Some(from), Some(to)) = (st.layer_drag_from.take(), st.layer_drag_over.take()) {
+                                if from != to {
+                                    st.session_mut().reorder_layer(from, to);
+                                    st.recomposite();
+                                }
+                            }
+                        }
+                    }
+                })
                 .child(
                     row()
                         .key(format!("layer-eye-{}", layer.id))
@@ -1886,42 +2197,61 @@ fn layers_panel(s: &AppState, t: &StudioTheme) -> El {
 }
 
 fn right_dock(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
-    let tabs = [
-        (RightTab::Props, "Props"),
-        (RightTab::Color, "Color"),
-        (RightTab::Histogram, "Hist"),
-        (RightTab::History, "History"),
-        (RightTab::Actions, "Actions"),
-    ];
-    let mut tab_row = row()
-        .w_full()
-        .h(28.0)
-        .px(4.0)
-        .gap(1.0)
-        .items_end()
-        .fill(t.tab_strip)
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.border);
-    for (rt, lbl) in tabs {
+    let tab_btn = |rt: RightTab, lbl: &str| {
         let active = s.right_tab == rt;
-        tab_row = tab_row.child(
+        row()
+            .key(format!("rtab-{lbl}"))
+            .h(22.0)
+            .px(7.0)
+            .radius(0.0)
+            .center()
+            .fill(if active { t.panel_bg } else { Color::TRANSPARENT })
+            .hover(t.hover)
+            .hit()
+            .on_press(move |st: &mut AppState| st.right_tab = rt)
+            .child(text(lbl.to_string()).font(TY_TINY).color(if active { t.text } else { t.text_muted }))
+    };
+    let tab_row = col()
+        .w_full()
+        .fill(t.tab_strip)
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.border)
+        .child(
             row()
-                .key(format!("rtab-{lbl}"))
-                .h(24.0)
-                .px(8.0)
-                .radius(0.0)
-                .center()
-                .fill(if active { t.panel_bg } else { Color::TRANSPARENT })
-                .hover(t.hover)
-                .hit()
-                .on_press(move |st: &mut AppState| st.right_tab = rt)
-                .child(text(lbl).font(TY_MICRO).color(if active { t.text } else { t.text_muted })),
+                .w_full()
+                .h(22.0)
+                .px(3.0)
+                .gap(1.0)
+                .items_center()
+                .child(tab_btn(RightTab::Props, "Props"))
+                .child(tab_btn(RightTab::Color, "Color"))
+                .child(tab_btn(RightTab::Histogram, "Hist"))
+                .child(tab_btn(RightTab::Channels, "Chan"))
+                .child(tab_btn(RightTab::Paths, "Paths")),
+        )
+        .child(
+            row()
+                .w_full()
+                .h(22.0)
+                .px(3.0)
+                .gap(1.0)
+                .items_center()
+                .border_sides([1.0, 0.0, 0.0, 0.0], t.border)
+                .child(tab_btn(RightTab::Brushes, "Brush"))
+                .child(tab_btn(RightTab::Presets, "Preset"))
+                .child(tab_btn(RightTab::Vars, "Vars"))
+                .child(tab_btn(RightTab::History, "History"))
+                .child(tab_btn(RightTab::Actions, "Actions")),
         );
-    }
 
     let body = match s.right_tab {
         RightTab::Color => color_panel(s, t, kit),
         RightTab::Props => props_panel(s, t, kit),
         RightTab::Histogram => histogram_chart(s, t),
+        RightTab::Channels => crate::panels_pro::channels_panel(s, t),
+        RightTab::Paths => crate::panels_pro::paths_panel(s, t),
+        RightTab::Brushes => crate::panels_pro::brushes_panel(s, t),
+        RightTab::Presets => crate::panels_pro::presets_panel(s, t),
+        RightTab::Vars => crate::panels_pro::variables_panel(s, t, kit),
         RightTab::History => history_panel(s, t),
         RightTab::Actions => actions_panel(s, t),
     };

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod overlays;
+mod panels_pro;
 mod state;
 mod theme;
 mod view;
@@ -32,9 +33,36 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         Key::Escape => {
             if s.modal == Some(ActiveModal::Filter) {
                 s.cancel_filter_dialog();
+            } else if s.modal == Some(ActiveModal::Curves) {
+                s.cancel_curves_spline();
+            } else if s.tool == Tool::FreeTransform {
+                s.cancel_free_transform();
+            } else if s.inline_type_active {
+                s.inline_type_active = false;
+                s.inline_type_id = None;
             } else {
                 s.modal = None;
                 s.active_menu = None;
+            }
+            true
+        }
+        Key::Backspace if s.inline_type_active && s.modal.is_none() => {
+            if let Some(tid) = s.inline_type_id {
+                if let Some(sp) = s.session_mut().type_specs.get_mut(&tid) {
+                    sp.text.pop();
+                    s.session_mut().rerasterize_type_layer(tid);
+                    s.recomposite();
+                }
+            }
+            true
+        }
+        Key::Text(ch) if s.inline_type_active && s.modal.is_none() && !ev.mods.cmd && !ev.mods.ctrl => {
+            if let Some(tid) = s.inline_type_id {
+                if let Some(sp) = s.session_mut().type_specs.get_mut(&tid) {
+                    sp.text.push_str(ch);
+                    s.session_mut().rerasterize_type_layer(tid);
+                    s.recomposite();
+                }
             }
             true
         }
@@ -77,6 +105,14 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         },
         Key::Command('k') => {
             s.dispatch("edit.search", json!({}));
+            true
+        }
+        Key::Command('t') => {
+            s.dispatch("edit.freeTransform", json!({}));
+            true
+        }
+        Key::Command('p') => {
+            s.dispatch("file.print", json!({}));
             true
         }
         Key::Command('z') => {
@@ -150,11 +186,13 @@ fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
         Key::Text(ch) if !ev.mods.cmd && !ev.mods.ctrl && s.modal.is_none() => match ch.as_str() {
             "v" | "V" => { s.tool = Tool::Move; true }
             "m" | "M" => { s.tool = if s.tool == Tool::MarqueeRect { Tool::MarqueeEllipse } else { Tool::MarqueeRect }; true }
-            "l" | "L" => { s.tool = Tool::Lasso; true }
+            "l" | "L" => { s.tool = if s.tool == Tool::Lasso { Tool::MagneticLasso } else { Tool::Lasso }; true }
+            "j" | "J" => { s.tool = match s.tool { Tool::SpotHealing => Tool::HealingBrush, Tool::HealingBrush => Tool::PatchTool, Tool::PatchTool => Tool::RedEye, _ => Tool::SpotHealing }; true }
+            "y" | "Y" => { s.tool = Tool::ArtHistory; true }
             "w" | "W" => { s.tool = Tool::MagicWand; true }
             "c" | "C" => { s.tool = Tool::Crop; true }
             "i" | "I" => { s.tool = if s.tool == Tool::Eyedropper { Tool::Ruler } else { Tool::Eyedropper }; true }
-            "b" | "B" => { s.tool = Tool::Brush; true }
+            "b" | "B" => { s.tool = match s.tool { Tool::Brush => Tool::MixerBrush, Tool::MixerBrush => Tool::ColorReplace, _ => Tool::Brush }; true }
             "n" | "N" => { s.tool = Tool::Pencil; true }
             "s" | "S" => { s.tool = Tool::CloneStamp; true }
             "e" | "E" => { s.tool = if s.tool == Tool::Eraser { Tool::MagicEraser } else { Tool::Eraser }; true }
@@ -280,6 +318,48 @@ fn main() {
                 s.palette = StudioPalette::ProLight;
                 s.dark_mode = false;
                 s.right_tab = RightTab::Histogram;
+            }),
+            ("curves", |s: &mut AppState| {
+                s.dispatch("image.adjustments.curvesSpline", json!({}));
+            }),
+            ("transform", |s: &mut AppState| {
+                s.select_layer(6);
+                s.tf_active.rotate_deg = -10.0;
+                s.tf_active.scale_x = 1.08;
+                s.tf_active.scale_y = 1.08;
+                s.tool = Tool::FreeTransform;
+            }),
+            ("bezier_pen", |s: &mut AppState| {
+                s.tool = Tool::Pen;
+                s.right_tab = RightTab::Paths;
+            }),
+            ("channels", |s: &mut AppState| {
+                s.right_tab = RightTab::Channels;
+            }),
+            ("brushes", |s: &mut AppState| {
+                s.right_tab = RightTab::Brushes;
+            }),
+            ("presets", |s: &mut AppState| {
+                s.right_tab = RightTab::Presets;
+            }),
+            ("variables", |s: &mut AppState| {
+                s.right_tab = RightTab::Vars;
+            }),
+            ("smart_obj", |s: &mut AppState| {
+                s.select_layer(4);
+                s.dispatch("layer.smartObjects.convertToSmartObject", json!({}));
+                s.dispatch("layer.smartObjects.addFilter", json!({"filter": "gaussianBlur", "param": 3}));
+                s.right_tab = RightTab::Props;
+            }),
+            ("print", |s: &mut AppState| {
+                s.modal = Some(ActiveModal::Print);
+            }),
+            ("inline_type", |s: &mut AppState| {
+                s.tool = Tool::Type;
+                s.inline_type_active = true;
+                s.inline_type_id = Some(7);
+                s.select_layer(6);
+                s.right_tab = RightTab::Props;
             }),
         ],
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init_app, view::view)
@@ -707,6 +787,101 @@ mod tests {
         click(&mut rt, "btn-theme");
         assert_eq!(rt.state.palette, StudioPalette::ProLightGray);
         assert!(!rt.state.dark_mode);
+
+        // 15. Pro Parity Workflows: 9 new tools, Curves spline, Free Transform, Bezier Paths,
+        // Channels/Modes/BitDepths, Smart Objects + Filters, Brushes (.abr), Presets (.grd/.pat/Plugins),
+        // Variables/Data Sets, Print PDF, Swatches (.aco), Inline Canvas Type, and Layer Drag-Reorder!
+        let (px0, py0) = rt.find("canvas-artboard").unwrap();
+        for tkey in ["tool-Spot Healing", "tool-Healing Brush", "tool-Patch Tool", "tool-Red Eye", "tool-Mixer Brush", "tool-Art History", "tool-Color Replace", "tool-Magnetic Lasso"] {
+            click(&mut rt, tkey);
+            rt.pointer_down(px0 - 15.0, py0 - 15.0);
+            rt.pointer_move(px0 + 15.0, py0 + 15.0);
+            rt.pointer_up(px0 + 15.0, py0 + 15.0);
+            rt.frame(1.0 / 60.0);
+        }
+
+        // Interactive Curves Spline modal
+        key_press(&mut rt, Key::Command('k'));
+        rt.update(|s, _| { s.palette_edit = TextEdit::new("curves spline"); });
+        rt.frame(1.0 / 60.0);
+        key_press(&mut rt, Key::Enter);
+        assert_eq!(rt.state.modal, Some(ActiveModal::Curves));
+        click(&mut rt, "cv-scurve");
+        click(&mut rt, "cv-ch-1");
+        click(&mut rt, "cv-ok");
+        assert_eq!(rt.state.modal, None);
+
+        // Free Transform gizmo + Apply
+        key_press(&mut rt, Key::Command('t'));
+        assert_eq!(rt.state.tool, Tool::FreeTransform);
+        click(&mut rt, "tf-rr");
+        click(&mut rt, "tf-lg");
+        click(&mut rt, "tf-apply");
+        assert_eq!(rt.state.tool, Tool::Move);
+
+        // Channels, Modes, Bit Depth, Smart Objects + Smart Filters
+        click(&mut rt, "rtab-Chan");
+        click(&mut rt, "cm-cmyk");
+        click(&mut rt, "cm-rgb");
+        click(&mut rt, "bd-32");
+        click(&mut rt, "hdr-ev-i");
+        click(&mut rt, "ch-solo-0");
+        click(&mut rt, "ch-composite");
+
+        click(&mut rt, "rtab-Paths");
+        click(&mut rt, "path-new");
+        click(&mut rt, "path-close");
+        click(&mut rt, "path-stroke");
+        click(&mut rt, "path-fill");
+        click(&mut rt, "path-sel");
+
+        click(&mut rt, "rtab-Brush");
+        click(&mut rt, "abr-2");
+        click(&mut rt, "bd-sj-i");
+        click(&mut rt, "bd-sc-i");
+
+        click(&mut rt, "rtab-Preset");
+        click(&mut rt, "grd-0");
+        click(&mut rt, "pat-0");
+        click(&mut rt, "pl-orton");
+        click(&mut rt, "pl-to");
+
+        click(&mut rt, "rtab-Vars");
+        click(&mut rt, "ds-row-1");
+        click(&mut rt, "ds-add");
+
+        click(&mut rt, "rtab-Color");
+        click(&mut rt, "aco-add");
+        click(&mut rt, "aco-0");
+
+        click(&mut rt, "rtab-Props");
+        click(&mut rt, "so-convert");
+        click(&mut rt, "sf-add-blur");
+        click(&mut rt, "sf-tog-0");
+        click(&mut rt, "sf-del-0");
+        click(&mut rt, "so-rast");
+
+        // Print PDF 1.4 modal
+        key_press(&mut rt, Key::Command('p'));
+        assert_eq!(rt.state.modal, Some(ActiveModal::Print));
+        let pdf_out = format!("{tmp_dir}/rt_print.pdf");
+        rt.update(|s, _| { s.print_path_edit = TextEdit::new(&pdf_out); });
+        rt.frame(1.0 / 60.0);
+        click(&mut rt, "pr-orient");
+        click(&mut rt, "pr-ok");
+        assert!(std::path::Path::new(&pdf_out).exists());
+
+        // Inline Canvas Type typing
+        click(&mut rt, "tool-Type");
+        let (tx0, ty0) = rt.find("canvas-artboard").unwrap();
+        rt.pointer_down(tx0, ty0);
+        rt.pointer_up(tx0, ty0);
+        rt.frame(1.0 / 60.0);
+        assert!(rt.state.inline_type_active);
+        key_press(&mut rt, Key::Text("!".into()));
+        key_press(&mut rt, Key::Escape);
+        assert!(!rt.state.inline_type_active);
+
         let _ = std::fs::remove_dir_all(tmp_dir);
     }
 }

@@ -37,6 +37,8 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("file.export.exportPsd", "Export Layered PSD", ""),
             ("file.scripts.deleteAllEmptyLayers", "Delete Empty Layers", ""),
             ("file.scripts.flattenAllMasks", "Flatten All Masks", ""),
+            ("file.openRaw", "Open RAW / DNG…", ""),
+            ("file.print", "Print / Export PDF…", "⌘P"),
         ],
         ActiveMenu::Edit => &[
             ("edit.undo", "Undo", "⌘Z"),
@@ -48,6 +50,8 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("edit.paste", "Paste", "⌘V"),
             ("edit.fill", "Fill Foreground", "⇧F5"),
             ("edit.clear", "Clear", "⌫"),
+            ("edit.freeTransform", "Free Transform…", "⌘T"),
+            ("presets.fillPattern", "Fill Pattern Preset", ""),
             ("edit.search", "Command Palette…", "⌘K"),
         ],
         ActiveMenu::Image => &[
@@ -66,12 +70,20 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("image.adjustments.brightnessContrast", "Brightness / Contrast…", ""),
             ("image.adjustments.levels", "Levels…", "⌘L"),
             ("image.adjustments.curves", "Curves…", "⌘M"),
+            ("image.adjustments.curvesSpline", "Curves Spline Editor…", "⇧⌘M"),
             ("image.adjustments.vibrance", "Vibrance…", ""),
             ("image.adjustments.hueSaturation", "Hue / Saturation…", "⌘U"),
             ("image.adjustments.blackAndWhite", "Black & White", ""),
             ("image.adjustments.invert", "Invert", "⌘I"),
             ("image.adjustments.posterize", "Posterize…", ""),
             ("image.adjustments.threshold", "Threshold…", ""),
+            ("image.mode.rgb", "Mode: RGB", ""),
+            ("image.mode.grayscale", "Mode: Grayscale", ""),
+            ("image.mode.cmyk", "Mode: CMYK", ""),
+            ("image.mode.lab", "Mode: Lab", ""),
+            ("image.mode.indexed", "Mode: Indexed (256)", ""),
+            ("image.mode.16BitsPerChannel", "Depth: 16-bit", ""),
+            ("image.mode.32BitsPerChannel", "Depth: 32-bit HDR", ""),
         ],
         ActiveMenu::Layer => &[
             ("layer.new.layer", "New Layer", "⇧⌘N"),
@@ -107,6 +119,9 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("layer.layerStyle.outerGlow", "FX: Outer Glow", ""),
             ("layer.layerStyle.colorOverlay", "FX: Color Overlay", ""),
             ("layer.layerStyle.clearLayerStyle", "FX: Clear Layer Style", ""),
+            ("layer.smartObjects.convertToSmartObject", "Convert to Smart Object", ""),
+            ("layer.smartObjects.rasterize", "Rasterize Smart Object", ""),
+            ("presets.applyGradient", "Apply Gradient Preset", ""),
         ],
         ActiveMenu::Type => &[
             ("type.new", "New Type Layer", "T"),
@@ -120,6 +135,9 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("select.modify.expand", "Modify: Expand (+4px)", ""),
             ("select.modify.contract", "Modify: Contract (−4px)", ""),
             ("select.modify.feather", "Modify: Feather (5px)", "⇧F6"),
+            ("paths.stroke", "Path: Stroke", ""),
+            ("paths.fill", "Path: Fill", ""),
+            ("paths.makeSelection", "Path: Make Selection", ""),
         ],
         ActiveMenu::Filter => &[
             ("filter.blur.gaussianBlur", "Gaussian Blur…", ""),
@@ -140,6 +158,11 @@ fn menu_items(menu: ActiveMenu) -> &'static [(&'static str, &'static str, &'stat
             ("filter.distort.pinch", "Pinch", ""),
             ("filter.lens.vignette", "Vignette…", ""),
             ("filter.render.clouds", "Render Clouds", ""),
+            ("filter.plugin.ortonGlow", "Plugin: Orton Glow", ""),
+            ("filter.plugin.filmGrain", "Plugin: Film Grain 35mm", ""),
+            ("filter.plugin.tealOrange", "Plugin: Teal & Orange", ""),
+            ("filter.plugin.duotone", "Plugin: Duotone", ""),
+            ("filter.plugin.edgeSketch", "Plugin: Charcoal Sketch", ""),
         ],
         ActiveMenu::View => &[
             ("view.zoomIn", "Zoom In", "⌘="),
@@ -182,7 +205,7 @@ pub fn menu_overlay(s: &AppState, t: &StudioTheme) -> Option<El> {
             row()
                 .key(format!("mi-{cmd_id}"))
                 .w_full()
-                .h(21.0)
+                .h(19.5)
                 .px(10.0)
                 .radius(5.0)
                 .items_center()
@@ -200,7 +223,7 @@ pub fn menu_overlay(s: &AppState, t: &StudioTheme) -> Option<El> {
         .role("menu")
         .absolute(menu_left_offset(menu), 32.0)
         .w(248.0)
-        .max_h(760.0)
+        .max_h(820.0)
         .padding(5.0)
         .radius(8.0)
         .fill(t.card_bg)
@@ -311,6 +334,9 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
         ActiveModal::ImageSize => image_size_card(s, t),
         ActiveModal::CanvasSize => canvas_size_card(s, t),
         ActiveModal::Filter => filter_card(s, t),
+        ActiveModal::Curves => crate::panels_pro::curves_modal_card(s, t),
+        ActiveModal::Print => crate::panels_pro::print_modal_card(s, t, kit),
+        ActiveModal::RawOpen => crate::panels_pro::raw_modal_card(s, t, kit),
         ActiveModal::ExportAs => export_card(s, t, kit),
         ActiveModal::Proofs => proofs_card(t),
         ActiveModal::BlendPicker => blend_picker_card(s, t),
@@ -326,6 +352,8 @@ pub fn modal_overlay(s: &AppState, t: &StudioTheme, kit: &Kit) -> Option<El> {
             .on_press(|st: &mut AppState| {
                 if st.modal == Some(ActiveModal::Filter) {
                     st.cancel_filter_dialog();
+                } else if st.modal == Some(ActiveModal::Curves) {
+                    st.cancel_curves_spline();
                 } else {
                     st.modal = None;
                 }
@@ -537,6 +565,32 @@ fn open_file_card(s: &AppState, t: &StudioTheme, kit: &Kit) -> El {
                 .w_full()
                 .justify_end()
                 .gap(8.0)
+                .child(
+                    row()
+                        .key("open-browse-os")
+                        .h(28.0)
+                        .px(12.0)
+                        .radius(6.0)
+                        .center()
+                        .fill(t.input_bg)
+                        .border(1.0, t.border_strong)
+                        .hover(t.hover)
+                        .hit()
+                        .on_press(|st: &mut AppState, tx: &mut rune::Tx| {
+                            if st.headless {
+                                st.toast("OS dialog skipped in headless mode — enter path above", false);
+                            } else {
+                                let opts = rune::FileDialogOptions::default();
+                                tx.open_file(opts, |st2: &mut AppState, res, _| {
+                                    if let Ok(Some(p)) = res {
+                                        let ps = p.display().to_string();
+                                        st2.open_file_from_path(&ps);
+                                    }
+                                });
+                            }
+                        })
+                        .child(text("Browse OS…").font(TY_MICRO).color(t.text_secondary)),
+                )
                 .child(btn_ghost("open-cancel", "Cancel", t).on_press(|st: &mut AppState| st.modal = None))
                 .child(btn_primary("open-confirm", "Open File", t).on_press(|st: &mut AppState| {
                     let p = st.open_path_edit.text.clone();

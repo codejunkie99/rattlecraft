@@ -13,7 +13,23 @@ use crate::rt_core::algo::{
     find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, render_clouds, select_ellipse,
     select_magic_wand, select_rect, twirl_filter, unsharp_mask, vignette_filter,
 };
-use crate::rt_core::color::{BlendMode, Rgba8, lerp_u8};
+use crate::color_modes::{
+    DataSet, SmartFilterEntry, SmartObjectData, TemplateVar, apply_channel_view,
+    bit_depth_label, color_mode_label, convert_surface_mode, hdr_to_surface, surface_to_hdr,
+};
+use crate::formats_pro::{
+    BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings,
+    default_brushes, default_gradients, default_patterns, default_plugins, default_swatches,
+    encode_abr, encode_aco, encode_grd_preset, encode_pat_preset, export_print_pdf,
+    fill_pattern_surface, render_gradient_preset, run_plugin, decode_raw_bytes,
+};
+use crate::pro_tools::{
+    BezierNode, BrushDynamics, TransformParams, VectorPath, apply_curves_luts,
+    apply_dynamic_brush_segment, apply_free_transform, art_history_stroke, build_curves_lut,
+    color_replacement_stroke, healing_brush_stroke, magnetic_lasso_snap, mixer_brush_stroke,
+    patch_selection, red_eye_remove, spot_healing_stroke,
+};
+use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8, lerp_u8};
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{
     AdjustmentParams, Document, FillSpec, Layer, LayerKind, ShapeKind, ShapeStyle,
@@ -167,6 +183,58 @@ pub const COMMAND_CATALOG: &[CommandSpec] = &[
     CommandSpec { id: "filter.stylize.solarize", label: "Solarize", menu: "Filter", shortcut: None, description: "Invert highlights above threshold" },
     CommandSpec { id: "filter.sharpen.sharpen", label: "Sharpen", menu: "Filter", shortcut: None, description: "Quick crisp edge sharpen" },
     CommandSpec { id: "filter.blur.blurMore", label: "Blur More", menu: "Filter", shortcut: None, description: "Quick soft blur pass" },
+    // Image Mode & Bit Depth
+    CommandSpec { id: "image.mode.rgb", label: "Mode: RGB Color", menu: "Image", shortcut: None, description: "Convert document to RGB mode" },
+    CommandSpec { id: "image.mode.grayscale", label: "Mode: Grayscale", menu: "Image", shortcut: None, description: "Convert document to Grayscale" },
+    CommandSpec { id: "image.mode.cmyk", label: "Mode: CMYK Color", menu: "Image", shortcut: None, description: "Convert document to CMYK gamut" },
+    CommandSpec { id: "image.mode.lab", label: "Mode: Lab Color", menu: "Image", shortcut: None, description: "Convert document to CIE D65 Lab" },
+    CommandSpec { id: "image.mode.indexed", label: "Mode: Indexed Color (256)", menu: "Image", shortcut: None, description: "Quantize to adaptive 256-color palette" },
+    CommandSpec { id: "image.mode.bitmap", label: "Mode: Bitmap (Floyd-Steinberg)", menu: "Image", shortcut: None, description: "Dither to 1-bit monochrome bitmap" },
+    CommandSpec { id: "image.mode.8BitsPerChannel", label: "Depth: 8 Bits/Channel", menu: "Image", shortcut: None, description: "Standard 8-bit integer channels" },
+    CommandSpec { id: "image.mode.16BitsPerChannel", label: "Depth: 16 Bits/Channel", menu: "Image", shortcut: None, description: "Promote layers to 16-bit precision buffer" },
+    CommandSpec { id: "image.mode.32BitsPerChannel", label: "Depth: 32 Bits/Channel (HDR)", menu: "Image", shortcut: None, description: "Promote layers to linear f32 HDR buffer" },
+    CommandSpec { id: "image.adjustments.curvesSpline", label: "Curves Spline Editor…", menu: "Image", shortcut: None, description: "Interactive monotone cubic Hermite Curves" },
+    // Free Transform & Reorder
+    CommandSpec { id: "edit.freeTransform", label: "Free Transform…", menu: "Edit", shortcut: Some("Cmd+T"), description: "Scale, rotate, skew, and translate active layer" },
+    CommandSpec { id: "layer.reorder", label: "Reorder Layer", menu: "Layer", shortcut: None, description: "Move layer index in stack" },
+    // Smart Objects & Smart Filters
+    CommandSpec { id: "layer.smartObjects.convertToSmartObject", label: "Convert to Smart Object", menu: "Layer", shortcut: None, description: "Wrap active layer losslessly with Smart Filters" },
+    CommandSpec { id: "layer.smartObjects.rasterize", label: "Rasterize Smart Object", menu: "Layer", shortcut: None, description: "Bake Smart Object filters into pixels" },
+    CommandSpec { id: "layer.smartObjects.addFilter", label: "Add Smart Filter", menu: "Layer", shortcut: None, description: "Attach non-destructive Smart Filter" },
+    CommandSpec { id: "layer.smartObjects.toggleFilter", label: "Toggle Smart Filter", menu: "Layer", shortcut: None, description: "Enable/disable Smart Filter entry" },
+    CommandSpec { id: "layer.smartObjects.removeFilter", label: "Remove Smart Filter", menu: "Layer", shortcut: None, description: "Delete Smart Filter entry" },
+    CommandSpec { id: "layer.smartObjects.resetTransform", label: "Reset Smart Transform", menu: "Layer", shortcut: None, description: "Reset non-destructive Smart Object transform" },
+    // Paths (editable cubic Bezier)
+    CommandSpec { id: "paths.new", label: "New Vector Path", menu: "Select", shortcut: None, description: "Create editable cubic Bezier path" },
+    CommandSpec { id: "paths.delete", label: "Delete Active Path", menu: "Select", shortcut: None, description: "Remove active Bezier path" },
+    CommandSpec { id: "paths.toggleClosed", label: "Close/Open Active Path", menu: "Select", shortcut: None, description: "Toggle closed contour" },
+    CommandSpec { id: "paths.stroke", label: "Stroke Active Path", menu: "Select", shortcut: None, description: "Stroke cubic Bezier path with foreground color" },
+    CommandSpec { id: "paths.fill", label: "Fill Active Path", menu: "Select", shortcut: None, description: "Fill cubic Bezier path with foreground color" },
+    CommandSpec { id: "paths.makeSelection", label: "Path to Selection", menu: "Select", shortcut: None, description: "Rasterize active Bezier path into selection mask" },
+    // Channels
+    CommandSpec { id: "channels.toggleVisibility", label: "Toggle Channel Visibility", menu: "View", shortcut: None, description: "Show/hide color channel" },
+    CommandSpec { id: "channels.solo", label: "Solo Channel", menu: "View", shortcut: None, description: "Inspect single color channel in grayscale" },
+    // Presets (.aco / .grd / .pat / .abr)
+    CommandSpec { id: "presets.addSwatch", label: "Add FG to Swatches", menu: "Edit", shortcut: None, description: "Append current foreground color to swatches" },
+    CommandSpec { id: "presets.applyGradient", label: "Apply Gradient Preset", menu: "Layer", shortcut: None, description: "Render selected .grd preset onto active layer" },
+    CommandSpec { id: "presets.fillPattern", label: "Fill Pattern Preset", menu: "Edit", shortcut: None, description: "Tile selected .pat pattern onto active layer" },
+    CommandSpec { id: "presets.exportAco", label: "Export Swatches (.aco)", menu: "File", shortcut: None, description: "Save swatches in Adobe .aco v1+v2 format" },
+    CommandSpec { id: "presets.exportAbr", label: "Export Brushes (.abr)", menu: "File", shortcut: None, description: "Save brush library in .abr format" },
+    CommandSpec { id: "presets.exportPat", label: "Export Pattern (.pat)", menu: "File", shortcut: None, description: "Save active pattern in 8BPT .pat format" },
+    CommandSpec { id: "presets.exportGrd", label: "Export Gradient (.grd)", menu: "File", shortcut: None, description: "Save active gradient in 8BGR .grd format" },
+    // Plugins (safe deterministic Plugin ABI)
+    CommandSpec { id: "filter.plugin.ortonGlow", label: "Plugin: Orton Glow", menu: "Filter", shortcut: None, description: "Dreamy highlight bloom plugin" },
+    CommandSpec { id: "filter.plugin.filmGrain", label: "Plugin: Film Grain 35mm", menu: "Filter", shortcut: None, description: "Classic 35mm monochrome grain plugin" },
+    CommandSpec { id: "filter.plugin.tealOrange", label: "Plugin: Teal & Orange Grade", menu: "Filter", shortcut: None, description: "Cinema split-tone plugin" },
+    CommandSpec { id: "filter.plugin.duotone", label: "Plugin: Cyan/Amber Duotone", menu: "Filter", shortcut: None, description: "High-contrast duotone plugin" },
+    CommandSpec { id: "filter.plugin.edgeSketch", label: "Plugin: Charcoal Sketch", menu: "Filter", shortcut: None, description: "Sobel line-art sketch plugin" },
+    // Variables & Data Sets
+    CommandSpec { id: "image.variables.define", label: "Bind Variable to Layer", menu: "Image", shortcut: None, description: "Bind active layer text/visibility to variable" },
+    CommandSpec { id: "image.variables.addDataSet", label: "Add Data Set", menu: "Image", shortcut: None, description: "Create a new variable Data Set" },
+    CommandSpec { id: "image.variables.applyDataSet", label: "Apply Data Set", menu: "Image", shortcut: None, description: "Apply variable values to document layers" },
+    // Print PDF & RAW
+    CommandSpec { id: "file.print", label: "Print / Export PDF…", menu: "File", shortcut: Some("Cmd+P"), description: "Export print-ready PDF 1.4 with crop marks" },
+    CommandSpec { id: "file.openRaw", label: "Open RAW / DNG…", menu: "File", shortcut: None, description: "Load TIFF/DNG or RCRAW RGGB Bayer image" },
 ];
 
 pub struct StudioSession {
@@ -183,6 +251,31 @@ pub struct StudioSession {
     pub background: Rgba8,
     pub recording: bool,
     pub recorded_actions: Vec<RecordedAction>,
+    // Pro editing state: color mode, HDR depth, channels, Smart Objects, Bezier paths, presets, plugins, variables, print
+    pub color_mode: ColorMode,
+    pub bit_depth: BitDepth,
+    pub hdr_ev_stops: f32,
+    pub hdr_aces: bool,
+    pub hdr_buffers: HashMap<u32, Vec<f32>>,
+    pub indexed_palette: Vec<Rgba8>,
+    pub channel_vis: [bool; 4],
+    pub solo_channel: Option<usize>,
+    pub smart_objects: HashMap<u32, SmartObjectData>,
+    pub paths: Vec<VectorPath>,
+    pub active_path_idx: usize,
+    pub swatches: Vec<(String, Rgba8)>,
+    pub gradients: Vec<GradientPreset>,
+    pub patterns: Vec<PatternPreset>,
+    pub brushes: Vec<BrushPreset>,
+    pub plugins: Vec<PluginDef>,
+    pub variables: Vec<TemplateVar>,
+    pub data_sets: Vec<DataSet>,
+    pub active_data_set: usize,
+    pub curves_pts: [Vec<(u8, u8)>; 4],
+    pub brush_dynamics: BrushDynamics,
+    pub mixer_reservoir: Rgba8,
+    pub art_history_snap: Surface,
+    pub print_settings: PrintSettings,
 }
 
 impl StudioSession {
@@ -201,6 +294,30 @@ impl StudioSession {
             background: Rgba8::new(15, 23, 42, 255),
             recording: false,
             recorded_actions: Vec::new(),
+            color_mode: ColorMode::Rgb,
+            bit_depth: BitDepth::U8,
+            hdr_ev_stops: 0.0,
+            hdr_aces: true,
+            hdr_buffers: HashMap::new(),
+            indexed_palette: Vec::new(),
+            channel_vis: [true; 4],
+            solo_channel: None,
+            smart_objects: HashMap::new(),
+            paths: Vec::new(),
+            active_path_idx: 0,
+            swatches: default_swatches(),
+            gradients: default_gradients(),
+            patterns: default_patterns(),
+            brushes: default_brushes(),
+            plugins: default_plugins(),
+            variables: Vec::new(),
+            data_sets: Vec::new(),
+            active_data_set: 0,
+            curves_pts: [vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)]],
+            brush_dynamics: BrushDynamics::default(),
+            mixer_reservoir: Rgba8::new(56, 189, 248, 255),
+            art_history_snap: Surface::new(w.max(1), h.max(1), bg),
+            print_settings: PrintSettings::default(),
         }
     }
 
@@ -375,6 +492,7 @@ impl StudioSession {
         );
         doc.add_layer(adj);
 
+        let art_history_snap = composite_document(&doc);
         Self {
             doc,
             path: None,
@@ -389,6 +507,42 @@ impl StudioSession {
             background: Rgba8::new(15, 23, 42, 255),
             recording: false,
             recorded_actions: Vec::new(),
+            color_mode: ColorMode::Rgb,
+            bit_depth: BitDepth::U8,
+            hdr_ev_stops: 0.0,
+            hdr_aces: true,
+            hdr_buffers: HashMap::new(),
+            indexed_palette: Vec::new(),
+            channel_vis: [true; 4],
+            solo_channel: None,
+            smart_objects: HashMap::new(),
+            paths: vec![VectorPath {
+                name: "Sun Arc".into(),
+                closed: false,
+                nodes: vec![
+                    BezierNode { x: 240.0, y: 260.0, in_dx: -30.0, in_dy: 20.0, out_dx: 80.0, out_dy: -140.0 },
+                    BezierNode { x: 480.0, y: 95.0, in_dx: -75.0, in_dy: 0.0, out_dx: 75.0, out_dy: 0.0 },
+                    BezierNode { x: 720.0, y: 260.0, in_dx: -80.0, in_dy: -140.0, out_dx: 30.0, out_dy: 20.0 },
+                ],
+            }],
+            active_path_idx: 0,
+            swatches: default_swatches(),
+            gradients: default_gradients(),
+            patterns: default_patterns(),
+            brushes: default_brushes(),
+            plugins: default_plugins(),
+            variables: vec![TemplateVar { layer_id: 7, var_name: "headline".into(), is_visibility: false }],
+            data_sets: vec![
+                DataSet { name: "Default".into(), values: [("headline".into(), "RATTLE CRAFT".into())].into_iter().collect() },
+                DataSet { name: "Release v1.0".into(), values: [("headline".into(), "RATTLE 1.0".into())].into_iter().collect() },
+                DataSet { name: "Night Edition".into(), values: [("headline".into(), "MIDNIGHT PRO".into())].into_iter().collect() },
+            ],
+            active_data_set: 0,
+            curves_pts: [vec![(0, 0), (64, 54), (192, 206), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)]],
+            brush_dynamics: BrushDynamics::default(),
+            mixer_reservoir: Rgba8::new(56, 189, 248, 255),
+            art_history_snap,
+            print_settings: PrintSettings::default(),
         }
     }
 
@@ -489,7 +643,13 @@ impl StudioSession {
     }
 
     pub fn composite_rgba(&self) -> Surface {
-        composite_document(&self.doc)
+        let mut s = composite_document(&self.doc);
+        if self.bit_depth == BitDepth::F32 && (self.hdr_ev_stops.abs() > 0.01) {
+            let hdr = surface_to_hdr(&s);
+            s = hdr_to_surface(&hdr, s.w, s.h, self.hdr_ev_stops, self.hdr_aces);
+        }
+        apply_channel_view(&mut s, self.color_mode, self.channel_vis, self.solo_channel);
+        s
     }
 
     /// Parallelized checkerboard compositing for ultra-fast GPU viewport frame updates.
@@ -1502,6 +1662,183 @@ impl StudioSession {
                 }
                 Ok(json!({"ok": true}))
             }
+            // Image Mode & Bit Depth
+            "image.mode.rgb" => { self.convert_mode(ColorMode::Rgb); Ok(json!({"mode": "RGB"})) }
+            "image.mode.grayscale" => { self.convert_mode(ColorMode::Gray); Ok(json!({"mode": "Gray"})) }
+            "image.mode.cmyk" => { self.convert_mode(ColorMode::Cmyk); Ok(json!({"mode": "CMYK"})) }
+            "image.mode.lab" => { self.convert_mode(ColorMode::Lab); Ok(json!({"mode": "Lab"})) }
+            "image.mode.indexed" => { self.convert_mode(ColorMode::Indexed); Ok(json!({"mode": "Indexed", "palette": self.indexed_palette.len()})) }
+            "image.mode.bitmap" => { self.convert_mode(ColorMode::Bitmap); Ok(json!({"mode": "Bitmap"})) }
+            "image.mode.8BitsPerChannel" => { self.set_bit_depth(BitDepth::U8); Ok(json!({"depth": "8"})) }
+            "image.mode.16BitsPerChannel" => { self.set_bit_depth(BitDepth::U16); Ok(json!({"depth": "16"})) }
+            "image.mode.32BitsPerChannel" => { self.set_bit_depth(BitDepth::F32); Ok(json!({"depth": "32F"})) }
+            "image.adjustments.curvesSpline" => {
+                self.apply_curves_lut_active();
+                Ok(json!({"ok": true}))
+            }
+            "edit.freeTransform" => {
+                let tf = TransformParams {
+                    tx: params.get("tx").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                    ty: params.get("ty").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                    scale_x: params.get("scaleX").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
+                    scale_y: params.get("scaleY").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
+                    rotate_deg: params.get("rotateDeg").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                    skew_x_deg: params.get("skewXDeg").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32,
+                    flip_h: params.get("flipH").and_then(|v| v.as_bool()).unwrap_or(false),
+                    flip_v: params.get("flipV").and_then(|v| v.as_bool()).unwrap_or(false),
+                };
+                self.apply_transform_to_active(tf);
+                Ok(json!({"ok": true}))
+            }
+            "layer.reorder" => {
+                let from = params.get("from").and_then(|v| v.as_u64()).unwrap_or(idx as u64) as usize;
+                let to = params.get("to").and_then(|v| v.as_u64()).unwrap_or(idx as u64) as usize;
+                self.reorder_layer(from, to);
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.convertToSmartObject" => { self.convert_active_to_smart_object(); Ok(json!({"ok": true})) }
+            "layer.smartObjects.rasterize" => { self.rasterize_active_smart_object(); Ok(json!({"ok": true})) }
+            "layer.smartObjects.addFilter" => {
+                let fid = params.get("filter").and_then(|v| v.as_str()).unwrap_or("gaussianBlur").to_string();
+                let pval = params.get("param").and_then(|v| v.as_i64()).unwrap_or(4) as i32;
+                self.add_smart_filter(&fid, pval);
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.toggleFilter" => {
+                let fi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                self.toggle_smart_filter(fi);
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.removeFilter" => {
+                let fi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                self.remove_smart_filter(fi);
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.resetTransform" => {
+                self.reset_smart_transform();
+                Ok(json!({"ok": true}))
+            }
+            "paths.new" => {
+                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Path {}", self.paths.len() + 1));
+                self.paths.push(VectorPath { name, closed: false, nodes: Vec::new() });
+                self.active_path_idx = self.paths.len() - 1;
+                Ok(json!({"ok": true, "index": self.active_path_idx}))
+            }
+            "paths.delete" => {
+                if !self.paths.is_empty() {
+                    let pi = self.active_path_idx.min(self.paths.len() - 1);
+                    self.paths.remove(pi);
+                    self.active_path_idx = self.active_path_idx.min(self.paths.len().saturating_sub(1));
+                }
+                Ok(json!({"ok": true}))
+            }
+            "paths.toggleClosed" => {
+                if let Some(vp) = self.paths.get_mut(self.active_path_idx) { vp.closed = !vp.closed; }
+                Ok(json!({"ok": true}))
+            }
+            "paths.stroke" => {
+                let r = params.get("radius").and_then(|v| v.as_u64()).unwrap_or(3) as u32;
+                self.stroke_active_path(r);
+                Ok(json!({"ok": true}))
+            }
+            "paths.fill" => { self.fill_active_path(); Ok(json!({"ok": true})) }
+            "paths.makeSelection" => { self.active_path_to_selection(); Ok(json!({"ok": true})) }
+            "channels.toggleVisibility" => {
+                let ci = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                if ci < 4 { self.channel_vis[ci] = !self.channel_vis[ci]; self.solo_channel = None; }
+                Ok(json!({"ok": true}))
+            }
+            "channels.solo" => {
+                let ci = params.get("index").and_then(|v| v.as_i64()).unwrap_or(-1);
+                self.solo_channel = if ci < 0 || ci >= 4 { None } else { Some(ci as usize) };
+                Ok(json!({"ok": true}))
+            }
+            "presets.addSwatch" => {
+                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", self.foreground.r, self.foreground.g, self.foreground.b));
+                self.swatches.push((name, self.foreground));
+                Ok(json!({"ok": true, "count": self.swatches.len()}))
+            }
+            "presets.applyGradient" => {
+                let gi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                self.apply_gradient_preset(gi);
+                Ok(json!({"ok": true}))
+            }
+            "presets.fillPattern" => {
+                let pi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                self.apply_pattern_preset(pi);
+                Ok(json!({"ok": true}))
+            }
+            "presets.exportAco" => {
+                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.aco");
+                let bytes = encode_aco(&self.swatches);
+                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+            }
+            "presets.exportAbr" => {
+                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.abr");
+                let bytes = encode_abr(&self.brushes);
+                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+            }
+            "presets.exportPat" => {
+                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.pat");
+                let pat = self.patterns.first().ok_or("No pattern")?;
+                let bytes = encode_pat_preset(pat);
+                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+            }
+            "presets.exportGrd" => {
+                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.grd");
+                let grd = self.gradients.first().ok_or("No gradient")?;
+                let bytes = encode_grd_preset(grd);
+                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
+                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+            }
+            "filter.plugin.ortonGlow" => { self.apply_plugin_id("orton_glow"); Ok(json!({"ok": true})) }
+            "filter.plugin.filmGrain" => { self.apply_plugin_id("film_grain"); Ok(json!({"ok": true})) }
+            "filter.plugin.tealOrange" => { self.apply_plugin_id("teal_orange"); Ok(json!({"ok": true})) }
+            "filter.plugin.duotone" => { self.apply_plugin_id("duotone_split"); Ok(json!({"ok": true})) }
+            "filter.plugin.edgeSketch" => { self.apply_plugin_id("edge_sketch"); Ok(json!({"ok": true})) }
+            "image.variables.define" => {
+                let vn = params.get("name").and_then(|v| v.as_str()).unwrap_or("var1").to_string();
+                let is_vis = params.get("visibility").and_then(|v| v.as_bool()).unwrap_or(false);
+                if let Some(l) = self.doc.layers.get(idx) {
+                    self.variables.push(TemplateVar { layer_id: l.id, var_name: vn, is_visibility: is_vis });
+                }
+                Ok(json!({"ok": true, "count": self.variables.len()}))
+            }
+            "image.variables.addDataSet" => {
+                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Set {}", self.data_sets.len() + 1));
+                let mut values = std::collections::BTreeMap::new();
+                for v in &self.variables {
+                    values.insert(v.var_name.clone(), format!("{name}"));
+                }
+                self.data_sets.push(DataSet { name, values });
+                Ok(json!({"ok": true, "count": self.data_sets.len()}))
+            }
+            "image.variables.applyDataSet" => {
+                let di = params.get("index").and_then(|v| v.as_u64()).unwrap_or(self.active_data_set as u64) as usize;
+                self.apply_data_set_idx(di);
+                Ok(json!({"ok": true}))
+            }
+            "file.print" => {
+                let out_path = params.get("path").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| self.print_settings.out_path.clone());
+                let bytes = self.export_pdf_print(&out_path)?;
+                Ok(json!({"ok": true, "path": out_path, "bytes": bytes}))
+            }
+            "file.openRaw" => {
+                let p = params.get("path").and_then(|v| v.as_str()).ok_or("missing path")?;
+                let ev = params.get("ev").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let warmth = params.get("warmth").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+                let raw = std::fs::read(p).map_err(|e| e.to_string())?;
+                let surf = decode_raw_bytes(&raw, ev, warmth)?;
+                let mut d = Document::new(surf.w, surf.h, Rgba8::black());
+                d.layers[0].pixels = surf;
+                d.layers[0].has_pixels = true;
+                self.doc = d;
+                self.dirty = true;
+                Ok(json!({"ok": true, "w": self.doc.w, "h": self.doc.h}))
+            }
             _ => Err(format!("Unknown command id: {id}")),
         }
     }
@@ -1599,6 +1936,386 @@ impl StudioSession {
                 self.doc.selection.set(px as u32, py as u32, val);
             }
         }
+    }
+
+    pub fn mode_badge(&self) -> String {
+        format!("{}/{}", color_mode_label(self.color_mode), bit_depth_label(self.bit_depth))
+    }
+
+    pub fn convert_mode(&mut self, mode: ColorMode) {
+        self.push_history(format!("Convert Mode: {}", color_mode_label(mode)));
+        self.color_mode = mode;
+        self.solo_channel = None;
+        self.channel_vis = [true; 4];
+        let mut pal = Vec::new();
+        for l in &mut self.doc.layers {
+            if l.has_pixels {
+                let p = convert_surface_mode(&mut l.pixels, mode);
+                if !p.is_empty() && pal.is_empty() {
+                    pal = p;
+                }
+            }
+        }
+        self.indexed_palette = pal;
+        self.dirty = true;
+    }
+
+    pub fn set_bit_depth(&mut self, depth: BitDepth) {
+        self.push_history(format!("Bit Depth: {} bit", bit_depth_label(depth)));
+        self.bit_depth = depth;
+        if depth == BitDepth::U8 {
+            self.hdr_buffers.clear();
+        } else {
+            for l in &self.doc.layers {
+                if l.has_pixels {
+                    self.hdr_buffers.insert(l.id, surface_to_hdr(&l.pixels));
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    pub fn convert_active_to_smart_object(&mut self) {
+        let idx = self.active_layer_idx();
+        self.push_history("Convert to Smart Object");
+        let flat_fallback = if self.doc.layers.get(idx).map(|l| l.has_pixels).unwrap_or(false) {
+            self.doc.layers[idx].pixels.clone_surface()
+        } else {
+            self.composite_rgba()
+        };
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            let so = SmartObjectData::from_surface(flat_fallback.clone_surface());
+            l.kind = LayerKind::SmartObject;
+            l.pixels = flat_fallback;
+            l.has_pixels = true;
+            self.smart_objects.insert(l.id, so);
+            self.dirty = true;
+        }
+    }
+
+    pub fn rasterize_active_smart_object(&mut self) {
+        let idx = self.active_layer_idx();
+        self.push_history("Rasterize Smart Object");
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.remove(&l.id) {
+                l.pixels = so.render();
+                l.has_pixels = true;
+            }
+            l.kind = LayerKind::Raster;
+            self.dirty = true;
+        }
+    }
+
+    pub fn add_smart_filter(&mut self, fid: &str, param: i32) {
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get(idx) {
+            if !self.smart_objects.contains_key(&l.id) {
+                self.convert_active_to_smart_object();
+            }
+        }
+        self.push_history(format!("Smart Filter: {fid}"));
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.get_mut(&l.id) {
+                so.filters.push(SmartFilterEntry { id: fid.to_string(), label: fid.to_string(), param, enabled: true });
+                l.pixels = so.render();
+                l.has_pixels = true;
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn toggle_smart_filter(&mut self, fidx: usize) {
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.get_mut(&l.id) {
+                if let Some(f) = so.filters.get_mut(fidx) {
+                    f.enabled = !f.enabled;
+                    l.pixels = so.render();
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn remove_smart_filter(&mut self, fidx: usize) {
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.get_mut(&l.id) {
+                if fidx < so.filters.len() {
+                    so.filters.remove(fidx);
+                    l.pixels = so.render();
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn reset_smart_transform(&mut self) {
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.get_mut(&l.id) {
+                so.transform = TransformParams::default();
+                l.pixels = so.render();
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn apply_transform_to_active(&mut self, tf: TransformParams) {
+        self.push_history("Free Transform");
+        let idx = self.active_layer_idx();
+        let (dw, dh) = (self.doc.w, self.doc.h);
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if let Some(so) = self.smart_objects.get_mut(&l.id) {
+                so.transform = tf;
+                l.pixels = so.render();
+            } else if l.has_pixels {
+                l.pixels = apply_free_transform(&l.pixels, dw, dh, tf);
+                l.offset_x = 0;
+                l.offset_y = 0;
+            }
+            self.dirty = true;
+        }
+    }
+
+    pub fn reorder_layer(&mut self, from: usize, to: usize) {
+        let n = self.doc.layers.len();
+        if from >= n || to >= n || from == to {
+            return;
+        }
+        self.push_history("Reorder Layer");
+        let layer = self.doc.layers.remove(from);
+        let dst = to.min(self.doc.layers.len());
+        self.doc.layers.insert(dst, layer);
+        self.doc.active_layer = dst;
+        self.dirty = true;
+    }
+
+    pub fn stroke_active_path(&mut self, radius: u32) {
+        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
+            if vp.nodes.len() < 2 { return; }
+            self.push_history("Stroke Bezier Path");
+            let fg = self.foreground;
+            let idx = self.active_layer_idx();
+            let has_sel = self.doc.has_selection;
+            let sel = self.doc.selection.clone_mask();
+            if let Some(l) = self.doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    vp.stroke(&mut l.pixels, fg, radius, has_sel, &sel);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn fill_active_path(&mut self) {
+        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
+            if vp.nodes.len() < 3 { return; }
+            self.push_history("Fill Bezier Path");
+            let fg = self.foreground;
+            let idx = self.active_layer_idx();
+            let has_sel = self.doc.has_selection;
+            let sel = self.doc.selection.clone_mask();
+            if let Some(l) = self.doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    vp.fill(&mut l.pixels, fg, has_sel, &sel);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn active_path_to_selection(&mut self) {
+        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
+            if vp.nodes.len() < 3 { return; }
+            self.push_history("Path to Selection");
+            self.doc.selection = vp.to_mask(self.doc.w, self.doc.h);
+            self.doc.has_selection = true;
+        }
+    }
+
+    pub fn apply_gradient_preset(&mut self, gi: usize) {
+        if let Some(g) = self.gradients.get(gi).cloned() {
+            self.push_history(format!("Gradient: {}", g.name));
+            let idx = self.active_layer_idx();
+            if let Some(l) = self.doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    render_gradient_preset(&mut l.pixels, &g, true);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn apply_pattern_preset(&mut self, pi: usize) {
+        if let Some(pat) = self.patterns.get(pi).cloned() {
+            self.push_history(format!("Pattern: {}", pat.name));
+            let idx = self.active_layer_idx();
+            if let Some(l) = self.doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    fill_pattern_surface(&mut l.pixels, &pat, 220);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn apply_plugin_id(&mut self, plugin_id: &str) {
+        if let Some(pl) = self.plugins.iter().find(|x| x.id == plugin_id).cloned() {
+            self.push_history(format!("Plugin: {}", pl.name));
+            let idx = self.active_layer_idx();
+            if let Some(l) = self.doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    run_plugin(&mut l.pixels, &pl);
+                    self.dirty = true;
+                }
+            }
+        }
+    }
+
+    pub fn apply_curves_lut_active(&mut self) {
+        let luts = [
+            build_curves_lut(&self.curves_pts[0]),
+            build_curves_lut(&self.curves_pts[1]),
+            build_curves_lut(&self.curves_pts[2]),
+            build_curves_lut(&self.curves_pts[3]),
+        ];
+        self.push_history("Curves Spline");
+        let idx = self.active_layer_idx();
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                apply_curves_luts(&mut l.pixels, &luts, has_sel, &sel);
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn apply_data_set_idx(&mut self, di: usize) {
+        let Some(ds) = self.data_sets.get(di).cloned() else { return; };
+        self.push_history(format!("Data Set: {}", ds.name));
+        self.active_data_set = di;
+        for tv in &self.variables {
+            let Some(val) = ds.values.get(&tv.var_name) else { continue; };
+            if let Some(li) = self.doc.find_layer_index(tv.layer_id) {
+                if tv.is_visibility {
+                    let vis = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "show");
+                    self.doc.layers[li].flags.visible = vis;
+                } else if let Some(spec) = self.type_specs.get_mut(&tv.layer_id) {
+                    spec.text = val.clone();
+                    let sp = spec.clone();
+                    let l = &mut self.doc.layers[li];
+                    l.pixels = Surface::new(self.doc.w, self.doc.h, Rgba8::transparent());
+                    rasterize_type_layer(&mut l.pixels, &sp);
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    pub fn export_pdf_print(&self, out_path: &str) -> Result<usize, String> {
+        let flat = self.composite_rgba();
+        let mut cfg = self.print_settings.clone();
+        cfg.out_path = out_path.to_string();
+        let bytes = export_print_pdf(&flat, &cfg)?;
+        std::fs::write(out_path, &bytes).map_err(|e| format!("Failed writing PDF: {e}"))?;
+        Ok(bytes.len())
+    }
+
+    pub fn spot_heal(&mut self, x: i32, y: i32, radius: u32) {
+        let idx = self.active_layer_idx();
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels { spot_healing_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, has_sel, &sel); self.dirty = true; }
+        }
+    }
+
+    pub fn healing_brush(&mut self, x: i32, y: i32, sdx: i32, sdy: i32, radius: u32) {
+        let idx = self.active_layer_idx();
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels { healing_brush_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, sdx, sdy, radius, has_sel, &sel); self.dirty = true; }
+        }
+    }
+
+    pub fn patch_active_selection(&mut self, sdx: i32, sdy: i32) {
+        self.push_history("Patch Tool");
+        let idx = self.active_layer_idx();
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels { patch_selection(&mut l.pixels, has_sel, &sel, sdx, sdy); self.dirty = true; }
+        }
+    }
+
+    pub fn red_eye(&mut self, x: i32, y: i32, radius: u32) {
+        self.push_history("Red Eye Removal");
+        let idx = self.active_layer_idx();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels { red_eye_remove(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, 65); self.dirty = true; }
+        }
+    }
+
+    pub fn mixer_stroke(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32) {
+        let idx = self.active_layer_idx();
+        let fg = self.foreground;
+        let cfg = self.brush_dynamics;
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                mixer_brush_stroke(&mut l.pixels, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, &mut self.mixer_reservoir, fg, cfg, has_sel, &sel);
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn art_history_stroke_seg(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32, seed: u64) {
+        let idx = self.active_layer_idx();
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        let snap = &self.art_history_snap;
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                art_history_stroke(&mut l.pixels, snap, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, seed, has_sel, &sel);
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn color_replace_stroke(&mut self, x: i32, y: i32, radius: u32, tol: u8) {
+        let idx = self.active_layer_idx();
+        let fg = self.foreground;
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                color_replacement_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, fg, tol, has_sel, &sel);
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn dynamic_brush_stroke(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32, hardness: u8, opacity: u8, seed: u64) {
+        let idx = self.active_layer_idx();
+        let fg = self.foreground;
+        let cfg = self.brush_dynamics;
+        let has_sel = self.doc.has_selection;
+        let sel = self.doc.selection.clone_mask();
+        if let Some(l) = self.doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                apply_dynamic_brush_segment(&mut l.pixels, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, hardness, opacity, fg, cfg, seed, has_sel, &sel);
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub fn magnetic_snap(&self, x: f32, y: f32) -> (f32, f32) {
+        let flat = self.composite_rgba();
+        magnetic_lasso_snap(&flat, x, y, 12)
     }
 
     fn apply_direct_adj(&mut self, label: &str, adj: AdjustmentParams) {

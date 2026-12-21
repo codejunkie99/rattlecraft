@@ -11,6 +11,7 @@ use rattlecraft_engine::codecs_io::{ExportFormat, open_document_file, save_docum
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{AdjustmentParams, Document, FillSpec, LayerKind, ShapeKind};
 use rattlecraft_engine::paint::{BrushMode, BrushParams, GradientKind};
+use rattlecraft_engine::pro_tools::TransformParams;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::text_engine::{TextAlign, TypeFont};
 use rune::{Pixels, TextEdit};
@@ -24,12 +25,20 @@ pub enum Tool {
     MarqueeRect,
     MarqueeEllipse,
     Lasso,
+    MagneticLasso,
     MagicWand,
     Crop,
     Eyedropper,
     Ruler,
+    SpotHealing,
+    HealingBrush,
+    PatchTool,
+    RedEye,
     Brush,
     Pencil,
+    MixerBrush,
+    ArtHistory,
+    ColorReplace,
     CloneStamp,
     Eraser,
     MagicEraser,
@@ -44,6 +53,7 @@ pub enum Tool {
     Pen,
     Shape,
     Type,
+    FreeTransform,
     Hand,
     Zoom,
 }
@@ -55,10 +65,19 @@ impl Tool {
             Tool::MarqueeRect => "Rect Marquee",
             Tool::MarqueeEllipse => "Ellipse Marquee",
             Tool::Lasso => "Lasso",
+            Tool::MagneticLasso => "Magnetic Lasso",
             Tool::MagicWand => "Magic Wand",
             Tool::Crop => "Crop",
             Tool::Eyedropper => "Eyedropper",
             Tool::Ruler => "Ruler",
+            Tool::SpotHealing => "Spot Healing",
+            Tool::HealingBrush => "Healing Brush",
+            Tool::PatchTool => "Patch Tool",
+            Tool::RedEye => "Red Eye",
+            Tool::MixerBrush => "Mixer Brush",
+            Tool::ArtHistory => "Art History",
+            Tool::ColorReplace => "Color Replace",
+            Tool::FreeTransform => "Free Transform",
             Tool::Brush => "Brush",
             Tool::Pencil => "Pencil",
             Tool::CloneStamp => "Clone Stamp",
@@ -84,11 +103,14 @@ impl Tool {
         match self {
             Tool::Move => "V",
             Tool::MarqueeRect | Tool::MarqueeEllipse => "M",
-            Tool::Lasso => "L",
+            Tool::Lasso | Tool::MagneticLasso => "L",
             Tool::MagicWand => "W",
             Tool::Crop => "C",
             Tool::Eyedropper | Tool::Ruler => "I",
-            Tool::Brush => "B",
+            Tool::SpotHealing | Tool::HealingBrush | Tool::PatchTool | Tool::RedEye => "J",
+            Tool::Brush | Tool::MixerBrush | Tool::ColorReplace => "B",
+            Tool::ArtHistory => "Y",
+            Tool::FreeTransform => "⌘T",
             Tool::Pencil => "N",
             Tool::CloneStamp => "S",
             Tool::Eraser | Tool::MagicEraser => "E",
@@ -108,6 +130,15 @@ impl Tool {
             Tool::Move => "Drag to reposition active layer",
             Tool::MarqueeRect | Tool::MarqueeEllipse => "Drag to create selection region",
             Tool::Lasso => "Drag freehand outline to create selection",
+            Tool::MagneticLasso => "Drag near edges — snaps via Sobel gradients",
+            Tool::SpotHealing => "Click or drag blemishes to heal automatically",
+            Tool::HealingBrush => "Set Source then drag to blend texture & tone",
+            Tool::PatchTool => "Drag active selection to patch from matching region",
+            Tool::RedEye => "Click red pupil to neutralize while keeping catchlight",
+            Tool::MixerBrush => "Drag wet pigment reservoir blending canvas paint",
+            Tool::ArtHistory => "Drag painterly dabs sampling from history snapshot",
+            Tool::ColorReplace => "Drag to shift hue/sat while preserving luminance",
+            Tool::FreeTransform => "Drag corners to scale, top knob to rotate, body to move",
             Tool::MagicWand => "Click to select matching colors",
             Tool::Crop => "Drag crop box · Click Apply Crop",
             Tool::Eyedropper => "Click to sample pixel into active color",
@@ -136,7 +167,7 @@ impl Tool {
     pub fn is_brush_like(self) -> bool {
         matches!(
             self,
-            Tool::Brush | Tool::Pencil | Tool::CloneStamp | Tool::Eraser | Tool::BlurTool
+            Tool::SpotHealing | Tool::HealingBrush | Tool::RedEye | Tool::Brush | Tool::Pencil | Tool::MixerBrush | Tool::ArtHistory | Tool::ColorReplace | Tool::CloneStamp | Tool::Eraser | Tool::BlurTool
                 | Tool::SharpenTool | Tool::Smudge | Tool::Dodge | Tool::Burn | Tool::Sponge
         )
     }
@@ -166,6 +197,11 @@ pub enum RightTab {
     Props,
     Color,
     Histogram,
+    Channels,
+    Paths,
+    Brushes,
+    Presets,
+    Vars,
     History,
     Actions,
 }
@@ -239,6 +275,9 @@ pub enum ActiveModal {
     ImageSize,
     CanvasSize,
     Filter,
+    Curves,
+    Print,
+    RawOpen,
     ExportAs,
     Proofs,
     BlendPicker,
@@ -329,6 +368,27 @@ pub struct AppState {
     pub ruler_line: Option<([f32; 2], [f32; 2])>,
     pub hist_channel: HistChannel,
     pub layer_filter: LayerFilter,
+    pub curves_ch: usize,
+    pub curves_backup: Option<Document>,
+    pub curves_drag_idx: Option<usize>,
+    pub tf_active: TransformParams,
+    pub tf_drag_mode: Option<u8>,
+    pub tf_backup: Option<Document>,
+    pub bezier_drag: Option<(usize, u8)>,
+    pub inline_type_active: bool,
+    pub inline_type_id: Option<u32>,
+    pub layer_drag_from: Option<usize>,
+    pub layer_drag_over: Option<usize>,
+    pub raw_path_edit: TextEdit,
+    pub raw_ev_tenths: i32,
+    pub raw_warmth_tenths: i32,
+    pub print_path_edit: TextEdit,
+    pub var_name_edit: TextEdit,
+    pub dataset_name_edit: TextEdit,
+    pub patch_drag_start: Option<(i32, i32)>,
+    pub heal_pick_mode: bool,
+    pub heal_offset: Option<(i32, i32)>,
+    pub stroke_seed: u64,
     pub toasts: Vec<Toast>,
     #[allow(dead_code)]
     pub headless: bool,
@@ -404,6 +464,27 @@ impl AppState {
             ruler_line: None,
             hist_channel: HistChannel::Colors,
             layer_filter: LayerFilter::All,
+            curves_ch: 0,
+            curves_backup: None,
+            curves_drag_idx: None,
+            tf_active: TransformParams::default(),
+            tf_drag_mode: None,
+            tf_backup: None,
+            bezier_drag: None,
+            inline_type_active: false,
+            inline_type_id: None,
+            layer_drag_from: None,
+            layer_drag_over: None,
+            raw_path_edit: TextEdit::new("/tmp/sample.raw"),
+            raw_ev_tenths: 0,
+            raw_warmth_tenths: 0,
+            print_path_edit: TextEdit::new("/tmp/rattlecraft_print.pdf"),
+            var_name_edit: TextEdit::new("headline"),
+            dataset_name_edit: TextEdit::new("Edition B"),
+            patch_drag_start: None,
+            heal_pick_mode: true,
+            heal_offset: None,
+            stroke_seed: 1,
             toasts: Vec::new(),
             headless,
         };
@@ -597,6 +678,27 @@ impl AppState {
             }
             "help.proofs" => {
                 self.modal = Some(ActiveModal::Proofs);
+                return;
+            }
+            "image.adjustments.curvesSpline" => {
+                self.curves_backup = Some(self.session().doc.clone_doc());
+                self.modal = Some(ActiveModal::Curves);
+                self.preview_curves_spline();
+                return;
+            }
+            "edit.freeTransform" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.tf_backup = Some(self.session().doc.clone_doc());
+                self.tf_active = TransformParams::default();
+                self.tool = Tool::FreeTransform;
+                self.toast("Free Transform active — drag handles or Apply", false);
+                return;
+            }
+            "file.print" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.modal = Some(ActiveModal::Print);
+                return;
+            }
+            "file.openRaw" if params.is_null() || params.as_object().map_or(true, |m| m.is_empty()) => {
+                self.modal = Some(ActiveModal::RawOpen);
                 return;
             }
             "filter.blur.gaussianBlur" if params.get("direct").is_none() => {
@@ -920,6 +1022,119 @@ impl AppState {
             self.toast("Updated color", false);
         } else {
             self.toast("Invalid hex (use #RRGGBB)", true);
+        }
+    }
+
+    pub fn preview_curves_spline(&mut self) {
+        let Some(ref bk) = self.curves_backup else { return; };
+        let backup = bk.clone_doc();
+        let luts = [
+            rattlecraft_engine::pro_tools::build_curves_lut(&self.session().curves_pts[0]),
+            rattlecraft_engine::pro_tools::build_curves_lut(&self.session().curves_pts[1]),
+            rattlecraft_engine::pro_tools::build_curves_lut(&self.session().curves_pts[2]),
+            rattlecraft_engine::pro_tools::build_curves_lut(&self.session().curves_pts[3]),
+        ];
+        self.session_mut().doc = backup;
+        let idx = self.session().active_layer_idx();
+        let has_sel = self.session().doc.has_selection;
+        let sel = self.session().doc.selection.clone_mask();
+        if let Some(l) = self.session_mut().doc.layers.get_mut(idx) {
+            if l.has_pixels {
+                rattlecraft_engine::pro_tools::apply_curves_luts(&mut l.pixels, &luts, has_sel, &sel);
+            }
+        }
+        self.recomposite();
+    }
+
+    pub fn commit_curves_spline(&mut self) {
+        if let Some(bk) = self.curves_backup.take() {
+            let modified = self.session().doc.clone_doc();
+            self.session_mut().doc = bk;
+            self.session_mut().push_history("Curves Spline");
+            self.session_mut().doc = modified;
+            self.recomposite();
+            self.toast("Applied Curves Spline", false);
+        }
+        self.modal = None;
+    }
+
+    pub fn cancel_curves_spline(&mut self) {
+        if let Some(bk) = self.curves_backup.take() {
+            self.session_mut().doc = bk;
+            self.recomposite();
+        }
+        self.modal = None;
+    }
+
+    pub fn preview_free_transform(&mut self) {
+        if let Some(ref bk) = self.tf_backup {
+            let orig = bk.clone_doc();
+            let tf = self.tf_active;
+            let idx = self.session().active_layer_idx();
+            let (dw, dh) = (orig.w, orig.h);
+            self.session_mut().doc = orig;
+            if let Some(l) = self.session_mut().doc.layers.get_mut(idx) {
+                if l.has_pixels {
+                    l.pixels = rattlecraft_engine::pro_tools::apply_free_transform(&l.pixels, dw, dh, tf);
+                    l.offset_x = 0;
+                    l.offset_y = 0;
+                }
+            }
+            self.recomposite();
+        }
+    }
+
+    pub fn commit_free_transform(&mut self) {
+        if let Some(bk) = self.tf_backup.take() {
+            let modified = self.session().doc.clone_doc();
+            self.session_mut().doc = bk;
+            self.session_mut().push_history("Free Transform");
+            self.session_mut().doc = modified;
+            self.tf_active = TransformParams::default();
+            self.tool = Tool::Move;
+            self.recomposite();
+            self.toast("Applied Free Transform", false);
+        } else {
+            let tf = self.tf_active;
+            self.session_mut().apply_transform_to_active(tf);
+            self.tf_active = TransformParams::default();
+            self.tool = Tool::Move;
+            self.recomposite();
+            self.toast("Applied Free Transform", false);
+        }
+    }
+
+    pub fn cancel_free_transform(&mut self) {
+        if let Some(bk) = self.tf_backup.take() {
+            self.session_mut().doc = bk;
+            self.recomposite();
+        }
+        self.tf_active = TransformParams::default();
+        self.tool = Tool::Move;
+    }
+
+    pub fn execute_print_pdf(&mut self) {
+        let p = self.print_path_edit.text.clone();
+        match self.session().export_pdf_print(&p) {
+            Ok(bytes) => {
+                self.toast(format!("Exported Print PDF ({:.1} KB) → {p}", bytes as f32 / 1024.0), false);
+                self.modal = None;
+            }
+            Err(e) => self.toast(e, true),
+        }
+    }
+
+    pub fn execute_open_raw(&mut self) {
+        let p = self.raw_path_edit.text.clone();
+        let ev = self.raw_ev_tenths as f32 / 10.0;
+        let warmth = self.raw_warmth_tenths as f32 / 10.0;
+        match self.session_mut().dispatch("file.openRaw", &json!({"path": p, "ev": ev, "warmth": warmth})) {
+            Ok(_) => {
+                self.modal = None;
+                self.recomposite();
+                self.toast(format!("Opened RAW {p}"), false);
+            }
+            Err(e) => self.toast(e, true),
         }
     }
 }
