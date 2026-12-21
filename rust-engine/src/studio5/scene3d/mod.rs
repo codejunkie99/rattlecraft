@@ -5,11 +5,18 @@ use serde_json::Value;
 use super::{Area, AreaState};
 use crate::session::{CommandSpec, StudioSession};
 
+pub mod brdf;
 pub mod bvh;
+pub mod env;
 pub mod extrude;
+pub mod material;
 pub mod math;
 pub mod mesh;
 pub mod primitives;
+pub mod raster;
+pub mod scene;
+pub mod stage;
+pub mod texture;
 pub mod triangulate;
 
 pub const COMMANDS: &[CommandSpec] = &[];
