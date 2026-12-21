@@ -56,3 +56,11 @@ Some pages were written before the common build of all areas. For the results of
 | [mcp](mcp.md) | The MCP server |
 | [ui-harness](ui-harness.md) | The test double that compiles and draws the window without Rune |
 | [verification](verification.md) | The theorems in `verification/` and their tests |
+
+## The canvas
+
+- The CPU calculates the composite of the layers one time for each change of the document, and also the thumbnails.
+- The window gives the composite to Rune as tiles of at most 2048 × 2048 pixels. The GPU keeps them as textures.
+- Zoom, pan, rotation and mirror only change the place and the matrix of these tiles. No picture is calculated for them.
+- After a change, only the changed rectangle of each tile goes to the GPU. The transparency grid is a repeated texture.
+- From 200 % the pixels are sharp. Below, sampling is smooth with smaller copies. The CPU still finds the selection outline.

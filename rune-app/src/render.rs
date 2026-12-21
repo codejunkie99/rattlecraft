@@ -1,8 +1,10 @@
 //! Pictures for the stage and the panels.
 //!
-//! The composite is calculated at most one time for each frame, when a view needs it. The stage gets only the visible
-//! part of the document at the resolution of the screen, so the cost of a frame does not depend on the document size.
+//! The composite is calculated at most one time for each frame, when a view needs it. The stage gets it as tiles that
+//! the renderer keeps as textures. Zoom, pan and rotation only move these textures. A change of the picture sends only
+//! the changed rectangle of each tile to the GPU.
 
+use std::borrow::Cow;
 use std::cell::{Ref, RefMut};
 use std::collections::HashMap;
 
@@ -16,14 +18,92 @@ use crate::geometry::{Rect, ViewXform};
 
 /// The gray levels of the transparency grid, and the size of a square on the screen.
 const GRID: [u8; 2] = [255, 214];
-const GRID_CELL: f32 = 8.0;
+pub const GRID_CELL: f32 = 8.0;
 
-/// A picture and its place on the stage.
+/// The largest side of a tile. Each GPU can hold a texture of this size.
+const TILE: u32 = 2048;
+
+/// A part of a picture that the renderer keeps as one texture.
 #[derive(Clone)]
-pub struct StageImage {
+pub struct Tile {
     pub px: Pixels,
-    pub rect: Rect,
-    pub filter: ImageFilter,
+    /// The place in the document: x, y, width and height.
+    pub at: [u32; 4],
+}
+
+/// A picture for the stage.
+#[derive(Clone, Default)]
+pub struct Tiles {
+    pub size: [u32; 2],
+    pub list: Vec<Tile>,
+}
+
+impl Tiles {
+    fn new(s: &Surface) -> Self {
+        let mut list = Vec::new();
+        for y in (0..s.h).step_by(TILE as usize) {
+            for x in (0..s.w).step_by(TILE as usize) {
+                let at = [x, y, TILE.min(s.w - x), TILE.min(s.h - y)];
+                list.push(Tile { px: Pixels::from_rgba(at[2], at[3], crop(s, at).into_owned()), at });
+            }
+        }
+        Self { size: [s.w, s.h], list }
+    }
+
+    /// Takes over a new picture. The textures stay, and only the changed rectangle of each tile is sent again.
+    fn update(&mut self, old: &Surface, new: &Surface) {
+        if [old.w, old.h] != [new.w, new.h] || self.size != [new.w, new.h] {
+            *self = Self::new(new);
+            return;
+        }
+        for t in &self.list {
+            if let Some(part) = changed(old, new, t.at) {
+                t.px.update_rects(t.at[2], t.at[3], &crop(new, t.at), &[part]);
+            }
+        }
+    }
+}
+
+/// The pixels of a tile. A tile with the width of the picture needs no copy.
+fn crop(s: &Surface, at: [u32; 4]) -> Cow<'_, [u8]> {
+    let [x, y, w, h] = at.map(|v| v as usize);
+    let width = s.w as usize;
+    if w == width {
+        return Cow::Borrowed(&s.data[y * width * 4..(y + h) * width * 4]);
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
+    for row in y..y + h {
+        out.extend_from_slice(&s.data[(row * width + x) * 4..][..w * 4]);
+    }
+    Cow::Owned(out)
+}
+
+/// The smallest rectangle of a tile with all differences between two pictures of the same size. The position is
+/// from the top left corner of the tile.
+fn changed(old: &Surface, new: &Surface, at: [u32; 4]) -> Option<[u32; 4]> {
+    let [x, y, w, h] = at.map(|v| v as usize);
+    let width = new.w as usize;
+    let b = (0..h)
+        .into_par_iter()
+        .filter_map(|row| {
+            let from = ((y + row) * width + x) * 4;
+            let (a, b) = (&old.data[from..from + w * 4], &new.data[from..from + w * 4]);
+            // The comparison of complete rows is fast, and most rows are equal.
+            if a == b {
+                return None;
+            }
+            let first = a.iter().zip(b).position(|(p, q)| p != q)? / 4;
+            let last = a.iter().zip(b).rposition(|(p, q)| p != q)? / 4;
+            Some([first, row, last + 1, row + 1])
+        })
+        .reduce_with(|p, q| [p[0].min(q[0]), p[1].min(q[1]), p[2].max(q[2]), p[3].max(q[3])])?;
+    Some([b[0], b[1], b[2] - b[0], b[3] - b[1]].map(|v| v as u32))
+}
+
+/// From 200 % on, a person wants to see the single pixels. Below, the renderer uses smooth sampling, and it takes
+/// smaller copies of the texture when it scales a picture down.
+pub fn stage_filter(zoom: f32) -> ImageFilter {
+    if zoom >= 2.0 || zoom == 1.0 { ImageFilter::Nearest } else { ImageFilter::Linear }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,12 +126,13 @@ pub type Outline = Vec<Vec<[f32; 2]>>;
 #[derive(Default)]
 pub struct Render {
     flat: Option<(u64, Surface)>,
-    stage: Option<(StageKey, StageImage)>,
+    tiles: Tiles,
+    grid: Option<Pixels>,
     thumbs: (u64, HashMap<u32, LayerThumb>),
     navigator: Option<(u64, Pixels)>,
     histogram: Option<(u64, Histogram)>,
     outline: Option<(StageKey, Outline)>,
-    before: Option<(u64, Surface)>,
+    before: Option<(u64, Tiles)>,
     bounds: (u64, HashMap<u32, Option<Rect>>),
 }
 
@@ -72,44 +153,41 @@ impl AppState {
                     None => self.session().composite_rgba(),
                 },
             };
+            match r.flat.take() {
+                Some((_, old)) => r.tiles.update(&old, &flat),
+                None => r.tiles = Tiles::new(&flat),
+            }
             r.flat = Some((self.revision, flat));
         }
         r
     }
 
-    /// The visible part of the document for the stage.
-    pub fn stage_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
-        let key = StageKey { revision: self.revision, m: xf.m, t: xf.t, stage };
-        let mut r = self.render_with_flat();
-        if let Some((k, image)) = &r.stage
-            && *k == key
-        {
-            return Some(image.clone());
-        }
-        let image = render_stage(&r.flat.as_ref()?.1, xf, stage)?;
-        r.stage = Some((key, image.clone()));
-        Some(image)
+    /// The composite for the stage.
+    pub fn stage_tiles(&self) -> Tiles {
+        self.render_with_flat().tiles.clone()
     }
 
-    /// The red picture of the quick mask mode at the place of the document on the stage.
-    pub fn mask_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
+    /// Two by two squares of the transparency grid. The renderer repeats them.
+    pub fn grid(&self) -> Pixels {
+        let make = || Pixels::from_rgba(2, 2, [GRID[0], GRID[1], GRID[1], GRID[0]].into_iter().flat_map(|g| [g, g, g, 255]).collect());
+        self.render.borrow_mut().grid.get_or_insert_with(make).clone()
+    }
+
+    /// The red picture of the quick mask mode.
+    pub fn mask_tiles(&self) -> Option<Tiles> {
         let px = crate::tools::paint::quick_mask_picture(self)?;
-        if xf.straight {
-            let [w, h] = self.doc_size().map(|v| v as f32);
-            let (a, b) = (xf.to_stage([0.0, 0.0]), xf.to_stage([w, h]));
-            let rect = Rect { x: a[0].min(b[0]), y: a[1].min(b[1]), w: (b[0] - a[0]).abs(), h: (b[1] - a[1]).abs() };
-            return Some(StageImage { px, rect, filter: ImageFilter::default() });
-        }
-        render_stage(&crate::tools::paint::quick_mask_surface(self), xf, stage)
+        let [w, h] = self.doc_size();
+        Some(Tiles { size: [w, h], list: vec![Tile { px, at: [0, 0, w, h] }] })
     }
 
-    /// The state before the open preview or before the last step, for the compare view. `stage` is the part at the left side.
-    pub fn compare_image(&self, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
+    /// The state before the open preview or before the last step, for the compare view.
+    pub fn tiles_before(&self) -> Option<Tiles> {
         let mut r = self.render.borrow_mut();
         if r.before.as_ref().is_none_or(|(rev, _)| *rev != self.revision) {
-            r.before = Some((self.revision, self.picture_before()?));
+            let before = Tiles::new(&self.picture_before()?);
+            r.before = Some((self.revision, before));
         }
-        render_stage(&r.before.as_ref()?.1, xf, stage)
+        r.before.as_ref().map(|(_, t)| t.clone())
     }
 
     /// The place of the visible content of a layer in the document.
@@ -202,121 +280,6 @@ pub fn to_pixels((size, rgba): ([u32; 2], Vec<u8>)) -> Pixels {
 
 pub fn surface_pixels(s: &Surface) -> Pixels {
     Pixels::from_rgba(s.w, s.h, s.data.clone())
-}
-
-fn over(bg: u8, c: u8, a: u8) -> u8 {
-    let a = a as u32;
-    ((c as u32 * a + bg as u32 * (255 - a) + 127) / 255) as u8
-}
-
-fn grid_level(x: i32, y: i32, cell: i32) -> u8 {
-    GRID[((x.div_euclid(cell) + y.div_euclid(cell)) & 1) as usize]
-}
-
-/// Renders the visible part. Without rotation the framework scales a crop of the document. With rotation or a mirror each
-/// stage pixel is calculated.
-fn render_stage(flat: &Surface, xf: &ViewXform, stage: [f32; 2]) -> Option<StageImage> {
-    let part = xf.visible(stage, [flat.w, flat.h])?;
-    if !xf.straight {
-        return Some(render_rotated(flat, xf, stage));
-    }
-    // Below 50 % whole blocks of pixels become one pixel. The rest of the scale is between 0.5 and 1, where linear
-    // sampling has no holes.
-    let n = (0.5 / xf.zoom).ceil().max(1.0) as i32;
-    let (x0, y0) = (part[0] - part[0].rem_euclid(n), part[1] - part[1].rem_euclid(n));
-    let cols = (part[2] - x0 + n - 1) / n;
-    let rows = (part[3] - y0 + n - 1) / n;
-    let cell = ((GRID_CELL / xf.zoom / n as f32).round() as i32).max(1);
-    let width = flat.w as usize;
-    let mut out = vec![0u8; cols as usize * rows as usize * 4];
-    out.par_chunks_mut(cols as usize * 4).enumerate().for_each(|(row, line)| {
-        let sy0 = y0 + row as i32 * n;
-        let sy1 = (sy0 + n).min(flat.h as i32);
-        let grid_row = sy0 / n;
-        if n == 1 {
-            let src = &flat.data[(sy0 as usize * width + x0 as usize) * 4..];
-            for (col, (o, s)) in line.chunks_exact_mut(4).zip(src.chunks_exact(4)).enumerate() {
-                if s[3] == 255 {
-                    o.copy_from_slice(s);
-                } else {
-                    let g = grid_level(x0 + col as i32, grid_row, cell);
-                    o.copy_from_slice(&[over(g, s[0], s[3]), over(g, s[1], s[3]), over(g, s[2], s[3]), 255]);
-                }
-            }
-            return;
-        }
-        for (col, o) in line.chunks_exact_mut(4).enumerate() {
-            let sx0 = x0 + col as i32 * n;
-            let sx1 = (sx0 + n).min(flat.w as i32);
-            let mut sum = [0u32; 4];
-            for y in sy0..sy1 {
-                let at = (y as usize * width + sx0 as usize) * 4;
-                for s in flat.data[at..at + (sx1 - sx0) as usize * 4].chunks_exact(4) {
-                    let a = s[3] as u32;
-                    sum[0] += s[0] as u32 * a;
-                    sum[1] += s[1] as u32 * a;
-                    sum[2] += s[2] as u32 * a;
-                    sum[3] += a;
-                }
-            }
-            let count = ((sx1 - sx0) * (sy1 - sy0)).max(1) as u32;
-            let g = grid_level(sx0 / n, grid_row, cell) as u32;
-            let rest = g * (255 * count - sum[3]);
-            for k in 0..3 {
-                o[k] = ((sum[k] + rest + 127 * count) / (255 * count)) as u8;
-            }
-            o[3] = 255;
-        }
-    });
-    let a = xf.to_stage([x0 as f32, y0 as f32]);
-    let b = xf.to_stage([((x0 + cols * n).min(flat.w as i32)) as f32, ((y0 + rows * n).min(flat.h as i32)) as f32]);
-    Some(StageImage {
-        px: Pixels::from_rgba(cols as u32, rows as u32, out),
-        rect: Rect::new(a[0], a[1], b[0] - a[0], b[1] - a[1]),
-        // From 200 % on, a person wants to see the single pixels.
-        filter: if xf.zoom >= 2.0 || xf.zoom == 1.0 { ImageFilter::Nearest } else { ImageFilter::Linear },
-    })
-}
-
-fn render_rotated(flat: &Surface, xf: &ViewXform, stage: [f32; 2]) -> StageImage {
-    // Two samples for each logical pixel give smooth edges.
-    let k = 2.0;
-    let (w, h) = ((stage[0] * k) as usize, (stage[1] * k) as usize);
-    let (fw, fh) = (flat.w as i32, flat.h as i32);
-    let mut out = vec![0u8; w * h * 4];
-    let steps = ((0.5 / xf.zoom).ceil() as i32).clamp(1, 8);
-    out.par_chunks_mut(w * 4).enumerate().for_each(|(row, line)| {
-        for (col, o) in line.chunks_exact_mut(4).enumerate() {
-            let p = xf.to_doc([(col as f32 + 0.5) / k, (row as f32 + 0.5) / k]);
-            if p[0] < 0.0 || p[1] < 0.0 || p[0] >= fw as f32 || p[1] >= fh as f32 {
-                continue;
-            }
-            // The mean of a small grid around the position, so that small zoom factors have no holes.
-            let mut sum = [0u32; 4];
-            let mut count = 0u32;
-            for j in 0..steps {
-                for i in 0..steps {
-                    let q = [p[0] as i32 + i - steps / 2, p[1] as i32 + j - steps / 2];
-                    if q[0] >= 0 && q[1] >= 0 && q[0] < fw && q[1] < fh {
-                        let s = &flat.data[(q[1] as usize * fw as usize + q[0] as usize) * 4..][..4];
-                        let a = s[3] as u32;
-                        for c in 0..3 {
-                            sum[c] += s[c] as u32 * a;
-                        }
-                        sum[3] += a;
-                        count += 1;
-                    }
-                }
-            }
-            let g = grid_level((col as f32 / k) as i32, (row as f32 / k) as i32, GRID_CELL as i32) as u32;
-            let count = count.max(1);
-            for c in 0..3 {
-                o[c] = ((sum[c] + g * (255 * count - sum[3]) + 127 * count) / (255 * count)) as u8;
-            }
-            o[3] = 255;
-        }
-    });
-    StageImage { px: Pixels::from_rgba(w as u32, h as u32, out), rect: Rect::new(0.0, 0.0, stage[0], stage[1]), filter: ImageFilter::Linear }
 }
 
 /// The place of a document inside a thumbnail of the size `size`: scale and offset.
@@ -463,7 +426,6 @@ pub fn mask_outline(m: &Mask8, part: [i32; 4], block: i32) -> Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geometry::{DocView, Fit};
     use rattlecraft_engine::color::Rgba8;
 
     fn mask(w: u32, h: u32, inside: impl Fn(u32, u32) -> bool) -> Mask8 {
@@ -498,19 +460,28 @@ mod tests {
         assert!(o.iter().all(|l| l.len() == 4));
     }
 
-    fn view(zoom: f32, center: [f32; 2]) -> ViewXform {
-        DocView { zoom, center, fit: Fit::Free, ..DocView::default() }.xform([100.0, 80.0])
+    #[test]
+    fn a_picture_becomes_tiles_that_cover_it() {
+        let mut s = Surface::new(TILE + 10, 5, Rgba8::new(10, 20, 30, 255));
+        let last = s.data.len() - 4;
+        s.data[last] = 99;
+        let t = Tiles::new(&s);
+        assert_eq!(t.list.iter().map(|t| t.at).collect::<Vec<_>>(), [[0, 0, TILE, 5], [TILE, 0, 10, 5]]);
+        let part = crop(&s, t.list[1].at);
+        assert_eq!(part.len(), 10 * 5 * 4);
+        assert_eq!(part[part.len() - 4], 99, "the last pixel is in the second tile");
     }
 
     #[test]
-    fn the_stage_gets_only_the_visible_part() {
-        let s = Surface::new(400, 300, Rgba8::new(10, 20, 30, 255));
-        let image = render_stage(&s, &view(4.0, [50.0, 40.0]), [100.0, 80.0]).unwrap();
-        // 100 × 80 stage pixels at 400 % show 25 × 20 document pixels.
-        assert!(image.rect.w <= 108.0 && image.rect.h <= 88.0, "{:?}", image.rect);
-        assert!(render_stage(&s, &view(1.0, [-900.0, 0.0]), [100.0, 80.0]).is_none());
-        let small = render_stage(&s, &view(0.1, [200.0, 150.0]), [100.0, 80.0]).unwrap();
-        assert_eq!((small.rect.w, small.rect.h), (40.0, 30.0));
+    fn only_the_changed_rectangle_of_a_tile_is_sent() {
+        let old = Surface::new(40, 30, Rgba8::new(10, 20, 30, 255));
+        let mut new = old.clone_surface();
+        for (x, y) in [(12, 4), (20, 9)] {
+            new.data[(y * 40 + x) * 4 + 1] = 200;
+        }
+        assert_eq!(changed(&old, &new, [0, 0, 40, 30]), Some([12, 4, 9, 6]));
+        assert_eq!(changed(&old, &new, [16, 0, 24, 30]), Some([4, 9, 1, 1]));
+        assert_eq!(changed(&old, &new, [0, 10, 40, 20]), None);
     }
 
     #[test]

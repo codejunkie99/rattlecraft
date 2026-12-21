@@ -11,7 +11,7 @@ use crate::color::Color;
 use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
 use crate::motion::{Anim, Transition};
 use crate::shape::{Icon, Pixels, Shape};
-use crate::style::{Cursor, ImageFilter, ScrollSpec, SurfaceFit, TextStyle};
+use crate::style::{Cursor, ImageFilter, ImagePlace, ScrollSpec, SurfaceFit, TextStyle};
 
 /// An element of the user interface.
 #[must_use = "an element has an effect only as a child of another element or as the result of a view"]
@@ -91,7 +91,10 @@ pub(crate) struct Style {
     pub scroll: Option<ScrollSpec>,
     pub color: Option<Color>,
     pub font: Option<TextStyle>,
-    pub image: Option<(Pixels, SurfaceFit)>,
+    pub image: Option<(Pixels, ImagePlace)>,
+    /// The six numbers of `transform_matrix`, and the point that stays in place.
+    pub matrix: Option<[f32; 6]>,
+    pub origin: [f32; 2],
     pub image_filter: ImageFilter,
     pub shape: Option<Shape>,
     pub cursor: Option<Cursor>,
@@ -146,6 +149,8 @@ fn node(kind: Kind, dir: Dir) -> El {
             color: None,
             font: None,
             image: None,
+            matrix: None,
+            origin: [0.5, 0.5],
             image_filter: ImageFilter::Linear,
             shape: None,
             cursor: None,
@@ -429,7 +434,40 @@ impl El {
 
     /// Draws an image in the element, below its children.
     pub fn pixels_fit(mut self, pixels: &Pixels, fit: SurfaceFit) -> Self {
-        self.0.style.image = Some((pixels.clone(), fit));
+        let place = match fit {
+            SurfaceFit::Fill => ImagePlace::Cover,
+        };
+        self.0.style.image = Some((pixels.clone(), place));
+        self
+    }
+
+    /// Draws an image with the size of the element, below its children.
+    pub fn pixels(mut self, pixels: &Pixels) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Stretch));
+        self
+    }
+
+    /// Fills the element with copies of an image. `tile` is the size of a copy in points.
+    pub fn pixels_tile(mut self, pixels: &Pixels, tile: [f32; 2]) -> Self {
+        self.0.style.image = Some((pixels.clone(), ImagePlace::Repeat(tile)));
+        self
+    }
+
+    /// Draws the element and its subtree through a matrix in the order of `matrix()` in CSS. The harness draws
+    /// this only for an element that is opaque and that the pointer ignores.
+    pub fn transform_matrix(mut self, matrix: [f32; 6]) -> Self {
+        self.0.style.matrix = Some(matrix);
+        self
+    }
+
+    /// The point of the element that a transform keeps in place. (0, 0) is the top left corner, (1, 1) the bottom right.
+    pub fn origin(mut self, x: f32, y: f32) -> Self {
+        self.0.style.origin = [x, y];
+        self
+    }
+
+    /// Changes in the subtree have no motion. No effect here.
+    pub fn instant_changes(self) -> Self {
         self
     }
 
