@@ -129,7 +129,8 @@ clockwise. `depth` gives the order where the image lies on itself: a larger dept
 - The layer becomes larger where the content needs it. It never becomes smaller. A side has at most 16384 px.
 - With locked transparent pixels, the alpha values and the layer size do not change.
 - A locked layer gives an error. A locked position gives an error for all commands but Liquify.
-- Deep pixels (`v5.deep.layers`) get the same warp as the 8-bit pixels.
+- In a document with 16 or 32 bits, the warp changes the float pixels of the layer (`deep::resolve`), and the 8-bit
+  image comes from the result (`deep::store`). This includes a layer that has only 8-bit values before the command.
 
 ## Session state
 
@@ -197,11 +198,16 @@ A mesh from a document with another size is scaled to the active layer and the d
 
 ## Checks
 
-State on 2026-12-21, before the common build of all areas:
+The first complete test run of all areas on 2026-12-21 had 75 tests in this area. 74 passed and 1 failed. The time
+measurement did not run.
 
-- The last run of the area tests had 71 tests. 64 passed and 7 failed.
-- The causes of the 7 failures are corrected in the source, but the tests did not run again after the corrections.
-- `face.rs` and its 4 tests are new. No compiler checked them.
+- The failed test was `a_small_layer_grows_only_where_the_content_goes`. It put float pixels into an 8-bit document, and
+  such a document does not keep them. The test now uses a 16-bit document.
+- The same check showed a fault in the code: a layer of a 16-bit or 32-bit document without its own float pixels got only
+  8-bit results. `apply.rs` now uses `deep::resolve` and `deep::store`.
+- These two corrections are not compiled and not tested.
+
+An earlier run of the area had 7 failures:
 
 | Failed test | Cause | Correction |
 |---|---|---|
@@ -246,4 +252,3 @@ No time is measured. The target is 16 ms for one stroke step with a 200 px brush
   pixel for each pixel.
 - A field with more than 8388608 nodes uses a larger distance between nodes. The undo steps of the Liquify object use
   at most 512 MB.
-- Undo of a command does not restore the deep pixels, because the document history does not contain them.

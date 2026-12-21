@@ -14,6 +14,7 @@ use super::img::{Plane, over_gray, resize_surface};
 use super::progress::Step;
 use super::subject::skin;
 use crate::rt_core::raster::{Mask8, Surface};
+use crate::studio5::deep::DeepBuffer;
 
 /// The energy of a protected pixel. It is larger than each sum of color differences in a seam
 /// that goes around the area.
@@ -37,6 +38,8 @@ struct Work {
     w: usize,
     h: usize,
     px: Vec<[u8; 4]>,
+    /// The float pixels in a document with more than 8 bits. Otherwise the list is empty.
+    fine: Vec<[f32; 4]>,
     /// The color in front of gray, for the energy.
     color: Vec<[i16; 3]>,
     extra: Vec<f32>,
@@ -59,6 +62,30 @@ fn details(color: &[[i16; 3]], w: usize, h: usize) -> Vec<f32> {
     edges.box_mean(DETAIL_RADIUS).map(|v| v.max(0.0) * DETAIL_WEIGHT).data
 }
 
+/// The mean of two float pixels with straight alpha.
+fn mean(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    let sum = a[3] + b[3];
+    let mix = |k: usize| if sum > 0.0 { (a[k] * a[3] + b[k] * b[3]) / sum } else { a[k] };
+    [mix(0), mix(1), mix(2), sum * 0.5]
+}
+
+/// Normal scaling of float pixels, with the filter of the 8-bit image.
+fn resize_fine(px: &[[f32; 4]], w: usize, h: usize, nw: usize, nh: usize) -> Vec<f32> {
+    if (nw, nh) == (w, h) {
+        return px.as_flattened().to_vec();
+    }
+    let opaque = px.iter().all(|p| p[3] == 1.0);
+    let alpha = Plane::from_fn(w, h, |x, y| px[y * w + x][3]).resized(nw, nh);
+    let color: [Plane; 3] = std::array::from_fn(|c| Plane::from_fn(w, h, |x, y| px[y * w + x][c] * px[y * w + x][3]).resized(nw, nh));
+    let pixel = |i: usize| {
+        let a = if opaque { 1.0 } else { alpha.data[i].min(1.0) };
+        // The filter can go below zero next to an edge. Values above 1 are valid in a 32-bit document.
+        let c = |k: usize| (color[k].data[i] / a).max(0.0);
+        if a > 0.0 { [c(0), c(1), c(2), a] } else { [0.0; 4] }
+    };
+    (0..nw * nh).flat_map(pixel).collect()
+}
+
 impl Work {
     fn new(s: &Surface, protect: Option<&Mask8>, set: &Settings) -> Work {
         let n = s.w as usize * s.h as usize;
@@ -71,7 +98,7 @@ impl Work {
         if set.skin {
             extra.par_iter_mut().zip(&px).for_each(|(e, p)| *e += skin([p[0], p[1], p[2]]) * 400.0);
         }
-        Work { w: s.w as usize, h: s.h as usize, px, color, extra, from: (0..n).map(|i| (i % s.w as usize) as u32).collect() }
+        Work { w: s.w as usize, h: s.h as usize, px, fine: Vec::new(), color, extra, from: (0..n).map(|i| (i % s.w as usize) as u32).collect() }
     }
 
     fn turned(self) -> Work {
@@ -83,6 +110,7 @@ impl Work {
             w: h,
             h: w,
             px: turn(&self.px, w, h),
+            fine: if self.fine.is_empty() { Vec::new() } else { turn(&self.fine, w, h) },
             color: turn(&self.color, w, h),
             extra: turn(&self.extra, w, h),
             from: (0..w * h).map(|i| (i % h) as u32).collect(),
@@ -192,6 +220,9 @@ impl Work {
         }
         let n = self.w - count;
         self.px = keep(&self.px, marks, self.w, n);
+        if !self.fine.is_empty() {
+            self.fine = keep(&self.fine, marks, self.w, n);
+        }
         self.color = keep(&self.color, marks, self.w, n);
         self.extra = keep(&self.extra, marks, self.w, n);
         self.from = keep(&self.from, marks, self.w, n);
@@ -220,6 +251,7 @@ impl Work {
                 w: self.w,
                 h: self.h,
                 px: self.px.clone(),
+                fine: Vec::new(),
                 color: self.color.clone(),
                 extra: self.extra.clone(),
                 from: (0..self.w * self.h).map(|i| (i % self.w) as u32).collect(),
@@ -227,6 +259,7 @@ impl Work {
             let keep = self.w - add;
             if keep == 0 {
                 self.px = self.px.iter().flat_map(|p| [*p, *p]).collect();
+                self.fine = self.fine.iter().flat_map(|p| [*p, *p]).collect();
                 self.extra = self.extra.iter().flat_map(|p| [*p, *p]).collect();
                 self.color = self.color.iter().flat_map(|p| [*p, *p]).collect();
                 self.w *= 2;
@@ -238,14 +271,20 @@ impl Work {
                 stays[i / keep * self.w + *x as usize] = true;
             }
             let (mut px, mut extra) = (Vec::with_capacity((self.w + add) * self.h), Vec::with_capacity((self.w + add) * self.h));
+            let mut fine: Vec<[f32; 4]> = Vec::with_capacity(if self.fine.is_empty() { 0 } else { (self.w + add) * self.h });
             for y in 0..self.h {
                 for x in 0..self.w {
                     let i = y * self.w + x;
                     px.push(self.px[i]);
+                    fine.extend(self.fine.get(i));
                     extra.push(self.extra[i]);
                     if !stays[i] {
                         // The copy is the mean with the right neighbor, so no step appears.
-                        let next = self.px[if x + 1 < self.w { i + 1 } else { i }];
+                        let right = if x + 1 < self.w { i + 1 } else { i };
+                        let next = self.px[right];
+                        if let (Some(p), Some(q)) = (self.fine.get(i), self.fine.get(right)) {
+                            fine.push(mean(*p, *q));
+                        }
                         let (a, b) = (self.px[i][3] as u32, next[3] as u32);
                         let mut c = self.px[i];
                         if a + b > 0 {
@@ -261,6 +300,7 @@ impl Work {
             self.w += add;
             self.color = px.par_iter().map(|p| over_gray(p).map(|v| v as i16)).collect();
             self.px = px;
+            self.fine = fine;
             self.extra = extra;
         }
         Ok(())
@@ -274,12 +314,30 @@ impl Work {
 /// Changes the size of an image and keeps the parts with details. `protect` marks pixels that no
 /// seam goes through, as long as other pixels are available.
 pub fn scale(s: &Surface, protect: Option<&Mask8>, nw: usize, nh: usize, set: &Settings, step: &Step) -> Result<Surface, String> {
+    Ok(scale_deep(s, None, protect, nw, nh, set, step)?.0)
+}
+
+/// The same as [`scale`] for a layer with float pixels. The 8-bit image selects the seams, and the
+/// float pixels get the same seams, so they lose no precision.
+pub fn scale_deep(
+    s: &Surface,
+    fine: Option<&DeepBuffer>,
+    protect: Option<&Mask8>,
+    nw: usize,
+    nh: usize,
+    set: &Settings,
+    step: &Step,
+) -> Result<(Surface, Option<DeepBuffer>), String> {
     let (w, h) = (s.w as usize, s.h as usize);
     if w == 0 || h == 0 || nw == 0 || nh == 0 {
         return Err("The size must be 1 pixel or more".into());
     }
     let between = |a: usize, b: usize| (a as f32 + (b as f32 - a as f32) * set.amount.clamp(0.0, 1.0)).round().max(1.0) as usize;
     let mut work = Work::new(s, protect, set);
+    let fine = fine.filter(|d| (d.w, d.h) == (s.w, s.h) && d.rgba.len() == w * h * 4);
+    if let Some(d) = fine {
+        work.fine = d.rgba.as_chunks::<4>().0.to_vec();
+    }
     work.change(between(w, nw), &step.part(0.0, 0.5))?;
     if nh != h {
         work = work.turned();
@@ -288,8 +346,12 @@ pub fn scale(s: &Surface, protect: Option<&Mask8>, nw: usize, nh: usize, set: &S
     }
     let mut out = Surface::blank(work.w as u32, work.h as u32);
     out.data.chunks_exact_mut(4).zip(&work.px).for_each(|(o, p)| o.copy_from_slice(p));
+    let fine = fine.map(|_| {
+        let rgba = resize_fine(&work.fine, work.w, work.h, nw, nh);
+        DeepBuffer { w: nw as u32, h: nh as u32, rgba: std::sync::Arc::new(rgba) }
+    });
     step.set(1.0)?;
-    Ok(resize_surface(&out, nw, nh))
+    Ok((resize_surface(&out, nw, nh), fine))
 }
 
 #[cfg(test)]
@@ -359,6 +421,25 @@ mod tests {
         let (marks, n) = work.seams(6);
         assert!((1..=6).contains(&n));
         assert!(marks.chunks(200).all(|r| r.iter().filter(|m| **m).count() == n));
+    }
+
+    #[test]
+    fn float_pixels_get_the_same_seams_as_the_8_bit_image() {
+        let (s, m) = scene();
+        // Values between two 8-bit steps.
+        let fine: Vec<f32> = s.data.iter().enumerate().map(|(i, v)| if i % 4 == 3 { 1.0 } else { (*v as f32 + 0.25) / 255.25 }).collect();
+        let fine = DeepBuffer { w: s.w, h: s.h, rgba: std::sync::Arc::new(fine) };
+        for (w, h, amount) in [(150, 120, 1.0), (260, 120, 1.0), (200, 100, 1.0), (170, 140, 0.5)] {
+            let (step, set) = (Progress::default(), Settings { amount, skin: false });
+            let (image, deep) = scale_deep(&s, Some(&fine), Some(&m), w, h, &set, &step.whole()).unwrap();
+            assert_eq!(image.data, scale(&s, Some(&m), w, h, &set, &step.whole()).unwrap().data);
+            let deep = deep.unwrap();
+            assert_eq!((deep.w as usize, deep.h as usize, deep.rgba.len()), (w, h, w * h * 4));
+            // The 8-bit image rounds each mean, so it can differ by some steps.
+            let worst = image.data.iter().zip(deep.rgba.iter()).map(|(a, b)| (*a as f32 - b.min(1.0) * 255.0).abs()).fold(0.0, f32::max);
+            assert!(worst < 3.0, "{w} x {h}: {worst}");
+        }
+        assert!(scale_deep(&s, None, None, 150, 120, &ALL, &Progress::default().whole()).unwrap().1.is_none());
     }
 
     #[test]

@@ -424,15 +424,19 @@ fn content_aware_scale(session: &mut StudioSession, p: &Params) -> Result<Value,
         m
     });
     let progress = session.v5.ai.progress.clone();
-    let new = seam::scale(&l.pixels, protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
+    let fine = super::deep::resolve(session, id);
+    let (new, new_fine) = seam::scale_deep(&l.pixels, fine.as_ref(), protect.as_ref(), nw as usize, nh as usize, &set, &progress.whole())?;
     session.push_history("Content-Aware Scale");
     let l = &mut session.doc.layers[index];
     l.pixels = new;
     l.offset_x = ox.saturating_add((w as i32 - nw as i32) / 2);
     l.offset_y = oy.saturating_add((h as i32 - nh as i32) / 2);
     let (x, y) = (l.offset_x, l.offset_y);
-    // The copies with more bits do not agree with the new pixels.
     session.v5.deep.layers.remove(&id);
+    if let Some(d) = new_fine {
+        super::deep::store(session, id, d)?;
+    }
+    // The old high dynamic range copy does not agree with the new pixels.
     session.hdr_buffers.remove(&id);
     session.dirty = true;
     Ok(json!({"ok": true, "width": nw, "height": nh, "x": x, "y": y, "protected": protect.is_some()}))
