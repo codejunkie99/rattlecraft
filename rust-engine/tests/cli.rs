@@ -144,12 +144,15 @@ fn convert_writes_each_format_and_open_reads_it() {
             assert!(fs::metadata(&out).unwrap().len() > 0, "{ext}");
             if format["read"] == true {
                 let info = json_of(&ok(cli(&["open", &out])));
-                assert_eq!(
-                    (&info["width"], &info["height"]),
-                    (&json!(40), &json!(30)),
-                    "{ext}"
-                );
                 checked += 1;
+                // The size of a page depends on the resolution.
+                if !["pdf", "eps", "svg"].contains(&ext) {
+                    assert_eq!(
+                        (&info["width"], &info["height"]),
+                        (&json!(40), &json!(30)),
+                        "{ext}"
+                    );
+                }
             }
             // These formats keep all pixel values.
             if ["png", "bmp", "tiff", "qoi", "tga"].contains(&ext) {

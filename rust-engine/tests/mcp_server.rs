@@ -84,6 +84,7 @@ fn no_command_reads_or_writes_outside_the_roots() {
         .to_str()
         .unwrap()
         .to_string();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut folders = vec![
         ("an absolute path", outside.clone()),
         ("a relative path", traversal.clone()),
