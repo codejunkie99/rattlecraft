@@ -292,7 +292,7 @@ impl Dialog for Comps {
     /// The layers get their state from before the window.
     fn cancel(&mut self, st: &mut AppState) {
         for _ in 0..std::mem::take(&mut self.steps) {
-            st.session_mut().undo();
+            st.session_mut().cancel_step();
         }
         st.touch();
     }

@@ -206,6 +206,7 @@ pixels. The sizes in `Place` are the sizes of the content.
 - The final change of a tool or a dialog is a command of the engine. So type, shapes and smart objects stay editable, and a
   document with 16 or 32 bits keeps its exact values. Only the preview during a drag can change the 8-bit pixels directly,
   and it ends before the command runs.
+- If a person cancels a drag, call `cancel_step`. It goes back and leaves no step for Redo.
 - The list of a tool group does not cover the rail. So one press selects another tool, also while the list is open.
 - The options bar has only the controls that a person changes often.
 

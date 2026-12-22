@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap};
 use serde_json::{Value, json};
 
 use super::params::{ParamSpec, Params, Unit};
-use super::{Area, AreaState, Chunk};
+use super::{Area, AreaState, Chunk, mask_link};
 use crate::pro_tools::TransformParams;
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::{Document, Layer, LayerKind};
@@ -26,7 +26,6 @@ pub mod handles;
 pub mod matrix;
 pub mod resample;
 pub mod scan;
-pub mod shift;
 mod upscale;
 pub mod warp;
 
@@ -884,12 +883,9 @@ impl Area for Module {
             "edit.transform.toggleMaskLink" => {
                 let id = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?.id;
                 session.push_history("Mask Link");
-                let set = &mut session.v5.transform.unlinked_masks;
-                let linked = set.remove(&id);
-                if !linked {
-                    set.insert(id);
-                }
-                session.dirty = true;
+                let now = mask_link::of(session, id);
+                let linked = !(now.layer && now.vector);
+                mask_link::set(session, id, mask_link::Links { layer: linked, vector: linked });
                 Ok(json!({"ok": true, "layer": id, "linked": linked}))
             }
             "edit.contentAwareScale" => content_aware_scale(session, &p),

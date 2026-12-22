@@ -11,8 +11,8 @@ use rattlecraft_engine::studio5::adjust::auto::Histogram;
 use rattlecraft_engine::studio5::adjust::model::LevelsChannel;
 use rattlecraft_engine::studio5::blend::{self, BLEND_MODES};
 use rattlecraft_engine::studio5::compositor::style::{EffectFill, GradientStyle};
+use rattlecraft_engine::studio5::layout::drag::Drag;
 use rattlecraft_engine::studio5::smart;
-use rattlecraft_engine::studio5::transform::shift::Shift;
 use rattlecraft_engine::studio5::vector::geom::Matrix;
 use rattlecraft_engine::studio5::vector::layer::{Paint, ShapeLayer, ShapeStroke};
 use rattlecraft_engine::studio5::vector::shapes::Shape;
@@ -49,6 +49,8 @@ pub struct State {
     pub histogram: RefCell<Option<(String, Rc<Histogram>)>>,
     /// The smart filter whose settings are open.
     pub filter: Option<usize>,
+    /// The layer that a position field moves, its first position and its first state.
+    pub moved: Option<(u32, [i32; 2], Drag)>,
 }
 
 /// Two fields side by side.
@@ -78,10 +80,17 @@ fn move_to(st: &mut AppState, axis: usize, v: f32, phase: Edit) {
     let Some(r) = st.layer_bounds(id) else {
         return;
     };
-    let d = (v.round() - [r.x, r.y][axis].round()) as i32;
-    let (dx, dy) = if axis == 0 { (d, 0) } else { (0, d) };
-    // The linked masks move with the layer.
-    st.edit("Move layer", phase, d != 0, move |s| Shift::new(s, &[id]).to(s, dx, dy));
+    let now = [r.x.round() as i32, r.y.round() as i32];
+    // The linked masks move with the layer. Each step of one change starts again from the first state, so a mask does not
+    // lose its parts outside of the canvas.
+    let old = st.panels.properties.moved.take().filter(|m| m.0 == id && phase != Edit::Begin);
+    let (_, first, drag) = old.unwrap_or_else(|| (id, now, Drag::new(st.session(), &[id])));
+    let mut d = [now[0] - first[0], now[1] - first[1]];
+    d[axis] = v.round() as i32 - first[axis];
+    st.edit("Move layer", phase, now[axis] != v.round() as i32, |s| drag.to(s, d[0], d[1]));
+    if phase != Edit::End {
+        st.panels.properties.moved = Some((id, first, drag));
+    }
 }
 
 fn edit_shape(st: &mut AppState, phase: Edit, f: impl FnOnce(&mut ShapeStyle)) {
@@ -914,6 +923,26 @@ mod tests {
             move_to(&mut st, 0, 40.0, Edit::End);
             assert_eq!(st.layer_bounds(id).unwrap().x, 40.0, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_position_field_keeps_the_mask_during_a_long_change() {
+        let mut st = state();
+        assert!(select_kind(&mut st, LayerKind::Raster));
+        assert!(st.run_now("layer.new.layer", json!({})));
+        st.apply("select.rect", &json!({"x": 20, "y": 30, "w": 80, "h": 50}));
+        st.apply("edit.fill", &json!({}));
+        assert!(st.run_now("layer.layerMask.revealSelection", json!({})));
+        let mask = st.active_layer().unwrap().mask.data.clone();
+        let steps = st.session().past.len();
+        move_to(&mut st, 0, 20.0, Edit::Begin);
+        for x in [-60.0, -4000.0, 4000.0, 90.0] {
+            move_to(&mut st, 0, x, Edit::Change);
+        }
+        assert_ne!(st.active_layer().unwrap().mask.data, mask, "the mask moves");
+        move_to(&mut st, 0, 20.0, Edit::End);
+        assert!(st.active_layer().unwrap().mask.data == mask, "the complete mask is back");
+        assert_eq!(st.session().past.len(), steps + 1);
     }
 
     #[test]

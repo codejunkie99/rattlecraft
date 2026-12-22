@@ -15,6 +15,7 @@ use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::blend;
 use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::layout::frames;
+use crate::studio5::mask_link::{self, Links};
 use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
 
@@ -1193,14 +1194,15 @@ fn mask_command(s: &mut StudioSession, how: &str, p: &Params) -> Res {
             let mut o = scene::mask_options(s, id);
             o.density = p.f32("density", o.density * 100.0, 0.0..=100.0)? / 100.0;
             o.feather = p.f32("feather", o.feather, 0.0..=1000.0)?;
-            o.linked = p.bool("linked", o.linked)?;
+            let now = mask_link::of(s, id);
+            let layer = p.bool("linked", now.layer)?;
             o.vector_density = p.f32("vectorDensity", o.vector_density * 100.0, 0.0..=100.0)? / 100.0;
             o.vector_feather = p.f32("vectorFeather", o.vector_feather, 0.0..=1000.0)?;
             o.vector_enabled = p.bool("vectorEnabled", o.vector_enabled)?;
             s.push_history("Mask Properties");
             s.v5.compositor.masks.insert(id, o);
-            s.dirty = true;
-            return Ok(json!({"ok": true, "layer": id, "options": o}));
+            mask_link::set(s, id, Links { layer, ..now });
+            return Ok(json!({"ok": true, "layer": id, "options": scene::mask_options(s, id)}));
         }
         "copyTo" => {
             need()?;
@@ -1233,11 +1235,13 @@ fn mask_command(s: &mut StudioSession, how: &str, p: &Params) -> Res {
         l.pixels = px;
         s.v5.deep.layers.remove(&id);
     }
-    if how == "apply"
-        && let Some(o) = s.v5.compositor.masks.get_mut(&id)
-    {
-        // The pixels contain the density and the soft edge now.
-        (o.density, o.feather) = (1.0, 0.0);
+    if !s.doc.layers[i].has_mask {
+        // The next mask of the layer starts with the normal settings.
+        if let Some(o) = s.v5.compositor.masks.get_mut(&id) {
+            (o.density, o.feather) = (1.0, 0.0);
+        }
+        let now = mask_link::of(s, id);
+        mask_link::set(s, id, Links { layer: true, ..now });
     }
     if let Some(d) = exact {
         deep::store(s, id, d)?;

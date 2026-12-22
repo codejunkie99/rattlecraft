@@ -131,7 +131,7 @@ pub fn finish(st: &mut AppState) -> bool {
     let Some(t) = st.tools.type_.typing.take() else { return false };
     let empty = st.session().type_specs.get(&t.layer).is_some_and(|s| s.text.is_empty());
     if empty {
-        st.session_mut().undo();
+        st.session_mut().cancel_step();
     }
     st.touch();
     true

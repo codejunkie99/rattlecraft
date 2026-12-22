@@ -97,7 +97,7 @@ The state is in `session.v5.transform`.
 | `transform::set_resolution(session, ppi)` | Sets the resolution, 1 to 9999 |
 | `transform::print_size(session)` | Width and height in inches |
 | `transform::layer_matrix(session, layer)` | The transform that the type data or the smart object data does not contain |
-| `State::unlinked_masks` | Layers whose masks do not follow the pixels |
+| `State::unlinked_masks` | Layers whose masks do not follow the pixels, in files of older versions. `mask_link` has the value |
 | `State::last` | The last transform |
 | `State::settings` | The crop shield, the crop lines and the method for the mouse |
 | `free::target_bounds` | The box of the current target |
@@ -118,8 +118,7 @@ The keys of a drag are:
 
 The library is in `transform::resample` (`resize_surface`, `resize_deep`, `resize_mask`),
 `transform::warp` (`transform_surface`, `transform_deep`, `transform_mask`) and `transform::matrix`
-(`Mat3`). `transform::shift` moves layers by whole pixels with
-their linked masks. The Move tool uses it for each position of the pointer.
+(`Mat3`).
 
 ## File formats
 
@@ -185,4 +184,4 @@ cargo test --release --locked --manifest-path rust-engine/Cargo.toml --lib studi
 - Linear light uses the sRGB curve for all documents.
 - `edit.contentAwareScale` calculates with 8 bits for each channel, also in a document with 16 or
   32 bits.
-- `Document` has no field for the mask link, so other areas must read `State::unlinked_masks`.
+- `Document` has no field for the mask link. All areas read and change it with the module `studio5::mask_link`.

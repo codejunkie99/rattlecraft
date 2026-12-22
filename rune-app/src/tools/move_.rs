@@ -7,10 +7,12 @@ use rune::time::Instant;
 
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::Surface;
-use rattlecraft_engine::studio5::transform::shift::Shift;
+use rattlecraft_engine::studio5::layout::drag::Drag;
+use rattlecraft_engine::studio5::layout::geom::Tree;
+use rattlecraft_engine::studio5::layout::moves::check_unlocked;
 use rattlecraft_engine::studio5::vector::is_shape_layer;
 use rune::{El, Shape};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{StageInput, Tool, handles};
 use crate::app::AppState;
@@ -18,7 +20,7 @@ use crate::commands;
 use crate::dialogs::transform::{over, part_of, selected_bounds};
 use crate::geometry::{Rect, ViewXform};
 use crate::layers;
-use crate::panels::layers::{Pick, choose, choose_list, moving, selection};
+use crate::panels::layers::{Pick, choose, choose_list, linked, moving, selection};
 use crate::ui::{Bar, Look, Ui, icons};
 
 /// Distance on the stage at which an edge sticks.
@@ -33,14 +35,14 @@ pub struct State {
     /// Lines that the layer sticks to now, in document positions.
     lines: Vec<[[f32; 2]; 2]>,
     last_nudge: Option<Instant>,
-    /// The distance of the selected pixels after the arrow keys of one undo step.
-    nudged: [i32; 2],
+    /// The distance after the arrow keys of one undo step, and the revision of the document after this step.
+    nudged: Option<([i32; 2], u64)>,
     artboard: Option<Rect>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, nudged: [0, 0], artboard: None }
+        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, nudged: None, artboard: None }
     }
 }
 
@@ -53,7 +55,9 @@ struct Float {
 
 struct Move {
     /// The layers at the start.
-    shift: Shift,
+    layers: Drag,
+    /// The layers and groups that the command at the end moves.
+    ids: Vec<u32>,
     /// With a selection, its pixels move and the layers stay.
     float: Option<Float>,
     /// The last distance.
@@ -97,9 +101,10 @@ pub fn stick(positions: [f32; 3], targets: &[f32], reach: f32) -> Option<(f32, f
         .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
 }
 
-/// True if the person locked the position of a layer.
-fn fixed(l: &Layer) -> bool {
-    l.flags.locked_all || l.flags.locked_position
+/// An error if the person locked the position of a layer, of a group around it or of a layer inside it.
+fn check(st: &AppState, ids: &[u32]) -> Result<(), String> {
+    let tree = Tree::new(&st.session().doc);
+    ids.iter().try_for_each(|id| check_unlocked(&tree, *id))
 }
 
 fn union(a: Rect, b: Rect) -> Rect {
@@ -107,18 +112,35 @@ fn union(a: Rect, b: Rect) -> Rect {
     Rect::new(x, y, a.right().max(b.right()) - x, a.bottom().max(b.bottom()) - y)
 }
 
-/// Copies the chosen layers. The copies get the drag, and the copy is the undo step of the drag.
+/// Copies the chosen layers for the preview. The copies get the drag, and the copy is the undo step of the drag.
 fn copy(st: &mut AppState, m: &mut Move) -> bool {
-    let old: Vec<u32> = st.session().doc.layers.iter().map(|l| l.id).collect();
-    let ids = selection(st);
-    if !st.run("layer.duplicateLayer", json!({"layers": ids})) {
-        return false;
-    }
-    let new: Vec<&Layer> = st.session().doc.layers.iter().filter(|l| !old.contains(&l.id)).collect();
-    m.shift = Shift::new(st.session(), &new.iter().map(|l| l.id).collect::<Vec<_>>());
-    let outer = new.iter().filter(|l| new.iter().all(|p| p.id != l.parent_id)).map(|l| l.id).collect();
-    choose_list(st, outer);
+    m.ids = selection(st);
+    let Some(v) = st.apply("layer.duplicateLayer", &json!({"layers": m.ids})) else { return false };
+    choose_copies(st, &v["layers"]);
+    m.layers = Drag::new(st.session(), &moving(st));
     true
+}
+
+/// Chooses the copies in the result of the command.
+fn choose_copies(st: &mut AppState, ids: &Value) {
+    let ids = ids.as_array().into_iter().flatten().filter_map(|id| Some(id.as_u64()? as u32)).collect();
+    choose_list(st, ids);
+}
+
+/// Moves layers, or copies of them, with the commands of the engine. They make one undo step. A layer goes into the
+/// artboard below it, and an artboard takes its guides with it.
+fn move_layers(st: &mut AppState, ids: &[u32], d: [i32; 2], copy: bool) -> bool {
+    let to = |ids: &Value| json!({"ids": ids, "dx": d[0], "dy": d[1]});
+    if !copy {
+        return st.apply("layer.move", &to(&json!(ids))).is_some();
+    }
+    let copies = st.session_mut().transaction("Duplicate Layer", |s| {
+        let copies = s.dispatch("layer.duplicateLayer", &json!({"layers": ids}))?["layers"].clone();
+        s.dispatch("layer.move", &to(&copies))?;
+        Ok(copies)
+    });
+    st.touch();
+    copies.map(|ids| choose_copies(st, &ids)).map_err(|e| st.error(e)).is_ok()
 }
 
 /// True if the selection cuts pixels from the active layer. Type, shapes and smart objects always move completely.
@@ -131,7 +153,7 @@ fn cuts(st: &AppState) -> bool {
 fn begin_float(st: &mut AppState) {
     let copy = st.tools.keys.now.alt;
     let Some(l) = st.active_layer().cloned() else { return };
-    if fixed(&l) || l.flags.locked_pixels {
+    if l.flags.locked_all || l.flags.locked_position || l.flags.locked_pixels {
         st.error("The layer is locked.");
         st.tools.gesture = None;
         return;
@@ -145,7 +167,7 @@ fn begin_float(st: &mut AppState) {
     let rest = if copy { l.pixels.clone_surface() } else { part_of(&l, selection, false) };
     let float = Some(Float { rest, part: part_of(&l, selection, true), layer: l });
     let targets = snap_targets(st, &[]);
-    st.tools.move_.drag = Some(Move { shift: Shift::default(), float, d: [0, 0], bounds: Some(bounds), targets, changed: false, copy });
+    st.tools.move_.drag = Some(Move { layers: Drag::default(), ids: Vec::new(), float, d: [0, 0], bounds: Some(bounds), targets, changed: false, copy });
 }
 
 /// Shows the selected pixels at a new place. The preview has 8 bits, and the engine makes the exact result at the end.
@@ -183,20 +205,21 @@ fn begin(st: &mut AppState, e: &StageInput) {
         let id = st.session().doc.layers[i].id;
         choose(st, id, if command && mods.shift { Pick::Toggle } else { Pick::One });
     }
-    let Some(l) = st.active_layer() else { return };
-    if fixed(l) {
-        st.error("The position of the layer is locked.");
+    if st.active_layer().is_none() {
+        return;
+    }
+    // The chosen layers and the layers with a link to them move together.
+    let ids = linked(st);
+    if let Err(e) = check(st, &ids) {
+        st.error(e);
         st.tools.gesture = None;
         return;
     }
-    let doc = &st.session().doc;
-    // The chosen layers and the layers with a link to them move together.
-    let ids = moving(st);
-    let free: Vec<u32> = doc.layers.iter().filter(|l| ids.contains(&l.id) && !fixed(l)).map(|l| l.id).collect();
-    let shift = Shift::new(st.session(), &free);
-    let bounds = ids.iter().filter_map(|id| layers::bounds(doc, *id)).reduce(union);
-    let targets = snap_targets(st, &ids);
-    st.tools.move_.drag = Some(Move { shift, float: None, d: [0, 0], bounds, targets, changed: false, copy: mods.alt });
+    let all = moving(st);
+    let bounds = all.iter().filter_map(|id| layers::bounds(&st.session().doc, *id)).reduce(union);
+    let targets = snap_targets(st, &all);
+    let layers = Drag::new(st.session(), &all);
+    st.tools.move_.drag = Some(Move { layers, ids, float: None, d: [0, 0], bounds, targets, changed: false, copy: mods.alt });
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
@@ -210,7 +233,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     st.tools.move_.lines.clear();
     if e.cancelled {
         if m.changed {
-            st.session_mut().undo();
+            st.session_mut().cancel_step();
             st.touch();
         }
         return;
@@ -246,20 +269,25 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         m.d = d.map(|v| v as i32);
         match &m.float {
             Some(f) => show_float(st, f, m.d),
-            None => m.shift.to(st.session_mut(), m.d[0], m.d[1]),
+            None => m.layers.to(st.session_mut(), m.d[0], m.d[1]),
         }
         st.session_mut().dirty = true;
         st.touch();
     }
     if e.up() {
         st.tools.move_.lines.clear();
-        if m.float.is_some() && m.changed {
-            // The preview ends, and the engine moves the exact pixels.
-            st.session_mut().undo();
-            if m.d != [0, 0] {
-                move_selected(st, m.d, m.copy);
-            }
+        if m.changed {
+            // The preview ends, and a command of the engine makes the result.
+            st.session_mut().cancel_step();
             st.touch();
+            if m.d == [0, 0] {
+                return;
+            }
+            if m.float.is_some() {
+                move_selected(st, m.d, m.copy);
+            } else {
+                move_layers(st, &m.ids, m.d, m.copy);
+            }
         }
     } else {
         st.tools.move_.drag = Some(m);
@@ -277,30 +305,31 @@ fn artboard(st: &mut AppState, e: &StageInput) {
 impl AppState {
     /// The arrow keys. Steps that follow in a short time make one undo step.
     pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
-        let Some(l) = self.active_layer() else { return false };
-        if fixed(l) {
+        if self.active_layer().is_none() {
             return false;
         }
-        let again = self.tools.move_.last_nudge.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
-        self.tools.move_.last_nudge = Some(Instant::now());
-        if cuts(self) {
-            let o = &mut self.tools.move_;
-            o.nudged = if again && o.nudged != [0, 0] { [o.nudged[0] + dx, o.nudged[1] + dy] } else { [dx, dy] };
-            let d = o.nudged;
-            if again && d != [dx, dy] {
-                // One step from the first place, so the pixels below the selection do not change.
-                self.session_mut().undo();
-            }
-            return d == [0, 0] || move_selected(self, d, false);
+        let o = &mut self.tools.move_;
+        let soon = o.last_nudge.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_millis(900));
+        let last = o.nudged.take();
+        // Another change between two keys ends the series, so this function never removes a step of another command.
+        let from = last.filter(|(_, revision)| soon && *revision == self.session().revision()).map(|n| n.0);
+        if from.is_some() {
+            // The series starts again from its first place. So the pixels below a selection do not change, and a mask does
+            // not lose its parts outside of the canvas.
+            self.session_mut().cancel_step();
+            self.touch();
         }
-        self.tools.move_.nudged = [0, 0];
-        if !again {
-            self.session_mut().push_history("Nudge");
+        let d = from.map_or([dx, dy], |f| [f[0] + dx, f[1] + dy]);
+        if d == [0, 0] {
+            return true;
         }
-        let ids = moving(self);
-        let free: Vec<u32> = self.session().doc.layers.iter().filter(|l| ids.contains(&l.id) && !fixed(l)).map(|l| l.id).collect();
-        Shift::new(self.session(), &free).to(self.session_mut(), dx, dy);
-        self.touch();
+        let done = if cuts(self) {
+            move_selected(self, d, false)
+        } else {
+            let ids = linked(self);
+            move_layers(self, &ids, d, false)
+        };
+        self.tools.move_.nudged = done.then(|| (d, self.session().revision()));
         true
     }
 }
@@ -346,7 +375,7 @@ pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
     st.tools.move_.lines.clear();
     st.tools.move_.artboard = None;
     if st.tools.move_.drag.take().is_some_and(|m| m.changed) {
-        st.session_mut().undo();
+        st.session_mut().cancel_step();
         st.touch();
         return true;
     }
@@ -359,7 +388,7 @@ pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use rune::Mods;
+    use rune::{Mods, Phase};
 
     use super::*;
 
@@ -448,6 +477,72 @@ mod tests {
         let steps = s.session().past.len();
         drag(&mut s, [155.0, 15.0], [100.0, 15.0], Mods::default());
         assert_eq!(s.session().past.len(), steps);
+    }
+
+    #[test]
+    fn an_arrow_key_without_a_result_does_not_undo_an_older_step() {
+        let mut s = red_layer();
+        s.apply("select.rect", &json!({"x": 150, "y": 10, "w": 10, "h": 10}));
+        let steps = s.session().past.len();
+        for _ in 0..3 {
+            s.nudge(5, 0);
+        }
+        assert_eq!(s.session().past.len(), steps, "the selected area has no pixels");
+        // After Undo, the next key makes a new step.
+        s.cmd("select.deselect");
+        assert!(s.nudge(5, 0) && s.nudge(5, 0));
+        assert_eq!((s.session().past.len(), red(&s, 79, 50), red(&s, 81, 50)), (steps + 2, true, false));
+        s.cmd("edit.undo");
+        assert!(s.nudge(1, 0));
+        assert_eq!((s.session().past.len(), red(&s, 70, 50), red(&s, 71, 50)), (steps + 2, true, false));
+        // Back at the first place, no step stays.
+        assert!(s.nudge(-1, 0));
+        assert_eq!((s.session().past.len(), s.session().future.len()), (steps + 1, 0));
+        assert!(red(&s, 30, 50));
+    }
+
+    /// The events of a drag that the person did not end.
+    fn hold(s: &mut AppState, from: [f32; 2], to: [f32; 2]) {
+        let xf = s.xform();
+        for (phase, doc) in [(Phase::Down, from), (Phase::Move, to)] {
+            let e = StageInput {
+                doc,
+                at: xf.to_stage(doc),
+                last: from,
+                start: from,
+                start_at: xf.to_stage(from),
+                phase,
+                moved: doc != from,
+                cancelled: false,
+                pen: Default::default(),
+                time: Instant::now(),
+                xf,
+            };
+            input(s, Tool::Move, &e);
+        }
+    }
+
+    #[test]
+    fn a_layer_goes_into_the_artboard_below_it() {
+        let mut s = red_layer();
+        let red_id = s.active_layer_id().unwrap();
+        let Some(v) = s.apply(commands::ARTBOARD_NEW, &json!({"x": 100, "y": 60, "width": 90, "height": 90})) else { panic!("an artboard") };
+        let board = v["id"].as_u64().unwrap() as u32;
+        let parent = |s: &AppState| s.session().layer_by_id(red_id).unwrap().parent_id;
+        choose(&mut s, red_id, Pick::One);
+        let steps = s.session().past.len();
+        drag(&mut s, [35.0, 45.0], [125.0, 95.0], Mods::default());
+        assert_eq!((parent(&s), s.session().past.len()), (board, steps + 1));
+        assert!(red(&s, 125, 95));
+        // The artboard moves with the layers inside it. A cancelled drag changes nothing and leaves no step for Redo.
+        choose(&mut s, board, Pick::One);
+        let rect = |s: &AppState| rattlecraft_engine::studio5::layout::artboards::required_rect(s.session(), board).unwrap();
+        let first = rect(&s);
+        s.tools.keys = crate::tools::Keys::new(Mods::default(), 1);
+        hold(&mut s, [125.0, 95.0], [95.0, 85.0]);
+        assert_ne!(rect(&s), first);
+        assert!(super::cancel(&mut s, Tool::Move));
+        assert_eq!((rect(&s), s.session().past.len(), s.session().future.len()), (first, steps + 1, 0));
     }
 
     #[test]

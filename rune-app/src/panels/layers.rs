@@ -11,6 +11,7 @@ use rune::time::Instant;
 use rattlecraft_engine::color::{BlendMode, Rgba8};
 use rattlecraft_engine::doc::{Document, FillSpec, Layer, LayerKind};
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::mask_link;
 use rune::{Color, Drag, El, Icon, LineCap, Mods, Phase, Shape, TextEdit, Tx, canvas, col, el, icon, row, text};
 use serde_json::json;
 
@@ -383,8 +384,8 @@ pub fn selection(st: &AppState) -> Vec<u32> {
     st.session().doc.layers.iter().map(|l| l.id).filter(|id| list.contains(id)).collect()
 }
 
-/// The layers that move together with the chosen ones: linked layers, and the content of groups.
-pub fn moving(st: &AppState) -> Vec<u32> {
+/// The chosen layers and the layers with a link to them.
+pub fn linked(st: &AppState) -> Vec<u32> {
     let s = st.session();
     let mut ids = selection(st);
     for link in &s.v5.compositor.links {
@@ -394,6 +395,18 @@ pub fn moving(st: &AppState) -> Vec<u32> {
     }
     let mut out: Vec<u32> = Vec::new();
     for id in ids.into_iter().filter(|id| s.doc.find_layer_index(*id).is_some()) {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// The layers that move together with the chosen ones: linked layers, and the content of groups.
+pub fn moving(st: &AppState) -> Vec<u32> {
+    let s = st.session();
+    let mut out: Vec<u32> = Vec::new();
+    for id in linked(st) {
         for id in family(&s.doc, id) {
             if !out.contains(&id) {
                 out.push(id);
@@ -1091,9 +1104,7 @@ fn mask_row(ui: &Ui, l: &Layer, depth: usize) -> El {
     let button = eye(ui, "flg-mask".into(), on, "mask").on_press(move |st: &mut AppState| change(st, "Mask Visibility", id, |l| l.flags.mask_enabled ^= true));
     let right = row()
         .gap(2.0)
-        .child(ui.icon_btn_sm("ly-mask-link", &icons::LINK, "Link or unlink the mask and the layer", Look::Idle).on_press(|st: &mut AppState| {
-            st.cmd("layer.linkMask");
-        }))
+        .child(link_button(ui, id, false))
         .child(ui.icon_btn_sm("ly-mask-invert", &icons::INVERT, "Invert mask", Look::Idle).on_press(|st: &mut AppState| {
             st.cmd("layer.layerMask.invert");
         }))
@@ -1103,11 +1114,23 @@ fn mask_row(ui: &Ui, l: &Layer, depth: usize) -> El {
     child_row(ui, "ly-mask-row".into(), depth, on, Some(button), Some(&icons::MASK), "Layer mask", right, 82.0)
 }
 
-fn vector_mask_row(ui: &Ui, _l: &Layer, depth: usize) -> El {
-    let right = ui.icon_btn_sm("ly-vmask-delete", &icons::TRASH, "Delete vector mask", Look::Idle).on_press(|st: &mut AppState| {
+/// The button for the link between a layer and one of its masks. It is on while the mask moves with the layer.
+fn link_button(ui: &Ui, id: u32, vector: bool) -> El {
+    let links = mask_link::of(ui.s.session(), id);
+    let on = if vector { links.vector } else { links.layer };
+    let (key, mask) = if vector { ("ly-vmask-link", "vector") } else { ("ly-mask-link", "layer") };
+    let help = if on { "The mask moves with the layer" } else { "The mask stays when the layer moves" };
+    ui.icon_btn_sm(key, &icons::LINK, help, Look::on(on)).on_press(move |st: &mut AppState| {
+        st.run("layer.linkMask", json!({"id": id, "mask": mask, "linked": !on}));
+    })
+}
+
+fn vector_mask_row(ui: &Ui, l: &Layer, depth: usize) -> El {
+    let delete = ui.icon_btn_sm("ly-vmask-delete", &icons::TRASH, "Delete vector mask", Look::Idle).on_press(|st: &mut AppState| {
         st.cmd("layer.vectorMask.delete");
     });
-    child_row(ui, "ly-vmask-row".into(), depth, true, None, Some(&icons::PEN), "Vector mask", right, 30.0)
+    let right = row().gap(2.0).child(link_button(ui, l.id, true)).child(delete);
+    child_row(ui, "ly-vmask-row".into(), depth, true, None, Some(&icons::PEN), "Vector mask", right, 56.0)
 }
 
 fn effects_row(ui: &Ui, l: &Layer, depth: usize) -> El {
@@ -1678,6 +1701,21 @@ mod tests {
         assert_eq!(rt.state.active_layer_id(), Some(4), "the chosen layer does not change");
         press_near(&mut rt, "ly-row-4", [picture + 40.0, 0.0], SHIFT);
         assert!(!rt.state.session().doc.layers[3].flags.mask_enabled);
+    }
+
+    #[test]
+    fn the_link_button_of_a_mask_stops_its_movement() {
+        let mut rt = window(|st| {
+            st.select_layer(3);
+            st.cmd("layer.layerMask.revealAll");
+        });
+        let id = rt.state.active_layer_id().unwrap();
+        let linked = |rt: &Runtime<AppState>| mask_link::of(rt.state.session(), id).layer;
+        assert!(linked(&rt));
+        press_near(&mut rt, "ly-mask-link", [0.0, 0.0], Mods::default());
+        assert!(!linked(&rt), "the first press removes the link");
+        press_near(&mut rt, "ly-mask-link", [0.0, 0.0], Mods::default());
+        assert!(linked(&rt));
     }
 
     #[test]

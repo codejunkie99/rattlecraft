@@ -23,6 +23,7 @@ pub mod edit;
 pub mod filters;
 pub mod formats;
 pub mod layout;
+pub mod mask_link;
 pub mod memory_files;
 pub mod motion;
 pub mod neural;

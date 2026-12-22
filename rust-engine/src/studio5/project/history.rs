@@ -256,6 +256,18 @@ impl StudioSession {
         self.can_undo() && self.jump_to_history(self.past.len() - 1)
     }
 
+    /// Goes one step back and removes this step, so Redo does not bring it back. Use it when the user cancels a change that
+    /// is not complete, or when a better result replaces the step.
+    pub fn cancel_step(&mut self) -> bool {
+        let steps = self.past.len();
+        let done = self.undo();
+        if self.past.len() < steps {
+            self.future.pop();
+            self.rebuild_history_labels();
+        }
+        done
+    }
+
     /// Goes one step forward.
     pub fn redo(&mut self) -> bool {
         self.can_redo() && self.jump_to_history(self.past.len() + 1)

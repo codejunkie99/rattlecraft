@@ -108,6 +108,23 @@ pub(super) fn full_session() -> StudioSession {
 }
 
 #[test]
+fn a_cancelled_step_leaves_no_step_for_redo() {
+    let mut s = full_session();
+    let before = copy_of(&s);
+    let (steps, labels) = (s.past.len(), s.history_labels.clone());
+    s.push_history("Drag");
+    s.doc.layers[0].offset_x += 9;
+    assert!(s.cancel_step());
+    assert_state(&s, &before, "cancel");
+    assert_eq!((s.past.len(), s.future.len(), &s.history_labels), (steps, 0, &labels));
+    // The steps before it stay, and Redo of an older step continues to work.
+    s.push_history("First");
+    s.push_history("Second");
+    assert!(s.undo() && s.cancel_step());
+    assert_eq!((s.past.len(), s.future.len()), (steps, 1));
+}
+
+#[test]
 fn undo_restores_the_document_and_all_sidecar_data() {
     let mut s = full_session();
     let before = copy_of(&s);

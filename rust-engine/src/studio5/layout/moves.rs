@@ -11,9 +11,11 @@ use super::args::{choice, layer_ids, neat, required_id};
 use super::canvas::{self, remap_mask};
 use super::geom::{BOUNDS_NAMES, BoundsMode, IRect, MAX_POS, Tree, layer_bounds, layer_name};
 use super::units::{LengthUnit, Scale, UNIT_NAMES, opt_length, unit_param};
-use super::{artboards, guides};
+use super::{artboards, drag, guides};
 use crate::rt_core::doc::{Layer, LayerKind};
 use crate::session::{CommandSpec, StudioSession};
+use crate::studio5::compositor;
+use crate::studio5::mask_link::{self, Links};
 use crate::studio5::params::{ParamSpec, Params, Unit};
 
 /// The movement of one layer, or of one group with all layers inside.
@@ -66,18 +68,24 @@ pub fn apply(session: &mut StudioSession, shifts: &[Shift]) {
         let mut groups = HashSet::new();
         for i in moved {
             let l = &mut session.doc.layers[i];
+            let id = l.id;
             if l.kind == LayerKind::Group {
                 // The offset of a group has no effect on its layers, so it does not change.
-                groups.insert(l.id);
+                groups.insert(id);
             } else {
-                l.offset_x = l.offset_x.saturating_add(s.dx);
-                l.offset_y = l.offset_y.saturating_add(s.dy);
+                drag::shift(l, s.dx, s.dy);
             }
-            let content = &session.v5.layout.content;
-            if l.has_mask && !content.unlinked_masks.contains(&l.id) {
+            let links = mask_link::of(session, id);
+            let l = &mut session.doc.layers[i];
+            if l.has_mask && links.layer {
                 l.mask = remap_mask(&l.mask, canvas, shift, canvas, true);
             }
-            if let Some(m) = session.vector_masks.get_mut(&l.id).filter(|_| !content.unlinked_vector_masks.contains(&l.id)) {
+            if !links.vector {
+                continue;
+            }
+            if let Some(k) = session.v5.vector.masks.get(&id).cloned() {
+                drag::move_path(session, id, &k, s.dx, s.dy);
+            } else if let Some(m) = session.vector_masks.get_mut(&id) {
                 *m = remap_mask(m, canvas, shift, canvas, true);
             }
         }
@@ -251,6 +259,11 @@ pub fn units(session: &StudioSession, p: Params) -> Result<Vec<u32>, String> {
     Ok(Tree::new(&session.doc).units(&layer_ids(session, p)?))
 }
 
+/// The movable units together with all layers that are linked with them.
+fn with_links(session: &StudioSession, ids: &[u32]) -> Vec<u32> {
+    Tree::new(&session.doc).units(&compositor::linked_all(session, ids))
+}
+
 fn auto_nest(session: &StudioSession, p: Params) -> Result<bool, String> {
     p.bool("autoNest", session.v5.layout.prefs.auto_nest)
 }
@@ -269,7 +282,7 @@ fn shift_all(session: &mut StudioSession, label: &str, ids: &[u32], dx: i32, dy:
 }
 
 fn move_layers(session: &mut StudioSession, p: Params) -> Result<Value, String> {
-    let ids = units(session, p)?;
+    let ids = with_links(session, &units(session, p)?);
     let dx = p.i32("dx", 0, -MAX_POS..=MAX_POS)?;
     let dy = p.i32("dy", 0, -MAX_POS..=MAX_POS)?;
     let nest = auto_nest(session, p)?;
@@ -277,7 +290,7 @@ fn move_layers(session: &mut StudioSession, p: Params) -> Result<Value, String> 
 }
 
 fn nudge(session: &mut StudioSession, p: Params) -> Result<Value, String> {
-    let ids = units(session, p)?;
+    let ids = with_links(session, &units(session, p)?);
     let distance = p.i32("distance", 1, 1..=10_000)? * if p.bool("large", false)? { 10 } else { 1 };
     let (dx, dy) = [(-1, 0), (1, 0), (0, -1), (0, 1)][choice(p, "direction", DIRECTIONS, 0)?];
     let nest = auto_nest(session, p)?;
@@ -313,7 +326,7 @@ fn set_position(session: &mut StudioSession, p: Params) -> Result<Value, String>
     let dx = delta(x, frame.x, b.x, b.w, fx)?;
     let dy = delta(y, frame.y, b.y, b.h, fy)?;
     let nest = auto_nest(session, p)?;
-    shift_all(session, "Set Position", &ids, dx, dy, nest)
+    shift_all(session, "Set Position", &with_links(session, &ids), dx, dy, nest)
 }
 
 fn bounds(session: &StudioSession, p: Params) -> Result<Value, String> {
@@ -346,26 +359,14 @@ fn link_mask(session: &mut StudioSession, p: Params) -> Result<Value, String> {
     if has == [false, false] {
         return Err(format!("The layer {:?} has no such mask", layer_name(layer)));
     }
-    let content = &session.v5.layout.content;
-    let now = [!content.unlinked_masks.contains(&id), !content.unlinked_vector_masks.contains(&id)];
-    let first = if has[0] { now[0] } else { now[1] };
-    let linked = p.bool("linked", !first)?;
-    if (has[0] && now[0] != linked) || (has[1] && now[1] != linked) {
+    let now = mask_link::of(session, id);
+    let linked = p.bool("linked", !if has[0] { now.layer } else { now.vector })?;
+    let new = Links { layer: if has[0] { linked } else { now.layer }, vector: if has[1] { linked } else { now.vector } };
+    if new != now {
         session.push_history(if linked { "Link Mask" } else { "Unlink Mask" });
-        let content = &mut session.v5.layout.content;
-        for (has, set) in has.into_iter().zip([&mut content.unlinked_masks, &mut content.unlinked_vector_masks]) {
-            if has && linked {
-                set.remove(&id);
-            } else if has {
-                set.insert(id);
-            }
-        }
+        mask_link::set(session, id, new);
     }
-    let content = &session.v5.layout.content;
-    Ok(json!({
-        "ok": true, "id": id, "layerMaskLinked": !content.unlinked_masks.contains(&id),
-        "vectorMaskLinked": !content.unlinked_vector_masks.contains(&id),
-    }))
+    Ok(json!({"ok": true, "id": id, "layerMaskLinked": new.layer, "vectorMaskLinked": new.vector}))
 }
 
 #[cfg(test)]
@@ -407,6 +408,24 @@ mod tests {
         assert_eq!(s.past.len(), 1);
         undo(&mut s);
         assert_eq!((offset(&s, a), offset(&s, b)), ((10, 10), (40, 30)));
+    }
+
+    #[test]
+    fn linked_layers_move_together() {
+        let mut s = session(100, 80);
+        let a = add_box(&mut s, "a", IRect::new(10, 10, 20, 20), 0);
+        let g = add_group(&mut s, "g", 0);
+        let b = add_box(&mut s, "b", IRect::new(40, 30, 10, 10), g);
+        let other = add_box(&mut s, "other", IRect::new(0, 0, 5, 5), 0);
+        run_ok(&mut s, "layer.linkLayers", json!({"layers": [a, b]}));
+        let r = run_ok(&mut s, "layer.move", json!({"id": b, "dx": 5, "dy": 1}));
+        assert_eq!(r["ids"], json!([a, b]));
+        assert_eq!((offset(&s, a), offset(&s, b), offset(&s, other)), ((15, 11), (45, 31), (0, 0)));
+        run_ok(&mut s, "layer.nudge", json!({"id": a, "direction": "down", "distance": 2}));
+        assert_eq!((offset(&s, a), offset(&s, b)), ((15, 13), (45, 33)));
+        // The position is the one of the named layer, and the other layer keeps its distance.
+        run_ok(&mut s, "layer.setPosition", json!({"id": b, "x": 0, "y": 20}));
+        assert_eq!((offset(&s, a), offset(&s, b)), ((-30, 0), (0, 20)));
     }
 
     #[test]

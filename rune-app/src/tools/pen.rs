@@ -163,7 +163,7 @@ fn new_path(st: &mut AppState, nodes: Vec<BezierNode>, closed: bool) {
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if e.cancelled {
         if st.tools.pen.drag.take().is_some() {
-            st.session_mut().undo();
+            st.session_mut().cancel_step();
             st.touch();
         }
         st.tools.pen.free.clear();

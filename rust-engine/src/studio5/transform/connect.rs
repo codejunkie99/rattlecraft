@@ -18,7 +18,7 @@ use crate::studio5::layout::canvas::{CanvasMap, canvas_changed};
 use crate::studio5::smart::geom::Homography;
 use crate::studio5::vector::geom::{Matrix, pt};
 use crate::studio5::vector::path::Path;
-use crate::studio5::{layout, motion, smart, typography, vector};
+use crate::studio5::{layout, mask_link, motion, smart, typography, vector};
 
 pub(super) fn homography(m: &Mat3) -> Homography {
     let [a, b, c] = m.0;
@@ -72,8 +72,8 @@ pub fn smart_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<boo
 
 pub fn vector_layer(session: &mut StudioSession, id: u32, m: &Mat3) -> Result<bool, String> {
     let shape = vector::is_shape_layer(session, id);
-    // The mask link of this area and of the area `layout` can also be open. Then the mask stays.
-    let open = session.v5.transform.unlinked_masks.contains(&id) || session.v5.layout.content.unlinked_vector_masks.contains(&id);
+    // The link can also be open in another place. Then the mask stays.
+    let open = !mask_link::of(session, id).vector;
     let keep = open && session.v5.vector.masks.get(&id).is_some_and(|k| k.linked);
     let set_link = |session: &mut StudioSession, on: bool| {
         if let Some(k) = session.v5.vector.masks.get_mut(&id) {

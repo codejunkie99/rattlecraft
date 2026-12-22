@@ -49,7 +49,13 @@ A command without parameters uses the default values, or it returns an error tha
 | `layer.arrangeGrid` | `ids`, `columns`, `gapX`, `gapY`, `cellAlign` start, center, end, `equalCells`, `order` position, layers, `bounds` |
 | `layer.tidyUp` | `ids`, `gapX`, `gapY`, `cellAlign` |
 
-A group moves with all its layers. A linked layer mask or vector mask moves with its layer.
+A group moves with all its layers. Linked layers move together. A linked layer mask or vector mask moves with its layer.
+
+The module `studio5::mask_link` reads the link of the masks and changes it. The project file, the PSD file and the commands
+of three other areas have their own place for the link, and this module keeps all places equal. A new mask always has a link.
+
+`layout::drag` makes the preview of a move for each position of the pointer. The Move tool and the arrow keys of the window
+end with the command `layer.move`, or with `edit.freeTransform` if there is a selection.
 
 ### Guides, rulers, grid and snapping
 

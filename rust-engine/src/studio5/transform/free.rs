@@ -16,6 +16,7 @@ use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::deep::{self, DeepBuffer};
+use crate::studio5::mask_link;
 use crate::studio5::vector::layer::ShapeLayer;
 use crate::studio5::vector::state::{NamedPath, redraw_mask, sync_in, sync_out};
 
@@ -337,21 +338,18 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         }
     }
     let (w, h) = (session.doc.w, session.doc.h);
-    let unlinked = &session.v5.transform.unlinked_masks;
     let mut new = Vec::new();
     for i in &list {
         let l = &session.doc.layers[*i];
-        let layout = &session.v5.layout.content;
-        let linked = !unlinked.contains(&l.id) && !layout.unlinked_masks.contains(&l.id);
-        let vector_linked = !unlinked.contains(&l.id) && !layout.unlinked_vector_masks.contains(&l.id);
+        let links = mask_link::of(session, l.id);
         let job = LayerJob {
             matrix: m,
             window: Window::around(w, h),
             canvas: Window::canvas(w, h),
             options: r.options,
             scale_styles: false,
-            mask: linked,
-            vector_mask: vector_linked,
+            mask: links.layer,
+            vector_mask: links.vector,
         };
         new.push(change_layer(session, l, &job)?);
     }

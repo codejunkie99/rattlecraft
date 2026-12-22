@@ -24,6 +24,7 @@ pub mod align;
 pub mod args;
 pub mod artboards;
 pub mod canvas;
+pub mod drag;
 pub mod export;
 pub mod frames;
 pub mod geom;

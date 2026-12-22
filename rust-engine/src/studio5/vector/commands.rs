@@ -19,6 +19,7 @@ use crate::rt_core::raster::Mask8;
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::blend;
 use crate::studio5::edit::edit_active;
+use crate::studio5::mask_link::{self, Links};
 use crate::studio5::outline::Window;
 use crate::studio5::params::{ParamSpec, Params, Unit};
 
@@ -843,10 +844,12 @@ fn masks(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
     let lid = layer_id(session)?;
     let set = |session: &mut StudioSession, label: &str, m: Option<VectorMask>| {
         session.push_history(label);
+        let links = Links { vector: m.as_ref().is_none_or(|m| m.linked), ..mask_link::of(session, lid) };
         match m {
             Some(m) => session.v5.vector.masks.insert(lid, Arc::new(m)),
             None => session.v5.vector.masks.remove(&lid),
         };
+        mask_link::set(session, lid, links);
         redraw_mask(session, lid);
         json!({"ok": true, "layerId": lid, "visiblePixels": session.vector_masks.get(&lid).map(|m| m.count_selected())})
     };
@@ -868,7 +871,7 @@ fn masks(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, St
             m.feather = num(&p, "feather", m.feather, 0.0, 1000.0)?;
             m.inverted = p.bool("inverted", m.inverted)?;
             m.enabled = p.bool("enabled", m.enabled)?;
-            m.linked = p.bool("linked", m.linked)?;
+            m.linked = p.bool("linked", mask_link::of(session, lid).vector)?;
             let info = json!({"density": m.density * 100.0, "feather": m.feather, "inverted": m.inverted, "enabled": m.enabled, "linked": m.linked});
             let mut v = set(session, "Vector Mask Properties", Some(m));
             v["properties"] = info;

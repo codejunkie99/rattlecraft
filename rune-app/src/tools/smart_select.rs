@@ -58,7 +58,7 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
                 }
             }
             if e.cancelled {
-                st.session_mut().undo();
+                st.session_mut().cancel_step();
                 st.touch();
                 return;
             }
