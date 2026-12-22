@@ -171,7 +171,7 @@ The formulas and tests showed these defects. The last column tells if this versi
 | `rt_core::psd::decode_psd` | After a layer record without pixels, the next id could be the id of an existing layer. The size of a layer was calculated in 32 bits. | corrected |
 | `rt_core::psd::encode_psd` | A resolution of 65536 or more lost its upper bits. | corrected, limit 65535 |
 | `studio_pro3::Lut3D::parse_cube` | `LUT_3D_SIZE 4194304` overflowed the size of the table. | corrected, 2 to 256 points |
-| `rt_core::vector::rasterize_shape` | The end of a shape that is left of the image or above it was negative, and the conversion to `u32` gave more than 4,000,000,000 columns. A very large ellipse overflowed 64 bits. | corrected |
+| `rt_core::vector::rasterize_shape` | The end of a shape that is left of the image or above it was negative, and the conversion to `u32` gave more than 4,000,000,000 columns. A very large ellipse, line or triangle overflowed 64 bits. | corrected |
 | Brush, gradient and retouch functions of `rt_core` | Differences of coordinates near the limits of `i32` overflowed. A radius above 2,147,483,647 became negative. | corrected, limits `MAX_COORD` and `MAX_DIM` |
 | `rt_core::algo::add_noise`, `render_clouds` | A seed near 4294967295 overflowed. | corrected |
 | `rt_core::paint::stroke_segment` | The distance of the dabs overflowed with a radius above 21,474,836. | corrected, limit 250 |

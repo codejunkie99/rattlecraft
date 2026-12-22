@@ -700,7 +700,7 @@ fn zip_sizes_and_end_record() {
 #[test]
 fn frame_times_are_exact() {
     let mut numbers = Numbers(6);
-    let fractions = [(24_000, 1001), (30_000, 1001), (60_000, 1001), (120_000, 1001), (25, 1), (1, 1), (120, 1), (999, 7), (12_345, 678)];
+    let fractions = [(24_000, 1001), (30_000, 1001), (60_000, 1001), (120_000, 1001), (25, 1), (1, 1), (120, 1), (999, 11), (12_345, 678)];
     for (n, d) in fractions {
         let rate = FrameRate::new(n, d).unwrap();
         let (num, den) = (rate.num() as i128, SECOND as i128 * rate.den() as i128);
