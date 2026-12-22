@@ -210,9 +210,12 @@ impl BevelJob {
         self.technique == BevelTechnique::Smooth && self.style != BevelStyle::StrokeEmboss
     }
 
+    /// The size for [`field::blur`], which gives a standard deviation of a third of the size. A measurement of an inner bevel
+    /// that Photoshop drew (a circle with a size of 100 pixels) gave 0.58 to 0.6 of the size.
     fn blur_size(&self) -> f32 {
         match self.style {
-            BevelStyle::OuterBevel | BevelStyle::InnerBevel => self.size,
+            BevelStyle::InnerBevel => self.size * 1.75,
+            BevelStyle::OuterBevel => self.size,
             _ => self.size * 0.5,
         }
     }
