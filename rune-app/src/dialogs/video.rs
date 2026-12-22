@@ -549,14 +549,18 @@ mod tests {
 
     #[test]
     fn an_error_of_the_export_is_a_message() {
+        let dir = folder("error");
+        std::fs::write(dir.join("file"), b"x").unwrap();
         let mut st = AppState::new(true);
         sample(&mut st);
         open(&mut st);
         change(&mut st, |d| (d.format, d.scale) = (Format::Apng, 5.0));
-        with_file(&mut st, Path::new("/proc/no such folder/a.png"));
+        // A file is not a folder, so no system can write below it.
+        with_file(&mut st, &dir.join("file").join("a.png"));
         st.confirm_dialog();
         assert!(st.dialog.is_none());
         assert!(st.toasts.last().is_some_and(|t| t.kind == crate::app::ToastKind::Error));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -584,9 +588,9 @@ mod tests {
 
     #[test]
     fn the_name_follows_the_format() {
-        let p = |f| with_format(Path::new("/a/b.c.gif"), f).display().to_string();
-        assert_eq!(p(Format::Mp4), "/a/b.c.mp4");
-        assert_eq!(p(Format::Sequence), "/a/b.c_####.png");
+        let p = |f| with_format(Path::new("/a/b.c.gif"), f);
+        assert_eq!(p(Format::Mp4), Path::new("/a/b.c.mp4"));
+        assert_eq!(p(Format::Sequence), Path::new("/a/b.c_####.png"));
         assert_eq!(with_format(Path::new("/a/b_####.png"), Format::Gif), Path::new("/a/b.gif"));
     }
 }
