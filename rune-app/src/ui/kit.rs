@@ -585,6 +585,8 @@ impl<'a> Ui<'a> {
     pub fn select_field(&self, key: &str, value: &str, w: f32) -> El {
         let t = self.t;
         let toggle = key.to_string();
+        // Without a value, the field says what to do.
+        let (shown, color) = if value.is_empty() { ("Select\u{2026}", t.text3) } else { (value, t.text) };
         row()
             .key(key.to_string())
             .role("combobox")
@@ -602,7 +604,7 @@ impl<'a> Ui<'a> {
                 let open = st.controls.open_select.as_deref() == Some(toggle.as_str());
                 st.controls.open_select = (!open).then(|| toggle.clone());
             })
-            .child(text(measure::fit(value, w - 34.0, 12.0, 450.0)).font(TY).color(t.text))
+            .child(text(measure::fit(shown, w - 34.0, 12.0, 450.0)).font(TY).color(color))
             .child(icon(&icons::CHEVRON_DOWN, 14.0).color(t.text3))
     }
 

@@ -541,7 +541,7 @@ pub fn height(st: &AppState, m: &Model, histogram: bool) -> f32 {
     let auto = histogram && matches!(m, Model::Levels(_) | Model::Curves(_) | Model::BrightnessContrast(_));
     let top = if auto || has_presets(st, m.key()) { size::FIELD_H + 2.0 + 2.0 * GAP } else { 0.0 };
     let body = match m {
-        Model::Levels(_) => choice + 2.0 + GAP + levels::H,
+        Model::Levels(_) => choice + 2.0 + GAP + levels::H + 12.0,
         Model::Curves(_) => choice + 2.0 + GAP + curve::H + switch,
         Model::HueSaturation(h) if h.colorize => switch + 3.0 * row_h,
         Model::HueSaturation(_) => switch + choice + 3.0 * row_h + 52.0,

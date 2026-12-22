@@ -46,8 +46,8 @@ its own license.
 
 - **Rattle and AnTT** (`anthropics/rattle`): the language of `crates/` and the proof language of
   `verification/`. This repository does not contain their source code.
-- **Rune** (`anomalyco/rune`): the framework for the window. This repository does not contain its
-  source code. `tools/ui-harness/rune` and `tools/ui-harness/rune-kit` are test doubles. They were
+- **Rune** (`anomalyco/rune`, license MIT): the framework for the window. This repository does not
+  contain its source code. `tools/ui-harness/rune` and `tools/ui-harness/rune-kit` are test doubles. They were
   written from the way `rune-app/src` uses the framework.
 - **PhotoCraft** (`storytold/photocraft`): the model for the feature list and the command names. Its
   source code was not available for the work on version 5.

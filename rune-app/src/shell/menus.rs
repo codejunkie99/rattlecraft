@@ -234,6 +234,10 @@ const HIDDEN: &[&str] = &[
     "view.toggleNavigator",
     "filter.shaderPluginRun",
     "image.ai.studio",
+    // These three open the same windows as Curves, Gradient Map and Selective Color.
+    "image.adjustments.curvesSpline",
+    "image.adjustments.gradientMapDialog",
+    "image.adjustments.selectiveColorDialog",
     "file.printQueue",
     "file.submitPrintJob",
     // These commands need the points of a stroke. The tools of the toolbar make them.

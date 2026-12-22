@@ -34,6 +34,11 @@ static CATEGORIES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
     list
 });
 
+/// The name of a filter in the gallery. In a menu, the label also has the sign for a window.
+fn name_of(label: &str) -> &str {
+    label.trim_end_matches('…')
+}
+
 pub struct FilterGallery {
     src: Source,
     /// The first entry runs first. The list shows the last entry at the top.
@@ -247,7 +252,7 @@ impl FilterGallery {
                                     .border(if on { 2.0 } else { 1.0 }, if on { t.accent } else { t.line }),
                             ),
                         )
-                        .child(text(measure::fit(f.label, TILE, 11.0, 450.0)).font(TY_SMALL).color(if on { t.text } else { t.text2 })),
+                        .child(text(measure::fit(name_of(f.label), TILE, 11.0, 450.0)).font(TY_SMALL).color(if on { t.text } else { t.text2 })),
                 );
             }
             out = out.child(r);
@@ -261,7 +266,7 @@ impl FilterGallery {
         let mut out = col().w(INNER).gap(2.0);
         for (i, e) in self.stack.entries.iter().enumerate().rev() {
             let on = i == self.selected;
-            let name = spec(&e.id).map_or(e.id.as_str(), |f| f.label);
+            let name = spec(&e.id).map_or(e.id.as_str(), |f| name_of(f.label));
             let mut line = row()
                 .key(format!("gallery-entry-{i}"))
                 .role("option")
@@ -386,7 +391,7 @@ impl Dialog for FilterGallery {
             );
         match self.entry() {
             Some(e) => {
-                let name = spec(&e.id).map_or("Effect", |f| f.label);
+                let name = spec(&e.id).map_or("Effect", |f| name_of(f.label));
                 out = out.child(self.effects(ui)).child(ws::divider(ui)).child(ui.section(name)).child(self.controls(ui, e));
             }
             None => out = out.child(ui.paragraph("Select a filter above. You can put more than one effect on the picture.", INNER)),

@@ -71,7 +71,7 @@ const LIBRARIES: &[(&str, &str, &str)] = &[
     ("crunchy", "0.2.4", "see the package"),
 ];
 const OTHERS: &[(&str, &str, &str)] = &[
-    ("Rune", "framework of the window", "see its repository"),
+    ("Rune", "framework of the window", "MIT"),
     ("Inter", "font", "SIL OFL 1.1"),
     ("JetBrains Mono", "font", "SIL OFL 1.1"),
     ("Lucide", "reference icons", "ISC and MIT"),
@@ -103,16 +103,16 @@ impl Dialog for About {
                 .w(INNER - 12.0)
                 .h(22.0)
                 .items_center()
-                .child(row().w(150.0).child(text(a.to_string()).font(TY_SMALL_MED).color(t.text)))
-                .child(row().w(130.0).child(text(b.to_string()).font(TY_SMALL).color(t.text3)))
+                .child(row().w(140.0).child(text(a.to_string()).font(TY_SMALL_MED).color(t.text)))
+                .child(row().w(150.0).child(text(b.to_string()).font(TY_SMALL).color(t.text3)))
                 .child(text(c.to_string()).font(TY_SMALL).color(t.text2))
         };
         let mut list = col().w(INNER - 12.0);
         for (a, b, c) in OTHERS.iter().chain(LIBRARIES) {
             list = list.child(line(a, b, c));
         }
-        let proofs = "The folder \u{201c}verification\u{201d} has 100 theorems about a model of the engine: geometry, color, layers, history and file formats. \
-             This build did not check them. The theorems describe the model, not this program. Tests compare the two.";
+        let proofs = "The folder \u{201c}verification\u{201d} has 244 theorems about the formulas of the engine: geometry, color, layers, history and file \
+             formats. The program antt checks them. The theorems are about formulas, and not about the complete program. Tests compare the two.";
         let body = el()
             .size(W, H)
             .child(
