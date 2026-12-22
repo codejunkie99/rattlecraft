@@ -301,6 +301,14 @@ const STEPS: &[Step] = &[
         a.drag(&[[100.0, 100.0], [300.0, 260.0]]);
         assert!(a.s().doc.has_selection);
         assert_eq!((a.s().doc.selection.get(200, 180), a.s().doc.selection.get(50, 50)), (255, 0));
+        // A drag inside the selection and the arrow keys move the outline.
+        a.drag(&[[200.0, 180.0], [260.0, 200.0]]);
+        a.chord(Key::Right, Mods { shift: true, ..NONE });
+        let corners = |a: &App| [[172, 122], [168, 122], [367, 278], [372, 278]].map(|[x, y]| a.s().doc.selection.get(x, y));
+        assert_eq!(corners(a), [255, 0, 255, 0]);
+        a.chord(Key::Command('z'), CMD);
+        a.chord(Key::Command('z'), CMD);
+        assert_eq!((a.s().doc.selection.get(105, 105), a.s().doc.selection.get(365, 275)), (255, 0));
         a.menu("Select", "select.inverse");
         assert_eq!(a.s().doc.selection.get(200, 180), 0);
         a.chord(Key::Command('d'), CMD);

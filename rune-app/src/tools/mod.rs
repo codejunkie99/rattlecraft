@@ -8,7 +8,7 @@
 
 use rune::time::Instant;
 
-use rune::{Drag, El, Mods, Phase, Shape, Tx};
+use rune::{Cursor, Drag, El, Mods, Phase, Shape, Tx};
 
 use crate::app::AppState;
 use crate::geometry::ViewXform;
@@ -150,7 +150,7 @@ macro_rules! families {
 
         /// The Escape key. The result is false if the tool has nothing to cancel.
         pub fn cancel(st: &mut AppState) -> bool {
-            let tool = st.tools.tool;
+            let tool = st.tools.working();
             match tool.group() { $($(Group::$group)|+ => $module::cancel(st, tool),)+ }
         }
 
@@ -185,7 +185,30 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
     navigate::guide_overlay(ui, xf, family_overlay(ui, tool, xf, shape))
 }
 
+/// The tool of a drag. Cmd or Ctrl at the start gives the Move tool for this drag. A tool with another function for this key
+/// keeps it.
+fn tool_at_press(st: &AppState, m: Mods) -> Tool {
+    let tool = st.tools.tool;
+    let own = matches!(
+        tool.group(),
+        Group::Move | Group::Crop | Group::Pen | Group::PathSelect | Group::Type | Group::Shape | Group::Scene | Group::Hand | Group::Zoom
+    );
+    if command(m) && !own && st.dialog.is_none() && !lasso::is_open(st) { Tool::Move } else { tool }
+}
+
+/// The pointer for a position on the stage.
+pub fn cursor(st: &AppState) -> Cursor {
+    let tool = st.tools.working();
+    let outline = st.hover.is_some_and(|at| marquee::holds_outline(st, tool, st.xform().to_doc(at)));
+    if outline { Tool::Move.cursor() } else { tool.cursor() }
+}
+
 impl ToolState {
+    /// The tool of the active drag, or the selected tool.
+    pub fn working(&self) -> Tool {
+        self.gesture.map_or(self.tool, |g| g.tool)
+    }
+
     /// The tool that the rail shows for a group.
     pub fn shown(&self, group: Group) -> Tool {
         self.last[group.index()].unwrap_or(group.tools()[0])
@@ -225,7 +248,8 @@ pub fn on_stage_drag(st: &mut AppState, d: &mut Drag, tx: &mut Tx) {
     if d.phase == Phase::Down {
         st.commit_typing();
         st.controls.open_select = None;
-        st.tools.gesture = Some(Gesture { tool: st.tools.tool, start: doc, start_at: at, last: doc, moved: false });
+        let tool = tool_at_press(st, d.press_mods());
+        st.tools.gesture = Some(Gesture { tool, start: doc, start_at: at, last: doc, moved: false });
         st.tools.keys = Keys::new(d.press_mods(), d.clicks);
     }
     st.tools.keys.update(tx.mods());
@@ -295,7 +319,7 @@ pub fn simulate(st: &mut AppState, points: &[[f32; 2]]) {
 /// The same as [`simulate`]. `frame` runs after each event, as the window draws a frame after an event.
 fn play(st: &mut AppState, points: &[[f32; 2]], mut frame: impl FnMut(&AppState)) {
     let (Some(&start), Some(&end)) = (points.first(), points.last()) else { return };
-    let (tool, xf) = (st.tools.tool, st.xform());
+    let (tool, xf) = (tool_at_press(st, st.tools.keys.press), st.xform());
     let start_at = xf.to_stage(start);
     let mut g = Gesture { tool, start, start_at, last: start, moved: false };
     st.tools.gesture = Some(g);

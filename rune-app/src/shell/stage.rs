@@ -66,7 +66,7 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
     let r = a.stage;
     let size = [r.w, r.h];
     let xf = s.xform();
-    let cursor = if s.dialog.is_some() && !matches!(s.tools.tool, Tool::Hand | Tool::Zoom) { Cursor::Crosshair } else { s.tools.tool.cursor() };
+    let cursor = if s.dialog.is_some() && !matches!(s.tools.tool, Tool::Hand | Tool::Zoom) { Cursor::Crosshair } else { tools::cursor(s) };
     let mut stage = el()
         .key("stage")
         .absolute(r.x, r.y)
@@ -214,7 +214,7 @@ fn lines(ui: &Ui, xf: &ViewXform, size: [f32; 2]) -> Shape {
     if let Some(d) = &s.dialog {
         return d.overlay(ui, xf, shape);
     }
-    let tool = s.tools.tool;
+    let tool = s.tools.working();
     shape = tools::overlay(ui, tool, xf, shape);
     if tool.has_tip() {
         shape = paint::tip_outline(ui, tool, xf, shape);

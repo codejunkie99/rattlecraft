@@ -14,7 +14,7 @@ use rattlecraft_engine::studio5::vector::is_shape_layer;
 use rune::{El, Shape};
 use serde_json::{Value, json};
 
-use super::{StageInput, Tool, handles};
+use super::{StageInput, Tool, handles, marquee};
 use crate::app::AppState;
 use crate::commands;
 use crate::dialogs::transform::{over, part_of, selected_bounds};
@@ -34,16 +34,35 @@ pub struct State {
     drag: Option<Move>,
     /// Lines that the layer sticks to now, in document positions.
     lines: Vec<[[f32; 2]; 2]>,
-    last_nudge: Option<Instant>,
-    /// The distance after the arrow keys of one undo step, and the revision of the document after this step.
-    nudged: Option<([i32; 2], u64)>,
+    last_key: Option<Series>,
     artboard: Option<Rect>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_nudge: None, nudged: None, artboard: None }
+        Self { auto_select: true, show_frame: true, drag: None, lines: Vec::new(), last_key: None, artboard: None }
     }
+}
+
+/// What the arrow keys move.
+#[derive(Clone, PartialEq)]
+enum Target {
+    /// The outline of the selection.
+    Outline,
+    /// The selected pixels of the layer with this id.
+    Pixels(u32),
+    Layers(Vec<u32>),
+}
+
+/// The arrow keys of one undo step.
+struct Series {
+    at: Instant,
+    /// The index of the document.
+    doc: usize,
+    target: Target,
+    d: [i32; 2],
+    /// The revision of the document after the last key.
+    revision: u64,
 }
 
 /// The selected pixels of a layer and the other pixels.
@@ -193,7 +212,8 @@ fn move_selected(st: &mut AppState, d: [i32; 2], copy: bool) -> bool {
 
 fn begin(st: &mut AppState, e: &StageInput) {
     let mods = st.tools.keys.now;
-    let command = mods.cmd || mods.ctrl;
+    // With another tool, this key gives the Move tool and has no second function.
+    let command = super::command(mods) && st.tools.tool == Tool::Move;
     if cuts(st) {
         return begin_float(st);
     }
@@ -303,34 +323,47 @@ fn artboard(st: &mut AppState, e: &StageInput) {
 }
 
 impl AppState {
-    /// The arrow keys. Steps that follow in a short time make one undo step.
-    pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
-        if self.active_layer().is_none() {
-            return false;
+    /// An arrow key. A selection tool moves the outline of the selection. The Move tool, or Cmd or Ctrl with another tool,
+    /// moves the selected pixels or the layers. The result is false if nothing moved.
+    pub fn arrow_key(&mut self, d: [i32; 2], command: bool) -> bool {
+        let tool = self.tools.tool;
+        if command || tool == Tool::Move {
+            return self.nudge(d[0], d[1]);
         }
-        let o = &mut self.tools.move_;
-        let soon = o.last_nudge.replace(Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_millis(900));
-        let last = o.nudged.take();
+        marquee::selects(tool) && self.session().doc.has_selection && self.nudge_target(Target::Outline, d)
+    }
+
+    /// Moves the selected pixels or the chosen layers.
+    pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
+        let Some(id) = self.active_layer_id() else { return false };
+        let target = if cuts(self) { Target::Pixels(id) } else { Target::Layers(linked(self)) };
+        self.nudge_target(target, [dx, dy])
+    }
+
+    /// Keys that follow in a short time make one undo step.
+    fn nudge_target(&mut self, target: Target, by: [i32; 2]) -> bool {
+        let (now, doc) = (Instant::now(), self.active);
         // Another change between two keys ends the series, so this function never removes a step of another command.
-        let from = last.filter(|(_, revision)| soon && *revision == self.session().revision()).map(|n| n.0);
-        if from.is_some() {
+        let old = self.tools.move_.last_key.take().filter(|s| {
+            now.duration_since(s.at) < Duration::from_millis(900) && s.doc == doc && s.target == target && s.revision == self.session().revision()
+        });
+        if old.is_some() {
             // The series starts again from its first place. So the pixels below a selection do not change, and a mask does
             // not lose its parts outside of the canvas.
             self.session_mut().cancel_step();
             self.touch();
         }
-        let d = from.map_or([dx, dy], |f| [f[0] + dx, f[1] + dy]);
+        let d = old.map_or(by, |s| [s.d[0] + by[0], s.d[1] + by[1]]);
         if d == [0, 0] {
             return true;
         }
-        let done = if cuts(self) {
-            move_selected(self, d, false)
-        } else {
-            let ids = linked(self);
-            move_layers(self, &ids, d, false)
+        let done = match &target {
+            Target::Outline => marquee::move_outline(self, d),
+            Target::Pixels(_) => move_selected(self, d, false),
+            Target::Layers(ids) => move_layers(self, ids, d, false),
         };
-        self.tools.move_.nudged = done.then(|| (d, self.session().revision()));
-        true
+        self.tools.move_.last_key = done.then(|| Series { at: now, doc, target, d, revision: self.session().revision() });
+        done
     }
 }
 
@@ -520,6 +553,32 @@ mod tests {
             };
             input(s, Tool::Move, &e);
         }
+    }
+
+    #[test]
+    fn ctrl_gives_the_move_tool_for_one_drag() {
+        let ctrl = Mods { ctrl: true, ..Default::default() };
+        let mut s = red_layer();
+        for (tool, x) in [(Tool::Brush, 20.0), (Tool::RectMarquee, 40.0), (Tool::Eyedropper, 60.0)] {
+            s.set_tool(tool);
+            let steps = s.session().past.len();
+            drag(&mut s, [15.0 + x, 50.0], [35.0 + x, 50.0], ctrl);
+            assert_eq!([red(&s, 29 + x as u32, 50), red(&s, 31 + x as u32, 50)], [false, true], "{tool:?}");
+            assert_eq!((s.session().past.len(), s.tools.tool), (steps + 1, tool));
+        }
+        // The keys: with a selection tool, Ctrl moves the pixels, and without Ctrl the outline moves.
+        s.set_tool(Tool::RectMarquee);
+        s.apply("select.rect", &json!({"x": 80, "y": 30, "w": 100, "h": 60}));
+        assert!(s.arrow_key([0, 10], true));
+        assert_eq!([red(&s, 100, 45), red(&s, 100, 65)], [false, true]);
+        assert!(s.arrow_key([0, 10], false));
+        assert_eq!([red(&s, 100, 65), red(&s, 100, 75)], [true, false]);
+        // The hand tool has no function for this key, but its drag must not move a layer.
+        s.cmd("select.deselect");
+        s.set_tool(Tool::Hand);
+        let steps = s.session().past.len();
+        drag(&mut s, [100.0, 60.0], [120.0, 60.0], ctrl);
+        assert_eq!(s.session().past.len(), steps);
     }
 
     #[test]

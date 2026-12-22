@@ -2,9 +2,10 @@
 
 use rune::{El, Shape};
 use rattlecraft_engine::raster::Mask8;
+use rattlecraft_engine::studio5::layout::canvas::remap_mask;
 use serde_json::json;
 
-use super::{StageInput, Tool, handles};
+use super::{Group, StageInput, Tool, handles};
 use crate::app::AppState;
 use crate::geometry::{Rect, ViewXform};
 use crate::ui::{Bar, Num, Ui, icons};
@@ -42,11 +43,19 @@ pub struct State {
     pub h: f32,
     /// The frame of the active drag.
     frame: Option<Rect>,
+    outline: Option<Outline>,
+}
+
+/// The selection whose outline the person drags.
+struct Outline {
+    first: Mask8,
+    d: [i32; 2],
+    changed: bool,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { combine: Combine::New, by_keys: None, feather: 0.0, style: Style::Normal, w: 1.0, h: 1.0, frame: None }
+        Self { combine: Combine::New, by_keys: None, feather: 0.0, style: Style::Normal, w: 1.0, h: 1.0, frame: None, outline: None }
     }
 }
 
@@ -115,6 +124,83 @@ pub fn join(new: &mut Mask8, old: &Mask8, how: Combine) {
     }
 }
 
+/// True for the tools that make a selection.
+pub fn selects(tool: Tool) -> bool {
+    matches!(tool.group(), Group::Marquee | Group::Lasso | Group::SmartSelect)
+}
+
+/// True if a drag from this position moves the outline of the selection. The mode must make a new selection. The quick
+/// selection and the object selection start their own work inside a selection.
+pub fn holds_outline(st: &AppState, tool: Tool, at: [f32; 2]) -> bool {
+    let doc = &st.session().doc;
+    let [x, y] = at.map(|v| v.floor() as i64);
+    let inside = (0..doc.w as i64).contains(&x) && (0..doc.h as i64).contains(&y);
+    doc.has_selection
+        && inside
+        && doc.selection.get(x as u32, y as u32) >= 128
+        && st.tools.marquee.mode() == Combine::New
+        && (matches!(tool.group(), Group::Marquee | Group::Lasso) || tool == Tool::MagicWand)
+        && !super::lasso::is_open(st)
+}
+
+/// A drag that starts inside the selection moves its outline and not the pixels. The result is true if the event is a part
+/// of such a drag. After a press without a movement, the tool gets the last event.
+pub fn drag_outline(st: &mut AppState, tool: Tool, e: &StageInput) -> bool {
+    if e.down() {
+        let first = holds_outline(st, tool, e.doc).then(|| st.session().doc.selection.clone_mask());
+        st.tools.marquee.outline = first.map(|first| Outline { first, d: [0, 0], changed: false });
+        return st.tools.marquee.outline.is_some();
+    }
+    let Some(mut o) = st.tools.marquee.outline.take() else { return false };
+    if e.cancelled {
+        end_outline(st, &o);
+        return true;
+    }
+    if e.moved {
+        let mut d = e.delta().map(f32::round);
+        // Shift keeps the direction with the larger distance.
+        if st.tools.keys.now.shift {
+            d[if d[0].abs() >= d[1].abs() { 1 } else { 0 }] = 0.0;
+        }
+        if !std::mem::replace(&mut o.changed, true) {
+            st.session_mut().push_history("Move Selection");
+        }
+        o.d = d.map(|v| v as i32);
+        let doc = &mut st.session_mut().doc;
+        let canvas = (doc.w, doc.h);
+        doc.selection = remap_mask(&o.first, canvas, (o.d[0], o.d[1]), canvas, false);
+        st.touch();
+    }
+    if !e.up() {
+        st.tools.marquee.outline = Some(o);
+        return true;
+    }
+    end_outline(st, &o);
+    if o.changed && o.d != [0, 0] {
+        move_outline(st, o.d);
+    }
+    o.changed
+}
+
+/// Ends the preview of the outline.
+fn end_outline(st: &mut AppState, o: &Outline) {
+    if o.changed {
+        st.session_mut().cancel_step();
+        st.touch();
+    }
+}
+
+pub fn cancel_outline(st: &mut AppState) -> bool {
+    let o = st.tools.marquee.outline.take();
+    o.iter().for_each(|o| end_outline(st, o));
+    o.is_some()
+}
+
+/// Moves the outline of the selection with the command of the engine.
+pub fn move_outline(st: &mut AppState, d: [i32; 2]) -> bool {
+    st.apply("select.move", &json!({"dx": d[0], "dy": d[1]})).is_some()
+}
+
 fn frame_of(st: &AppState, e: &StageInput) -> Rect {
     let m = &st.tools.marquee;
     let (a, b) = corners(st, e);
@@ -139,6 +225,9 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
         if !st.session().doc.has_selection {
             st.tools.marquee.by_keys = None;
         }
+    }
+    if drag_outline(st, tool, e) {
+        return;
     }
     let r = frame_of(st, e);
     if !e.up() {
@@ -198,7 +287,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
-    st.tools.marquee.frame.take().is_some()
+    cancel_outline(st) || st.tools.marquee.frame.take().is_some()
 }
 
 pub fn confirm(_st: &mut AppState, _tool: Tool) -> bool {
@@ -228,6 +317,39 @@ mod tests {
             join(&mut new, &old, how);
             assert_eq!(new.data, want, "{how:?}");
         }
+    }
+
+    #[test]
+    fn a_drag_inside_the_selection_moves_the_outline() {
+        let mut s = AppState::new(true);
+        let before = s.session().composite_output().data;
+        for tool in [Tool::RectMarquee, Tool::Lasso, Tool::PolyLasso, Tool::MagicWand] {
+            s.set_tool(tool);
+            s.apply("select.rect", &json!({"x": 100, "y": 100, "w": 60, "h": 40}));
+            let steps = s.session().past.len();
+            s.tools.keys = crate::tools::Keys::default();
+            crate::tools::simulate(&mut s, &[[120.0, 120.0], [150.0, 125.0], [170.0, 130.0]]);
+            let m = &s.session().doc.selection;
+            assert_eq!((m.get(110, 105), m.get(151, 111), m.get(209, 149), m.get(211, 149)), (0, 255, 255, 0), "{tool:?}");
+            assert_eq!((s.session().past.len(), s.session().future.len()), (steps + 1, 0), "{tool:?}");
+        }
+        assert!(s.session().composite_output().data == before, "the pixels stay");
+        // The arrow keys move the outline too.
+        let steps = s.session().past.len();
+        s.set_tool(Tool::RectMarquee);
+        for _ in 0..3 {
+            assert!(s.arrow_key([-10, 0], false));
+        }
+        let m = &s.session().doc.selection;
+        assert_eq!((m.get(121, 115), m.get(119, 115), m.get(181, 115), s.session().past.len()), (255, 0, 0, steps + 1));
+        // A press removes the selection, and a drag from outside makes a new one.
+        crate::tools::simulate(&mut s, &[[140.0, 120.0], [140.0, 120.0]]);
+        assert!(!s.session().doc.has_selection);
+        assert!(!s.arrow_key([1, 0], false), "without a selection, the key has no function for this tool");
+        s.apply("select.rect", &json!({"x": 100, "y": 100, "w": 60, "h": 40}));
+        crate::tools::simulate(&mut s, &[[300.0, 300.0], [350.0, 340.0]]);
+        let m = &s.session().doc.selection;
+        assert_eq!((m.get(120, 120), m.get(320, 320)), (0, 255));
     }
 
     #[test]

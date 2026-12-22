@@ -39,6 +39,9 @@ pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if e.down() {
         marquee::read_keys(st);
     }
+    if marquee::drag_outline(st, tool, e) {
+        return;
+    }
     match tool {
         Tool::MagicWand => {
             let p = e.pixel();
@@ -167,6 +170,9 @@ pub fn overlay(ui: &Ui, _tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
+    if marquee::cancel_outline(st) {
+        return true;
+    }
     let o = &mut st.tools.smart_select;
     let stroke = !std::mem::take(&mut o.stroke).is_empty();
     let frame = o.frame.take().is_some();

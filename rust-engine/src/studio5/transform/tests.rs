@@ -951,6 +951,17 @@ fn the_data_of_other_areas_changes_one_time() {
 }
 
 #[test]
+fn an_empty_part_of_a_layer_gives_an_error() {
+    let mut s = StudioSession::new_blank("t", 40, 30, Rgba8::transparent());
+    s.doc.layers[0].pixels.set_pixel(3, 3, Rgba8::new(9, 9, 9, 255));
+    run(&mut s, "select.rect", json!({"x": 10, "y": 10, "w": 9, "h": 9}));
+    let steps = s.past.len();
+    let r = s.dispatch("edit.freeTransform", &json!({"tx": 5, "target": "selectedPixels"}));
+    assert!(r.unwrap_err().contains("no pixels"));
+    assert_eq!(s.past.len(), steps);
+}
+
+#[test]
 fn a_perspective_matrix_works_when_the_corner_of_the_document_is_behind_the_horizon() {
     let make = || {
         let mut s = StudioSession::new_blank("t", 200, 160, Rgba8::transparent());

@@ -227,7 +227,9 @@ start). The help window *Keyboard shortcuts* has the same list in `dialogs/short
 | Clone stamp, healing brush | Straight line from the last stroke | Set the source | – | – |
 | Dodge, burn, blur, sharpen | Straight line from the last stroke | Change to the opposite tool | – | – |
 | Eyedropper | – | Set the background color | – | – |
+| Marquee, lasso, magic wand, drag from inside the selection | Keep one axis | – | – | – |
 | Move | Keep one axis | A copy moves | Select the layer below the pointer | – |
+| Selection, brush, stamp, fill, eyedropper and similar tools | – | – | The Move tool for this drag | – |
 | Free Transform | Change the option for the proportions. Rotation: steps of 15° | Keep the center | Distort. With Shift on a side: skew. With Shift and Alt on a corner: perspective | Confirm |
 | Zoom | – | Zoom out | – | – |
 | Hand | – | – | – | Fit on the screen |

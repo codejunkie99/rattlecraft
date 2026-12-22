@@ -64,6 +64,7 @@ mod tests {
     fn session() -> (StudioSession, u32) {
         let mut s = StudioSession::new_blank("t", 60, 40, Rgba8::white());
         s.dispatch("layer.new.layer", &json!({})).unwrap();
+        s.doc.layers[1].pixels.fill_all(Rgba8::new(200, 0, 0, 255));
         s.dispatch("select.rect", &json!({"x": 10, "y": 10, "w": 20, "h": 10})).unwrap();
         s.dispatch("layer.layerMask.revealSelection", &json!({})).unwrap();
         let id = s.doc.layers[1].id;

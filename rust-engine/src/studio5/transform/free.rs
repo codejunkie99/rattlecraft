@@ -506,6 +506,9 @@ fn transform_pixels(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     let window = Window::around(session.doc.w, session.doc.h);
     let place = Mat3::translate(ox as f64, oy as f64).then(m);
     let float = Surface { data: select_alpha(&l.pixels.data, w, ox, oy, selection, false), ..l.pixels };
+    if float.opaque_bounds().is_empty() {
+        return Err("The selected area of the layer has no pixels".into());
+    }
     let moved = transform_surface(&float, &place, &window, &r.options)?;
     // The new layer contains the old layer and the moved pixels.
     let seen = moved.image.opaque_bounds();

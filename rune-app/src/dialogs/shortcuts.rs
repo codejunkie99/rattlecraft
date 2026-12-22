@@ -12,7 +12,7 @@ use crate::ui::{Ui, measure};
 use crate::{commands, keymap};
 
 /// Keys that belong to no command. `keymap.rs` has the code for them.
-const FIXED: [(&str, &str); 12] = [
+const FIXED: [(&str, &str); 13] = [
     ("Smaller or larger tip", "[  ]"),
     ("Softer or harder tip", "{  }"),
     ("Exchange the foreground and background colors", "X"),
@@ -20,18 +20,22 @@ const FIXED: [(&str, &str); 12] = [
     ("Quick mask", "Q"),
     ("Compare with the state before", "\\"),
     ("Opacity of the tool or layer, 10 % to 100 %", "1 to 0"),
-    ("Move the layer by 1 px", "Arrow keys"),
-    ("Move the layer by 10 px", "Shift + arrow keys"),
+    ("Move the layer, or the outline with a selection tool, by 1 px", "Arrow keys"),
+    ("Move the layer or the outline by 10 px", "Shift + arrow keys"),
+    ("Move the selected pixels with each tool", "Ctrl or Cmd + arrow keys"),
     ("Next tool of the group", "Shift + tool key"),
     ("Confirm", "Enter"),
     ("Cancel or close", "Esc"),
 ];
 
 /// Keys that change a drag or a press on the picture. The modules in `tools` and `transform.rs` have the code for them.
-const POINTER: [(&str, &str); 29] = [
+const POINTER: [(&str, &str); 32] = [
     ("Selection: add to the selection", "Shift at the start"),
     ("Selection: remove from the selection", "Alt at the start"),
     ("Selection: keep the common part", "Shift + Alt at the start"),
+    ("Selection: move the outline", "Drag inside the selection"),
+    ("Each tool without a function for this key: move", "Ctrl or Cmd at the start"),
+    ("Move: move a copy", "Alt at the start"),
     ("Marquee, shape, crop: equal sides", "Shift during the drag"),
     ("Marquee, shape, crop: start at the center", "Alt during the drag"),
     ("Polygonal lasso: close the shape", "Double press"),

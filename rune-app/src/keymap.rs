@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::app::AppState;
 use crate::commands;
 use crate::tools::input::key_name;
-use crate::tools::{self, GROUPS, Tool, paint, type_};
+use crate::tools::{self, GROUPS, paint, type_};
 
 /// A key with its modifiers. `key` is a lower-case character or the name of a key, for example "delete".
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -141,10 +141,21 @@ fn handle(st: &mut AppState, ev: &KeyEvent) -> bool {
         return if commands::enabled(st, id) { st.cmd(id) } else { false };
     }
     // The search field of an open menu or of the command search gets letters from the framework.
-    if c.cmd || c.alt || st.home || st.controls.typing.is_some() {
+    if c.alt || st.home || st.controls.typing.is_some() {
         return false;
     }
-    single_key(st, &c)
+    let step = if c.shift { 10 } else { 1 };
+    let arrow = match c.key.as_str() {
+        "left" => Some([-step, 0]),
+        "right" => Some([step, 0]),
+        "up" => Some([0, -step]),
+        "down" => Some([0, step]),
+        _ => None,
+    };
+    match arrow {
+        Some(d) => st.arrow_key(d, c.cmd),
+        None => !c.cmd && single_key(st, &c),
+    }
 }
 
 /// A dialog keeps the zoom keys and the undo key of the document away from the menu, but not from the person.
@@ -210,16 +221,6 @@ fn single_key(st: &mut AppState, c: &Chord) -> bool {
         "\\" => {
             st.cmd("view.toggleCompare");
         }
-        "left" | "right" | "up" | "down" => {
-            let n = if c.shift { 10 } else { 1 };
-            let (dx, dy) = match c.key.as_str() {
-                "left" => (-n, 0),
-                "right" => (n, 0),
-                "up" => (0, -n),
-                _ => (0, n),
-            };
-            return st.tools.tool == Tool::Move && st.nudge(dx, dy);
-        }
         k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => digit(st, k.as_bytes()[0] - b'0'),
         k => {
             let Some((group, _)) = GROUPS.iter().find(|(_, tools)| tools[0].key() == k) else { return false };
@@ -245,6 +246,7 @@ mod tests {
     use rune::Mods;
 
     use super::*;
+    use crate::tools::Tool;
 
     fn press(s: &mut AppState, key: Key, mods: Mods) -> bool {
         handle(s, &KeyEvent { key, mods })

@@ -52,12 +52,16 @@ fn finish(st: &mut AppState) {
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
     if e.cancelled {
+        marquee::cancel_outline(st);
         st.tools.lasso.points.clear();
         return;
     }
     // The mode of a polygon comes from the keys at its first point.
     if e.down() && (tool != Tool::PolyLasso || !is_open(st)) {
         marquee::read_keys(st);
+    }
+    if marquee::drag_outline(st, tool, e) {
+        return;
     }
     if tool == Tool::PolyLasso {
         if e.up() {
@@ -119,7 +123,7 @@ pub fn overlay(ui: &Ui, tool: Tool, xf: &ViewXform, shape: Shape) -> Shape {
 }
 
 pub fn cancel(st: &mut AppState, _tool: Tool) -> bool {
-    let some = !st.tools.lasso.points.is_empty();
+    let some = marquee::cancel_outline(st) || !st.tools.lasso.points.is_empty();
     st.tools.lasso.points.clear();
     st.tools.marquee.by_keys = None;
     some
