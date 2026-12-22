@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::examples::EXAMPLES;
 use super::image::FloatImage;
-use super::plugins::{Kind, Runtime, pack_shader, read};
+use super::plugins::{Kind, pack_shader, read};
 use super::render::*;
 use super::*;
 use crate::io_policy::IoPolicy;
@@ -613,6 +613,7 @@ mod programs {
     use std::time::{Duration, Instant};
 
     use super::*;
+    use crate::studio5::shader::plugins::Runtime;
     use crate::studio5::shader::process::{Job, Output, run};
 
     fn start(script: &str, limit: u64, cancel: Option<&AtomicBool>) -> Result<Output, String> {
