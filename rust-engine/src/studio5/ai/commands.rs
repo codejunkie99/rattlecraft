@@ -357,10 +357,16 @@ fn model_of(s: &mut StudioSession, image: Surface) -> Arc<ImageModel> {
     m
 }
 
+/// The numbers of `mode` and `output`, and the width of the soft edge. A command that needs much time calls this
+/// function first, so that a wrong value gives its error at once.
+fn mask_options(p: &Params) -> Result<(usize, usize, f32), String> {
+    let mode = choice(p, "mode", &["replace", "add", "subtract", "intersect"], 0)?;
+    Ok((mode, choice(p, "output", MASK_OUTPUTS, 0)?, p.f32("softEdge", 4.0, 0.0..=100.0)?))
+}
+
 /// Writes a mask to the selection, to the mask of the active layer or to a new channel.
 fn write_mask(s: &mut StudioSession, p: &Params, label: &str, mask: &Mask8) -> Result<Value, String> {
-    let mode = choice(p, "mode", &["replace", "add", "subtract", "intersect"], 0)?;
-    let output = choice(p, "output", MASK_OUTPUTS, 0)?;
+    let (mode, output, _) = mask_options(p)?;
     let doc = &s.doc;
     let old = |i: usize| if doc.has_selection { doc.selection.data[i] } else { 0 };
     let mut new = mask.clone_mask();
@@ -426,7 +432,7 @@ fn round3(v: f32) -> f64 {
 /// The last step of an object selection: closed-form matting in a band at the border gives a soft
 /// mask. With the radius 0, the mask keeps the border of the graph cut.
 fn soft_mask(s: &StudioSession, p: &Params, object: &Object) -> Result<Mask8, String> {
-    let radius = p.f32("softEdge", 4.0, 0.0..=100.0)?;
+    let (_, _, radius) = mask_options(p)?;
     let hard = object.mask();
     if radius > 0.0 {
         let progress = s.v5.ai.progress.clone();
@@ -454,6 +460,7 @@ fn still_selected(s: &StudioSession, object: &Object) -> bool {
 }
 
 fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    mask_options(p)?;
     let radius = p.f32("radius", 4.0, 0.5..=500.0)?;
     let mut hints = Vec::new();
     if let Some([x0, y0, x1, y1]) = rect(p, "rect")? {
@@ -519,6 +526,7 @@ fn candidate_json(c: &Candidate) -> Value {
 }
 
 fn auto_subject(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
+    mask_options(p)?;
     let k = p.u32("candidate", 0, 0..=3)? as usize;
     let image = source_image(s, p)?;
     let list = candidates(s, image)?;
