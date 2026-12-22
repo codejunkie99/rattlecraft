@@ -21,10 +21,45 @@ import zlib
 
 SIZE = (1440, 900)
 BROWSERS = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"]
+# The longest time for the start of the program, in seconds.
+LIMIT = 90
+
+# Chrome makes the picture when a page has all its parts. This page shows RattleCraft and has a part that arrives only
+# after the start: the text "Loading" is gone and two more seconds have passed.
+FRAME = b"""<!doctype html>
+<style>html, body, iframe { margin: 0; border: 0; width: 100%; height: 100%; display: block; overflow: hidden }</style>
+<iframe src="/index.html"></iframe><img src="/check-wait" style="position: absolute; width: 0">
+<script>
+  const timer = setInterval(() => {
+    const page = document.querySelector('iframe').contentDocument;
+    if (page && page.querySelector('canvas') && !page.querySelector('#status')) {
+      clearInterval(timer);
+      setTimeout(() => fetch('/check-ready'), 2000);
+    }
+  }, 100);
+</script>
+"""
 
 
-class Quiet(http.server.SimpleHTTPRequestHandler):
-    """Sends the files of the page and prints nothing."""
+class Files(http.server.SimpleHTTPRequestHandler):
+    """Sends the files of the page and the frame around it."""
+
+    started = threading.Event()
+
+    def do_GET(self):
+        if self.path == "/check-ready":
+            self.started.set()
+        elif self.path == "/check-wait":
+            self.started.wait(LIMIT)
+        if self.path.startswith("/check-"):
+            body = FRAME if self.path == "/check-frame" else b""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            super().do_GET()
 
     def log_message(self, *_):
         pass
@@ -94,23 +129,23 @@ def main():
     browser = os.environ.get("CHROME") or next(filter(None, map(shutil.which, BROWSERS)), None)
     if not browser:
         sys.exit("No Chrome or Chromium is on this computer. The variable CHROME can name it.")
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(page)))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Files, directory=str(page)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory() as folder:
         shot = pathlib.Path(folder) / "page.png"
         command = [
             browser, "--headless=new", "--no-sandbox", "--hide-scrollbars", "--force-device-scale-factor=1",
             "--use-angle=swiftshader", "--enable-unsafe-swiftshader", f"--user-data-dir={folder}/profile",
-            f"--window-size={SIZE[0]},{SIZE[1]}", "--timeout=20000", f"--screenshot={shot}",
-            f"http://127.0.0.1:{server.server_port}/index.html",
+            f"--window-size={SIZE[0]},{SIZE[1]}", f"--screenshot={shot}",
+            f"http://127.0.0.1:{server.server_port}/check-frame",
         ]
-        run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        run = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=LIMIT + 60)
         if not shot.is_file():
             sys.exit(f"The browser made no picture.\n{run.stderr[-2000:]}")
         png = shot.read_bytes()
     if len(sys.argv) > 2:
         pathlib.Path(sys.argv[2]).write_bytes(png)
-    reason = problem(png)
+    reason = problem(png) if Files.started.is_set() else f"the program did not start in {LIMIT} seconds"
     if reason:
         sys.exit(f"FAIL: {reason}\n{run.stderr[-2000:]}")
     print("PASS: the web page starts and draws its window")
