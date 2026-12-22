@@ -480,7 +480,8 @@ fn after_play(st: &mut AppState, result: Option<Value>) {
             action: text(e, "action"),
             path: StepPath::parse(&e["path"]).ok(),
             title: format!("Step {}, {}", text(e, "step"), command_label(&text(e, "id"))),
-            reason: text(e, "message"),
+            // The parameter is for scripts. The person can only save the document.
+            reason: text(e, "message").replace(", or use `replaceChanged`", ""),
             ran: v["stepsRan"].as_u64().unwrap_or(0) > 0,
         });
         show_active(st);

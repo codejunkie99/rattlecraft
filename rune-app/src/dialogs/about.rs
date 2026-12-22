@@ -126,7 +126,7 @@ impl Dialog for About {
                     .child(ui.paragraph(proofs, INNER))
                     .child(ui.section("Libraries, fonts and icons")),
             )
-            .child(el().key("about-libraries").absolute(16.0, H - 240.0).size(INNER, 228.0).scroll(scroll()).child(list));
+            .child(el().key("about-libraries").absolute(16.0, H - 274.0).size(INNER, 262.0).scroll(scroll()).child(list));
         window(ui, "About RattleCraft", [W, H], body, ui.hint(format!("{} libraries", LIBRARIES.len())))
     }
 

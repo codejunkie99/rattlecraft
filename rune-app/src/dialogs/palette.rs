@@ -24,11 +24,13 @@ pub struct Texts {
     label: String,
     /// The menu, or the kind of the line. A match here counts less.
     detail: String,
+    /// False for a command that has no function now.
+    works: bool,
 }
 
 impl Texts {
     pub fn new(label: &str, detail: &str) -> Self {
-        Self { label: label.to_lowercase(), detail: detail.to_lowercase() }
+        Self { label: label.to_lowercase(), detail: detail.to_lowercase(), works: true }
     }
 }
 
@@ -78,7 +80,7 @@ pub fn search(query: &str, items: &[Texts]) -> Vec<usize> {
     if words.is_empty() {
         return (0..items.len()).collect();
     }
-    let mut found: Vec<(i32, usize)> = Vec::new();
+    let mut found: Vec<(bool, i32, usize)> = Vec::new();
     'items: for (i, t) in items.iter().enumerate() {
         let mut sum = 0;
         for w in &words {
@@ -91,10 +93,11 @@ pub fn search(query: &str, items: &[Texts]) -> Vec<usize> {
             sum += 100;
         }
         // Of two equal results, the shorter name is nearer to the query.
-        found.push((sum * 4 - (t.label.len() as i32).min(80), i));
+        // A command that does not work now comes last, except if the query is its name.
+        found.push((!t.works && t.label != query.trim(), (t.label.len() as i32).min(80) - sum * 4, i));
     }
-    found.sort_by_key(|(score, i)| (-score, *i));
-    found.into_iter().map(|(_, i)| i).collect()
+    found.sort_unstable();
+    found.into_iter().map(|f| f.2).collect()
 }
 
 // ---- Lines ----
@@ -238,7 +241,8 @@ pub fn open(st: &mut AppState) {
         return;
     }
     let items = items(st);
-    let texts: Vec<Texts> = items.iter().map(|i| Texts::new(&i.label, &i.detail)).collect();
+    let works = |i: &Item| if let Target::Command(id) = i.target { commands::enabled(st, id) } else { true };
+    let texts: Vec<Texts> = items.iter().map(|i| Texts { works: works(i), ..Texts::new(&i.label, &i.detail) }).collect();
     let found = RefCell::new((String::new(), search("", &texts)));
     st.open_dialog(Palette { query: TextEdit::new(""), items, texts, found, chosen: (String::new(), 0), first: 0 });
 }
@@ -475,6 +479,14 @@ mod tests {
         assert_eq!(search("LAYER MASK", &l)[0], 5);
         assert!(search("zzzz", &l).is_empty());
         assert_eq!(search("  ", &l), [0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn a_command_that_does_not_work_now_comes_last() {
+        let off = |a: &str| Texts { works: false, ..Texts::new(a, "Layer") };
+        let l = [off("Mask"), Texts::new("Add Filter Mask", "Layer"), Texts::new("Link Mask…", "Layer"), off("Mask from Selection")];
+        assert_eq!(search("mask", &l)[0], 0, "the exact name shows why the command does not work");
+        assert_eq!(search("mas", &l)[2..], [0, 3]);
     }
 
     #[test]

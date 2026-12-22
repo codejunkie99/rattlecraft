@@ -330,7 +330,8 @@ fn group(ids: Vec<&'static str>, skip: usize) -> Vec<Item> {
         if v.len() == 1 {
             direct.push(Item::Cmd(v[0]));
         } else {
-            out.push(Item::Sub(words(&name), group(v, skip + 1)));
+            let label = if name == "deep" { "High Bit Depth".into() } else { words(&name) };
+            out.push(Item::Sub(label, group(v, skip + 1)));
         }
     }
     if !out.is_empty() && !direct.is_empty() {
