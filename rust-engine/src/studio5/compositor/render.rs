@@ -15,7 +15,7 @@ use super::cache::{Cache, Item, Pins};
 use super::effects::{BevelCover, Cover, FLAT, FxGlow, FxShadow, GlowFill, Job, join_tiles};
 use super::field;
 use super::hash::Hasher;
-use super::math::{Dst, Mix, Src, blend, lum, mn, mx, over_u8};
+use super::math::{Dst, Mix, Src, blend, blend_effect, lum, mn, mx, over_u8};
 use super::options::Knockout;
 use super::paint::{dissolve_threshold, noise, shaped};
 use super::scene::{Content, Node, Scene};
@@ -521,7 +521,7 @@ impl<'a> Renderer<'a> {
                 rows(&mut |y, _| {
                     o.paint.fill_row(y, rect.x0, &mut p.r, &mut p.g, &mut p.b, &mut p.a);
                     p.a.iter_mut().for_each(|v| *v *= o.opacity * fx_opacity);
-                    blend(Mix { atop: adjust, ..Mix::new(o.blend, hdr) }, to.row(y, rect.x0, rect.x1), p.src(), &p.a);
+                    blend_effect(Mix { atop: adjust, ..Mix::new(o.blend, hdr) }, to.row(y, rect.x0, rect.x1), p.src(), &p.a);
                 });
             }
             let mut a = [0f32; W];
@@ -607,7 +607,7 @@ impl<'a> Renderer<'a> {
                         &mut *buf
                     }
                 };
-                blend(Mix::new(s.blend, hdr), to.row(y, rect.x0, rect.x1), p.src(), &p.a);
+                blend_effect(Mix::new(s.blend, hdr), to.row(y, rect.x0, rect.x1), p.src(), &p.a);
             });
             if let (Some(b), Some(u)) = (target, &mut under) {
                 mix(buf, &b, &|i| cov[i]);
@@ -723,7 +723,7 @@ fn paint_row(to: &mut Buf, y: i32, mode: BlendMode, hdr: bool, color: [f32; 3], 
     let (r, g, b) = ([color[0]; W], [color[1]; W], [color[2]; W]);
     let (x0, x1) = (to.rect.x0, to.rect.x1);
     let d: Dst = to.row(y, x0, x1);
-    blend(Mix::new(mode, hdr), d, Src { r: &r, g: &g, b: &b }, a);
+    blend_effect(Mix::new(mode, hdr), d, Src { r: &r, g: &g, b: &b }, a);
 }
 
 fn grain(v: f32, amount: f32, x: i32, y: i32, seed: u32) -> f32 {
@@ -763,7 +763,7 @@ fn glow_row(g: &FxGlow, to: &mut Buf, y: i32, hdr: bool, p: &[f32; W], k: &[f32;
         c.a[i] = grain(alpha, g.noise, x, y, g.seed) * g.opacity * k[i];
     }
     let (a, b) = (to.rect.x0, to.rect.x1);
-    blend(Mix::new(g.blend, hdr), to.row(y, a, b), c.src(), &c.a);
+    blend_effect(Mix::new(g.blend, hdr), to.row(y, a, b), c.src(), &c.a);
 }
 
 /// The "Blend If" factor of each pixel.

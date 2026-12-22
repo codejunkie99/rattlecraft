@@ -220,6 +220,52 @@ fn fill_differs_from_opacity_only_for_the_eight_special_modes() {
 }
 
 #[test]
+fn the_opacity_of_an_effect_is_inside_the_formula_of_the_special_modes() {
+    let run = |mode, b: f32, ab: f32, s: f32, a: f32| {
+        let (mut r, mut g, mut bl, mut al) = ([b * ab], [b * ab], [b * ab], [ab]);
+        let d = math::Dst { r: &mut r, g: &mut g, b: &mut bl, a: &mut al };
+        math::blend_effect(math::Mix::new(mode, false), d, math::Src { r: &[s], g: &[s], b: &[s] }, &[a]);
+        (r[0], al[0])
+    };
+    for (mode, want) in [
+        (BlendMode::LinearDodge, 1.0),
+        (BlendMode::LinearBurn, 0.5),
+        (BlendMode::Difference, 0.2),
+        (BlendMode::ColorDodge, 1.0),
+        (BlendMode::ColorBurn, 1.0 - 0.4 / 0.9),
+        (BlendMode::LinearLight, 0.9),
+        // The other modes mix the result, as before.
+        (BlendMode::Screen, 0.6 + 0.5 * (0.92 - 0.6)),
+        (BlendMode::Normal, 0.7),
+    ] {
+        let (c, a) = run(mode, 0.6, 1.0, 0.8, 0.5);
+        assert!((c - want).abs() < 1e-5 && a == 1.0, "{mode:?}: {c} instead of {want}");
+        // Without a backdrop, each mode shows the source.
+        let (c, a) = run(mode, 0.0, 0.0, 0.8, 0.5);
+        assert!((c - 0.4).abs() < 1e-6 && (a - 0.5).abs() < 1e-6, "{mode:?}: {c} {a}");
+        // Half of a pixel has a backdrop.
+        let (c, a) = run(mode, 0.6, 0.5, 0.8, 0.5);
+        assert!((c - (want * 0.5 + 0.8 * 0.25)).abs() < 1e-5 && (a - 0.75).abs() < 1e-6, "{mode:?}: {c} {a}");
+    }
+}
+
+#[test]
+fn a_gradient_overlay_of_a_shape_uses_the_box_of_the_shape() {
+    let mut s = session(100, 60, Rgba8::white());
+    let mut l = Layer::new_raster(0, b"fill", 1, 1, Rgba8::transparent());
+    l.kind = LayerKind::Fill;
+    l.has_mask = true;
+    l.mask = Mask8::new(100, 60, 0);
+    (20..40).for_each(|y| (30..50).for_each(|x| l.mask.set(x, y, 255)));
+    let i = s.doc.add_layer(l);
+    let id = s.doc.layers[i].id;
+    let stops = json!([{"position": 0, "color": "#000000"}, {"position": 100, "color": "#ffffff"}]);
+    style(&mut s, "gradientOverlay", json!({"layer": id, "stops": stops, "angle": 0, "scale": 100, "blend": "normal", "opacity": 100}));
+    let (a, b) = (at(&s, 31, 30)[0], at(&s, 48, 30)[0]);
+    assert!(a < 30 && b > 225, "{a} {b}");
+}
+
+#[test]
 fn alpha_follows_the_compositing_formula() {
     // Multiply over a half transparent backdrop: 0.5·0.5·(0.6·0.4) + 0.5·0.5·0.6 + 0.5·0.5·0.4.
     let (c, a) = one(math::Mix::new(BlendMode::Multiply, false), 0.6, 0.5, 0.4, 0.5);

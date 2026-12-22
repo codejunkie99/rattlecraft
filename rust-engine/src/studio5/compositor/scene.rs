@@ -367,6 +367,17 @@ impl<'a> Builder<'a> {
         if out.is_empty() { self.rect } else { out }
     }
 
+    /// The box of a fill layer for its effects. A soft mask is larger, and a mask with a low density shows the complete layer.
+    fn effect_part(&self, l: &Layer) -> Rect {
+        let mo = self.session.v5.compositor.masks.get(&l.id).copied().unwrap_or_default();
+        let (pixels, vector) = (l.has_mask && l.flags.mask_enabled, self.session.vector_masks.contains_key(&l.id));
+        if (pixels && mo.density < 1.0) || (vector && (!mo.vector_enabled || mo.vector_density < 1.0)) {
+            return self.rect;
+        }
+        let soft = if pixels { mo.feather } else { 0.0 }.max(if vector { mo.vector_feather } else { 0.0 });
+        self.visible_part(l).expand((soft * 3.0).ceil() as i32).intersect(&self.rect)
+    }
+
     fn node(&mut self, i: usize, need: Rect, clip: bool) -> Option<Node<'a>> {
         // Copies of the references: the closures below must not borrow the builder.
         let (session, doc, rect) = (self.session, self.doc, self.rect);
@@ -456,6 +467,8 @@ impl<'a> Builder<'a> {
         let bounds = match &content {
             Content::Pixels(p) if style.enabled || !opts.is_default() => p.bounds(),
             Content::Pixels(p) => p.rect,
+            // The effects of a shape need the box of the shape, for example for a gradient.
+            Content::Fill(_) if style.enabled => self.effect_part(l),
             Content::Fill(_) => self.rect,
             Content::Adjust(_) => self.rect,
             Content::Group { children, .. } => children.iter().fold(Rect::EMPTY, |r, c| r.union(&c.extent)),

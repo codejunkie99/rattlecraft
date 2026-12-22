@@ -346,6 +346,37 @@ pub fn blend(m: Mix, d: Dst, s: Src, a: &[f32]) {
     }
 }
 
+/// Blends an effect. The opacity of an effect acts like Fill: in the modes that have their own formula for Fill, it changes the
+/// source color before the blend. A bevel with "Linear Dodge" and "Linear Burn" that Photoshop drew agrees with this rule.
+///
+/// Hard Mix has another form, which has no value at an alpha of 1, so it stays with the usual blend.
+pub fn blend_effect(m: Mix, d: Dst, s: Src, a: &[f32]) {
+    if !fill_is_special(m.mode) || m.mode == BlendMode::HardMix {
+        return blend(m, d, s, a);
+    }
+    let neutral = match m.mode {
+        BlendMode::ColorBurn | BlendMode::LinearBurn => 1.0,
+        BlendMode::VividLight | BlendMode::LinearLight => 0.5,
+        _ => 0.0,
+    };
+    let n = a.len();
+    let toned = |s: &[f32]| -> Vec<f32> { s[..n].iter().zip(a).map(|(s, a)| neutral + (s - neutral) * a).collect() };
+    let (r, g, b) = (toned(s.r), toned(s.g), toned(s.b));
+    // The part over the backdrop, and then the part where the backdrop is transparent.
+    let over = Dst { r: &mut *d.r, g: &mut *d.g, b: &mut *d.b, a: &mut *d.a };
+    blend(Mix { atop: true, ..m }, over, Src { r: &r, g: &g, b: &b }, &vec![1.0; n]);
+    if m.atop {
+        return;
+    }
+    for i in 0..n {
+        let only = a[i] * (1.0 - d.a[i]);
+        d.r[i] += only * s.r[i];
+        d.g[i] += only * s.g[i];
+        d.b[i] += only * s.b[i];
+        d.a[i] += only;
+    }
+}
+
 /// The source over the backdrop, or only inside the alpha of the backdrop.
 fn normal(d: Dst, s: Src, a: &[f32], k: f32, atop: bool) {
     rows!(d, s, a => n, dr, dg, db, da, sr, sg, sb);

@@ -74,6 +74,7 @@ These rules come from measurements of files that Photoshop wrote:
 - A gradient fill layer with the option "Align with Layer" uses the box of its mask.
 - A shadow or a glow blurs the shape with a standard deviation of 0.4 of its size. The sources are shadows with a size of 2.5 and 9 pixels and a glow with a size of 40 pixels.
 - A glow divides the value of the blur by the option "Range" and limits it to 1. This value goes through the contour. The gradient of the glow starts at the value 1.
+- The opacity of an effect acts like Fill. In the modes Linear Dodge, Linear Burn, Color Dodge, Color Burn, Vivid Light, Linear Light and Difference, it changes the source color before the blend. The source is a bevel with Linear Dodge and Linear Burn.
 - An inner bevel with the technique "Smooth" blurs the shape with a standard deviation of 0.6 of its size. The height of the relief is the size multiplied by the depth. The light is the product of the normal and the light direction. The highlight goes from the light on a flat surface to 1, and the shadow from this light to 0. The outer bevel, the emboss and the pillow emboss have no measurement.
 
 ## Checks
@@ -123,6 +124,7 @@ Not measured.
 - Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
 - The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.
 - The texture of a bevel is only kept.
+- A gradient of an effect with a scale below 100 % is shorter in Photoshop. In one file, a scale of 75 % gave 69 % of the length, 60 % gave 52 %, and 50 % gave 41 %. The shapes in this file are small, so the engine does not use these numbers.
 - The merged image of a document with artboards has a precision of 8 bits. All other documents write it with the precision of the document.
 - The document can have up to 16,384 pixels on a side. The decoded layers can use up to 4 GB.
 - The first item of a list with more than one effect is the top effect. This is an assumption.
