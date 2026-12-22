@@ -1,0 +1,13 @@
+// Finds edges with the Sobel operator.
+param choice style = "Dark Lines" ["Dark Lines", "Light Lines", "Color"] "Style";
+param float strength = 1.0 [0, 8] "Strength";
+
+kernel sobelX = { -1, 0, 1; -2, 0, 2; -1, 0, 1 };
+kernel sobelY = { -1, -2, -1; 0, 0, 0; 1, 2, 1 };
+
+vec3 gx = convolve(sobelX).rgb;
+vec3 gy = convolve(sobelY).rgb;
+vec3 change = sqrt(gx * gx + gy * gy) * strength * 0.5;
+float line = saturate(luma(change));
+vec3 result = style == 0 ? vec3(1.0 - line) : style == 1 ? vec3(line) : saturate(change);
+color = vec4(result, src(coord).a);

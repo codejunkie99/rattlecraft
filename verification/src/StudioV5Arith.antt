@@ -1,0 +1,131 @@
+-- Studio v5, part 1: division, rounding and ranges
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- `tools/check_proofs.py` compares each statement with the `--@` copy above it and tests both with numbers.
+-- The other Studio v5 files use these lemmas. The divisor is a variable in all of them.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, div-lt_iff_lt-mul, lt-div-mul-add, mul-div_cancel_left, mul-le-mul, mul_comm
+from std.Path use ◌≡◌
+from rattlecraft.Geom use clamp_n
+
+-- A division that rounds up. Rust: `div_ceil`.
+--@ def div_up(x, k) = (x + k - 1) / k
+abbrev pub div_up : ℕ → ℕ → ℕ
+div_up x k = (x + (k - 1)) / k
+
+-- The part of `x` after the complete multiples of `k`, plus 1.
+--@ def rest_up(x, k) = monus(x + 1, x / k * k)
+abbrev pub rest_up : ℕ → ℕ → ℕ
+rest_up x k = (x + 1) - x / k * k
+
+-- 1. A quotient is at least `y` when `y` complete parts fit.
+--@ forall x y k: 0 < k; y * k <= x => y <= x / k
+pub div_lower : (x y k : ℕ) → 0 < k → y * k ≤ x → y ≤ x / k
+div_lower x y k hk h =
+  let h1 : x < x / k * k + k = lt-div-mul-add hk in
+  let h2 : (x / k + 1) * k ≡ x / k * k + 1 * k = add-mul (x / k) 1 k in
+  let h3 : k * y ≡ y * k = mul_comm k y in
+  let h4 : k * y < (x / k + 1) * k = omega (h, h1, h2, h3) in
+  let h5 : (k * y) / k < x / k + 1 = (div-lt_iff_lt-mul hk).1 h4 in
+  let h6 : (k * y) / k ≡ y = mul-div_cancel_left y hk in
+  omega (h5, h6)
+
+-- 2. A quotient is at most `y` when `y + 1` complete parts do not fit.
+--@ forall x y k: 0 < k; x < (y + 1) * k => x / k <= y
+pub div_upper : (x y k : ℕ) → 0 < k → x < (y + 1) * k → x / k ≤ y
+div_upper x y k hk h =
+  let h1 : x / k < y + 1 = (div-lt_iff_lt-mul hk).1 h in
+  omega h1
+
+-- 3. The rounded-up number of parts covers the value.
+--@ forall x k: 0 < k => x <= div_up(x, k) * k
+pub div_up_covers : (x k : ℕ) → 0 < k → x ≤ div_up x k * k
+div_up_covers x k hk =
+  let h1 : x + (k - 1) < (x + (k - 1)) / k * k + k = lt-div-mul-add hk in
+  omega (hk, h1)
+
+-- 4. No smaller number of parts covers the value.
+--@ forall x k n: 0 < k; x <= n * k => div_up(x, k) <= n
+pub div_up_least : (x k n : ℕ) → 0 < k → x ≤ n * k → div_up x k ≤ n
+div_up_least x k n hk h =
+  let h1 : (n + 1) * k ≡ n * k + 1 * k = add-mul n 1 k in
+  let h2 : x + (k - 1) < (n + 1) * k = omega (hk, h, h1) in
+  div_upper (x + (k - 1)) n k hk h2
+
+-- 5. The number of parts is not larger than the value.
+--@ forall x k: 0 < k => div_up(x, k) <= x
+pub div_up_le_self : (x k : ℕ) → 0 < k → div_up x k ≤ x
+div_up_le_self x k hk =
+  let h1 : x ≤ x = omega in
+  let h2 : 1 ≤ k = omega hk in
+  let h3 : x * 1 ≤ x * k = mul-le-mul h1 h2 in
+  let h4 : x ≤ x * k = omega h3 in
+  div_up_least x k x hk h4
+
+-- 6. The complete parts are never more than the value.
+--@ forall x k: 0 < k => x / k * k <= x
+pub div_mul_le : (x k : ℕ) → 0 < k → x / k * k ≤ x
+div_mul_le x k hk =
+  let h1 : rest_up x k ≤ div_up (rest_up x k) k * k = div_up_covers (rest_up x k) k hk in
+  let h2 : (x / k + div_up (rest_up x k) k) * k ≡ x / k * k + div_up (rest_up x k) k * k =
+    add-mul (x / k) (div_up (rest_up x k) k) k in
+  let h3 : x < (x / k + div_up (rest_up x k) k) * k = omega (h1, h2) in
+  let h4 : x / k < x / k + div_up (rest_up x k) k = (div-lt_iff_lt-mul hk).1 h3 in
+  let h5 : div_up (rest_up x k) k ≤ rest_up x k = div_up_le_self (rest_up x k) k hk in
+  omega (h4, h5)
+
+-- 7. A division keeps the order.
+--@ forall a b k: 0 < k; a <= b => a / k <= b / k
+pub div_mono : (a b k : ℕ) → 0 < k → a ≤ b → a / k ≤ b / k
+div_mono a b k hk h =
+  let h1 : a / k * k ≤ a = div_mul_le a k hk in
+  let h2 : a / k * k ≤ b = omega (h, h1) in
+  div_lower b (a / k) k hk h2
+
+-- 8. A division finds the quotient again when the rest is less than the divisor.
+--@ forall q k r: r < k => (q * k + r) / k == q
+pub div_exact : (q k r : ℕ) → r < k → (q * k + r) / k ≡ q
+div_exact q k r hr =
+  let hk : 0 < k = omega hr in
+  let h1 : (q + 1) * k ≡ q * k + 1 * k = add-mul q 1 k in
+  let h2 : q * k + r < (q + 1) * k = omega (h1, hr) in
+  let h3 : (q * k + r) / k ≤ q = div_upper (q * k + r) q k hk h2 in
+  let h4 : q * k ≤ q * k + r = omega in
+  let h5 : q ≤ (q * k + r) / k = div_lower (q * k + r) q k hk h4 in
+  omega (h3, h5)
+
+-- 9. A rounded division gives the exact quotient of a multiple.
+--@ forall x w: 0 < w => (x * w + w / 2) / w == x
+pub round_div_same : (x w : ℕ) → 0 < w → (x * w + w / 2) / w ≡ x
+round_div_same x w hw =
+  let h1 : w / 2 < w = omega hw in
+  div_exact x w (w / 2) h1
+
+-- 10. The error of a rounded division is at most half of the divisor.
+--@ forall x k: 0 < k =>
+--@   2 * ((x + k / 2) / k * k) <= 2 * x + k and 2 * x <= 2 * ((x + k / 2) / k * k) + k
+pub round_div_error : (x k : ℕ) → 0 < k →
+  (2 * ((x + k / 2) / k * k) ≤ 2 * x + k) × (2 * x ≤ 2 * ((x + k / 2) / k * k) + k)
+round_div_error x k hk =
+  let h1 : (x + k / 2) / k * k ≤ x + k / 2 = div_mul_le (x + k / 2) k hk in
+  let h2 : x + k / 2 < (x + k / 2) / k * k + k = lt-div-mul-add hk in
+  (omega h1, omega h2)
+
+-- 11. A parameter inside its range does not change.
+--@ forall v lo hi: lo <= v; v <= hi => max(lo, min(v, hi)) == v
+--@ engine rt_core::geom::clamp_u32
+pub clamp_keeps_value : (v lo hi : ℕ) → lo ≤ v → v ≤ hi → clamp_n v lo hi ≡ v
+clamp_keeps_value v lo hi h1 h2 = omega (h1, h2)
+
+-- 12. A second limit to the same range changes nothing. For `hi < lo` the engine function and
+-- `clamp_n` give different results, so the statement has the hypothesis `lo ≤ hi`.
+--@ forall v lo hi: lo <= hi => max(lo, min(max(lo, min(v, hi)), hi)) == max(lo, min(v, hi))
+--@ engine rt_core::geom::clamp_u32
+pub clamp_idempotent : (v lo hi : ℕ) → lo ≤ hi → clamp_n (clamp_n v lo hi) lo hi ≡ clamp_n v lo hi
+clamp_idempotent v lo hi h = omega h
+
+-- 13. A larger parameter never gives a smaller result.
+--@ forall a b lo hi: a <= b => max(lo, min(a, hi)) <= max(lo, min(b, hi))
+--@ engine rt_core::geom::clamp_u32
+pub clamp_keeps_order : (a b lo hi : ℕ) → a ≤ b → clamp_n a lo hi ≤ clamp_n b lo hi
+clamp_keeps_order a b lo hi h = omega h

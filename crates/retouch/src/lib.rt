@@ -7,7 +7,7 @@
 
 use alloc::vec::Vec;
 use color::{Rgba8, clamp_u8_i32, clamp_u8_u32, lerp_u8, luma_u8};
-use geom::{abs_i32, clamp_i32, clamp_u32, cos_deg_fp, isqrt_u64, sin_deg_fp};
+use geom::{MAX_DIM, abs_i32, canvas_coord, clamp_i32, clamp_u32, cos_deg_fp, isqrt_u64, sin_deg_fp};
 use raster::{Mask8, Surface};
 
 #[derive(Clone, Copy)]
@@ -150,7 +150,7 @@ pub fn stroke_polygon_path_fp(
     if n < 2 {
         return;
     }
-    let r = (if radius < 1 { 1 } else { radius }) as i32;
+    let r = clamp_u32(radius, 1, MAX_DIM) as i32;
     let r2: i64 = (r as i64) * (r as i64);
     let segs = if closed { n } else { n - 1 };
     let mut i: usize = 0;
@@ -240,7 +240,13 @@ pub fn clone_stamp_segment(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 2 { 2 } else { radius }) as i32;
+    let x0 = canvas_coord(x0);
+    let y0 = canvas_coord(y0);
+    let x1 = canvas_coord(x1);
+    let y1 = canvas_coord(y1);
+    let src_dx = canvas_coord(src_dx);
+    let src_dy = canvas_coord(src_dy);
+    let r = clamp_u32(radius, 2, MAX_DIM) as i32;
     let r64 = r as i64;
     let r2 = r64 * r64;
     let ddx = (x1 - x0) as i64;
@@ -315,7 +321,11 @@ pub fn retouch_brush_segment(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let r = (if radius < 2 { 2 } else { radius }) as i32;
+    let x0 = canvas_coord(x0);
+    let y0 = canvas_coord(y0);
+    let x1 = canvas_coord(x1);
+    let y1 = canvas_coord(y1);
+    let r = clamp_u32(radius, 2, MAX_DIM) as i32;
     let r64 = r as i64;
     let r2 = r64 * r64;
     let vx = clamp_i32(x0 - x1, -12, 12);

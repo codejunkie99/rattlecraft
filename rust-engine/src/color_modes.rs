@@ -8,17 +8,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::pro_tools::{TransformParams, apply_free_transform};
 use crate::rt_core::algo::{
-    apply_adjustment_surface, add_noise, emboss_filter, find_edges_filter, gaussian_blur,
-    high_pass, pixelate_mosaic, twirl_filter, unsharp_mask, vignette_filter,
+    add_noise, apply_adjustment_surface, emboss_filter, find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, twirl_filter, unsharp_mask,
+    vignette_filter,
 };
 use crate::rt_core::color::{BitDepth, ColorMode, Rgba8};
 use crate::rt_core::colormode as rt;
 use crate::rt_core::doc::AdjustmentParams;
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::tools_ext::{
-    median_filter_3x3, motion_blur_filter, radial_blur_filter, solarize_filter,
-    spherize_or_pinch_filter,
-};
+use crate::tools_ext::{median_filter_3x3, motion_blur_filter, radial_blur_filter, solarize_filter, spherize_or_pinch_filter};
 
 pub fn color_mode_label(m: ColorMode) -> &'static str {
     match m {
@@ -124,7 +121,9 @@ impl SmartObjectData {
             apply_free_transform(&self.original, self.original.w, self.original.h, self.transform)
         };
         for f in &self.filters {
-            if !f.enabled { continue; }
+            if !f.enabled {
+                continue;
+            }
             let p = f.param;
             let no_sel = Mask8::new(1, 1, 0);
             match f.id.as_str() {

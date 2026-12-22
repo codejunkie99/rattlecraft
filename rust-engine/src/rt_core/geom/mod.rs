@@ -179,6 +179,20 @@ pub fn tile_of_pixel(x: u32, y: u32) -> TileCoord {
     }
 }
 
+/// The largest coordinate of a command, in pixels. A point farther away is moved to this limit, so
+/// sums and differences of two coordinates fit in 32 bits, and their products fit in 64 bits.
+pub const MAX_COORD: i32 = 1048576;
+
+/// Limits a pixel coordinate to `-MAX_COORD..=MAX_COORD`.
+pub fn canvas_coord(v: i32) -> i32 {
+    clamp_i32(v, 0 - MAX_COORD, MAX_COORD)
+}
+
+/// The same limit for a coordinate in 1/16 pixel.
+pub fn canvas_coord_x16(v: i32) -> i32 {
+    clamp_i32(v, 0 - MAX_COORD * 16, MAX_COORD * 16)
+}
+
 pub fn tiles_needed(dim: u32) -> u32 {
     if dim == 0 {
         0

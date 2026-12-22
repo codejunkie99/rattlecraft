@@ -1,0 +1,405 @@
+-- Studio v5: all theorems of the Studio v5 files in one value
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- `studio_v5_suite` uses each of the 144 theorems. So one check of this value with `antt-core`
+-- covers all of them. Each field has the statement of the theorem with the same name.
+
+from Prim.Native.Nat use max, min, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+from rattlecraft.Geom use clamp_n
+from rattlecraft.Color use lerp_u8
+from rattlecraft.Raster use mask_index, rgba_index
+from rattlecraft.Format use bmp_row_stride
+
+pub from rattlecraft.StudioV5Arith use
+    clamp_idempotent, clamp_keeps_order, clamp_keeps_value, div_exact, div_lower, div_mono,
+    div_mul_le, div_up, div_up_covers, div_up_le_self, div_up_least, div_upper, rest_up,
+    round_div_error, round_div_same
+pub from rattlecraft.StudioV5Raster use
+    center_anchor_inside, center_anchor_margins, export_100_keeps_size, export_200_has_no_limit,
+    export_size, last_tile_ends_at_edge, meet_covers_common, meet_is_inside, meet_is_symmetric,
+    meet_len, pixel_index_one_to_one, region_index_in_bounds, region_tiles_cover,
+    rows_are_separate, tile_contains_pixel, tile_count_256, tile_end, tile_exists,
+    tile_is_unique, tile_not_empty, tile_size_limit, tiles_touch
+pub from rattlecraft.StudioV5Color use
+    blend_exclusion, cube_table_limit, exclusion_fits_u8, exclusion_stays_above_zero,
+    hard_light_dark_fits_u8, hard_light_stays_above_zero, lerp_lower, lerp_upper, mix_at_0,
+    mix_at_255, mix_channel, mix_color, mix_equal_colors, mix_fits_u8, mix_lower,
+    mix_only_first, mix_only_second, mix_sum_fits_u32, mix_upper, mix_weights_limit,
+    posterize_needs_no_limit, screen_stays_above_zero, soft_light_base_goes_below_zero,
+    soft_light_bright, soft_light_bright_fits_u8, soft_light_curve,
+    soft_light_curve_above_input, soft_light_curve_limit, soft_light_dark_stays_above_zero,
+    soft_light_product_fits_u32, soft_light_removed, soft_light_removed_fits, stretch_black,
+    stretch_needs_no_limit, stretch_white
+pub from rattlecraft.StudioV5History use
+    budget_decreases, budget_for_image, budget_limits_steps, jump_keeps_all_states,
+    jump_reaches_target, labels_after_push, layer_ids_increase, layer_insert_keeps_rule,
+    load_id_stays_below_limit, load_keeps_ids_free, next_after_load, path_balance,
+    path_component_source, path_pop_at_root, path_pop_below_root, repaired_id_is_new,
+    repaired_ids_leave_room, undo_entry, undo_full_push_moves, undo_has_newest,
+    undo_has_only_newest, undo_keeps_order, undo_len, undo_limit, undo_newest_is_last,
+    undo_push_keeps, undo_push_length
+pub from rattlecraft.StudioV5Time use
+    apng_control_follows_data, apng_data_follows_control, apng_fctl, apng_fdat,
+    apng_number_count, apng_starts_at_zero, clock_round_trip, df60_frame, df60_label,
+    df60_label_is_valid, df60_round_trip, df_error_of_one_day, df_frame, df_inverse_in_minute,
+    df_inverse_in_tenth, df_label, df_label_increases, df_label_is_valid, df_label_minutes,
+    df_label_tens, df_one_day, df_one_hour, df_round_trip, film_ticks_are_exact, frame_at,
+    frame_durations_add, frame_round_trip, frame_start, frame_start_has_no_drift,
+    frame_start_is_first, frame_start_keeps_order, ntsc_ticks_are_exact
+pub from rattlecraft.StudioV5Format use
+    bmp_size_fits_u32, chunk_check_is_exact, chunk_count_limit, chunk_ends_inside,
+    chunk_walk_advances, dib_stride, dib_stride_24, dib_stride_fits, dib_stride_is_least,
+    ipp_attribute_ends_inside, ipp_walk_advances, packbits_fits_u16, packbits_full_packet,
+    packbits_last_packet, packbits_max, packbits_packet_and_run, packbits_run,
+    packbits_u16_limit_is_exact, packed_row, packed_row_fits, pad4, pad4_range, png_data_fits,
+    psb_needs_u64, psd_channel_fits_u32, riff_size, stored_zlib, wav_frames_round_trip,
+    wav_limit_is_exact, wav_padding_is_even, wav_size_fits_u32, zip_end_is_found,
+    zip_end_is_inside, zip_file_adds, zip_size
+pub from rattlecraft.StudioV5Print use
+    last_page_is_needed, neighbor_pages_share, page_count, page_count_is_least,
+    page_count_is_positive, pages_reach_end, point_has_a_page, rest_is_on_last_page
+
+pub record StudioV5ProofSuite : Type 0 where
+  pub v5_div_lower : (x y k : ℕ) → 0 < k → y * k ≤ x → y ≤ x / k
+  pub v5_div_upper : (x y k : ℕ) → 0 < k → x < (y + 1) * k → x / k ≤ y
+  pub v5_div_up_covers : (x k : ℕ) → 0 < k → x ≤ div_up x k * k
+  pub v5_div_up_least : (x k n : ℕ) → 0 < k → x ≤ n * k → div_up x k ≤ n
+  pub v5_div_up_le_self : (x k : ℕ) → 0 < k → div_up x k ≤ x
+  pub v5_div_mul_le : (x k : ℕ) → 0 < k → x / k * k ≤ x
+  pub v5_div_mono : (a b k : ℕ) → 0 < k → a ≤ b → a / k ≤ b / k
+  pub v5_div_exact : (q k r : ℕ) → r < k → (q * k + r) / k ≡ q
+  pub v5_round_div_same : (x w : ℕ) → 0 < w → (x * w + w / 2) / w ≡ x
+  pub v5_round_div_error : (x k : ℕ) → 0 < k →
+    (2 * ((x + k / 2) / k * k) ≤ 2 * x + k) × (2 * x ≤ 2 * ((x + k / 2) / k * k) + k)
+  pub v5_clamp_keeps_value : (v lo hi : ℕ) → lo ≤ v → v ≤ hi → clamp_n v lo hi ≡ v
+  pub v5_clamp_idempotent : (v lo hi : ℕ) → lo ≤ hi → clamp_n (clamp_n v lo hi) lo hi ≡ clamp_n v lo hi
+  pub v5_clamp_keeps_order : (a b lo hi : ℕ) → a ≤ b → clamp_n a lo hi ≤ clamp_n b lo hi
+  pub v5_tile_count_256 : (dim : ℕ) → 0 < dim → (dim - 1) / 256 + 1 ≡ div_up dim 256
+  pub v5_tile_exists : (x dim size : ℕ) → 0 < size → x < dim → x / size < div_up dim size
+  pub v5_tile_contains_pixel : (x dim size : ℕ) → 0 < size → x < dim →
+    (x / size * size ≤ x) × (x < tile_end dim size (x / size))
+  pub v5_tile_is_unique : (x dim size t : ℕ) → t * size ≤ x → x < tile_end dim size t → t ≡ x / size
+  pub v5_tile_not_empty : (dim size t : ℕ) → 0 < size → t < div_up dim size →
+    t * size < tile_end dim size t
+  pub v5_tile_size_limit : (dim size t : ℕ) → tile_end dim size t - t * size ≤ size
+  pub v5_tiles_touch : (dim size t : ℕ) → 0 < size → t + 1 < div_up dim size →
+    tile_end dim size t ≡ (t + 1) * size
+  pub v5_last_tile_ends_at_edge : (dim size : ℕ) → 0 < size → 0 < dim →
+    tile_end dim size (div_up dim size - 1) ≡ dim
+  pub v5_region_tiles_cover : (x w p size : ℕ) → 0 < size → x ≤ p → p < x + w →
+    (x / size ≤ p / size) × (p / size ≤ ((x + w) - 1) / size)
+  pub v5_pixel_index_one_to_one : (w x1 y1 x2 y2 : ℕ) → x1 < w → x2 < w →
+    mask_index w x1 y1 ≡ mask_index w x2 y2 → (x1 ≡ x2) × (y1 ≡ y2)
+  pub v5_region_index_in_bounds : (w h x0 y0 rw rh i j : ℕ) →
+    x0 + rw ≤ w → y0 + rh ≤ h → i < rw → j < rh →
+    mask_index w (x0 + i) (y0 + j) < w * h
+  pub v5_rows_are_separate : (w x y1 y2 c : ℕ) → x < w → c < 4 → y1 < y2 →
+    rgba_index w x y1 + c < rgba_index w 0 y2
+  pub v5_meet_is_inside : (a m b n : ℕ) → 0 < meet_len a m b n →
+    (a ≤ max a b) × (max a b + meet_len a m b n ≤ a + m)
+  pub v5_meet_is_symmetric : (a m b n : ℕ) → meet_len a m b n ≡ meet_len b n a m
+  pub v5_meet_covers_common : (a m b n p : ℕ) → a ≤ p → p < a + m → b ≤ p → p < b + n →
+    (max a b ≤ p) × (p < max a b + meet_len a m b n)
+  pub v5_center_anchor_inside : (small large : ℕ) → small ≤ large → (large - small) / 2 + small ≤ large
+  pub v5_center_anchor_margins : (small large : ℕ) → small ≤ large →
+    ((large - small) / 2 ≤ large - ((large - small) / 2 + small)) ×
+    (large - ((large - small) / 2 + small) ≤ (large - small) / 2 + 1)
+  pub v5_export_100_keeps_size : (w : ℕ) → 0 < w → w ≤ 32768 → export_size w 100 ≡ w
+  pub v5_export_200_has_no_limit : (w pct : ℕ) → w ≤ 16384 → pct ≤ 200 →
+    export_size w pct ≡ max 1 (w * pct / 100)
+  pub v5_mix_weights_limit : (aa ba t : ℕ) → aa ≤ 255 → ba ≤ 255 → t ≤ 255 →
+    aa * (255 - t) + ba * t ≤ 65025
+  pub v5_mix_sum_fits_u32 : (x y wa wb : ℕ) → x ≤ 255 → y ≤ 255 → wa + wb ≤ 65025 →
+    x * wa + y * wb + (wa + wb) / 2 ≤ 4294967295
+  pub v5_mix_upper : (x y wa wb m : ℕ) → 0 < wa + wb → x ≤ m → y ≤ m → mix_channel x y wa wb ≤ m
+  pub v5_mix_lower : (x y wa wb m : ℕ) → 0 < wa + wb → m ≤ x → m ≤ y → m ≤ mix_channel x y wa wb
+  pub v5_mix_fits_u8 : (x y wa wb : ℕ) → 0 < wa + wb → x ≤ 255 → y ≤ 255 → mix_channel x y wa wb ≤ 255
+  pub v5_mix_equal_colors : (x wa wb : ℕ) → 0 < wa + wb → mix_channel x x wa wb ≡ x
+  pub v5_mix_only_first : (x y wa wb : ℕ) → 0 < wa → wb ≡ 0 → mix_channel x y wa wb ≡ x
+  pub v5_mix_only_second : (x y wa wb : ℕ) → 0 < wb → wa ≡ 0 → mix_channel x y wa wb ≡ y
+  pub v5_mix_at_0 : (x y aa ba : ℕ) → 0 < aa → mix_color x y aa ba 0 ≡ x
+  pub v5_mix_at_255 : (x y aa ba : ℕ) → 0 < ba → mix_color x y aa ba 255 ≡ y
+  pub v5_lerp_upper : (d s a m : ℕ) → a ≤ 255 → d ≤ m → s ≤ m → lerp_u8 d s a ≤ m
+  pub v5_lerp_lower : (d s a m : ℕ) → a ≤ 255 → m ≤ d → m ≤ s → m ≤ lerp_u8 d s a
+  pub v5_screen_stays_above_zero : (d s : ℕ) → ((255 - d) * (255 - s) + 127) / 255 ≤ 255
+  pub v5_hard_light_stays_above_zero : (d s : ℕ) → 128 ≤ s →
+    (2 * (255 - d) * (255 - s) + 127) / 255 ≤ 254
+  pub v5_hard_light_dark_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 127 → (2 * d * s + 127) / 255 ≤ 254
+  pub v5_exclusion_stays_above_zero : (d s : ℕ) → d ≤ 255 → s ≤ 255 → (2 * d * s + 127) / 255 ≤ d + s
+  pub v5_exclusion_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_exclusion d s ≤ 255
+  pub v5_soft_light_base_goes_below_zero : (x : ℕ) → x ≤ 63 → 16 * x < 12 * 255
+  pub v5_soft_light_dark_stays_above_zero : (x : ℕ) → x ≤ 63 → 3060 * x ≤ 16 * x * x + 260100
+  pub v5_soft_light_curve_limit : (x : ℕ) → x ≤ 63 → soft_light_curve x ≤ 252 * 255
+  pub v5_posterize_needs_no_limit : (v k : ℕ) → v ≤ 255 → 2 ≤ k → v * k / 256 * 255 / (k - 1) ≤ 255
+  pub v5_stretch_needs_no_limit : (v lo hi : ℕ) → lo ≤ v → v ≤ hi → lo < hi →
+    ((v - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≤ 255
+  pub v5_stretch_black : (lo hi : ℕ) → lo < hi → ((lo - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 0
+  pub v5_stretch_white : (lo hi : ℕ) → lo < hi → ((hi - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 255
+  pub v5_soft_light_curve_above_input : (x : ℕ) → x ≤ 63 → 255 * x ≤ soft_light_curve x
+  pub v5_soft_light_product_fits_u32 : (d s c : ℕ) → s ≤ 255 → c ≤ 65025 →
+    (2 * s - 255) * (c - 255 * d) + 32512 ≤ 4294967295
+  pub v5_soft_light_bright_fits_u8 : (d s c : ℕ) → s ≤ 255 → 255 * d ≤ c → c ≤ 65025 →
+    soft_light_bright d s c ≤ 255
+  pub v5_soft_light_removed_fits : (d s : ℕ) → soft_light_removed d s ≤ d
+  pub v5_cube_table_limit : (n : ℕ) → n ≤ 256 → n * n * n ≤ 16777216
+  pub v5_undo_limit : (n limit : ℕ) → undo_len n limit ≤ limit
+  pub v5_undo_push_length : (n limit : ℕ) → undo_len (n + 1) limit ≡ min (undo_len n limit + 1) limit
+  pub v5_undo_newest_is_last : (n limit : ℕ) → 0 < limit →
+    undo_entry (n + 1) limit (undo_len (n + 1) limit - 1) ≡ n
+  pub v5_undo_full_push_moves : (n limit i : ℕ) → limit ≤ n →
+    undo_entry (n + 1) limit i ≡ undo_entry n limit (i + 1)
+  pub v5_undo_push_keeps : (n limit i : ℕ) → n < limit →
+    undo_entry (n + 1) limit i ≡ undo_entry n limit i
+  pub v5_undo_keeps_order : (n limit i j : ℕ) → i < j → undo_entry n limit i < undo_entry n limit j
+  pub v5_undo_has_newest : (n limit s : ℕ) → s < n → n ≤ s + limit →
+    (n - undo_len n limit ≤ s) × (s < (n - undo_len n limit) + undo_len n limit)
+  pub v5_undo_has_only_newest : (n limit i : ℕ) → i < undo_len n limit →
+    (undo_entry n limit i < n) × (n ≤ undo_entry n limit i + limit)
+  pub v5_jump_reaches_target : (p f t : ℕ) → t ≤ p + f →
+    ((p - (p - t)) + (t - p) ≡ t) × (t - p ≤ f)
+  pub v5_jump_keeps_all_states : (p f t : ℕ) → t ≤ p + f →
+    t + ((f + (p - t)) - (t - p)) ≡ p + f
+  pub v5_labels_after_push : (p f limit : ℕ) → 0 < limit → p ≤ limit →
+    (min (p + f + 1) (p + 1) + 1) - ((p + 1) - min (p + 1) limit) ≡ min (p + 1) limit + 1
+  pub v5_layer_insert_keeps_rule : (id next : ℕ) → id ≤ next → id < next + 1
+  pub v5_layer_ids_increase : (first i j : ℕ) → i < j → first + i < first + j
+  pub v5_load_keeps_ids_free : (next id : ℕ) →
+    (id < next_after_load next id) × (next ≤ next_after_load next id)
+  pub v5_path_component_source : (r n i : ℕ) → i < r + n → (i < r) ⊎ (i - r < n)
+  pub v5_path_pop_below_root : (r depth : ℕ) → r < depth → r ≤ depth - 1
+  pub v5_path_pop_at_root : (r : ℕ) → 0 < r → r - 1 < r
+  pub v5_path_balance : (r m p : ℕ) → p ≤ m → r ≤ (r + m) - p
+  pub v5_budget_decreases : (left cost : ℕ) → 0 < cost → cost ≤ left → left - cost < left
+  pub v5_budget_limits_steps : (steps cost budget : ℕ) → 0 < cost → steps * cost ≤ budget → steps ≤ budget
+  pub v5_budget_for_image : (w h used budget : ℕ) → used ≤ budget → w * h * used ≤ w * h * budget
+  pub v5_load_id_stays_below_limit : (next id limit : ℕ) → next ≤ limit → id < limit →
+    next_after_load next id ≤ limit
+  pub v5_repaired_id_is_new : (next id j k : ℕ) → id < next → j < k →
+    (id < next + k) × (next + j < next + k)
+  pub v5_repaired_ids_leave_room : (next n : ℕ) → next ≤ 4293918719 → n ≤ 1024 →
+    next + n + 1047552 ≤ 4294967295
+  pub v5_frame_round_trip : (n num d : ℕ) → 0 < num → num ≤ d →
+    frame_at (frame_start n num d) num d ≡ n
+  pub v5_frame_start_is_first : (n num d : ℕ) → 0 < n → 0 < num → num ≤ d →
+    frame_at (frame_start n num d - 1) num d < n
+  pub v5_frame_start_has_no_drift : (n num d : ℕ) → 0 < num →
+    (n * d ≤ frame_start n num d * num) × (frame_start n num d * num < n * d + num)
+  pub v5_frame_start_keeps_order : (a b num d : ℕ) → 0 < num → a ≤ b →
+    frame_start a num d ≤ frame_start b num d
+  pub v5_frame_durations_add : (n num d : ℕ) → 0 < num →
+    frame_start n num d + (frame_start (n + 1) num d - frame_start n num d) ≡ frame_start (n + 1) num d
+  pub v5_ntsc_ticks_are_exact : (n : ℕ) → frame_start n 30000 706305600000 ≡ n * 23543520
+  pub v5_film_ticks_are_exact : (n : ℕ) → frame_start n 24000 706305600000 ≡ n * 29429400
+  pub v5_df_label_tens : (f : ℕ) → df_label f / 18000 ≡ f / 17982
+  pub v5_df_label_minutes : (f : ℕ) → df_label f / 1800 ≡ 10 * (f / 17982) + ((f % 17982) - 2) / 1798
+  pub v5_df_round_trip : (f : ℕ) → df_frame (df_label f) ≡ f
+  pub v5_df_label_is_valid : (f : ℕ) → df_label f % 1800 < 2 → df_label f % 18000 < 1800
+  pub v5_df_label_increases : (f : ℕ) → df_label f < df_label (f + 1)
+  pub v5_df_inverse_in_minute : (n : ℕ) → 2 ≤ n % 1800 → df_label (df_frame n) ≡ n
+  pub v5_df_inverse_in_tenth : (n : ℕ) → n % 18000 < 1800 → df_label (df_frame n) ≡ n
+  pub v5_df_one_hour : df_label 107892 ≡ 108000
+  pub v5_df_one_day : df_label 2589408 ≡ 2592000
+  pub v5_df_error_of_one_day : 2589408 * 1001 + 2592 ≡ 86400 * 30000
+  pub v5_df60_round_trip : (f : ℕ) → df60_frame (df60_label f) ≡ f
+  pub v5_df60_label_is_valid : (f : ℕ) → df60_label f % 3600 < 4 → df60_label f % 36000 < 3600
+  pub v5_clock_round_trip : (s : ℕ) → (s / 3600 * 60 + ((s / 60) % 60)) * 60 + (s % 60) ≡ s
+  pub v5_apng_starts_at_zero : (apng_fctl 0 ≡ 0) × (apng_fctl 1 ≡ 1)
+  pub v5_apng_data_follows_control : (k : ℕ) → 0 < k → apng_fdat k ≡ apng_fctl k + 1
+  pub v5_apng_control_follows_data : (k : ℕ) → apng_fctl (k + 1) ≡ apng_fdat k + 1
+  pub v5_apng_number_count : (n : ℕ) → 0 < n → apng_fdat (n - 1) + 1 ≡ 2 * n - 1
+  pub v5_chunk_ends_inside : (len pos n k : ℕ) → pos ≤ len → k ≤ len - pos → n ≤ (len - pos) - k →
+    pos + (k + n) ≤ len
+  pub v5_chunk_check_is_exact : (len pos n k : ℕ) → pos + (k + n) ≤ len →
+    (k ≤ len - pos) × (n ≤ (len - pos) - k)
+  pub v5_chunk_walk_advances : (pos n k : ℕ) → 0 < k → pos < pos + (k + n)
+  pub v5_chunk_count_limit : (len k count : ℕ) → 0 < k → count * k ≤ len → count ≤ len / k
+  pub v5_png_data_fits : (w h : ℕ) → w ≤ 16384 → h ≤ 16384 → stored_zlib (h * (1 + 4 * w)) ≤ 2147483647
+  pub v5_dib_stride_fits : (bits : ℕ) → (bits ≤ dib_stride bits * 8) × (dib_stride bits % 4 ≡ 0)
+  pub v5_dib_stride_is_least : (bits : ℕ) → dib_stride bits * 8 < bits + 32
+  pub v5_dib_stride_24 : (w : ℕ) → dib_stride (w * 24) ≡ bmp_row_stride w
+  pub v5_bmp_size_fits_u32 : (w h : ℕ) → w ≤ 16384 → h ≤ 16384 → 54 + dib_stride (w * 24) * h ≤ 4294967295
+  pub v5_packed_row_fits : (bits : ℕ) → (bits ≤ packed_row bits * 8) × (packed_row bits * 8 < bits + 8)
+  pub v5_pad4_range : (n : ℕ) → (n ≤ pad4 n) × (pad4 n < n + 4)
+  pub v5_packbits_full_packet : (m : ℕ) → 129 + packbits_max m ≤ packbits_max (128 + m)
+  pub v5_packbits_packet_and_run : (l r m : ℕ) → l ≤ 128 → 3 ≤ r →
+    (1 + l) + (2 + packbits_max m) ≤ packbits_max (l + (r + m))
+  pub v5_packbits_last_packet : (l : ℕ) → 1 ≤ l → 1 + l ≤ packbits_max l
+  pub v5_packbits_run : (r m : ℕ) → 3 ≤ r → 2 + packbits_max m ≤ packbits_max (r + m)
+  pub v5_packbits_fits_u16 : (n : ℕ) → n ≤ 65026 → packbits_max n ≤ 65535
+  pub v5_packbits_u16_limit_is_exact : (65535 < packbits_max 65027) × (65535 < packbits_max (30000 * 4))
+  pub v5_psd_channel_fits_u32 : (h c : ℕ) → h ≤ 30000 → c ≤ 65535 → 2 + (h * 2 + h * c) ≤ 4294967295
+  pub v5_psb_needs_u64 : 4294967295 < 300000 * 300000
+  pub v5_wav_frames_round_trip : (frames block : ℕ) → 0 < block → (block * frames) / block ≡ frames
+  pub v5_wav_padding_is_even : (size : ℕ) → (size + (size % 2)) % 2 ≡ 0
+  pub v5_wav_size_fits_u32 : (head size : ℕ) → head ≤ 38 → size ≤ 4294967256 → riff_size head size ≤ 4294967295
+  pub v5_wav_limit_is_exact : 4294967295 < riff_size 38 4294967257
+  pub v5_zip_file_adds : (n names bodies l b : ℕ) →
+    zip_size (n + 1) (names + l) (bodies + b) ≡ zip_size n names bodies + (30 + l + b) + (46 + l)
+  pub v5_zip_end_is_found : (len c : ℕ) → c ≤ 65535 → 22 + c ≤ len →
+    (len - (22 + 65535) ≤ len - (22 + c)) × (len - (22 + c) < len - 21)
+  pub v5_zip_end_is_inside : (len pos : ℕ) → pos < len - 21 → pos + 22 ≤ len
+  pub v5_ipp_attribute_ends_inside : (len pos n v : ℕ) →
+    pos ≤ len → 3 + n ≤ len - pos → 2 + v ≤ (len - pos) - (3 + n) → pos + (5 + n + v) ≤ len
+  pub v5_ipp_walk_advances : (pos n v : ℕ) → pos < pos + (5 + n + v)
+  pub v5_pages_reach_end : (len step overlap : ℕ) → 0 < step →
+    len ≤ page_count len step overlap * step + overlap
+  pub v5_page_count_is_least : (len step overlap n : ℕ) → 0 < step → len ≤ n * step + overlap →
+    page_count len step overlap ≤ n
+  pub v5_page_count_is_positive : (len step overlap : ℕ) → 0 < step → overlap < len →
+    1 ≤ page_count len step overlap
+  pub v5_last_page_is_needed : (len step overlap : ℕ) → 0 < step → overlap < len →
+    (page_count len step overlap - 1) * step < len - overlap
+  pub v5_point_has_a_page : (p step n : ℕ) → 0 < step → p < n * step → (p / step < n) × (p / step * step ≤ p)
+  pub v5_rest_is_on_last_page : (p len step overlap : ℕ) → 0 < step → p < len →
+    page_count len step overlap * step ≤ p → p < page_count len step overlap * step + overlap
+  pub v5_neighbor_pages_share : (k step overlap : ℕ) →
+    (k * step + (step + overlap)) - (k + 1) * step ≡ overlap
+
+pub studio_v5_suite : StudioV5ProofSuite
+studio_v5_suite = record {
+  v5_div_lower = div_lower;
+  v5_div_upper = div_upper;
+  v5_div_up_covers = div_up_covers;
+  v5_div_up_least = div_up_least;
+  v5_div_up_le_self = div_up_le_self;
+  v5_div_mul_le = div_mul_le;
+  v5_div_mono = div_mono;
+  v5_div_exact = div_exact;
+  v5_round_div_same = round_div_same;
+  v5_round_div_error = round_div_error;
+  v5_clamp_keeps_value = clamp_keeps_value;
+  v5_clamp_idempotent = clamp_idempotent;
+  v5_clamp_keeps_order = clamp_keeps_order;
+  v5_tile_count_256 = tile_count_256;
+  v5_tile_exists = tile_exists;
+  v5_tile_contains_pixel = tile_contains_pixel;
+  v5_tile_is_unique = tile_is_unique;
+  v5_tile_not_empty = tile_not_empty;
+  v5_tile_size_limit = tile_size_limit;
+  v5_tiles_touch = tiles_touch;
+  v5_last_tile_ends_at_edge = last_tile_ends_at_edge;
+  v5_region_tiles_cover = region_tiles_cover;
+  v5_pixel_index_one_to_one = pixel_index_one_to_one;
+  v5_region_index_in_bounds = region_index_in_bounds;
+  v5_rows_are_separate = rows_are_separate;
+  v5_meet_is_inside = meet_is_inside;
+  v5_meet_is_symmetric = meet_is_symmetric;
+  v5_meet_covers_common = meet_covers_common;
+  v5_center_anchor_inside = center_anchor_inside;
+  v5_center_anchor_margins = center_anchor_margins;
+  v5_export_100_keeps_size = export_100_keeps_size;
+  v5_export_200_has_no_limit = export_200_has_no_limit;
+  v5_mix_weights_limit = mix_weights_limit;
+  v5_mix_sum_fits_u32 = mix_sum_fits_u32;
+  v5_mix_upper = mix_upper;
+  v5_mix_lower = mix_lower;
+  v5_mix_fits_u8 = mix_fits_u8;
+  v5_mix_equal_colors = mix_equal_colors;
+  v5_mix_only_first = mix_only_first;
+  v5_mix_only_second = mix_only_second;
+  v5_mix_at_0 = mix_at_0;
+  v5_mix_at_255 = mix_at_255;
+  v5_lerp_upper = lerp_upper;
+  v5_lerp_lower = lerp_lower;
+  v5_screen_stays_above_zero = screen_stays_above_zero;
+  v5_hard_light_stays_above_zero = hard_light_stays_above_zero;
+  v5_hard_light_dark_fits_u8 = hard_light_dark_fits_u8;
+  v5_exclusion_stays_above_zero = exclusion_stays_above_zero;
+  v5_exclusion_fits_u8 = exclusion_fits_u8;
+  v5_soft_light_base_goes_below_zero = soft_light_base_goes_below_zero;
+  v5_soft_light_dark_stays_above_zero = soft_light_dark_stays_above_zero;
+  v5_soft_light_curve_limit = soft_light_curve_limit;
+  v5_posterize_needs_no_limit = posterize_needs_no_limit;
+  v5_stretch_needs_no_limit = stretch_needs_no_limit;
+  v5_stretch_black = stretch_black;
+  v5_stretch_white = stretch_white;
+  v5_soft_light_curve_above_input = soft_light_curve_above_input;
+  v5_soft_light_product_fits_u32 = soft_light_product_fits_u32;
+  v5_soft_light_bright_fits_u8 = soft_light_bright_fits_u8;
+  v5_soft_light_removed_fits = soft_light_removed_fits;
+  v5_cube_table_limit = cube_table_limit;
+  v5_undo_limit = undo_limit;
+  v5_undo_push_length = undo_push_length;
+  v5_undo_newest_is_last = undo_newest_is_last;
+  v5_undo_full_push_moves = undo_full_push_moves;
+  v5_undo_push_keeps = undo_push_keeps;
+  v5_undo_keeps_order = undo_keeps_order;
+  v5_undo_has_newest = undo_has_newest;
+  v5_undo_has_only_newest = undo_has_only_newest;
+  v5_jump_reaches_target = jump_reaches_target;
+  v5_jump_keeps_all_states = jump_keeps_all_states;
+  v5_labels_after_push = labels_after_push;
+  v5_layer_insert_keeps_rule = layer_insert_keeps_rule;
+  v5_layer_ids_increase = layer_ids_increase;
+  v5_load_keeps_ids_free = load_keeps_ids_free;
+  v5_path_component_source = path_component_source;
+  v5_path_pop_below_root = path_pop_below_root;
+  v5_path_pop_at_root = path_pop_at_root;
+  v5_path_balance = path_balance;
+  v5_budget_decreases = budget_decreases;
+  v5_budget_limits_steps = budget_limits_steps;
+  v5_budget_for_image = budget_for_image;
+  v5_load_id_stays_below_limit = load_id_stays_below_limit;
+  v5_repaired_id_is_new = repaired_id_is_new;
+  v5_repaired_ids_leave_room = repaired_ids_leave_room;
+  v5_frame_round_trip = frame_round_trip;
+  v5_frame_start_is_first = frame_start_is_first;
+  v5_frame_start_has_no_drift = frame_start_has_no_drift;
+  v5_frame_start_keeps_order = frame_start_keeps_order;
+  v5_frame_durations_add = frame_durations_add;
+  v5_ntsc_ticks_are_exact = ntsc_ticks_are_exact;
+  v5_film_ticks_are_exact = film_ticks_are_exact;
+  v5_df_label_tens = df_label_tens;
+  v5_df_label_minutes = df_label_minutes;
+  v5_df_round_trip = df_round_trip;
+  v5_df_label_is_valid = df_label_is_valid;
+  v5_df_label_increases = df_label_increases;
+  v5_df_inverse_in_minute = df_inverse_in_minute;
+  v5_df_inverse_in_tenth = df_inverse_in_tenth;
+  v5_df_one_hour = df_one_hour;
+  v5_df_one_day = df_one_day;
+  v5_df_error_of_one_day = df_error_of_one_day;
+  v5_df60_round_trip = df60_round_trip;
+  v5_df60_label_is_valid = df60_label_is_valid;
+  v5_clock_round_trip = clock_round_trip;
+  v5_apng_starts_at_zero = apng_starts_at_zero;
+  v5_apng_data_follows_control = apng_data_follows_control;
+  v5_apng_control_follows_data = apng_control_follows_data;
+  v5_apng_number_count = apng_number_count;
+  v5_chunk_ends_inside = chunk_ends_inside;
+  v5_chunk_check_is_exact = chunk_check_is_exact;
+  v5_chunk_walk_advances = chunk_walk_advances;
+  v5_chunk_count_limit = chunk_count_limit;
+  v5_png_data_fits = png_data_fits;
+  v5_dib_stride_fits = dib_stride_fits;
+  v5_dib_stride_is_least = dib_stride_is_least;
+  v5_dib_stride_24 = dib_stride_24;
+  v5_bmp_size_fits_u32 = bmp_size_fits_u32;
+  v5_packed_row_fits = packed_row_fits;
+  v5_pad4_range = pad4_range;
+  v5_packbits_full_packet = packbits_full_packet;
+  v5_packbits_packet_and_run = packbits_packet_and_run;
+  v5_packbits_last_packet = packbits_last_packet;
+  v5_packbits_run = packbits_run;
+  v5_packbits_fits_u16 = packbits_fits_u16;
+  v5_packbits_u16_limit_is_exact = packbits_u16_limit_is_exact;
+  v5_psd_channel_fits_u32 = psd_channel_fits_u32;
+  v5_psb_needs_u64 = psb_needs_u64;
+  v5_wav_frames_round_trip = wav_frames_round_trip;
+  v5_wav_padding_is_even = wav_padding_is_even;
+  v5_wav_size_fits_u32 = wav_size_fits_u32;
+  v5_wav_limit_is_exact = wav_limit_is_exact;
+  v5_zip_file_adds = zip_file_adds;
+  v5_zip_end_is_found = zip_end_is_found;
+  v5_zip_end_is_inside = zip_end_is_inside;
+  v5_ipp_attribute_ends_inside = ipp_attribute_ends_inside;
+  v5_ipp_walk_advances = ipp_walk_advances;
+  v5_pages_reach_end = pages_reach_end;
+  v5_page_count_is_least = page_count_is_least;
+  v5_page_count_is_positive = page_count_is_positive;
+  v5_last_page_is_needed = last_page_is_needed;
+  v5_point_has_a_page = point_has_a_page;
+  v5_rest_is_on_last_page = rest_is_on_last_page;
+  v5_neighbor_pages_share = neighbor_pages_share;
+}

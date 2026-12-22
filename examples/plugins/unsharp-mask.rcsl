@@ -1,0 +1,16 @@
+// Sharpens details that are larger than a threshold.
+param float amount = 120.0 [0, 500] percent "Amount";
+param float radius = 2.0 [0.1, 60] px "Radius";
+param float threshold = 2.0 [0, 100] "Threshold";
+
+kernel gauss(int x)[ceil(radius * 1.5)] normalized = exp(-2.0 * float(x * x) / max(radius * radius, 0.01));
+
+pass horizontal { color = convolveX(gauss); }
+pass vertical { color = convolveY(gauss); }
+pass sharpen {
+    vec4 image = original(coord);
+    vec3 detail = image.rgb - src(coord).rgb;
+    float limit = threshold / 255.0;
+    float strength = smoothstep(limit * 0.5, limit * 1.5 + 0.0001, abs(luma(detail)));
+    color = vec4(clamp(image.rgb + detail * strength * amount / 100.0, 0.0, 1.0), image.a);
+}

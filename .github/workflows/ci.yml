@@ -5,46 +5,241 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: "1.97.0"
+  # The tested revision of Rune. The repository variable RUNE_REF selects another commit or tag.
+  RUNE_REF: ${{ vars.RUNE_REF || '22b484a2f18bfcabee83166f44f3e084381db019' }}
+
+# Each job checks out this repository in the folder rattlecraft. Rune is next to it in the
+# folder rune-upstream, because rune-app/Cargo.toml uses the path ../../rune-upstream.
+defaults:
+  run:
+    shell: bash
+    working-directory: rattlecraft
+
 jobs:
+  repository:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      # /home/person/ is the example folder in the tests of the window.
+      - name: No personal paths
+        run: |
+          if git grep -n -I -P '/[h]ome/(?!person/)' -- .; then
+            echo "error: use a relative path or a variable" >&2
+            exit 1
+          fi
+      - name: Crate lists
+        run: python3 tools/check_crates.py
+      - name: Generated files in rt_core
+        run: python3 tools/rattle_to_rust.py --check
+      - name: Theorems with numbers (this is not a proof)
+        run: python3 -I tools/check_proofs.py
+      - name: One revision of Rune in all workflows
+        run: |
+          revisions=$(grep -hoE "RUNE_REF \|\| '[^']+'" .github/workflows/*.yml | sort -u)
+          echo "$revisions"
+          [ "$(wc -l <<<"$revisions")" -eq 1 ]
+      - name: Shell scripts
+        run: for f in tools/*.sh; do bash -n "$f"; done
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
+          rustup default "$RUST_VERSION"
+      # rustfmt.toml has the settings. The generated files in rt_core keep the format of their tool.
+      - name: Format of the Rust files
+        run: |
+          cargo fmt --check --manifest-path rust-engine/Cargo.toml
+          cargo fmt --all --check --manifest-path tools/ui-harness/Cargo.toml
+
+  # The workflow macos.yml does this work for macOS.
   engine:
-    name: Rust Engine & MCP (${{ matrix.os }})
+    name: Engine, CLI and MCP (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      # The tests compare files, so Windows must not change the line ends.
+      - name: Keep line ends
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rattlecraft/rust-engine/target
+          key: engine-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('rattlecraft/rust-engine/Cargo.lock') }}
+      - name: Build with warnings as errors
+        run: cargo build --locked --all-targets --manifest-path rust-engine/Cargo.toml
+      - name: Test
+        run: cargo test --locked --no-fail-fast --manifest-path rust-engine/Cargo.toml
+      - name: Release build
+        run: cargo build --release --locked --manifest-path rust-engine/Cargo.toml
+      - name: MCP server from a different language
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            python tests/test_mcp.py
+          else
+            python3 tests/test_mcp.py
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattlecraft-cli-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            rattlecraft/rust-engine/target/release/rattlecraft-cli
+            rattlecraft/rust-engine/target/release/rattlecraft-cli.exe
+          if-no-files-found: error
+
+  # This job does not need Rune. It compiles the unchanged files of rune-app with test doubles.
+  window:
+    name: Window with the test double
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --manifest-path rust-engine/Cargo.toml
-      - run: cargo build --release --manifest-path rust-engine/Cargo.toml
-      - name: Verify MCP end-to-end (POSIX)
-        if: runner.os != 'Windows'
-        run: python3 tests/test_mcp.py
+        with:
+          path: rattlecraft
+      - name: Install Rust
+        working-directory: .
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            rattlecraft/tools/ui-harness/target
+          key: window-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ hashFiles('rattlecraft/tools/ui-harness/Cargo.lock') }}
+      - name: Test
+        run: cargo test --locked --no-fail-fast --workspace --manifest-path tools/ui-harness/Cargo.toml
 
+  # This job uses the revision RUNE_REF of Rune: a commit or a tag. A branch name also works, but
+  # then a change in Rune can break this job.
   ui:
     name: Rune GPU UI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
       - uses: actions/checkout@v4
         with:
           repository: anomalyco/rune
-          path: ../rune-upstream
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux Vulkan/X11 dev deps
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev
-      - name: Repoint rune path deps for portable CI checkout
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+      - name: Install Rust
+        working-directory: .
         run: |
-          python3 -c '
-          p="rune-app/Cargo.toml"
-          s=open(p).read().replace("/home/antigravity/rune-upstream", "../../rune-upstream")
-          open(p,"w").write(s)
-          '
-      - run: cargo build --release --manifest-path rune-app/Cargo.toml
-      - run: cargo test --release --manifest-path rune-app/Cargo.toml
+          # Rune names the version that it needs in its own file.
+          version=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rune-upstream/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rattlecraft/rune-app/target
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+      - name: Build
+        run: cargo build --release --manifest-path rune-app/Cargo.toml
+      - name: Test
+        run: cargo test --release --no-fail-fast --manifest-path rune-app/Cargo.toml
+      # The settings are in rune-app/Cargo.toml.
+      - name: Packages
+        run: |
+          case "$RUNNER_OS" in
+            Windows) set -- --format win-zip ;;
+            *) set -- --format tar-gz,deb --category Graphics ;;
+          esac
+          cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- \
+            bundle --manifest-path rune-app/Cargo.toml --out-dir dist "$@"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RattleCraft-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            rattlecraft/dist/*.zip
+            rattlecraft/dist/*.tar.gz
+            rattlecraft/dist/*.deb
+          if-no-files-found: error
+
+  # The web page. This job installs the target and the tool only on the computer of the CI.
+  web:
+    name: Web page (WebAssembly)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      - uses: actions/checkout@v4
+        with:
+          repository: anomalyco/rune
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+      - name: Install Rust
+        working-directory: .
+        run: |
+          # Rune names the version that it needs in its own file.
+          version=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rune-upstream/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/bin/wasm-bindgen
+            rattlecraft/rune-app/target
+          key: web-${{ runner.os }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+      - name: Install wasm-bindgen
+        run: |
+          version=$(tools/build-web.sh --wasm-bindgen-version)
+          if [ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $version" ]; then
+            cargo install wasm-bindgen-cli --version "$version" --locked --force
+          fi
+      - name: Build
+        run: tools/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattlecraft-web
+          path: rattlecraft/dist/web
+          if-no-files-found: error
+      - name: Start the page in Chrome
+        run: python3 tools/check_web.py

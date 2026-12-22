@@ -388,10 +388,14 @@ dependencies = [
 name = "rattlecraft-app"
 version = "0.1.0"
 dependencies = [
+ "js-sys",
  "rattlecraft-engine",
+ "rayon",
  "rune",
  "rune-kit",
  "serde_json",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -404,6 +408,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "ttf-parser",
 ]
 
 [[package]]
@@ -487,6 +492,7 @@ dependencies = [
  "rune-core",
  "rune-dbus",
  "rune-objc",
+ "rune-text-types",
  "rune-win32",
 ]
 

@@ -1,0 +1,29 @@
+// Adds a light source with rays, a ring and reflections in the lens.
+param float light_x = 0.25 [-0.5, 1.5] "Light X";
+param float light_y = 0.25 [-0.5, 1.5] "Light Y";
+param float intensity = 1.0 [0, 4] "Intensity";
+param int rays = 7 [0, 32] "Rays";
+param color tint = #ffd9a0 "Color";
+
+float unit = min(size.x, size.y);
+vec2 light = vec2(light_x, light_y) * size;
+vec2 p = (coord - light) / unit;
+float d = length(p);
+float angle = atan(p.y, p.x);
+float core = 0.012 / (d * d + 0.004);
+float ray = rays > 0 ? pow(abs(cos(angle * float(rays) * 0.5 + float(seed))), 40.0) * 0.12 / (d + 0.08) : 0.0;
+float ring = exp(-pow((d - 0.32) * 24.0, 2.0)) * 0.16;
+vec3 ring_color = hsvToRgb(vec3(saturate((d - 0.27) * 9.0) * 0.8, 0.7, 1.0));
+vec3 sum = tint.rgb * (core + ray) + ring_color * ring;
+
+// Reflections on the line from the light through the center.
+vec2 axis = (size * 0.5 - light) / unit;
+for (int i = 1; i <= 6; i++) {
+    float t = float(i) * 0.42;
+    float radius = 0.03 + 0.05 * hash(i * 7 + seed);
+    float far = length(p - axis * t);
+    vec3 spot = hsvToRgb(vec3(hash(i * 13 + seed), 0.55, 1.0));
+    sum += spot * (1.0 - smoothstep(radius * 0.75, radius, far)) * 0.1;
+}
+vec4 c = src(coord);
+color = vec4(blend("screen", c.rgb, saturate(sum * intensity)), c.a);

@@ -5,10 +5,16 @@ Generates 1:1 native Rust modules directly from our pure Rattle crates
 (crates/{geom,color,raster,doc,algo,paint,vector,compose,format,engine})
 so the core engine has a SINGLE source of truth in Rattle while compiling natively
 with `rustc -O3` inside `rust-engine` and our `anomalyco/rune` GPU studio app.
+
+Usage:
+  rattle_to_rust.py          write rust-engine/src/rt_core/
+  rattle_to_rust.py --check  write nothing, and fail if a file is not the same as its source
 """
 
+import difflib
 import os
 import re
+import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 CRATES_IN = os.path.join(ROOT, "crates")
@@ -103,24 +109,19 @@ def transpile_rt(code: str, crate_name: str, is_root: bool) -> str:
     return header + code
 
 
-def main():
-    os.makedirs(OUT_BASE, exist_ok=True)
+def generate():
+    """The complete contents of rt_core: path below OUT_BASE -> text."""
+    files = {}
     for crate_name in CRATES:
         src_dir = os.path.join(CRATES_IN, crate_name, "src")
-        dst_dir = os.path.join(OUT_BASE, crate_name)
-        os.makedirs(dst_dir, exist_ok=True)
         for fname in sorted(os.listdir(src_dir)):
             if not fname.endswith(".rt"):
                 continue
-            in_path = os.path.join(src_dir, fname)
-            out_name = "mod.rs" if fname == "lib.rt" else fname[:-3] + ".rs"
-            out_path = os.path.join(dst_dir, out_name)
-            with open(in_path, "r", encoding="utf-8") as f:
+            with open(os.path.join(src_dir, fname), "r", encoding="utf-8") as f:
                 raw = f.read()
+            out_name = "mod.rs" if fname == "lib.rt" else fname[:-3] + ".rs"
             rs = transpile_rt(raw, crate_name, is_root=(fname == "lib.rt"))
-            with open(out_path, "w", encoding="utf-8") as f:
-                f.write(rs)
-            print(f"  {crate_name}/{fname} -> rt_core/{crate_name}/{out_name}")
+            files[f"{crate_name}/{out_name}"] = rs
 
     mod_lines = [
         "//! 1:1 Native Rust twin mechanically transpiled from our pure Anthropic Rattle crates.",
@@ -145,10 +146,62 @@ def main():
     for c in CRATES:
         mod_lines.append(f"pub mod {c};")
     mod_lines.append("")
-    with open(os.path.join(OUT_BASE, "mod.rs"), "w", encoding="utf-8") as f:
-        f.write("\n".join(mod_lines))
+    files["mod.rs"] = "\n".join(mod_lines)
+    return files
+
+
+def present_files():
+    """The paths of all files in rt_core."""
+    found = []
+    for folder, _, names in os.walk(OUT_BASE):
+        for name in names:
+            found.append(os.path.relpath(os.path.join(folder, name), OUT_BASE).replace(os.sep, "/"))
+    return sorted(found)
+
+
+def check(files):
+    """Compare the files in rt_core with the generated text. Return the number of problems."""
+    problems = 0
+    for name in sorted(set(present_files()) - set(files)):
+        print(f"error: rt_core/{name} has no source in crates/", file=sys.stderr)
+        problems += 1
+    for name, wanted in sorted(files.items()):
+        path = os.path.join(OUT_BASE, name)
+        present = ""
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as f:
+                present = f.read()
+        if present != wanted:
+            problems += 1
+            print(f"error: rt_core/{name} is not the output of this tool", file=sys.stderr)
+            diff = difflib.unified_diff(present.splitlines(), wanted.splitlines(), "present", "generated", lineterm="")
+            for line in list(diff)[:20]:
+                print(f"  {line}", file=sys.stderr)
+    return problems
+
+
+def main(arguments):
+    if arguments not in ([], ["--check"]):
+        print("usage: rattle_to_rust.py [--check]", file=sys.stderr)
+        return 2
+    files = generate()
+    if arguments:
+        problems = check(files)
+        if problems == 0:
+            print(f"rust-engine/src/rt_core/ is up to date ({len(files)} files)")
+        return min(problems, 1)
+    for name, text in files.items():
+        path = os.path.join(OUT_BASE, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        # The same line ends on all systems, so the output does not depend on the system.
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print(f"  rt_core/{name}")
+    for name in sorted(set(present_files()) - set(files)):
+        print(f"warning: rt_core/{name} has no source in crates/. Delete it", file=sys.stderr)
     print("Generated rust-engine/src/rt_core/ successfully.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main(sys.argv[1:]))

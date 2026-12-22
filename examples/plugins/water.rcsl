@@ -1,0 +1,27 @@
+// Shows the image through moving water with light on the waves.
+edge mirror;
+param float wave = 70.0 [4, 800] px "Wave Size";
+param float strength = 10.0 [0, 100] px "Refraction";
+param float light = 0.4 [0, 2] "Light";
+param color deep = #0a4a6e "Water Color";
+param float depth = 0.25 [0, 1] "Water Strength";
+
+float height_at(vec2 start) {
+    vec2 p = start;
+    float h = 0.0;
+    float weight = 0.5;
+    for (int i = 0; i < 4; i++) {
+        vec2 direction = rotate(vec2(1.0, 0.0), float(i) * 2.4 + float(seed));
+        h += weight * sin(dot(p, direction) + time * (1.0 + float(i) * 0.3) + 2.0 * snoise(p * 0.3 + float(i)));
+        p *= 1.7;
+        weight *= 0.6;
+    }
+    return h;
+}
+
+vec2 p = coord / wave * TAU;
+float h = height_at(p);
+vec2 slope = vec2(height_at(p + vec2(0.05, 0.0)) - h, height_at(p + vec2(0.0, 0.05)) - h) / 0.05;
+vec4 c = src(coord + slope * strength);
+float shine = pow(saturate(dot(normalize(vec3(-slope, 2.0)), normalize(vec3(-0.5, -0.6, 1.0)))), 24.0);
+color = vec4(saturate(mix(c.rgb, deep.rgb, depth) + shine * light), c.a);

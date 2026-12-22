@@ -5,9 +5,7 @@ use crate::rt_core::color::Rgba8;
 use crate::rt_core::protools as rt;
 use crate::rt_core::raster::{Mask8, Surface};
 
-pub use crate::rt_core::protools::{
-    healing_brush_stroke, patch_selection, red_eye_remove, spot_healing_stroke,
-};
+pub use crate::rt_core::protools::{healing_brush_stroke, patch_selection, red_eye_remove, spot_healing_stroke};
 
 #[inline]
 fn f_to_x16(v: f32) -> i32 {
@@ -109,19 +107,7 @@ pub fn mixer_brush_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    rt::mixer_brush_stroke(
-        surf,
-        f_to_x16(ax),
-        f_to_x16(ay),
-        f_to_x16(bx),
-        f_to_x16(by),
-        radius,
-        reservoir,
-        fg,
-        dyn_cfg.to_fp(),
-        has_sel,
-        sel,
-    );
+    rt::mixer_brush_stroke(surf, f_to_x16(ax), f_to_x16(ay), f_to_x16(bx), f_to_x16(by), radius, reservoir, fg, dyn_cfg.to_fp(), has_sel, sel);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -137,18 +123,7 @@ pub fn art_history_stroke(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    rt::art_history_stroke(
-        surf,
-        history_snap,
-        f_to_x16(ax),
-        f_to_x16(ay),
-        f_to_x16(bx),
-        f_to_x16(by),
-        radius,
-        seed,
-        has_sel,
-        sel,
-    );
+    rt::art_history_stroke(surf, history_snap, f_to_x16(ax), f_to_x16(ay), f_to_x16(bx), f_to_x16(by), radius, seed, has_sel, sel);
 }
 
 pub use crate::rt_core::protools::color_replacement_stroke;
@@ -172,16 +147,7 @@ pub struct TransformParams {
 
 impl Default for TransformParams {
     fn default() -> Self {
-        Self {
-            tx: 0.0,
-            ty: 0.0,
-            scale_x: 1.0,
-            scale_y: 1.0,
-            rotate_deg: 0.0,
-            skew_x_deg: 0.0,
-            flip_h: false,
-            flip_v: false,
-        }
+        Self { tx: 0.0, ty: 0.0, scale_x: 1.0, scale_y: 1.0, rotate_deg: 0.0, skew_x_deg: 0.0, flip_h: false, flip_v: false }
     }
 }
 
@@ -253,11 +219,7 @@ impl VectorPath {
 
     pub fn flatten(&self, steps_per_seg: usize) -> Vec<(f32, f32)> {
         let poly = rt::flatten_cubic_bezier(&self.nodes_fp(), self.closed, steps_per_seg as u32);
-        poly.xs_x16
-            .into_iter()
-            .zip(poly.ys_x16)
-            .map(|(x, y)| (x as f32 / 16.0, y as f32 / 16.0))
-            .collect()
+        poly.xs_x16.into_iter().zip(poly.ys_x16).map(|(x, y)| (x as f32 / 16.0, y as f32 / 16.0)).collect()
     }
 
     pub fn stroke(&self, surf: &mut Surface, color: Rgba8, radius: u32, has_sel: bool, sel: &Mask8) {

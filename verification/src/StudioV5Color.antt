@@ -1,0 +1,345 @@
+-- Studio v5, part 3: the mix of two colors, and blend formulas that must not go below zero
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- A subtraction of natural numbers gives 0 when the result is negative. The same subtraction with
+-- `u32` values stops a debug build and wraps in a release build. So `255 - x ≤ 255` alone says
+-- nothing about the engine. Theorems 13 to 21 state that the subtrahend is small enough.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, mul-add, mul-le-mul, mul-le-mul_right
+from std.Path use ap, ◌∙◌, ◌≡◌
+from rattlecraft.Color use lerp_u8
+from rattlecraft.StudioV5Arith use div_exact, div_lower, div_upper, round_div_same
+
+-- One color channel of `mix`. The weights are `wa = a.a * (255 - t)` and `wb = b.a * t`.
+--@ def mix_channel(x, y, wa, wb) = (x * wa + y * wb + (wa + wb) / 2) / (wa + wb)
+abbrev pub mix_channel : ℕ → ℕ → ℕ → ℕ → ℕ
+mix_channel x y wa wb = (x * wa + y * wb + (wa + wb) / 2) / (wa + wb)
+
+-- The same channel as a function of the alpha values and of `t`.
+--@ def mix_color(x, y, aa, ba, t) = mix_channel(x, y, aa * (255 - t), ba * t)
+abbrev pub mix_color : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+mix_color x y aa ba t = mix_channel x y (aa * (255 - t)) (ba * t)
+
+--@ def blend_exclusion(d, s) = monus(d + s, (2 * d * s + 127) / 255)
+abbrev pub blend_exclusion : ℕ → ℕ → ℕ
+blend_exclusion d s = (d + s) - (2 * d * s + 127) / 255
+
+-- The curve of soft light for a backdrop value up to 63, in steps of 1/255 level.
+--@ def soft_light_curve(x) = x * monus(16 * x * x + 260100, 3060 * x) / 255
+abbrev pub soft_light_curve : ℕ → ℕ
+soft_light_curve x = x * ((16 * x * x + 260100) - 3060 * x) / 255
+
+-- Soft light for a blend value of 128 or more, before the final limit. `c` is the curve value.
+--@ def soft_light_bright(d, s, c) = d + (monus(2 * s, 255) * monus(c, 255 * d) + 32512) / 65025
+abbrev pub soft_light_bright : ℕ → ℕ → ℕ → ℕ
+soft_light_bright d s c = d + ((2 * s - 255) * (c - 255 * d) + 32512) / 65025
+
+-- The part that soft light removes for a blend value up to 127.
+--@ def soft_light_removed(d, s) = (monus(255, 2 * s) * d * monus(255, d) + 32512) / 65025
+abbrev pub soft_light_removed : ℕ → ℕ → ℕ
+soft_light_removed d s = ((255 - 2 * s) * d * (255 - d) + 32512) / 65025
+
+-- 1. The sum of the two weights is small.
+--@ forall aa ba t: aa <= 255; ba <= 255; t <= 255 => aa * (255 - t) + ba * t <= 65025
+--@ engine studio5::edit::mix
+pub mix_weights_limit : (aa ba t : ℕ) → aa ≤ 255 → ba ≤ 255 → t ≤ 255 →
+  aa * (255 - t) + ba * t ≤ 65025
+mix_weights_limit aa ba t ha hb ht =
+  let h1 : aa * (255 - t) ≤ 255 * (255 - t) = mul-le-mul_right (255 - t) ha in
+  let h2 : ba * t ≤ 255 * t = mul-le-mul_right t hb in
+  omega (h1, h2, ht)
+
+-- 2. The sum before the division fits in 32 bits.
+--@ forall x y wa wb: x <= 255; y <= 255; wa + wb <= 65025 => x * wa + y * wb + (wa + wb) / 2 <= 4294967295
+--@ engine studio5::edit::mix
+pub mix_sum_fits_u32 : (x y wa wb : ℕ) → x ≤ 255 → y ≤ 255 → wa + wb ≤ 65025 →
+  x * wa + y * wb + (wa + wb) / 2 ≤ 4294967295
+mix_sum_fits_u32 x y wa wb hx hy hw =
+  let h1 : x * wa ≤ 255 * wa = mul-le-mul_right wa hx in
+  let h2 : y * wb ≤ 255 * wb = mul-le-mul_right wb hy in
+  omega (h1, h2, hw)
+
+-- 3. The mix is not above a limit that is above both colors.
+--@ forall x y wa wb m: 0 < wa + wb; x <= m; y <= m => mix_channel(x, y, wa, wb) <= m
+--@ engine studio5::edit::mix
+pub mix_upper : (x y wa wb m : ℕ) → 0 < wa + wb → x ≤ m → y ≤ m → mix_channel x y wa wb ≤ m
+mix_upper x y wa wb m hw hx hy =
+  let h1 : x * wa ≤ m * wa = mul-le-mul_right wa hx in
+  let h2 : y * wb ≤ m * wb = mul-le-mul_right wb hy in
+  let h3 : m * (wa + wb) ≡ m * wa + m * wb = mul-add m wa wb in
+  let h4 : (m + 1) * (wa + wb) ≡ m * (wa + wb) + 1 * (wa + wb) = add-mul m 1 (wa + wb) in
+  let h5 : x * wa + y * wb + (wa + wb) / 2 < (m + 1) * (wa + wb) = omega (hw, h1, h2, h3, h4) in
+  div_upper (x * wa + y * wb + (wa + wb) / 2) m (wa + wb) hw h5
+
+-- 4. The mix is not below a limit that is below both colors. With 3: it is between the colors.
+--@ forall x y wa wb m: 0 < wa + wb; m <= x; m <= y => m <= mix_channel(x, y, wa, wb)
+--@ engine studio5::edit::mix
+pub mix_lower : (x y wa wb m : ℕ) → 0 < wa + wb → m ≤ x → m ≤ y → m ≤ mix_channel x y wa wb
+mix_lower x y wa wb m hw hx hy =
+  let h1 : m * wa ≤ x * wa = mul-le-mul_right wa hx in
+  let h2 : m * wb ≤ y * wb = mul-le-mul_right wb hy in
+  let h3 : m * (wa + wb) ≡ m * wa + m * wb = mul-add m wa wb in
+  let h4 : m * (wa + wb) ≤ x * wa + y * wb + (wa + wb) / 2 = omega (h1, h2, h3) in
+  div_lower (x * wa + y * wb + (wa + wb) / 2) m (wa + wb) hw h4
+
+-- 5. The mix fits in 8 bits.
+--@ forall x y wa wb: 0 < wa + wb; x <= 255; y <= 255 => mix_channel(x, y, wa, wb) <= 255
+--@ engine studio5::edit::mix
+pub mix_fits_u8 : (x y wa wb : ℕ) → 0 < wa + wb → x ≤ 255 → y ≤ 255 → mix_channel x y wa wb ≤ 255
+mix_fits_u8 x y wa wb hw hx hy = mix_upper x y wa wb 255 hw hx hy
+
+-- 6. The mix of two equal colors is this color, for all weights.
+--@ forall x wa wb: 0 < wa + wb => mix_channel(x, x, wa, wb) == x
+--@ engine studio5::edit::mix
+pub mix_equal_colors : (x wa wb : ℕ) → 0 < wa + wb → mix_channel x x wa wb ≡ x
+mix_equal_colors x wa wb hw =
+  let h1 : x ≤ x = omega in
+  let h2 : mix_channel x x wa wb ≤ x = mix_upper x x wa wb x hw h1 h1 in
+  let h3 : x ≤ mix_channel x x wa wb = mix_lower x x wa wb x hw h1 h1 in
+  omega (h2, h3)
+
+-- 7. If the second weight is 0, the mix is exactly the first color.
+--@ forall x y wa wb: 0 < wa; wb == 0 => mix_channel(x, y, wa, wb) == x
+--@ engine studio5::edit::mix
+pub mix_only_first : (x y wa wb : ℕ) → 0 < wa → wb ≡ 0 → mix_channel x y wa wb ≡ x
+mix_only_first x y wa wb ha hb =
+  let h1 : y * wb ≡ y * 0 = ap (λ n. y * n) hb in
+  let h2 : x * wb ≡ x * 0 = ap (λ n. x * n) hb in
+  let h3 : x * (wa + wb) ≡ x * wa + x * wb = mul-add x wa wb in
+  let h4 : x * wa + y * wb + (wa + wb) / 2 ≡ x * (wa + wb) + (wa + wb) / 2 = omega (h1, h2, h3) in
+  let h5 : 0 < wa + wb = omega ha in
+  let h6 : (x * (wa + wb) + (wa + wb) / 2) / (wa + wb) ≡ x = round_div_same x (wa + wb) h5 in
+  ap (λ n. n / (wa + wb)) h4 ∙ h6
+
+-- 8. If the first weight is 0, the mix is exactly the second color.
+--@ forall x y wa wb: 0 < wb; wa == 0 => mix_channel(x, y, wa, wb) == y
+--@ engine studio5::edit::mix
+pub mix_only_second : (x y wa wb : ℕ) → 0 < wb → wa ≡ 0 → mix_channel x y wa wb ≡ y
+mix_only_second x y wa wb hb ha =
+  let h1 : x * wa ≡ x * 0 = ap (λ n. x * n) ha in
+  let h2 : y * wa ≡ y * 0 = ap (λ n. y * n) ha in
+  let h3 : y * (wa + wb) ≡ y * wa + y * wb = mul-add y wa wb in
+  let h4 : x * wa + y * wb + (wa + wb) / 2 ≡ y * (wa + wb) + (wa + wb) / 2 = omega (h1, h2, h3) in
+  let h5 : 0 < wa + wb = omega hb in
+  let h6 : (y * (wa + wb) + (wa + wb) / 2) / (wa + wb) ≡ y = round_div_same y (wa + wb) h5 in
+  ap (λ n. n / (wa + wb)) h4 ∙ h6
+
+-- 9. The formula gives the first color for `t = 0`. The engine returns the first color without the
+-- formula, so there is no step between `t = 0` and `t = 1`.
+--@ forall x y aa ba: 0 < aa => mix_color(x, y, aa, ba, 0) == x
+--@ engine studio5::edit::mix
+pub mix_at_0 : (x y aa ba : ℕ) → 0 < aa → mix_color x y aa ba 0 ≡ x
+mix_at_0 x y aa ba ha =
+  let h1 : 0 < aa * (255 - 0) = omega ha in
+  let h2 : ba * 0 ≡ 0 = omega in
+  mix_only_first x y (aa * (255 - 0)) (ba * 0) h1 h2
+
+-- 10. The formula gives the second color for `t = 255`.
+--@ forall x y aa ba: 0 < ba => mix_color(x, y, aa, ba, 255) == y
+--@ engine studio5::edit::mix
+pub mix_at_255 : (x y aa ba : ℕ) → 0 < ba → mix_color x y aa ba 255 ≡ y
+mix_at_255 x y aa ba hb =
+  let h1 : aa * (255 - 255) ≡ 0 = omega in
+  let h2 : 0 < ba * 255 = omega hb in
+  mix_only_second x y (aa * (255 - 255)) (ba * 255) h2 h1
+
+-- 11. `lerp_u8` is not above a limit that is above both values.
+--@ forall d s a m: a <= 255; d <= m; s <= m => (s * a + d * (255 - a) + 127) / 255 <= m
+--@ engine rt_core::color::lerp_u8
+pub lerp_upper : (d s a m : ℕ) → a ≤ 255 → d ≤ m → s ≤ m → lerp_u8 d s a ≤ m
+lerp_upper d s a m ha hd hs =
+  let h1 : s * a ≤ m * a = mul-le-mul_right a hs in
+  let h2 : d * (255 - a) ≤ m * (255 - a) = mul-le-mul_right (255 - a) hd in
+  let h3 : m * (a + (255 - a)) ≡ m * a + m * (255 - a) = mul-add m a (255 - a) in
+  let h4 : a + (255 - a) ≡ 255 = omega ha in
+  let h5 : m * (a + (255 - a)) ≡ m * 255 = ap (λ n. m * n) h4 in
+  omega (h1, h2, h3, h5)
+
+-- 12. `lerp_u8` is not below a limit that is below both values. With 11: equal values do not change.
+--@ forall d s a m: a <= 255; m <= d; m <= s => m <= (s * a + d * (255 - a) + 127) / 255
+--@ engine rt_core::color::lerp_u8
+pub lerp_lower : (d s a m : ℕ) → a ≤ 255 → m ≤ d → m ≤ s → m ≤ lerp_u8 d s a
+lerp_lower d s a m ha hd hs =
+  let h1 : m * a ≤ s * a = mul-le-mul_right a hs in
+  let h2 : m * (255 - a) ≤ d * (255 - a) = mul-le-mul_right (255 - a) hd in
+  let h3 : m * (a + (255 - a)) ≡ m * a + m * (255 - a) = mul-add m a (255 - a) in
+  let h4 : a + (255 - a) ≡ 255 = omega ha in
+  let h5 : m * (a + (255 - a)) ≡ m * 255 = ap (λ n. m * n) h4 in
+  omega (h1, h2, h3, h5)
+
+-- 13. Screen subtracts at most 255 from 255.
+--@ forall d s: (monus(255, d) * monus(255, s) + 127) / 255 <= 255
+--@ engine rt_core::color::blend_channel
+pub screen_stays_above_zero : (d s : ℕ) → ((255 - d) * (255 - s) + 127) / 255 ≤ 255
+screen_stays_above_zero d s =
+  let h1 : 255 - d ≤ 255 = omega in
+  let h2 : 255 - s ≤ 255 = omega in
+  let h3 : (255 - d) * (255 - s) ≤ 255 * 255 = mul-le-mul h1 h2 in
+  omega h3
+
+-- 14. The bright part of hard light and of overlay subtracts at most 254 from 255.
+--@ forall d s: 128 <= s => (2 * monus(255, d) * monus(255, s) + 127) / 255 <= 254
+--@ engine rt_core::color::blend_channel
+pub hard_light_stays_above_zero : (d s : ℕ) → 128 ≤ s →
+  (2 * (255 - d) * (255 - s) + 127) / 255 ≤ 254
+hard_light_stays_above_zero d s hs =
+  let h1 : 2 * (255 - d) ≤ 510 = omega in
+  let h2 : 255 - s ≤ 127 = omega hs in
+  let h3 : 2 * (255 - d) * (255 - s) ≤ 510 * 127 = mul-le-mul h1 h2 in
+  omega h3
+
+-- 15. The dark part of hard light and of overlay fits in 8 bits.
+--@ forall d s: d <= 255; s <= 127 => (2 * d * s + 127) / 255 <= 254
+--@ engine rt_core::color::blend_channel
+pub hard_light_dark_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 127 → (2 * d * s + 127) / 255 ≤ 254
+hard_light_dark_fits_u8 d s hd hs =
+  let h1 : 2 * d ≤ 510 = omega hd in
+  let h2 : 2 * d * s ≤ 510 * 127 = mul-le-mul h1 hs in
+  omega h2
+
+-- 16. Exclusion never subtracts more than `d + s`.
+--@ forall d s: d <= 255; s <= 255 => (2 * d * s + 127) / 255 <= d + s
+--@ engine rt_core::color::blend_channel
+pub exclusion_stays_above_zero : (d s : ℕ) → d ≤ 255 → s ≤ 255 → (2 * d * s + 127) / 255 ≤ d + s
+exclusion_stays_above_zero d s hd hs =
+  let h1 : 2 * d ≡ d + d = omega in
+  let h2 : 2 * d * s ≡ (d + d) * s = ap (λ n. n * s) h1 in
+  let h3 : (d + d) * s ≡ d * s + d * s = add-mul d d s in
+  let h4 : d * s ≤ 255 * s = mul-le-mul_right s hd in
+  let h5 : d ≤ d = omega in
+  let h6 : d * s ≤ d * 255 = mul-le-mul h5 hs in
+  omega (h2, h3, h4, h6)
+
+-- 17. Exclusion fits in 8 bits.
+--@ forall d s: d <= 255; s <= 255 => blend_exclusion(d, s) <= 255
+--@ engine rt_core::color::blend_channel
+pub exclusion_fits_u8 : (d s : ℕ) → d ≤ 255 → s ≤ 255 → blend_exclusion d s ≤ 255
+exclusion_fits_u8 d s hd hs =
+  let h1 : 2 * d ≡ d + d = omega in
+  let h2 : 2 * d * s ≡ (d + d) * s = ap (λ n. n * s) h1 in
+  let h3 : (d + d) * s ≡ d * s + d * s = add-mul d d s in
+  let h4 : (255 - d) + d ≡ 255 = omega hd in
+  let h5 : ((255 - d) + d) * s ≡ 255 * s = ap (λ n. n * s) h4 in
+  let h6 : ((255 - d) + d) * s ≡ (255 - d) * s + d * s = add-mul (255 - d) d s in
+  let h7 : 255 - d ≤ 255 - d = omega in
+  let h8 : (255 - d) * s ≤ (255 - d) * 255 = mul-le-mul h7 hs in
+  omega (hd, hs, h2, h3, h5, h6, h8)
+
+-- 18. The step order of the published formula starts with `16 * x - 3060`. This is below zero for
+-- each backdrop value of the dark part, so the engine does not use this order for natural numbers.
+--@ forall x: x <= 63 => 16 * x < 12 * 255
+pub soft_light_base_goes_below_zero : (x : ℕ) → x ≤ 63 → 16 * x < 12 * 255
+soft_light_base_goes_below_zero x hx = omega hx
+
+-- 19. The step order of the engine never goes below zero.
+--@ forall x: x <= 63 => 3060 * x <= 16 * x * x + 260100
+--@ engine rt_core::color::blend_channel
+pub soft_light_dark_stays_above_zero : (x : ℕ) → x ≤ 63 → 3060 * x ≤ 16 * x * x + 260100
+soft_light_dark_stays_above_zero x hx = omega hx
+
+-- 20. The curve of the dark part is at most 252 levels, in steps of 1/255 level.
+--@ forall x: x <= 63 => soft_light_curve(x) <= 252 * 255
+--@ engine rt_core::color::blend_channel
+pub soft_light_curve_limit : (x : ℕ) → x ≤ 63 → soft_light_curve x ≤ 252 * 255
+soft_light_curve_limit x hx =
+  let h1 : 16 * x ≤ 1008 = omega hx in
+  let h2 : 16 * x * x ≤ 1008 * x = mul-le-mul_right x h1 in
+  let h3 : (16 * x * x + 260100) - 3060 * x ≤ 260100 = omega h2 in
+  let h4 : x ≤ x = omega in
+  let h5 : x * ((16 * x * x + 260100) - 3060 * x) ≤ x * 260100 = mul-le-mul h4 h3 in
+  omega (hx, h5)
+
+-- 21. Posterize stays inside 8 bits without the final limit.
+--@ forall v k: v <= 255; 2 <= k => v * k / 256 * 255 / (k - 1) <= 255
+--@ engine rt_core::algo::apply_posterize_ch
+pub posterize_needs_no_limit : (v k : ℕ) → v ≤ 255 → 2 ≤ k → v * k / 256 * 255 / (k - 1) ≤ 255
+posterize_needs_no_limit v k hv hk =
+  let h1 : v * k ≤ 255 * k = mul-le-mul_right k hv in
+  let h2 : 0 < k - 1 = omega hk in
+  let h3 : v * k / 256 ≤ k - 1 = omega (h1, hk) in
+  let h4 : v * k / 256 * 255 < (255 + 1) * (k - 1) = omega (h2, h3) in
+  div_upper (v * k / 256 * 255) 255 (k - 1) h2 h4
+
+-- 22. Auto contrast stays inside 8 bits without the final limit.
+--@ forall v lo hi: lo <= v; v <= hi; lo < hi => ((v - lo) * 255 + (hi - lo) / 2) / (hi - lo) <= 255
+--@ engine rt_core::retouch::stretch_channel_u8
+pub stretch_needs_no_limit : (v lo hi : ℕ) → lo ≤ v → v ≤ hi → lo < hi →
+  ((v - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≤ 255
+stretch_needs_no_limit v lo hi h1 h2 h3 =
+  let h4 : 0 < hi - lo = omega h3 in
+  let h5 : (v - lo) * 255 + (hi - lo) / 2 < (255 + 1) * (hi - lo) = omega (h1, h2, h3) in
+  div_upper ((v - lo) * 255 + (hi - lo) / 2) 255 (hi - lo) h4 h5
+
+-- 23. Auto contrast changes the darkest value to 0.
+--@ forall lo hi: lo < hi => ((lo - lo) * 255 + (hi - lo) / 2) / (hi - lo) == 0
+--@ engine rt_core::retouch::stretch_channel_u8
+pub stretch_black : (lo hi : ℕ) → lo < hi → ((lo - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 0
+stretch_black lo hi h =
+  let h1 : (lo - lo) * 255 + (hi - lo) / 2 ≡ 0 * (hi - lo) + (hi - lo) / 2 = omega in
+  let h2 : (hi - lo) / 2 < hi - lo = omega h in
+  let h3 : (0 * (hi - lo) + (hi - lo) / 2) / (hi - lo) ≡ 0 = div_exact 0 (hi - lo) ((hi - lo) / 2) h2 in
+  ap (λ n. n / (hi - lo)) h1 ∙ h3
+
+-- 24. Auto contrast changes the brightest value to 255.
+--@ forall lo hi: lo < hi => ((hi - lo) * 255 + (hi - lo) / 2) / (hi - lo) == 255
+--@ engine rt_core::retouch::stretch_channel_u8
+pub stretch_white : (lo hi : ℕ) → lo < hi → ((hi - lo) * 255 + (hi - lo) / 2) / (hi - lo) ≡ 255
+stretch_white lo hi h =
+  let h1 : (hi - lo) * 255 + (hi - lo) / 2 ≡ 255 * (hi - lo) + (hi - lo) / 2 = omega in
+  let h2 : 0 < hi - lo = omega h in
+  let h3 : (255 * (hi - lo) + (hi - lo) / 2) / (hi - lo) ≡ 255 = round_div_same 255 (hi - lo) h2 in
+  ap (λ n. n / (hi - lo)) h1 ∙ h3
+
+-- 25. The curve of the dark part is never below the backdrop, so soft light with a bright blend
+-- value never makes the pixel darker.
+--@ forall x: x <= 63 => 255 * x <= soft_light_curve(x)
+--@ engine rt_core::color::blend_channel
+pub soft_light_curve_above_input : (x : ℕ) → x ≤ 63 → 255 * x ≤ soft_light_curve x
+soft_light_curve_above_input x hx =
+  let h1 : 65025 ≤ (16 * x * x + 260100) - 3060 * x = omega hx in
+  let h2 : x ≤ x = omega in
+  let h3 : x * 65025 ≤ x * ((16 * x * x + 260100) - 3060 * x) = mul-le-mul h2 h1 in
+  omega h3
+
+-- 26. The product of the bright part fits in 32 bits. The old step order did not.
+--@ forall d s c: s <= 255; c <= 65025 => monus(2 * s, 255) * monus(c, 255 * d) + 32512 <= 4294967295
+--@ engine rt_core::color::blend_channel
+pub soft_light_product_fits_u32 : (d s c : ℕ) → s ≤ 255 → c ≤ 65025 →
+  (2 * s - 255) * (c - 255 * d) + 32512 ≤ 4294967295
+soft_light_product_fits_u32 d s c hs hc =
+  let h1 : 2 * s - 255 ≤ 255 = omega hs in
+  let h2 : c - 255 * d ≤ 65025 = omega hc in
+  let h3 : (2 * s - 255) * (c - 255 * d) ≤ 255 * 65025 = mul-le-mul h1 h2 in
+  omega h3
+
+-- 27. The bright part stays inside 8 bits without the final limit, for each curve value that is
+-- not below the backdrop and not above white.
+--@ forall d s c: s <= 255; 255 * d <= c; c <= 65025 => soft_light_bright(d, s, c) <= 255
+--@ engine rt_core::color::blend_channel
+pub soft_light_bright_fits_u8 : (d s c : ℕ) → s ≤ 255 → 255 * d ≤ c → c ≤ 65025 →
+  soft_light_bright d s c ≤ 255
+soft_light_bright_fits_u8 d s c hs hd hc =
+  let h1 : 2 * s - 255 ≤ 255 = omega hs in
+  let h2 : c - 255 * d ≤ c - 255 * d = omega in
+  let h3 : (2 * s - 255) * (c - 255 * d) ≤ 255 * (c - 255 * d) = mul-le-mul h1 h2 in
+  omega (h3, hd, hc)
+
+-- 28. The dark part never removes more than the backdrop value.
+--@ forall d s: soft_light_removed(d, s) <= d
+--@ engine rt_core::color::blend_channel
+pub soft_light_removed_fits : (d s : ℕ) → soft_light_removed d s ≤ d
+soft_light_removed_fits d s =
+  let h1 : 255 - 2 * s ≤ 255 = omega in
+  let h2 : (255 - 2 * s) * d ≤ 255 * d = mul-le-mul_right d h1 in
+  let h3 : 255 - d ≤ 255 = omega in
+  let h4 : (255 - 2 * s) * d * (255 - d) ≤ 255 * d * 255 = mul-le-mul h2 h3 in
+  omega h4
+
+-- 29. The table of a color cube with at most 256 points for each axis has at most 2^24 entries.
+--@ forall n: n <= 256 => n * n * n <= 16777216
+--@ engine studio_pro3::Lut3D::parse_cube
+pub cube_table_limit : (n : ℕ) → n ≤ 256 → n * n * n ≤ 16777216
+cube_table_limit n h =
+  let h1 : n * n ≤ 256 * 256 = mul-le-mul h h in
+  let h2 : n * n * n ≤ 256 * 256 * 256 = mul-le-mul h1 h in
+  omega h2

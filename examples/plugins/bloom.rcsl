@@ -1,0 +1,20 @@
+// Bright areas get a soft light around them.
+param float threshold = 0.65 [0, 1] "Threshold";
+param float radius = 24.0 [1, 200] px "Radius";
+param float intensity = 0.9 [0, 4] "Intensity";
+param color tint = #fff2dd "Tint";
+
+kernel gauss(int x)[ceil(radius)] normalized = exp(-4.5 * float(x * x) / max(radius * radius, 0.01));
+
+pass bright(scale = 0.5, data) {
+    vec4 c = src(coord * 2.0);
+    float weight = smoothstep(threshold - 0.1, threshold + 0.1, luma(c.rgb));
+    color = vec4(srgbToLinear(c.rgb) * weight * c.a, 1.0);
+}
+pass horizontal(scale = 0.5, data) { color = convolveX(gauss, bright); }
+pass vertical(scale = 0.5, data) { color = convolveY(gauss, horizontal); }
+pass combine {
+    vec4 c = original(coord);
+    vec3 light = tex(vertical, coord * 0.5).rgb * srgbToLinear(tint.rgb) * intensity;
+    color = vec4(saturate(linearToSrgb(srgbToLinear(c.rgb) + light)), c.a);
+}

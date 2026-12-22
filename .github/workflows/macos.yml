@@ -1,0 +1,94 @@
+name: RattleCraft on macOS
+
+# GitHub has few Macs, and it cancels a job that waits for more than 15 minutes. So the work for macOS has its own
+# workflow with one job. To start only this workflow again, add the label "macos" to the pull request, or use the button
+# "Run workflow" on the page of the workflow.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Another label has its own group, so it does not stop a job that runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'macos' && '-other' || '' }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The same revision as in ci.yml. The repository checks compare both files.
+  RUNE_REF: ${{ vars.RUNE_REF || '22b484a2f18bfcabee83166f44f3e084381db019' }}
+
+# Rune is next to this repository in the folder rune-upstream, as in ci.yml.
+defaults:
+  run:
+    shell: bash
+    working-directory: rattlecraft
+
+jobs:
+  macos:
+    name: Rune GPU UI (macos-latest)
+    if: github.event.action != 'labeled' || github.event.label.name == 'macos'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+      - uses: actions/checkout@v4
+        with:
+          repository: anomalyco/rune
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+      - name: Install Rust
+        working-directory: .
+        run: |
+          # Rune names the version that it needs in its own file.
+          version=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rune-upstream/rust-toolchain.toml)
+          rustup toolchain install "$version" --profile minimal
+          rustup default "$version"
+          echo "RUST_VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rattlecraft/rune-app/target
+          key: ui-${{ runner.os }}-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+      - name: Build
+        run: cargo build --release --manifest-path rune-app/Cargo.toml
+      - name: Test
+        run: cargo test --release --no-fail-fast --manifest-path rune-app/Cargo.toml
+      # The application gets a signature without a certificate.
+      - name: Packages
+        run: |
+          cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- \
+            bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,app-zip \
+            --icon rune-app/assets/icon.icns --category public.app-category.photography --sign-identity -
+          zip=$(echo dist/*.app.zip)
+          tools/make-dmg.sh dist/RattleCraft.app "${zip%.app.zip}.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RattleCraft-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            rattlecraft/dist/*.zip
+            rattlecraft/dist/*.dmg
+          if-no-files-found: error
+      # The tests use the release build, and the target folder already has the engine from the step "Build".
+      - name: Engine, CLI and MCP
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_TARGET_DIR: rune-app/target
+          RATTLECRAFT_CLI: rune-app/target/release/rattlecraft-cli
+        run: |
+          cargo test --release --locked --no-fail-fast --manifest-path rust-engine/Cargo.toml
+          python3 tests/test_mcp.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rattlecraft-cli-${{ runner.os }}-${{ runner.arch }}
+          path: rattlecraft/rune-app/target/release/rattlecraft-cli
+          if-no-files-found: error

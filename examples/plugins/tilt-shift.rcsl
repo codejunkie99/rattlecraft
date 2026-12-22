@@ -1,0 +1,26 @@
+// Keeps a band of the image sharp and blurs the remaining area.
+param float position = 0.55 [0, 1] "Position of the Band";
+param float width = 0.12 [0, 1] "Width of the Band";
+param float soft = 0.25 [0.01, 1] "Soft Border";
+param float radius = 14.0 [0, 60] px "Blur Radius";
+param float saturation = 1.2 [0, 3] "Saturation";
+
+vec4 blur(vec2 axis) {
+    float far = abs(coord.y / size.y - position) - width * 0.5;
+    float r = radius * smoothstep(0.0, soft, far);
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    for (int i = -12; i <= 12; i++) {
+        float t = float(i) / 12.0;
+        float w = exp(-4.5 * t * t);
+        sum += premul(src(coord + axis * t * r)) * w;
+        weights += w;
+    }
+    return unpremul(sum / weights);
+}
+
+pass horizontal { color = blur(vec2(1.0, 0.0)); }
+pass vertical {
+    vec4 c = blur(vec2(0.0, 1.0));
+    color = vec4(saturate(mix(vec3(luma(c.rgb)), c.rgb, saturation)), c.a);
+}

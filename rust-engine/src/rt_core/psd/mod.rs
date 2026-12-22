@@ -12,7 +12,7 @@ use std::vec::Vec;
 use crate::rt_core::color::{BlendMode, Rgba8};
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{Document, Layer, LayerKind};
-use crate::rt_core::geom::{MAX_DIM, clamp_i32, clamp_u32};
+use crate::rt_core::geom::{MAX_DIM, clamp_u32};
 use crate::rt_core::raster::Surface;
 
 fn push_u16_be(out: &mut Vec<u8>, v: u16) {
@@ -243,6 +243,19 @@ fn encode_plane_rle(plane: &[u8], w: usize, h: usize) -> Vec<u8> {
     out
 }
 
+/// Length from `a` to `b`: 0 if `b` is not after `a`, and at most `MAX_DIM`. The values come from
+/// a file, so the difference needs 64 bits.
+fn side_len(a: i32, b: i32) -> usize {
+    let d = (b as i64) - (a as i64);
+    if d <= 0 {
+        0
+    } else if d > (MAX_DIM as i64) {
+        MAX_DIM as usize
+    } else {
+        d as usize
+    }
+}
+
 fn decode_channel_data(data: &[u8], start_off: usize, w: usize, h: usize) -> Option<(Vec<u8>, usize)> {
     let comp = match read_u16_be(data, start_off) {
         Some(v) => v,
@@ -366,7 +379,8 @@ pub fn encode_psd(doc: &Document) -> Vec<u8> {
 
     // 3. Image Resources (ResolutionInfo 0x03ED)
     let mut res_block: Vec<u8> = Vec::new();
-    let dpi_val = if doc.ppi < 72 { 72u32 } else { doc.ppi };
+    // The file has 16 bits for the whole part of the resolution.
+    let dpi_val = clamp_u32(doc.ppi, 72, 65535);
     let dpi_fixed = dpi_val << 16;
     res_block.extend_from_slice(b"8BIM");
     push_u16_be(&mut res_block, 1005);
@@ -651,8 +665,8 @@ pub fn decode_psd(data: &[u8]) -> Option<Document> {
                         }
                     }
                     lo = extra_end;
-                    let lw = clamp_i32(right - left, 0, MAX_DIM as i32) as usize;
-                    let lh = clamp_i32(bottom - top, 0, MAX_DIM as i32) as usize;
+                    let lw = side_len(left, right);
+                    let lh = side_len(top, bottom);
                     recs.push(PsdLayerRec { top, left, lw, lh, ch_ids, ch_lens, blend, opacity, clipped, visible, name });
                     ri += 1;
                 }
@@ -724,9 +738,10 @@ pub fn decode_psd(data: &[u8]) -> Option<Document> {
     }
 
     if parsed_layers.len() > 0 {
-        doc.next_layer_id = (parsed_layers.len() as u32) + 1;
         doc.active_layer = parsed_layers.len() - 1;
         doc.layers = parsed_layers;
+        // A record without pixels gives no layer, so the last id can be larger than the count.
+        doc.repair_layer_ids();
         return Some(doc);
     }
 

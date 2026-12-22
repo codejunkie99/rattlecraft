@@ -37,12 +37,7 @@ fn sample_bilinear(src: &Surface, ux: f32, uy: f32) -> Rgba8 {
         let bot = d as f32 * (1.0 - fx) + e as f32 * fx;
         (top * (1.0 - fy) + bot * fy).round().clamp(0.0, 255.0) as u8
     };
-    Rgba8::new(
-        b(p00.r, p10.r, p01.r, p11.r),
-        b(p00.g, p10.g, p01.g, p11.g),
-        b(p00.b, p10.b, p01.b, p11.b),
-        b(p00.a, p10.a, p01.a, p11.a),
-    )
+    Rgba8::new(b(p00.r, p10.r, p01.r, p11.r), b(p00.g, p10.g, p01.g, p11.g), b(p00.b, p10.b, p01.b, p11.b), b(p00.a, p10.a, p01.a, p11.a))
 }
 
 #[inline]
@@ -87,13 +82,7 @@ pub struct ContentAwareParams {
 
 impl Default for ContentAwareParams {
     fn default() -> Self {
-        Self {
-            mode: ContentAwareMode::DiffusionBlend,
-            sample_margin_px: 20,
-            color_adapt_pct: 65,
-            grain_pct: 25,
-            new_layer: false,
-        }
+        Self { mode: ContentAwareMode::DiffusionBlend, sample_margin_px: 20, color_adapt_pct: 65, grain_pct: 25, new_layer: false }
     }
 }
 
@@ -165,11 +154,8 @@ pub fn content_aware_fill(src: &Surface, mask: &Mask8, params: ContentAwareParam
     if ring.is_empty() {
         return out;
     }
-    let std_dev = [
-        (m2[0] / ring.len() as f32).sqrt().min(28.0),
-        (m2[1] / ring.len() as f32).sqrt().min(28.0),
-        (m2[2] / ring.len() as f32).sqrt().min(28.0),
-    ];
+    let std_dev =
+        [(m2[0] / ring.len() as f32).sqrt().min(28.0), (m2[1] / ring.len() as f32).sqrt().min(28.0), (m2[2] / ring.len() as f32).sqrt().min(28.0)];
 
     // Float working buffer for clean harmonic diffusion
     let mut buf = vec![[0.0f32; 4]; w * h];
@@ -196,10 +182,10 @@ pub fn content_aware_fill(src: &Surface, mask: &Mask8, params: ContentAwareParam
                     // Pick a mirrored / shifted good sample from the ring with deterministic tile jitter
                     let ox = x as i32 - cx as i32;
                     let oy = y as i32 - cy as i32;
-                    let tx = ((cx as i32 + ox + if ox >= 0 { hole_span as i32 / 2 } else { -(hole_span as i32 / 2) })
-                        .clamp(bx0 as i32, bx1 as i32)) as usize;
-                    let ty = ((cy as i32 + oy + if oy >= 0 { hole_span as i32 / 2 } else { -(hole_span as i32 / 2) })
-                        .clamp(by0 as i32, by1 as i32)) as usize;
+                    let tx = ((cx as i32 + ox + if ox >= 0 { hole_span as i32 / 2 } else { -(hole_span as i32 / 2) }).clamp(bx0 as i32, bx1 as i32))
+                        as usize;
+                    let ty = ((cy as i32 + oy + if oy >= 0 { hole_span as i32 / 2 } else { -(hole_span as i32 / 2) }).clamp(by0 as i32, by1 as i32))
+                        as usize;
                     let pick = if !hole[ty * w + tx] {
                         src.get_pixel(tx as u32, ty as u32)
                     } else {
@@ -305,10 +291,7 @@ pub struct PerspectiveQuad {
 
 impl Default for PerspectiveQuad {
     fn default() -> Self {
-        Self {
-            corners: [(0.06, 0.06), (0.94, 0.06), (0.94, 0.94), (0.06, 0.94)],
-            grid_lines: 4,
-        }
+        Self { corners: [(0.06, 0.06), (0.94, 0.06), (0.94, 0.94), (0.06, 0.94)], grid_lines: 4 }
     }
 }
 
@@ -484,11 +467,7 @@ pub fn apply_puppet_warp(src: &Surface, pins: &[PuppetPin], rigidity: PuppetRigi
             let mut wsum = 0.0f32;
             for &(px, py, dx, dy) in &active {
                 let d2 = (nx - px) * (nx - px) + (ny - py) * (ny - py) + eps;
-                let wt = if (power - 2.0).abs() < 0.3 {
-                    1.0 / d2
-                } else {
-                    1.0 / d2.powf(power * 0.5)
-                };
+                let wt = if (power - 2.0).abs() < 0.3 { 1.0 / d2 } else { 1.0 / d2.powf(power * 0.5) };
                 sx_d += dx * wt;
                 sy_d += dy * wt;
                 wsum += wt;
@@ -511,38 +490,78 @@ pub fn apply_puppet_warp(src: &Surface, pins: &[PuppetPin], rigidity: PuppetRigi
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CameraRawParams {
-    pub exposure_ev: f32,   // -4.0 .. +4.0
-    pub contrast: i32,      // -100 .. +100
-    pub highlights: i32,    // -100 .. +100
-    pub shadows: i32,       // -100 .. +100
-    pub whites: i32,        // -100 .. +100
-    pub blacks: i32,        // -100 .. +100
-    pub temperature: i32,   // -100 .. +100 (cool <-> warm)
-    pub tint: i32,          // -100 .. +100 (green <-> magenta)
-    pub vibrance: i32,      // -100 .. +100
-    pub saturation: i32,    // -100 .. +100
-    pub clarity: i32,       // -100 .. +100
-    pub dehaze: i32,        // -100 .. +100
+    pub exposure_ev: f32, // -4.0 .. +4.0
+    pub contrast: i32,    // -100 .. +100
+    pub highlights: i32,  // -100 .. +100
+    pub shadows: i32,     // -100 .. +100
+    pub whites: i32,      // -100 .. +100
+    pub blacks: i32,      // -100 .. +100
+    pub temperature: i32, // -100 .. +100 (cool <-> warm)
+    pub tint: i32,        // -100 .. +100 (green <-> magenta)
+    pub vibrance: i32,    // -100 .. +100
+    pub saturation: i32,  // -100 .. +100
+    pub clarity: i32,     // -100 .. +100
+    pub dehaze: i32,      // -100 .. +100
 }
 
 impl CameraRawParams {
     pub fn preset(name: &str) -> Self {
         match name {
             "Golden Hour" => Self {
-                exposure_ev: 0.25, contrast: 18, highlights: -25, shadows: 35, whites: 15, blacks: -12,
-                temperature: 38, tint: 10, vibrance: 32, saturation: 10, clarity: 22, dehaze: 14,
+                exposure_ev: 0.25,
+                contrast: 18,
+                highlights: -25,
+                shadows: 35,
+                whites: 15,
+                blacks: -12,
+                temperature: 38,
+                tint: 10,
+                vibrance: 32,
+                saturation: 10,
+                clarity: 22,
+                dehaze: 14,
             },
             "Moody Film" => Self {
-                exposure_ev: -0.2, contrast: 28, highlights: -35, shadows: 18, whites: -15, blacks: 22,
-                temperature: -18, tint: 8, vibrance: -15, saturation: -22, clarity: 15, dehaze: 24,
+                exposure_ev: -0.2,
+                contrast: 28,
+                highlights: -35,
+                shadows: 18,
+                whites: -15,
+                blacks: 22,
+                temperature: -18,
+                tint: 8,
+                vibrance: -15,
+                saturation: -22,
+                clarity: 15,
+                dehaze: 24,
             },
             "Crisp Landscape" => Self {
-                exposure_ev: 0.1, contrast: 22, highlights: -40, shadows: 45, whites: 20, blacks: -15,
-                temperature: 8, tint: -6, vibrance: 40, saturation: 8, clarity: 42, dehaze: 30,
+                exposure_ev: 0.1,
+                contrast: 22,
+                highlights: -40,
+                shadows: 45,
+                whites: 20,
+                blacks: -15,
+                temperature: 8,
+                tint: -6,
+                vibrance: 40,
+                saturation: 8,
+                clarity: 42,
+                dehaze: 30,
             },
             "B&W Silver" => Self {
-                exposure_ev: 0.15, contrast: 40, highlights: -20, shadows: 25, whites: 22, blacks: -22,
-                temperature: 0, tint: 0, vibrance: 0, saturation: -100, clarity: 45, dehaze: 18,
+                exposure_ev: 0.15,
+                contrast: 40,
+                highlights: -20,
+                shadows: 25,
+                whites: 22,
+                blacks: -22,
+                temperature: 0,
+                tint: 0,
+                vibrance: 0,
+                saturation: -100,
+                clarity: 45,
+                dehaze: 18,
             },
             _ => Self::default(),
         }
@@ -616,12 +635,7 @@ pub fn apply_camera_raw(src: &Surface, p: &CameraRawParams) -> Surface {
             out.set_pixel(
                 x,
                 y,
-                Rgba8::new(
-                    clamp_u8((r * 255.0).round() as i32),
-                    clamp_u8((g * 255.0).round() as i32),
-                    clamp_u8((b * 255.0).round() as i32),
-                    px.a,
-                ),
+                Rgba8::new(clamp_u8((r * 255.0).round() as i32), clamp_u8((g * 255.0).round() as i32), clamp_u8((b * 255.0).round() as i32), px.a),
             );
         }
     }
@@ -757,12 +771,7 @@ pub fn eval_gradient_map_stop(stops: &[GradientMapStop], pos: u8) -> Rgba8 {
             let span = (win[1].pos as f32 - win[0].pos as f32).max(1.0);
             let t = (pos as f32 - win[0].pos as f32) / span;
             let lerp = |a: u8, b: u8| clamp_u8((a as f32 + (b as f32 - a as f32) * t).round() as i32);
-            return Rgba8::new(
-                lerp(win[0].color.r, win[1].color.r),
-                lerp(win[0].color.g, win[1].color.g),
-                lerp(win[0].color.b, win[1].color.b),
-                255,
-            );
+            return Rgba8::new(lerp(win[0].color.r, win[1].color.r), lerp(win[0].color.g, win[1].color.g), lerp(win[0].color.b, win[1].color.b), 255);
         }
     }
     sorted[0].color
@@ -787,9 +796,7 @@ pub fn apply_gradient_map_stops(src: &Surface, stops: &[GradientMapStop]) -> Sur
 
 pub fn render_gradient_bar_rgba(stops: &[GradientMapStop], w: u32, h: u32) -> Vec<u8> {
     let mut buf = Vec::with_capacity((w * h * 4) as usize);
-    let row_colors: Vec<Rgba8> = (0..w)
-        .map(|x| eval_gradient_map_stop(stops, ((x * 255) / w.saturating_sub(1).max(1)) as u8))
-        .collect();
+    let row_colors: Vec<Rgba8> = (0..w).map(|x| eval_gradient_map_stop(stops, ((x * 255) / w.saturating_sub(1).max(1)) as u8)).collect();
     for _ in 0..h {
         for c in &row_colors {
             buf.extend_from_slice(&[c.r, c.g, c.b, 255]);
@@ -802,9 +809,7 @@ pub fn render_gradient_bar_rgba(stops: &[GradientMapStop], w: u32, h: u32) -> Ve
 // 6. Selective Color (All 9 Photoshop Ranges, Relative / Absolute)
 // ============================================================================
 
-pub const SELECTIVE_RANGES: [&str; 9] = [
-    "Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas", "Whites", "Neutrals", "Blacks",
-];
+pub const SELECTIVE_RANGES: [&str; 9] = ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas", "Whites", "Neutrals", "Blacks"];
 
 #[derive(Clone, Copy, Debug)]
 pub struct SelectiveColorState {
@@ -835,16 +840,34 @@ pub fn apply_selective_color_9(src: &Surface, st: &SelectiveColorState) -> Surfa
             let mut weights = [0.0f32; 9];
             let chroma = mx - mn;
             if chroma > 0.001 {
-                if (mx - r).abs() < 0.001 { weights[0] = (r - mid).max(0.0); } // Reds
-                if (mn - b).abs() < 0.001 { weights[1] = (mid - b).max(0.0); } // Yellows
-                if (mx - g).abs() < 0.001 { weights[2] = (g - mid).max(0.0); } // Greens
-                if (mn - r).abs() < 0.001 { weights[3] = (mid - r).max(0.0); } // Cyans
-                if (mx - b).abs() < 0.001 { weights[4] = (b - mid).max(0.0); } // Blues
-                if (mn - g).abs() < 0.001 { weights[5] = (mid - g).max(0.0); } // Magentas
+                if (mx - r).abs() < 0.001 {
+                    weights[0] = (r - mid).max(0.0);
+                } // Reds
+                if (mn - b).abs() < 0.001 {
+                    weights[1] = (mid - b).max(0.0);
+                } // Yellows
+                if (mx - g).abs() < 0.001 {
+                    weights[2] = (g - mid).max(0.0);
+                } // Greens
+                if (mn - r).abs() < 0.001 {
+                    weights[3] = (mid - r).max(0.0);
+                } // Cyans
+                if (mx - b).abs() < 0.001 {
+                    weights[4] = (b - mid).max(0.0);
+                } // Blues
+                if (mn - g).abs() < 0.001 {
+                    weights[5] = (mid - g).max(0.0);
+                } // Magentas
             }
-            if mn > 0.5 { weights[6] = (mn - 0.5) * 2.0; }                    // Whites
-            if mx > 0.0 && mn < 1.0 { weights[7] = (1.0 - (mx - 0.5).abs() - (0.5 - mn).abs()).max(0.0); } // Neutrals
-            if mx < 0.5 { weights[8] = (0.5 - mx) * 2.0; }                    // Blacks
+            if mn > 0.5 {
+                weights[6] = (mn - 0.5) * 2.0;
+            } // Whites
+            if mx > 0.0 && mn < 1.0 {
+                weights[7] = (1.0 - (mx - 0.5).abs() - (0.5 - mn).abs()).max(0.0);
+            } // Neutrals
+            if mx < 0.5 {
+                weights[8] = (0.5 - mx) * 2.0;
+            } // Blacks
 
             let mut dc = 0.0f32;
             let mut dm = 0.0f32;
@@ -875,12 +898,7 @@ pub fn apply_selective_color_9(src: &Surface, st: &SelectiveColorState) -> Surfa
             out.set_pixel(
                 x,
                 y,
-                Rgba8::new(
-                    clamp_u8((nr * 255.0).round() as i32),
-                    clamp_u8((ng * 255.0).round() as i32),
-                    clamp_u8((nb * 255.0).round() as i32),
-                    p.a,
-                ),
+                Rgba8::new(clamp_u8((nr * 255.0).round() as i32), clamp_u8((ng * 255.0).round() as i32), clamp_u8((nb * 255.0).round() as i32), p.a),
             );
         }
     }
@@ -892,11 +910,7 @@ pub fn apply_selective_color_9(src: &Surface, st: &SelectiveColorState) -> Surfa
 // ============================================================================
 
 pub fn shadows_highlights(src: &Surface, shadow_lift: i32, highlight_recover: i32) -> Surface {
-    let p = CameraRawParams {
-        shadows: shadow_lift.clamp(-100, 100),
-        highlights: -highlight_recover.clamp(-100, 100),
-        ..CameraRawParams::default()
-    };
+    let p = CameraRawParams { shadows: shadow_lift.clamp(-100, 100), highlights: -highlight_recover.clamp(-100, 100), ..CameraRawParams::default() };
     apply_camera_raw(src, &p)
 }
 

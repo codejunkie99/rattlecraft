@@ -1,0 +1,257 @@
+-- Studio v5, part 5: frame times, drop-frame timecode and APNG sequence numbers
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- A frame rate is `num / den` frames in one second. `d` is the number of time units in one second
+-- multiplied by `den`. The times are whole units, for example ticks, 1/1000 s or 1/100 s.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, div-lt_iff_lt-mul, mul-le-mul, mul-le-mul_right
+from std.Path use ap, ◌≡◌
+from rattlecraft.StudioV5Arith use div_lower, div_mono, div_mul_le, div_up, div_up_covers, div_upper
+
+-- The first time unit of frame `n`.
+--@ def frame_start(n, num, d) = (n * d + num - 1) / num
+abbrev pub frame_start : ℕ → ℕ → ℕ → ℕ
+frame_start n num d = div_up (n * d) num
+
+-- The frame at the time `t`.
+--@ def frame_at(t, num, d) = t * num / d
+abbrev pub frame_at : ℕ → ℕ → ℕ → ℕ
+frame_at t num d = t * num / d
+
+-- Drop-frame timecode for 30000/1001 frames per second. The label is the frame number that a
+-- counter with 30 frames per second shows. Ten minutes have 17982 frames, one minute has 1798.
+--@ def df_label(f) = f + 18 * (f / 17982) + 2 * (monus(f % 17982, 2) / 1798)
+abbrev pub df_label : ℕ → ℕ
+df_label f = f + 18 * (f / 17982) + 2 * (((f % 17982) - 2) / 1798)
+
+-- The frame of a label. It removes two numbers for each minute that is not a tenth minute.
+--@ def df_frame(n) = n - 2 * (n / 1800 - n / 18000)
+abbrev pub df_frame : ℕ → ℕ
+df_frame n = n - 2 * (n / 1800 - n / 18000)
+
+-- The same for 60000/1001 frames per second.
+--@ def df60_label(f) = f + 36 * (f / 35964) + 4 * (monus(f % 35964, 4) / 3596)
+abbrev pub df60_label : ℕ → ℕ
+df60_label f = f + 36 * (f / 35964) + 4 * (((f % 35964) - 4) / 3596)
+
+--@ def df60_frame(n) = n - 4 * (n / 3600 - n / 36000)
+abbrev pub df60_frame : ℕ → ℕ
+df60_frame n = n - 4 * (n / 3600 - n / 36000)
+
+-- The sequence numbers of an APNG file with one `fdAT` chunk for each frame after the first frame.
+--@ def apng_fctl(k) = monus(2 * k, 1)
+abbrev pub apng_fctl : ℕ → ℕ
+apng_fctl k = 2 * k - 1
+
+--@ def apng_fdat(k) = 2 * k
+abbrev pub apng_fdat : ℕ → ℕ
+apng_fdat k = 2 * k
+
+-- 1. The start time of a frame belongs to this frame, for each frame rate.
+--@ forall n num d: 0 < num; num <= d => frame_at(frame_start(n, num, d), num, d) == n
+--@ engine studio5::motion::time::FrameRate::frame_start, studio5::motion::time::FrameRate::frame_at
+pub frame_round_trip : (n num d : ℕ) → 0 < num → num ≤ d →
+  frame_at (frame_start n num d) num d ≡ n
+frame_round_trip n num d hn hd =
+  let h1 : n * d ≤ frame_start n num d * num = div_up_covers (n * d) num hn in
+  let h2 : frame_start n num d * num ≤ n * d + (num - 1) = div_mul_le (n * d + (num - 1)) num hn in
+  let h3 : (n + 1) * d ≡ n * d + 1 * d = add-mul n 1 d in
+  let h4 : 0 < d = omega (hn, hd) in
+  let h5 : frame_start n num d * num < (n + 1) * d = omega (hn, hd, h2, h3) in
+  let h6 : n ≤ frame_start n num d * num / d = div_lower (frame_start n num d * num) n d h4 h1 in
+  let h7 : frame_start n num d * num / d ≤ n = div_upper (frame_start n num d * num) n d h4 h5 in
+  omega (h6, h7)
+
+-- 2. The time unit before the start belongs to an earlier frame.
+--@ forall n num d: 0 < n; 0 < num; num <= d => frame_at(frame_start(n, num, d) - 1, num, d) < n
+--@ engine studio5::motion::time::FrameRate::frame_start, studio5::motion::time::FrameRate::frame_at
+pub frame_start_is_first : (n num d : ℕ) → 0 < n → 0 < num → num ≤ d →
+  frame_at (frame_start n num d - 1) num d < n
+frame_start_is_first n num d ha hn hd =
+  let a1 : 1 ≤ n = omega ha in
+  let a2 : 1 ≤ d = omega (hn, hd) in
+  let h1 : 1 * 1 ≤ n * d = mul-le-mul a1 a2 in
+  let h2 : 1 * num ≤ n * d + (num - 1) = omega (hn, h1) in
+  let h3 : 1 ≤ frame_start n num d = div_lower (n * d + (num - 1)) 1 num hn h2 in
+  let h4 : (frame_start n num d - 1) + 1 ≡ frame_start n num d = omega h3 in
+  let h5 : ((frame_start n num d - 1) + 1) * num ≡ frame_start n num d * num = ap (λ k. k * num) h4 in
+  let h6 : ((frame_start n num d - 1) + 1) * num ≡ (frame_start n num d - 1) * num + 1 * num =
+    add-mul (frame_start n num d - 1) 1 num in
+  let h7 : frame_start n num d * num ≤ n * d + (num - 1) = div_mul_le (n * d + (num - 1)) num hn in
+  let h8 : (frame_start n num d - 1) * num < n * d = omega (hn, h1, h5, h6, h7) in
+  let h9 : 0 < d = omega a2 in
+  (div-lt_iff_lt-mul h9).1 h8
+
+-- 3. No drift: the start time is never early, and it is late by less than one time unit. The limit
+-- does not depend on the frame number `n`.
+--@ forall n num d: 0 < num => n * d <= frame_start(n, num, d) * num < n * d + num
+--@ engine studio5::motion::time::FrameRate::frame_start
+pub frame_start_has_no_drift : (n num d : ℕ) → 0 < num →
+  (n * d ≤ frame_start n num d * num) × (frame_start n num d * num < n * d + num)
+frame_start_has_no_drift n num d hn =
+  let h1 : n * d ≤ frame_start n num d * num = div_up_covers (n * d) num hn in
+  let h2 : frame_start n num d * num ≤ n * d + (num - 1) = div_mul_le (n * d + (num - 1)) num hn in
+  (h1, omega (hn, h2))
+
+-- 4. A later frame never starts before an earlier frame.
+--@ forall a b num d: 0 < num; a <= b => frame_start(a, num, d) <= frame_start(b, num, d)
+--@ engine studio5::motion::time::FrameRate::frame_start
+pub frame_start_keeps_order : (a b num d : ℕ) → 0 < num → a ≤ b →
+  frame_start a num d ≤ frame_start b num d
+frame_start_keeps_order a b num d hn hab =
+  let h1 : a * d ≤ b * d = mul-le-mul_right d hab in
+  let h2 : a * d + (num - 1) ≤ b * d + (num - 1) = omega h1 in
+  div_mono (a * d + (num - 1)) (b * d + (num - 1)) num hn h2
+
+-- 5. The start time plus the duration gives the start time of the next frame. So the sum of all
+-- rounded durations has no error.
+--@ forall n num d: 0 < num =>
+--@   frame_start(n, num, d) + (frame_start(n + 1, num, d) - frame_start(n, num, d)) == frame_start(n + 1, num, d)
+--@ engine studio5::motion::time::FrameRate::frame_start
+pub frame_durations_add : (n num d : ℕ) → 0 < num →
+  frame_start n num d + (frame_start (n + 1) num d - frame_start n num d) ≡ frame_start (n + 1) num d
+frame_durations_add n num d hn =
+  let h1 : n ≤ n + 1 = omega in
+  let h2 : frame_start n num d ≤ frame_start (n + 1) num d = frame_start_keeps_order n (n + 1) num d hn h1 in
+  omega h2
+
+-- 6. With 705600000 ticks per second, a frame of 30000/1001 has a whole number of ticks.
+--@ forall n: frame_start(n, 30000, 705600000 * 1001) == n * 23543520
+--@ engine studio5::motion::time::FrameRate::frame_start
+pub ntsc_ticks_are_exact : (n : ℕ) → frame_start n 30000 706305600000 ≡ n * 23543520
+ntsc_ticks_are_exact n = omega
+
+-- 7. The same for 24000/1001 frames per second.
+--@ forall n: frame_start(n, 24000, 705600000 * 1001) == n * 29429400
+--@ engine studio5::motion::time::FrameRate::frame_start
+pub film_ticks_are_exact : (n : ℕ) → frame_start n 24000 706305600000 ≡ n * 29429400
+film_ticks_are_exact n = omega
+
+-- 8. Each block of ten minutes in the label is a block of 17982 frames.
+--@ forall f: df_label(f) / 18000 == f / 17982
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_label_tens : (f : ℕ) → df_label f / 18000 ≡ f / 17982
+df_label_tens f =
+  let h1 : ((f % 17982) - 2) / 1798 ≤ 9 = omega in
+  omega h1
+
+-- 9. The minute of the label.
+--@ forall f: df_label(f) / 1800 == 10 * (f / 17982) + monus(f % 17982, 2) / 1798
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_label_minutes : (f : ℕ) → df_label f / 1800 ≡ 10 * (f / 17982) + ((f % 17982) - 2) / 1798
+df_label_minutes f = omega
+
+-- 10. The frame of the label of a frame is this frame.
+--@ forall f: df_frame(df_label(f)) == f
+--@ engine studio5::motion::time::FrameRate::timecode, studio5::motion::time::FrameRate::parse_timecode
+pub df_round_trip : (f : ℕ) → df_frame (df_label f) ≡ f
+df_round_trip f =
+  let h1 : df_label f / 18000 ≡ f / 17982 = df_label_tens f in
+  let h2 : df_label f / 1800 ≡ 10 * (f / 17982) + ((f % 17982) - 2) / 1798 = df_label_minutes f in
+  omega (h1, h2)
+
+-- 11. A label with the frame number 00 or 01 in second 00 is in a tenth minute. So the labels never
+-- use the numbers that drop-frame timecode skips.
+--@ forall f: df_label(f) % 1800 < 2 => df_label(f) % 18000 < 1800
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_label_is_valid : (f : ℕ) → df_label f % 1800 < 2 → df_label f % 18000 < 1800
+df_label_is_valid f h =
+  let h1 : df_label f / 18000 ≡ f / 17982 = df_label_tens f in
+  let h2 : df_label f / 1800 ≡ 10 * (f / 17982) + ((f % 17982) - 2) / 1798 = df_label_minutes f in
+  let h3 : ((f % 17982) - 2) / 1798 ≡ 0 = omega (h, h1, h2) in
+  omega (h, h1, h2, h3)
+
+-- 12. The labels increase, so two frames never have the same label.
+--@ forall f: df_label(f) < df_label(f + 1)
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_label_increases : (f : ℕ) → df_label f < df_label (f + 1)
+df_label_increases f = omega
+
+-- 13. A label that is not at the start of a minute belongs to a frame with the same label.
+--@ forall n: 2 <= n % 1800 => df_label(df_frame(n)) == n
+--@ engine studio5::motion::time::FrameRate::timecode, studio5::motion::time::FrameRate::parse_timecode
+pub df_inverse_in_minute : (n : ℕ) → 2 ≤ n % 1800 → df_label (df_frame n) ≡ n
+df_inverse_in_minute n h =
+  let h1 : n / 1800 ≤ 10 * (n / 18000) + 9 = omega in
+  let h2 : 10 * (n / 18000) ≤ n / 1800 = omega in
+  let h3 : df_frame n / 17982 ≡ n / 18000 = omega (h, h1, h2) in
+  let h4 : ((df_frame n % 17982) - 2) / 1798 ≡ n / 1800 - 10 * (n / 18000) = omega (h, h1, h2, h3) in
+  omega (h1, h2, h3, h4)
+
+-- 14. The same is true for each label in a tenth minute.
+--@ forall n: n % 18000 < 1800 => df_label(df_frame(n)) == n
+--@ engine studio5::motion::time::FrameRate::timecode, studio5::motion::time::FrameRate::parse_timecode
+pub df_inverse_in_tenth : (n : ℕ) → n % 18000 < 1800 → df_label (df_frame n) ≡ n
+df_inverse_in_tenth n h =
+  let h1 : n / 1800 ≡ 10 * (n / 18000) = omega h in
+  let h2 : df_frame n / 17982 ≡ n / 18000 = omega (h, h1) in
+  let h3 : ((df_frame n % 17982) - 2) / 1798 ≡ 0 = omega (h, h1, h2) in
+  omega (h1, h2, h3)
+
+-- 15. After 107892 frames the label is exactly one hour.
+--@ forall : df_label(107892) == 30 * 3600
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_one_hour : df_label 107892 ≡ 108000
+df_one_hour = omega
+
+-- 16. After 2589408 frames the label is exactly 24 hours.
+--@ forall : df_label(2589408) == 30 * 86400
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df_one_day : df_label 2589408 ≡ 2592000
+df_one_day = omega
+
+-- 17. The remaining error of drop-frame timecode is 2592/30000 s (86.4 ms) in 24 hours.
+--@ forall : 2589408 * 1001 + 2592 == 86400 * 30000
+pub df_error_of_one_day : 2589408 * 1001 + 2592 ≡ 86400 * 30000
+df_error_of_one_day = omega
+
+-- 18. The frame of the label of a frame is this frame, for 60000/1001 frames per second.
+--@ forall f: df60_frame(df60_label(f)) == f
+--@ engine studio5::motion::time::FrameRate::timecode, studio5::motion::time::FrameRate::parse_timecode
+pub df60_round_trip : (f : ℕ) → df60_frame (df60_label f) ≡ f
+df60_round_trip f =
+  let h1 : ((f % 35964) - 4) / 3596 ≤ 9 = omega in
+  let h2 : df60_label f / 36000 ≡ f / 35964 = omega h1 in
+  let h3 : df60_label f / 3600 ≡ 10 * (f / 35964) + ((f % 35964) - 4) / 3596 = omega in
+  omega (h2, h3)
+
+-- 19. The labels never use the four skipped numbers, for 60000/1001 frames per second.
+--@ forall f: df60_label(f) % 3600 < 4 => df60_label(f) % 36000 < 3600
+--@ engine studio5::motion::time::FrameRate::timecode
+pub df60_label_is_valid : (f : ℕ) → df60_label f % 3600 < 4 → df60_label f % 36000 < 3600
+df60_label_is_valid f h =
+  let h1 : ((f % 35964) - 4) / 3596 ≤ 9 = omega in
+  let h2 : df60_label f / 36000 ≡ f / 35964 = omega h1 in
+  let h3 : df60_label f / 3600 ≡ 10 * (f / 35964) + ((f % 35964) - 4) / 3596 = omega in
+  let h4 : ((f % 35964) - 4) / 3596 ≡ 0 = omega (h, h2, h3) in
+  omega (h, h2, h3, h4)
+
+-- 20. Hours, minutes and seconds give the number of seconds again.
+--@ forall s: (s / 3600 * 60 + (s / 60) % 60) * 60 + s % 60 == s
+--@ engine studio5::motion::time::FrameRate::timecode
+pub clock_round_trip : (s : ℕ) → (s / 3600 * 60 + ((s / 60) % 60)) * 60 + (s % 60) ≡ s
+clock_round_trip s = omega
+
+-- 21. The first two sequence numbers of an APNG file are 0 and 1.
+--@ forall : apng_fctl(0) == 0 and apng_fctl(1) == 1
+--@ engine studio5::motion::codec::anim::Encoder::finish
+pub apng_starts_at_zero : (apng_fctl 0 ≡ 0) × (apng_fctl 1 ≡ 1)
+apng_starts_at_zero = (omega, omega)
+
+-- 22. The data chunk of a frame has the number after the control chunk.
+--@ forall k: 0 < k => apng_fdat(k) == apng_fctl(k) + 1
+--@ engine studio5::motion::codec::anim::Encoder::finish
+pub apng_data_follows_control : (k : ℕ) → 0 < k → apng_fdat k ≡ apng_fctl k + 1
+apng_data_follows_control k h = omega h
+
+-- 23. The control chunk of the next frame has the number after the data chunk.
+--@ forall k: apng_fctl(k + 1) == apng_fdat(k) + 1
+--@ engine studio5::motion::codec::anim::Encoder::finish
+pub apng_control_follows_data : (k : ℕ) → apng_fctl (k + 1) ≡ apng_fdat k + 1
+apng_control_follows_data k = omega
+
+-- 24. A file with `n` frames uses `2 * n - 1` sequence numbers.
+--@ forall n: 0 < n => apng_fdat(n - 1) + 1 == 2 * n - 1
+--@ engine studio5::motion::codec::anim::Encoder::finish
+pub apng_number_count : (n : ℕ) → 0 < n → apng_fdat (n - 1) + 1 ≡ 2 * n - 1
+apng_number_count n h = omega h

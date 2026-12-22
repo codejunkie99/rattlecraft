@@ -121,9 +121,7 @@ pub fn rasterize_type_layer(surf: &mut Surface, spec: &TypeLayerSpec) {
         }
     }
 
-    let ascent = font
-        .horizontal_line_metrics(px)
-        .map_or(px * 0.8, |lm| lm.ascent);
+    let ascent = font.horizontal_line_metrics(px).map_or(px * 0.8, |lm| lm.ascent);
 
     for (li, line) in lines.iter().enumerate() {
         let lw = line_widths[li];

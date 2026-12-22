@@ -171,13 +171,83 @@ pub struct BrushPreset {
 
 pub fn default_brushes() -> Vec<BrushPreset> {
     vec![
-        BrushPreset { name: "Soft Round".into(), radius: 18, hardness: 20, spacing_pct: 18, roundness_pct: 100, scatter_px: 0, size_jitter_pct: 0, angle_jitter_deg: 0, flow_pct: 100 },
-        BrushPreset { name: "Hard Round".into(), radius: 12, hardness: 96, spacing_pct: 12, roundness_pct: 100, scatter_px: 0, size_jitter_pct: 0, angle_jitter_deg: 0, flow_pct: 100 },
-        BrushPreset { name: "Airbrush Soft".into(), radius: 42, hardness: 5, spacing_pct: 10, roundness_pct: 100, scatter_px: 0, size_jitter_pct: 0, angle_jitter_deg: 0, flow_pct: 32 },
-        BrushPreset { name: "Calligraphic Flat".into(), radius: 16, hardness: 95, spacing_pct: 8, roundness_pct: 28, scatter_px: 0, size_jitter_pct: 0, angle_jitter_deg: 0, flow_pct: 100 },
-        BrushPreset { name: "Chalk Scatter".into(), radius: 14, hardness: 68, spacing_pct: 28, roundness_pct: 70, scatter_px: 12, size_jitter_pct: 45, angle_jitter_deg: 180, flow_pct: 75 },
-        BrushPreset { name: "Spatter Mist".into(), radius: 8, hardness: 82, spacing_pct: 35, roundness_pct: 100, scatter_px: 26, size_jitter_pct: 70, angle_jitter_deg: 90, flow_pct: 60 },
-        BrushPreset { name: "Charcoal Dry".into(), radius: 22, hardness: 45, spacing_pct: 22, roundness_pct: 55, scatter_px: 4, size_jitter_pct: 25, angle_jitter_deg: 40, flow_pct: 82 },
+        BrushPreset {
+            name: "Soft Round".into(),
+            radius: 18,
+            hardness: 20,
+            spacing_pct: 18,
+            roundness_pct: 100,
+            scatter_px: 0,
+            size_jitter_pct: 0,
+            angle_jitter_deg: 0,
+            flow_pct: 100,
+        },
+        BrushPreset {
+            name: "Hard Round".into(),
+            radius: 12,
+            hardness: 96,
+            spacing_pct: 12,
+            roundness_pct: 100,
+            scatter_px: 0,
+            size_jitter_pct: 0,
+            angle_jitter_deg: 0,
+            flow_pct: 100,
+        },
+        BrushPreset {
+            name: "Airbrush Soft".into(),
+            radius: 42,
+            hardness: 5,
+            spacing_pct: 10,
+            roundness_pct: 100,
+            scatter_px: 0,
+            size_jitter_pct: 0,
+            angle_jitter_deg: 0,
+            flow_pct: 32,
+        },
+        BrushPreset {
+            name: "Calligraphic Flat".into(),
+            radius: 16,
+            hardness: 95,
+            spacing_pct: 8,
+            roundness_pct: 28,
+            scatter_px: 0,
+            size_jitter_pct: 0,
+            angle_jitter_deg: 0,
+            flow_pct: 100,
+        },
+        BrushPreset {
+            name: "Chalk Scatter".into(),
+            radius: 14,
+            hardness: 68,
+            spacing_pct: 28,
+            roundness_pct: 70,
+            scatter_px: 12,
+            size_jitter_pct: 45,
+            angle_jitter_deg: 180,
+            flow_pct: 75,
+        },
+        BrushPreset {
+            name: "Spatter Mist".into(),
+            radius: 8,
+            hardness: 82,
+            spacing_pct: 35,
+            roundness_pct: 100,
+            scatter_px: 26,
+            size_jitter_pct: 70,
+            angle_jitter_deg: 90,
+            flow_pct: 60,
+        },
+        BrushPreset {
+            name: "Charcoal Dry".into(),
+            radius: 22,
+            hardness: 45,
+            spacing_pct: 22,
+            roundness_pct: 55,
+            scatter_px: 4,
+            size_jitter_pct: 25,
+            angle_jitter_deg: 40,
+            flow_pct: 82,
+        },
     ]
 }
 
@@ -228,8 +298,7 @@ pub fn decode_raw_bytes(data: &[u8], ev_stops: f32, temp_warmth: f32) -> Result<
         rt::apply_ev_wb_surface(&mut s, ev_x100, warmth_x100);
         return Ok(s);
     }
-    rt::decode_rcraw_bayer(data, ev_x100, warmth_x100)
-        .ok_or_else(|| "Unsupported RAW format (expected TIFF/DNG or RCRAW RGGB Bayer)".into())
+    rt::decode_rcraw_bayer(data, ev_x100, warmth_x100).ok_or_else(|| "Unsupported RAW format (expected TIFF/DNG or RCRAW RGGB Bayer)".into())
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +327,7 @@ impl Default for PrintSettings {
             scale_pct: 100,
             dpi: 300,
             crop_marks: true,
-            out_path: "/tmp/rattlecraft_print.pdf".into(),
+            out_path: crate::studio5::clock::output_dir().join("rattlecraft_print.pdf").display().to_string(),
         }
     }
 }
@@ -288,8 +357,22 @@ pub fn export_print_pdf(surf: &Surface, cfg: &PrintSettings) -> Result<Vec<u8>, 
             "q 0.5 w 0 0 0 RG \
              {:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} m {:.2} {:.2} l \
              {:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} m {:.2} {:.2} l S Q\n",
-            ox - m, oy, ox - 2.0, oy, ox, oy - m, ox, oy - 2.0,
-            ox + dw + 2.0, oy, ox + dw + m, oy, ox + dw, oy + dh + 2.0, ox + dw, oy + dh + m
+            ox - m,
+            oy,
+            ox - 2.0,
+            oy,
+            ox,
+            oy - m,
+            ox,
+            oy - 2.0,
+            ox + dw + 2.0,
+            oy,
+            ox + dw + m,
+            oy,
+            ox + dw,
+            oy + dh + 2.0,
+            ox + dw,
+            oy + dh + m
         ));
     }
 
@@ -308,10 +391,8 @@ pub fn export_print_pdf(surf: &Surface, cfg: &PrintSettings) -> Result<Vec<u8>, 
         &mut pdf,
         &mut offsets,
         3,
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.2} {ph:.2}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>"
-        )
-        .as_bytes(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw:.2} {ph:.2}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>")
+            .as_bytes(),
     );
     let mut im_body = format!(
         "<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n",
@@ -329,9 +410,7 @@ pub fn export_print_pdf(surf: &Surface, cfg: &PrintSettings) -> Result<Vec<u8>, 
     for o in offsets.iter().skip(1) {
         pdf.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
     }
-    pdf.extend_from_slice(
-        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len()).as_bytes(),
-    );
+    pdf.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", offsets.len()).as_bytes());
     Ok(pdf)
 }
 
@@ -351,11 +430,46 @@ pub struct PluginDef {
 
 pub fn default_plugins() -> Vec<PluginDef> {
     vec![
-        PluginDef { id: "orton_glow".into(), name: "Orton Glow".into(), author: "RattleCraft".into(), description: "Soft dreamy highlight bloom blended with sharp base".into(), kind: "orton".into(), param: 0.45 },
-        PluginDef { id: "film_grain".into(), name: "Film Grain 35mm".into(), author: "RattleCraft".into(), description: "Classic monochrome photographic grain texture".into(), kind: "film_grain".into(), param: 18.0 },
-        PluginDef { id: "teal_orange".into(), name: "Teal & Orange Grade".into(), author: "RattleCraft".into(), description: "Cinema split-tone grading curve".into(), kind: "teal_orange".into(), param: 0.65 },
-        PluginDef { id: "duotone_split".into(), name: "Cyan/Amber Duotone".into(), author: "RattleCraft".into(), description: "High-contrast photographic duotone mapping".into(), kind: "duotone".into(), param: 0.80 },
-        PluginDef { id: "edge_sketch".into(), name: "Charcoal Sketch".into(), author: "RattleCraft".into(), description: "Inverted Sobel line-art sketch overlay".into(), kind: "edge_sketch".into(), param: 0.70 },
+        PluginDef {
+            id: "orton_glow".into(),
+            name: "Orton Glow".into(),
+            author: "RattleCraft".into(),
+            description: "Soft dreamy highlight bloom blended with sharp base".into(),
+            kind: "orton".into(),
+            param: 0.45,
+        },
+        PluginDef {
+            id: "film_grain".into(),
+            name: "Film Grain 35mm".into(),
+            author: "RattleCraft".into(),
+            description: "Classic monochrome photographic grain texture".into(),
+            kind: "film_grain".into(),
+            param: 18.0,
+        },
+        PluginDef {
+            id: "teal_orange".into(),
+            name: "Teal & Orange Grade".into(),
+            author: "RattleCraft".into(),
+            description: "Cinema split-tone grading curve".into(),
+            kind: "teal_orange".into(),
+            param: 0.65,
+        },
+        PluginDef {
+            id: "duotone_split".into(),
+            name: "Cyan/Amber Duotone".into(),
+            author: "RattleCraft".into(),
+            description: "High-contrast photographic duotone mapping".into(),
+            kind: "duotone".into(),
+            param: 0.80,
+        },
+        PluginDef {
+            id: "edge_sketch".into(),
+            name: "Charcoal Sketch".into(),
+            author: "RattleCraft".into(),
+            description: "Inverted Sobel line-art sketch overlay".into(),
+            kind: "edge_sketch".into(),
+            param: 0.70,
+        },
     ]
 }
 

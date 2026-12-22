@@ -1,0 +1,14 @@
+// Makes the corners darker or lighter.
+param float amount = 0.55 [-1, 1] "Amount";
+param float middle = 0.45 [0, 1] "Midpoint";
+param float feather = 0.6 [0.01, 1] "Feather";
+param float roundness = 0.0 [0, 1] "Roundness";
+
+vec2 half_size = mix(size, vec2(min(size.x, size.y)), roundness) * 0.5;
+vec2 p = (coord - size * 0.5) / half_size;
+float d = length(p) / sqrt(2.0);
+float t = smoothstep(middle - feather * 0.5, middle + feather * 0.5, d);
+vec4 c = src(coord);
+vec3 light = srgbToLinear(c.rgb);
+light = amount >= 0.0 ? light * (1.0 - t * amount) : light + (1.0 - light) * t * -amount;
+color = vec4(linearToSrgb(light), c.a);

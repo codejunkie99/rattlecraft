@@ -6,7 +6,7 @@
 
 use std::vec::Vec;
 use crate::rt_core::color::{Rgba8, clamp_u8_i32, clamp_u8_u32, lerp_u8};
-use crate::rt_core::geom::{abs_diff_u32, clamp_i32, clamp_u32, isqrt_u64};
+use crate::rt_core::geom::{abs_diff_u32, canvas_coord, clamp_i32, clamp_u32, isqrt_u64, min_u32};
 use crate::rt_core::raster::{Mask8, Surface};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +73,8 @@ fn dab_coverage(dist_x100: u32, rad_x100: u32, hardness: u8) -> u8 {
 
 /// Stamps a single brush/pencil/eraser/dodge/burn dab onto `surf`, respecting optional selection mask.
 pub fn stamp_dab(surf: &mut Surface, cx: i32, cy: i32, bp: BrushParams, has_sel: bool, sel: &Mask8) {
+    let cx = canvas_coord(cx);
+    let cy = canvas_coord(cy);
     let rad = clamp_u32(bp.radius, 1, 250) as i32;
     let rad_x100 = (rad as u32) * 100;
     let eff_alpha = ((bp.opacity as u32) * (bp.flow as u32) + 127) / 255;
@@ -135,11 +137,17 @@ pub fn stamp_dab(surf: &mut Surface, cx: i32, cy: i32, bp: BrushParams, has_sel:
 
 /// Interpolates a continuous stroke segment from `(x0, y0)` to `(x1, y1)`.
 pub fn stroke_segment(surf: &mut Surface, x0: i32, y0: i32, x1: i32, y1: i32, bp: BrushParams, has_sel: bool, sel: &Mask8) {
-    let dx = (x1 - x0) as i64;
-    let dy = (y1 - y0) as i64;
+    let x0 = canvas_coord(x0);
+    let y0 = canvas_coord(y0);
+    let x1 = canvas_coord(x1);
+    let y1 = canvas_coord(y1);
+    let dx = (x1 as i64) - (x0 as i64);
+    let dy = (y1 as i64) - (y0 as i64);
     let dist = isqrt_u64((dx * dx + dy * dy) as u64) as u32;
     let sp = clamp_u32(bp.spacing_pct as u32, 5, 200);
-    let step = if (bp.radius * sp) / 100 < 1 { 1 } else { (bp.radius * sp) / 100 };
+    // A dab has a radius of 250 pixels at most. The distance of the dabs uses the same limit.
+    let gap = (min_u32(bp.radius, 250) * sp) / 100;
+    let step = if gap < 1 { 1 } else { gap };
     if dist == 0 {
         stamp_dab(surf, x0, y0, bp, has_sel, sel);
         return;
@@ -147,8 +155,8 @@ pub fn stroke_segment(surf: &mut Surface, x0: i32, y0: i32, x1: i32, y1: i32, bp
     let steps = (dist / step) + 1;
     let mut i: u32 = 0;
     while i <= steps {
-        let px = x0 + ((dx * (i as i64)) / (steps as i64)) as i32;
-        let py = y0 + ((dy * (i as i64)) / (steps as i64)) as i32;
+        let px = ((x0 as i64) + (dx * (i as i64)) / (steps as i64)) as i32;
+        let py = ((y0 as i64) + (dy * (i as i64)) / (steps as i64)) as i32;
         stamp_dab(surf, px, py, bp, has_sel, sel);
         i += 1;
     }
@@ -250,8 +258,12 @@ pub fn render_gradient(
     has_sel: bool,
     sel: &Mask8,
 ) {
-    let dx = (x1 - x0) as i64;
-    let dy = (y1 - y0) as i64;
+    let x0 = canvas_coord(x0);
+    let y0 = canvas_coord(y0);
+    let x1 = canvas_coord(x1);
+    let y1 = canvas_coord(y1);
+    let dx = (x1 as i64) - (x0 as i64);
+    let dy = (y1 as i64) - (y0 as i64);
     let len2 = dx * dx + dy * dy;
     let len = isqrt_u64(if len2 <= 0 { 1u64 } else { len2 as u64 }) as i64;
     let mut y: u32 = 0;

@@ -1,385 +1,57 @@
-//! Studio Session, Command Registry (75+ PhotoCraft-compatible CommandIds),
-//! rich procedural demo compositions, Actions recorder, clipboard, and Type Layer metadata.
+//! The studio session: the document, all data that belongs to it, and the base commands.
+//!
+//! The parts that do not depend on one command are in [`crate::studio5::project`]: undo and
+//! history, transactions and the live preview, files, the clipboard, the tools, the command
+//! catalog and the actions.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::codecs_io::{ExportFormat, open_document_file, save_document_file};
-use crate::rt_core::algo::{
-    Histogram, add_noise, apply_adjustment_surface, compute_histogram, emboss_filter,
-    find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, render_clouds, select_ellipse,
-    select_magic_wand, select_rect, twirl_filter, unsharp_mask, vignette_filter,
-};
-use crate::color_modes::{
-    DataSet, SmartFilterEntry, SmartObjectData, TemplateVar, apply_channel_view,
-    bit_depth_label, color_mode_label, convert_surface_mode, hdr_to_surface, surface_to_hdr,
-};
+use crate::color_modes::{DataSet, SmartObjectData, TemplateVar};
 use crate::formats_pro::{
-    BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings,
-    default_brushes, default_gradients, default_patterns, default_plugins, default_swatches,
-    encode_abr, encode_aco, encode_grd_preset, encode_pat_preset, export_print_pdf,
-    fill_pattern_surface, render_gradient_preset, run_plugin, decode_raw_bytes,
+    BrushPreset, GradientPreset, PatternPreset, PluginDef, PrintSettings, decode_raw_bytes, default_brushes, default_gradients, default_patterns,
+    default_plugins, default_swatches, encode_abr, encode_aco, encode_grd_preset, encode_pat_preset,
 };
-use crate::pro_tools::{
-    BezierNode, BrushDynamics, TransformParams, VectorPath, apply_curves_luts,
-    apply_dynamic_brush_segment, apply_free_transform, art_history_stroke, build_curves_lut,
-    color_replacement_stroke, healing_brush_stroke, magnetic_lasso_snap, mixer_brush_stroke,
-    patch_selection, red_eye_remove, spot_healing_stroke,
+use crate::io_policy::IoPolicy;
+use crate::pro_tools::{BrushDynamics, TransformParams, VectorPath};
+use crate::rt_core::algo::{
+    Histogram, add_noise, compute_histogram, emboss_filter, find_edges_filter, gaussian_blur, high_pass, pixelate_mosaic, render_clouds,
+    select_ellipse, select_magic_wand, select_rect, twirl_filter, unsharp_mask, vignette_filter,
 };
 use crate::rt_core::color::{BitDepth, BlendMode, ColorMode, Rgba8, lerp_u8};
 use crate::rt_core::compose::composite_document;
-use crate::rt_core::doc::{
-    AdjustmentParams, Document, FillSpec, Layer, LayerKind, ShapeKind, ShapeStyle,
-};
+use crate::rt_core::doc::{AdjustmentParams, Document, FillSpec, Layer, LayerKind};
 use crate::rt_core::geom::{Anchor, Rect};
-use crate::rt_core::paint::{BrushMode, BrushParams, GradientKind, paint_bucket, render_gradient, stroke_segment};
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
+use crate::studio5::Studio5State;
+use crate::studio5::project::clipboard::Clipboard;
+use crate::studio5::project::history::{History, HistoryEntry};
+use crate::text_engine::TypeLayerSpec;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CommandSpec {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub menu: &'static str,
-    pub shortcut: Option<&'static str>,
-    pub description: &'static str,
-}
-
-fn default_true() -> bool {
-    true
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct RecordedAction {
-    pub id: String,
-    pub params: Value,
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct NamedAction {
-    pub name: String,
-    pub steps: Vec<RecordedAction>,
-}
-
-pub fn default_action_sets() -> Vec<NamedAction> {
-    vec![
-        NamedAction {
-            name: "Warm Sunset Grade".into(),
-            steps: vec![
-                RecordedAction { id: "image.autoTone".into(), params: json!({}), enabled: true },
-                RecordedAction { id: "image.adjustments.vibrance".into(), params: json!({"vibrance": 28, "saturation": 10, "direct": true}), enabled: true },
-                RecordedAction { id: "filter.lens.vignette".into(), params: json!({"strength": 38}), enabled: true },
-            ],
-        },
-        NamedAction {
-            name: "Crisp Web Prep".into(),
-            steps: vec![
-                RecordedAction { id: "image.adjustments.autoContrast".into(), params: json!({}), enabled: true },
-                RecordedAction { id: "filter.sharpen.sharpen".into(), params: json!({}), enabled: true },
-            ],
-        },
-        NamedAction {
-            name: "B&W Editorial".into(),
-            steps: vec![
-                RecordedAction { id: "image.adjustments.blackAndWhite".into(), params: json!({"direct": true}), enabled: true },
-                RecordedAction { id: "image.adjustments.autoContrast".into(), params: json!({}), enabled: true },
-                RecordedAction { id: "filter.plugin.filmGrain".into(), params: json!({}), enabled: true },
-            ],
-        },
-        NamedAction {
-            name: "Orton Dream".into(),
-            steps: vec![
-                RecordedAction { id: "filter.plugin.ortonGlow".into(), params: json!({}), enabled: true },
-                RecordedAction { id: "filter.lens.vignette".into(), params: json!({"strength": 28}), enabled: true },
-            ],
-        },
-    ]
-}
-
-pub const COMMAND_CATALOG: &[CommandSpec] = &[
-    // File
-    CommandSpec { id: "file.new", label: "New Document…", menu: "File", shortcut: Some("Cmd+N"), description: "Create a new layered canvas" },
-    CommandSpec { id: "file.open", label: "Open…", menu: "File", shortcut: Some("Cmd+O"), description: "Open .rcraft, .psd, PNG, JPG, WebP, BMP, TGA, TIFF, QOI" },
-    CommandSpec { id: "file.save", label: "Save", menu: "File", shortcut: Some("Cmd+S"), description: "Save document to disk" },
-    CommandSpec { id: "file.export.quickExportAsPng", label: "Quick Export as PNG", menu: "File", shortcut: None, description: "Export flattened PNG instantly" },
-    CommandSpec { id: "file.export.exportAs", label: "Export As…", menu: "File", shortcut: Some("Cmd+Alt+Shift+W"), description: "Export with format, quality, and scale" },
-    CommandSpec { id: "file.export.exportPsd", label: "Export as PSD (.psd)", menu: "File", shortcut: None, description: "Save layered Adobe Photoshop PSD" },
-    // Edit
-    CommandSpec { id: "edit.undo", label: "Undo", menu: "Edit", shortcut: Some("Cmd+Z"), description: "Step backward in History" },
-    CommandSpec { id: "edit.redo", label: "Redo", menu: "Edit", shortcut: Some("Cmd+Shift+Z"), description: "Step forward in History" },
-    CommandSpec { id: "edit.toggleLastState", label: "Toggle Last State", menu: "Edit", shortcut: Some("Cmd+Alt+Z"), description: "Alternate between last two history states" },
-    CommandSpec { id: "edit.copy", label: "Copy", menu: "Edit", shortcut: Some("Cmd+C"), description: "Copy active layer pixels" },
-    CommandSpec { id: "edit.copyMerged", label: "Copy Merged", menu: "Edit", shortcut: Some("Cmd+Shift+C"), description: "Copy composited image" },
-    CommandSpec { id: "edit.paste", label: "Paste", menu: "Edit", shortcut: Some("Cmd+V"), description: "Paste clipboard as new layer" },
-    CommandSpec { id: "edit.clear", label: "Clear", menu: "Edit", shortcut: Some("Delete"), description: "Clear active layer or selection" },
-    CommandSpec { id: "edit.fill", label: "Fill Foreground", menu: "Edit", shortcut: Some("Shift+F5"), description: "Fill layer or selection with foreground color" },
-    CommandSpec { id: "edit.search", label: "Command Palette…", menu: "Edit", shortcut: Some("Cmd+K"), description: "Search and run any command" },
-    // Image
-    CommandSpec { id: "image.imageSize", label: "Image Size…", menu: "Image", shortcut: Some("Cmd+Alt+I"), description: "Resample document dimensions" },
-    CommandSpec { id: "image.canvasSize", label: "Canvas Size…", menu: "Image", shortcut: Some("Cmd+Alt+C"), description: "Resize canvas with anchor grid" },
-    CommandSpec { id: "image.crop", label: "Crop to Selection", menu: "Image", shortcut: None, description: "Crop document to active selection or rect" },
-    CommandSpec { id: "image.trim", label: "Trim Transparent", menu: "Image", shortcut: None, description: "Trim transparent outer margins" },
-    CommandSpec { id: "image.imageRotation.90CW", label: "Rotate 90° Clockwise", menu: "Image", shortcut: None, description: "Rotate all layers 90° CW" },
-    CommandSpec { id: "image.imageRotation.90CCW", label: "Rotate 90° Counter-CW", menu: "Image", shortcut: None, description: "Rotate all layers 90° CCW" },
-    CommandSpec { id: "image.imageRotation.180", label: "Rotate 180°", menu: "Image", shortcut: None, description: "Rotate all layers 180°" },
-    CommandSpec { id: "image.imageRotation.flipHorizontal", label: "Flip Canvas Horizontal", menu: "Image", shortcut: None, description: "Mirror horizontally" },
-    CommandSpec { id: "image.imageRotation.flipVertical", label: "Flip Canvas Vertical", menu: "Image", shortcut: None, description: "Mirror vertically" },
-    // Image Adjustments
-    CommandSpec { id: "image.adjustments.brightnessContrast", label: "Brightness/Contrast…", menu: "Image", shortcut: None, description: "Adjust brightness and contrast" },
-    CommandSpec { id: "image.adjustments.levels", label: "Levels…", menu: "Image", shortcut: Some("Cmd+L"), description: "Remap shadow, midtone gamma, and highlight levels" },
-    CommandSpec { id: "image.adjustments.curves", label: "Curves…", menu: "Image", shortcut: Some("Cmd+M"), description: "Sculpt tonal curve across shadows/mids/highlights" },
-    CommandSpec { id: "image.adjustments.exposure", label: "Exposure…", menu: "Image", shortcut: None, description: "Adjust exposure, offset, and gamma" },
-    CommandSpec { id: "image.adjustments.vibrance", label: "Vibrance…", menu: "Image", shortcut: None, description: "Smart saturation boost protecting saturated colors" },
-    CommandSpec { id: "image.adjustments.hueSaturation", label: "Hue/Saturation…", menu: "Image", shortcut: Some("Cmd+U"), description: "Shift hue, saturation, and lightness" },
-    CommandSpec { id: "image.adjustments.colorBalance", label: "Color Balance…", menu: "Image", shortcut: Some("Cmd+B"), description: "Balance shadows, midtones, and highlights" },
-    CommandSpec { id: "image.adjustments.blackAndWhite", label: "Black & White", menu: "Image", shortcut: Some("Cmd+Alt+Shift+B"), description: "Weighted monochrome mix" },
-    CommandSpec { id: "image.adjustments.photoFilter", label: "Photo Filter", menu: "Image", shortcut: None, description: "Warming/cooling optical tint" },
-    CommandSpec { id: "image.adjustments.invert", label: "Invert", menu: "Image", shortcut: Some("Cmd+I"), description: "Invert RGB channels (exact involution)" },
-    CommandSpec { id: "image.adjustments.posterize", label: "Posterize…", menu: "Image", shortcut: None, description: "Quantize tonal levels" },
-    CommandSpec { id: "image.adjustments.threshold", label: "Threshold…", menu: "Image", shortcut: None, description: "Binary black/white threshold" },
-    CommandSpec { id: "image.adjustments.desaturate", label: "Desaturate", menu: "Image", shortcut: Some("Cmd+Shift+U"), description: "Remove saturation from active layer" },
-    CommandSpec { id: "image.autoTone", label: "Auto Tone", menu: "Image", shortcut: Some("Cmd+Shift+L"), description: "Stretch histogram min/max across full 0..255" },
-    // Layer
-    CommandSpec { id: "layer.new.layer", label: "New Layer", menu: "Layer", shortcut: Some("Cmd+Shift+N"), description: "Add empty raster layer" },
-    CommandSpec { id: "layer.new.group", label: "New Group", menu: "Layer", shortcut: Some("Cmd+G"), description: "Add layer group folder" },
-    CommandSpec { id: "layer.duplicateLayer", label: "Duplicate Layer", menu: "Layer", shortcut: Some("Cmd+J"), description: "Duplicate active layer" },
-    CommandSpec { id: "layer.delete.layer", label: "Delete Layer", menu: "Layer", shortcut: None, description: "Delete active layer" },
-    CommandSpec { id: "layer.mergeDown", label: "Merge Down", menu: "Layer", shortcut: Some("Cmd+E"), description: "Merge active layer into layer below" },
-    CommandSpec { id: "layer.flattenImage", label: "Flatten Image", menu: "Layer", shortcut: None, description: "Flatten all visible layers into Background" },
-    CommandSpec { id: "layer.arrange.bringForward", label: "Bring Forward", menu: "Layer", shortcut: Some("Cmd+]"), description: "Move active layer up in stack" },
-    CommandSpec { id: "layer.arrange.sendBackward", label: "Send Backward", menu: "Layer", shortcut: Some("Cmd+["), description: "Move active layer down in stack" },
-    CommandSpec { id: "layer.layerMask.revealAll", label: "Add Layer Mask (Reveal All)", menu: "Layer", shortcut: None, description: "Attach white or selection-based mask" },
-    CommandSpec { id: "layer.layerMask.delete", label: "Delete Layer Mask", menu: "Layer", shortcut: None, description: "Remove layer mask" },
-    CommandSpec { id: "layer.setBlendMode", label: "Set Blend Mode", menu: "Layer", shortcut: None, description: "Set active layer blend mode (34 modes)" },
-    CommandSpec { id: "layer.setOpacity", label: "Set Opacity", menu: "Layer", shortcut: None, description: "Set active layer opacity (0..255)" },
-    CommandSpec { id: "layer.toggleVisible", label: "Toggle Visibility", menu: "Layer", shortcut: None, description: "Show or hide active layer" },
-    CommandSpec { id: "layer.newAdjustmentLayer.brightnessContrast", label: "New Brightness/Contrast Layer", menu: "Layer", shortcut: None, description: "Non-destructive Brightness/Contrast" },
-    CommandSpec { id: "layer.newAdjustmentLayer.levels", label: "New Levels Layer", menu: "Layer", shortcut: None, description: "Non-destructive Levels" },
-    CommandSpec { id: "layer.newAdjustmentLayer.curves", label: "New Curves Layer", menu: "Layer", shortcut: None, description: "Non-destructive Curves" },
-    CommandSpec { id: "layer.newAdjustmentLayer.vibrance", label: "New Vibrance Layer", menu: "Layer", shortcut: None, description: "Non-destructive Vibrance" },
-    CommandSpec { id: "layer.newAdjustmentLayer.hueSaturation", label: "New Hue/Saturation Layer", menu: "Layer", shortcut: None, description: "Non-destructive Hue/Saturation" },
-    CommandSpec { id: "layer.newAdjustmentLayer.colorBalance", label: "New Color Balance Layer", menu: "Layer", shortcut: None, description: "Non-destructive Color Balance" },
-    CommandSpec { id: "layer.newAdjustmentLayer.blackAndWhite", label: "New Black & White Layer", menu: "Layer", shortcut: None, description: "Non-destructive monochrome" },
-    CommandSpec { id: "layer.newAdjustmentLayer.photoFilter", label: "New Photo Filter Layer", menu: "Layer", shortcut: None, description: "Non-destructive warming/cooling tint" },
-    CommandSpec { id: "layer.newAdjustmentLayer.invert", label: "New Invert Layer", menu: "Layer", shortcut: None, description: "Non-destructive Invert" },
-    CommandSpec { id: "layer.newAdjustmentLayer.posterize", label: "New Posterize Layer", menu: "Layer", shortcut: None, description: "Non-destructive Posterize" },
-    CommandSpec { id: "layer.newAdjustmentLayer.threshold", label: "New Threshold Layer", menu: "Layer", shortcut: None, description: "Non-destructive Threshold" },
-    CommandSpec { id: "layer.newAdjustmentLayer.gradientMap", label: "New Gradient Map Layer", menu: "Layer", shortcut: None, description: "Non-destructive duotone gradient map" },
-    CommandSpec { id: "layer.newAdjustmentLayer.colorLookup", label: "New Color Lookup Layer", menu: "Layer", shortcut: None, description: "Non-destructive cinematic LUT grade" },
-    CommandSpec { id: "layer.newFillLayer.solidColor", label: "New Solid Color Layer", menu: "Layer", shortcut: None, description: "Add solid fill layer" },
-    CommandSpec { id: "layer.newFillLayer.gradient", label: "New Gradient Fill Layer", menu: "Layer", shortcut: None, description: "Add gradient fill layer" },
-    CommandSpec { id: "layer.layerStyle.dropShadow", label: "Toggle Drop Shadow FX", menu: "Layer", shortcut: None, description: "Enable/configure drop shadow" },
-    CommandSpec { id: "layer.layerStyle.outerGlow", label: "Toggle Outer Glow FX", menu: "Layer", shortcut: None, description: "Enable/configure outer glow" },
-    CommandSpec { id: "layer.layerStyle.colorOverlay", label: "Toggle Color Overlay FX", menu: "Layer", shortcut: None, description: "Enable/configure color overlay" },
-    // Type
-    CommandSpec { id: "type.new", label: "New Type Layer", menu: "Type", shortcut: Some("T"), description: "Create live TrueType text layer" },
-    CommandSpec { id: "type.rasterize", label: "Rasterize Type Layer", menu: "Type", shortcut: None, description: "Bake live text into raster pixels" },
-    // Select
-    CommandSpec { id: "select.all", label: "All", menu: "Select", shortcut: Some("Cmd+A"), description: "Select entire canvas" },
-    CommandSpec { id: "select.deselect", label: "Deselect", menu: "Select", shortcut: Some("Cmd+D"), description: "Clear selection" },
-    CommandSpec { id: "select.inverse", label: "Inverse", menu: "Select", shortcut: Some("Cmd+Shift+I"), description: "Invert selection mask" },
-    CommandSpec { id: "select.rect", label: "Rectangular Selection", menu: "Select", shortcut: None, description: "Select rectangle (x,y,w,h)" },
-    CommandSpec { id: "select.ellipse", label: "Elliptical Selection", menu: "Select", shortcut: None, description: "Select inscribed ellipse (x,y,w,h)" },
-    CommandSpec { id: "select.magicWand", label: "Magic Wand Selection", menu: "Select", shortcut: None, description: "Color flood selection at (x,y,tolerance)" },
-    // Filter
-    CommandSpec { id: "filter.blur.gaussianBlur", label: "Gaussian Blur…", menu: "Filter", shortcut: None, description: "3-pass separable O(W·H) Gaussian blur" },
-    CommandSpec { id: "filter.sharpen.unsharpMask", label: "Unsharp Mask…", menu: "Filter", shortcut: None, description: "Enhance edge contrast" },
-    CommandSpec { id: "filter.other.highPass", label: "High Pass…", menu: "Filter", shortcut: None, description: "Extract high-frequency detail" },
-    CommandSpec { id: "filter.pixelate.mosaic", label: "Mosaic…", menu: "Filter", shortcut: None, description: "Cell-averaged mosaic pixelation" },
-    CommandSpec { id: "filter.stylize.emboss", label: "Emboss", menu: "Filter", shortcut: None, description: "Directional relief emboss" },
-    CommandSpec { id: "filter.stylize.findEdges", label: "Find Edges", menu: "Filter", shortcut: None, description: "Sobel gradient edge detection" },
-    CommandSpec { id: "filter.noise.addNoise", label: "Add Noise…", menu: "Filter", shortcut: None, description: "Deterministic coordinate-hashed noise" },
-    CommandSpec { id: "filter.distort.twirl", label: "Twirl…", menu: "Filter", shortcut: None, description: "Radial swirl distortion" },
-    CommandSpec { id: "filter.lens.vignette", label: "Vignette…", menu: "Filter", shortcut: None, description: "Smooth radial edge darkening" },
-    CommandSpec { id: "filter.render.clouds", label: "Render Clouds", menu: "Filter", shortcut: None, description: "Multi-octave procedural cloud texture" },
-    // View
-    CommandSpec { id: "view.zoomIn", label: "Zoom In", menu: "View", shortcut: Some("Cmd+="), description: "Increase canvas zoom" },
-    CommandSpec { id: "view.zoomOut", label: "Zoom Out", menu: "View", shortcut: Some("Cmd+-"), description: "Decrease canvas zoom" },
-    CommandSpec { id: "view.fitOnScreen", label: "Fit on Screen", menu: "View", shortcut: Some("Cmd+0"), description: "Fit canvas to viewport" },
-    CommandSpec { id: "view.actualPixels", label: "100% Actual Pixels", menu: "View", shortcut: Some("Cmd+1"), description: "Reset zoom to 100%" },
-    CommandSpec { id: "view.toggleQuickMask", label: "Quick Mask Mode", menu: "View", shortcut: Some("Q"), description: "Toggle translucent Quick Mask selection overlay" },
-    // Extended PhotoCraft parity commands
-    CommandSpec { id: "file.revert", label: "Revert", menu: "File", shortcut: Some("F12"), description: "Reload document from disk path" },
-    CommandSpec { id: "file.scripts.deleteAllEmptyLayers", label: "Delete All Empty Layers", menu: "File", shortcut: None, description: "Remove transparent raster layers with zero opaque pixels" },
-    CommandSpec { id: "file.scripts.flattenAllMasks", label: "Flatten All Masks", menu: "File", shortcut: None, description: "Bake layer masks into raster alpha channels" },
-    CommandSpec { id: "edit.cut", label: "Cut", menu: "Edit", shortcut: Some("Cmd+X"), description: "Copy active layer pixels and clear selection" },
-    CommandSpec { id: "edit.fade", label: "Fade Last Operation (50%)", menu: "Edit", shortcut: Some("Cmd+Shift+F"), description: "Blend current state 50% back toward prior history state" },
-    CommandSpec { id: "image.adjustments.autoContrast", label: "Auto Contrast", menu: "Image", shortcut: Some("Cmd+Alt+Shift+L"), description: "Stretch luminance across full 0..255" },
-    CommandSpec { id: "image.adjustments.autoColor", label: "Auto Color", menu: "Image", shortcut: Some("Cmd+Shift+B"), description: "Normalize R, G, B channels independently" },
-    CommandSpec { id: "image.adjustments.equalize", label: "Equalize", menu: "Image", shortcut: None, description: "Histogram equalize tonal distribution" },
-    CommandSpec { id: "layer.rasterizeLayer", label: "Rasterize Layer", menu: "Layer", shortcut: None, description: "Rasterize vector/type/fill layer into RGBA pixels" },
-    CommandSpec { id: "layer.arrange.bringToFront", label: "Bring to Front", menu: "Layer", shortcut: Some("Cmd+Shift+]"), description: "Move active layer to top of stack" },
-    CommandSpec { id: "layer.arrange.sendToBack", label: "Send to Back", menu: "Layer", shortcut: Some("Cmd+Shift+["), description: "Move active layer above Background" },
-    CommandSpec { id: "layer.layerStyle.clearLayerStyle", label: "Clear Layer Style", menu: "Layer", shortcut: None, description: "Disable all layer FX on active layer" },
-    CommandSpec { id: "layer.newAdjustmentLayer.exposure", label: "New Exposure Layer", menu: "Layer", shortcut: None, description: "Non-destructive Exposure" },
-    CommandSpec { id: "layer.newAdjustmentLayer.channelMixer", label: "New Channel Mixer Layer", menu: "Layer", shortcut: None, description: "Non-destructive Channel Mixer" },
-    CommandSpec { id: "layer.newAdjustmentLayer.selectiveColor", label: "New Selective Color Layer", menu: "Layer", shortcut: None, description: "Non-destructive Selective Color" },
-    CommandSpec { id: "select.modify.expand", label: "Expand Selection…", menu: "Select", shortcut: None, description: "Grow selection mask by radius px" },
-    CommandSpec { id: "select.modify.contract", label: "Contract Selection…", menu: "Select", shortcut: None, description: "Shrink selection mask by radius px" },
-    CommandSpec { id: "select.modify.feather", label: "Feather Selection…", menu: "Select", shortcut: Some("Shift+F6"), description: "Soften selection edges by radius px" },
-    CommandSpec { id: "filter.blur.motionBlur", label: "Motion Blur…", menu: "Filter", shortcut: None, description: "Directional motion blur" },
-    CommandSpec { id: "filter.blur.radialBlur", label: "Radial Blur…", menu: "Filter", shortcut: None, description: "Rotational radial zoom blur" },
-    CommandSpec { id: "filter.noise.median", label: "Median (3×3)", menu: "Filter", shortcut: None, description: "Edge-preserving 3×3 median despeckle" },
-    CommandSpec { id: "filter.distort.spherize", label: "Spherize…", menu: "Filter", shortcut: None, description: "Spherical bulge distortion" },
-    CommandSpec { id: "filter.distort.pinch", label: "Pinch…", menu: "Filter", shortcut: None, description: "Inward pinch distortion" },
-    CommandSpec { id: "filter.stylize.solarize", label: "Solarize", menu: "Filter", shortcut: None, description: "Invert highlights above threshold" },
-    CommandSpec { id: "filter.sharpen.sharpen", label: "Sharpen", menu: "Filter", shortcut: None, description: "Quick crisp edge sharpen" },
-    CommandSpec { id: "filter.blur.blurMore", label: "Blur More", menu: "Filter", shortcut: None, description: "Quick soft blur pass" },
-    // Image Mode & Bit Depth
-    CommandSpec { id: "image.mode.rgb", label: "Mode: RGB Color", menu: "Image", shortcut: None, description: "Convert document to RGB mode" },
-    CommandSpec { id: "image.mode.grayscale", label: "Mode: Grayscale", menu: "Image", shortcut: None, description: "Convert document to Grayscale" },
-    CommandSpec { id: "image.mode.cmyk", label: "Mode: CMYK Color", menu: "Image", shortcut: None, description: "Convert document to CMYK gamut" },
-    CommandSpec { id: "image.mode.lab", label: "Mode: Lab Color", menu: "Image", shortcut: None, description: "Convert document to CIE D65 Lab" },
-    CommandSpec { id: "image.mode.indexed", label: "Mode: Indexed Color (256)", menu: "Image", shortcut: None, description: "Quantize to adaptive 256-color palette" },
-    CommandSpec { id: "image.mode.bitmap", label: "Mode: Bitmap (Floyd-Steinberg)", menu: "Image", shortcut: None, description: "Dither to 1-bit monochrome bitmap" },
-    CommandSpec { id: "image.mode.8BitsPerChannel", label: "Depth: 8 Bits/Channel", menu: "Image", shortcut: None, description: "Standard 8-bit integer channels" },
-    CommandSpec { id: "image.mode.16BitsPerChannel", label: "Depth: 16 Bits/Channel", menu: "Image", shortcut: None, description: "Promote layers to 16-bit precision buffer" },
-    CommandSpec { id: "image.mode.32BitsPerChannel", label: "Depth: 32 Bits/Channel (HDR)", menu: "Image", shortcut: None, description: "Promote layers to linear f32 HDR buffer" },
-    CommandSpec { id: "image.adjustments.curvesSpline", label: "Curves Spline Editor…", menu: "Image", shortcut: None, description: "Interactive monotone cubic Hermite Curves" },
-    // Free Transform & Reorder
-    CommandSpec { id: "edit.freeTransform", label: "Free Transform…", menu: "Edit", shortcut: Some("Cmd+T"), description: "Scale, rotate, skew, and translate active layer" },
-    CommandSpec { id: "layer.reorder", label: "Reorder Layer", menu: "Layer", shortcut: None, description: "Move layer index in stack" },
-    // Smart Objects & Smart Filters
-    CommandSpec { id: "layer.smartObjects.convertToSmartObject", label: "Convert to Smart Object", menu: "Layer", shortcut: None, description: "Wrap active layer losslessly with Smart Filters" },
-    CommandSpec { id: "layer.smartObjects.rasterize", label: "Rasterize Smart Object", menu: "Layer", shortcut: None, description: "Bake Smart Object filters into pixels" },
-    CommandSpec { id: "layer.smartObjects.addFilter", label: "Add Smart Filter", menu: "Layer", shortcut: None, description: "Attach non-destructive Smart Filter" },
-    CommandSpec { id: "layer.smartObjects.toggleFilter", label: "Toggle Smart Filter", menu: "Layer", shortcut: None, description: "Enable/disable Smart Filter entry" },
-    CommandSpec { id: "layer.smartObjects.removeFilter", label: "Remove Smart Filter", menu: "Layer", shortcut: None, description: "Delete Smart Filter entry" },
-    CommandSpec { id: "layer.smartObjects.resetTransform", label: "Reset Smart Transform", menu: "Layer", shortcut: None, description: "Reset non-destructive Smart Object transform" },
-    // Paths (editable cubic Bezier)
-    CommandSpec { id: "paths.new", label: "New Vector Path", menu: "Select", shortcut: None, description: "Create editable cubic Bezier path" },
-    CommandSpec { id: "paths.delete", label: "Delete Active Path", menu: "Select", shortcut: None, description: "Remove active Bezier path" },
-    CommandSpec { id: "paths.toggleClosed", label: "Close/Open Active Path", menu: "Select", shortcut: None, description: "Toggle closed contour" },
-    CommandSpec { id: "paths.stroke", label: "Stroke Active Path", menu: "Select", shortcut: None, description: "Stroke cubic Bezier path with foreground color" },
-    CommandSpec { id: "paths.fill", label: "Fill Active Path", menu: "Select", shortcut: None, description: "Fill cubic Bezier path with foreground color" },
-    CommandSpec { id: "paths.makeSelection", label: "Path to Selection", menu: "Select", shortcut: None, description: "Rasterize active Bezier path into selection mask" },
-    // Channels
-    CommandSpec { id: "channels.toggleVisibility", label: "Toggle Channel Visibility", menu: "View", shortcut: None, description: "Show/hide color channel" },
-    CommandSpec { id: "channels.solo", label: "Solo Channel", menu: "View", shortcut: None, description: "Inspect single color channel in grayscale" },
-    // Presets (.aco / .grd / .pat / .abr)
-    CommandSpec { id: "presets.addSwatch", label: "Add FG to Swatches", menu: "Edit", shortcut: None, description: "Append current foreground color to swatches" },
-    CommandSpec { id: "presets.applyGradient", label: "Apply Gradient Preset", menu: "Layer", shortcut: None, description: "Render selected .grd preset onto active layer" },
-    CommandSpec { id: "presets.fillPattern", label: "Fill Pattern Preset", menu: "Edit", shortcut: None, description: "Tile selected .pat pattern onto active layer" },
-    CommandSpec { id: "presets.exportAco", label: "Export Swatches (.aco)", menu: "File", shortcut: None, description: "Save swatches in Adobe .aco v1+v2 format" },
-    CommandSpec { id: "presets.exportAbr", label: "Export Brushes (.abr)", menu: "File", shortcut: None, description: "Save brush library in .abr format" },
-    CommandSpec { id: "presets.exportPat", label: "Export Pattern (.pat)", menu: "File", shortcut: None, description: "Save active pattern in 8BPT .pat format" },
-    CommandSpec { id: "presets.exportGrd", label: "Export Gradient (.grd)", menu: "File", shortcut: None, description: "Save active gradient in 8BGR .grd format" },
-    // Plugins (safe deterministic Plugin ABI)
-    CommandSpec { id: "filter.plugin.ortonGlow", label: "Plugin: Orton Glow", menu: "Filter", shortcut: None, description: "Dreamy highlight bloom plugin" },
-    CommandSpec { id: "filter.plugin.filmGrain", label: "Plugin: Film Grain 35mm", menu: "Filter", shortcut: None, description: "Classic 35mm monochrome grain plugin" },
-    CommandSpec { id: "filter.plugin.tealOrange", label: "Plugin: Teal & Orange Grade", menu: "Filter", shortcut: None, description: "Cinema split-tone plugin" },
-    CommandSpec { id: "filter.plugin.duotone", label: "Plugin: Cyan/Amber Duotone", menu: "Filter", shortcut: None, description: "High-contrast duotone plugin" },
-    CommandSpec { id: "filter.plugin.edgeSketch", label: "Plugin: Charcoal Sketch", menu: "Filter", shortcut: None, description: "Sobel line-art sketch plugin" },
-    // Variables & Data Sets
-    CommandSpec { id: "image.variables.define", label: "Bind Variable to Layer", menu: "Image", shortcut: None, description: "Bind active layer text/visibility to variable" },
-    CommandSpec { id: "image.variables.addDataSet", label: "Add Data Set", menu: "Image", shortcut: None, description: "Create a new variable Data Set" },
-    CommandSpec { id: "image.variables.applyDataSet", label: "Apply Data Set", menu: "Image", shortcut: None, description: "Apply variable values to document layers" },
-    // Print PDF & RAW
-    CommandSpec { id: "file.print", label: "Print / Export PDF…", menu: "File", shortcut: Some("Cmd+P"), description: "Export print-ready PDF 1.4 with crop marks" },
-    CommandSpec { id: "file.openRaw", label: "Open RAW / DNG…", menu: "File", shortcut: None, description: "Load TIFF/DNG or RCRAW RGGB Bayer image" },
-    // Flagship Studio v2: Content-Aware Fill, Perspective Warp, Puppet Warp, Camera Raw, Gradient Map, Selective Color, Creative FX, Actions
-    CommandSpec { id: "edit.contentAwareFill", label: "Content-Aware Fill…", menu: "Edit", shortcut: Some("Shift+Backspace"), description: "Fill active selection via exemplar + harmonic diffusion" },
-    CommandSpec { id: "edit.perspectiveWarp", label: "Perspective Warp / Vanishing Pt…", menu: "Edit", shortcut: None, description: "4-corner DLT homography warp with foreshortening grid" },
-    CommandSpec { id: "edit.puppetWarp", label: "Puppet Warp…", menu: "Edit", shortcut: None, description: "Multi-pin smooth RBF mesh deformation" },
-    CommandSpec { id: "filter.cameraRaw", label: "Camera Raw Filter…", menu: "Filter", shortcut: Some("Shift+Cmd+A"), description: "12-slider optical/tonal studio grade with presets" },
-    CommandSpec { id: "image.adjustments.gradientMapDialog", label: "Gradient Map Editor…", menu: "Image", shortcut: None, description: "Multi-stop luminance-to-color ramp editor" },
-    CommandSpec { id: "image.adjustments.selectiveColorDialog", label: "Selective Color (9 Ranges)…", menu: "Image", shortcut: None, description: "Per-range CMYK ink editor across 9 hue/tonal zones" },
-    CommandSpec { id: "image.adjustments.shadowsHighlights", label: "Shadows / Highlights", menu: "Image", shortcut: None, description: "Recover shadow detail and tame bright highlights" },
-    CommandSpec { id: "filter.blur.tiltShift", label: "Tilt-Shift Blur", menu: "Filter", shortcut: None, description: "Miniature shallow depth-of-field horizontal band blur" },
-    CommandSpec { id: "filter.lens.chromaticAberration", label: "Chromatic Aberration", menu: "Filter", shortcut: None, description: "Radial lateral red/blue optical color fringe" },
-    CommandSpec { id: "filter.stylize.halftone", label: "Halftone Screen", menu: "Filter", shortcut: None, description: "Classic 45° angled dot-screen halftone pattern" },
-    CommandSpec { id: "actions.play", label: "Play Active Action", menu: "Edit", shortcut: None, description: "Run enabled steps of active Named Action" },
-    CommandSpec { id: "actions.new", label: "New Action", menu: "Edit", shortcut: None, description: "Create a new named macro Action" },
-    CommandSpec { id: "actions.delete", label: "Delete Active Action", menu: "Edit", shortcut: None, description: "Remove currently selected Action" },
-    CommandSpec { id: "actions.duplicate", label: "Duplicate Active Action", menu: "Edit", shortcut: None, description: "Clone currently selected Action and its steps" },
-    CommandSpec { id: "actions.addStep", label: "Add Step to Action", menu: "Edit", shortcut: None, description: "Append command step to active Action" },
-    CommandSpec { id: "actions.exportJson", label: "Export Actions JSON", menu: "File", shortcut: None, description: "Save named Action sets to JSON file" },
-    CommandSpec { id: "actions.importJson", label: "Import Actions JSON", menu: "File", shortcut: None, description: "Load named Action sets from JSON file" },
-    // Phase 0: sync 13 already-wired commands into catalog
-    CommandSpec { id: "filter.liquify", label: "Liquify Studio…", menu: "Filter", shortcut: Some("Shift+Cmd+X"), description: "Interactive warp/bloat/pucker/twirl/reconstruct studio" },
-    CommandSpec { id: "select.colorRange", label: "Color Range…", menu: "Select", shortcut: None, description: "Select color range with live fuzziness mask" },
-    CommandSpec { id: "layer.layerStyle.dialog", label: "Layer Style (fx)…", menu: "Layer", shortcut: None, description: "Interactive Drop Shadow, Glow, Stroke & Overlay dialog" },
-    CommandSpec { id: "edit.colorPicker", label: "Color Picker…", menu: "Edit", shortcut: None, description: "2D HSV color picker with RGB/HSL/CMYK/Lab readouts" },
-    CommandSpec { id: "view.toggleGuides", label: "Show Guides", menu: "View", shortcut: Some("Cmd+;"), description: "Show or hide cyan alignment guides" },
-    CommandSpec { id: "view.addGuideH", label: "New Horizontal Guide", menu: "View", shortcut: None, description: "Add horizontal alignment guide" },
-    CommandSpec { id: "view.addGuideV", label: "New Vertical Guide", menu: "View", shortcut: None, description: "Add vertical alignment guide" },
-    CommandSpec { id: "view.clearGuides", label: "Clear Guides", menu: "View", shortcut: None, description: "Remove all alignment guides" },
-    CommandSpec { id: "view.toggleSnap", label: "Snap to Guides / Grid", menu: "View", shortcut: Some("Shift+Cmd+;"), description: "Toggle magnetic snapping to guides and grid" },
-    CommandSpec { id: "view.toggleCompare", label: "Before / After Compare", menu: "View", shortcut: Some("\\"), description: "Toggle draggable split compare wipe" },
-    CommandSpec { id: "view.toggleNavigator", label: "Navigator Minimap", menu: "View", shortcut: None, description: "Show floating Navigator thumbnail minimap" },
-    CommandSpec { id: "help.shortcuts", label: "Keyboard Shortcuts…", menu: "Help", shortcut: Some("Cmd+/"), description: "Open keyboard shortcuts reference card" },
-    CommandSpec { id: "image.variables.exportAll", label: "Export All Data Sets", menu: "Image", shortcut: None, description: "Batch export PNG for every defined Data Set" },
-    // Phase 1: Select & Mask, Selection ops, Alpha Channels, Vector Masks
-    CommandSpec { id: "select.selectAndMask", label: "Select and Mask…", menu: "Select", shortcut: Some("Alt+Cmd+R"), description: "Refine edge workspace with Smooth/Feather/Contrast/Shift" },
-    CommandSpec { id: "select.grow", label: "Grow Selection", menu: "Select", shortcut: None, description: "Expand selection into adjacent matching pixels" },
-    CommandSpec { id: "select.similar", label: "Similar Colors", menu: "Select", shortcut: None, description: "Select all pixels matching current selection color" },
-    CommandSpec { id: "select.modify.smooth", label: "Modify: Smooth Selection", menu: "Select", shortcut: None, description: "Smooth jagged selection edges" },
-    CommandSpec { id: "select.modify.border", label: "Modify: Border Selection", menu: "Select", shortcut: None, description: "Select edge border band around selection" },
-    CommandSpec { id: "select.saveToAlpha", label: "Save Selection to Channel", menu: "Select", shortcut: None, description: "Store active selection as named Alpha Channel" },
-    CommandSpec { id: "select.loadFromAlpha", label: "Load Alpha Channel", menu: "Select", shortcut: None, description: "Load saved Alpha Channel into active selection" },
-    CommandSpec { id: "layer.vectorMask.fromPath", label: "Vector Mask from Path", menu: "Layer", shortcut: None, description: "Clip active layer using active cubic Bézier path" },
-    CommandSpec { id: "layer.vectorMask.delete", label: "Delete Vector Mask", menu: "Layer", shortcut: None, description: "Remove vector mask from active layer" },
-    CommandSpec { id: "layer.layerMask.invert", label: "Invert Layer Mask", menu: "Layer", shortcut: None, description: "Invert active layer raster mask" },
-    CommandSpec { id: "layer.layerMask.hideSelection", label: "Mask: Hide Selection", menu: "Layer", shortcut: None, description: "Hide selected region in layer mask" },
-    // Phase 2: Extended Layer Style / Blend-If, Text Warp / Path, SVG & Boolean Paths
-    CommandSpec { id: "layer.layerStyle.extended", label: "Blending Options & Blend-If…", menu: "Layer", shortcut: None, description: "Inner Shadow/Glow, Satin, Bevel, Grad/Pattern & Blend-If" },
-    CommandSpec { id: "layer.layerStyle.copy", label: "Copy Layer Style", menu: "Layer", shortcut: None, description: "Copy active layer FX & Blend-If settings" },
-    CommandSpec { id: "layer.layerStyle.paste", label: "Paste Layer Style", menu: "Layer", shortcut: None, description: "Paste copied FX & Blend-If onto active layer" },
-    CommandSpec { id: "type.warp", label: "Warp Type Layer", menu: "Type", shortcut: None, description: "Warp text layer (Arc/Wave/Flag/Bulge)" },
-    CommandSpec { id: "type.onPath", label: "Type on Active Path", menu: "Type", shortcut: None, description: "Render text along active cubic Bézier curve" },
-    CommandSpec { id: "paths.boolean", label: "Boolean Path Operation", menu: "Select", shortcut: None, description: "Unite/Subtract/Intersect/Exclude two paths to selection" },
-    CommandSpec { id: "file.export.exportSvg", label: "Export Vector SVG", menu: "File", shortcut: None, description: "Export cubic Bézier paths to clean SVG file" },
-    // Phase 3: Warp Cage, Blur/Lens Gallery, Filters, 3D LUT, Color Mgmt, HDR/Focus/Pano
-    CommandSpec { id: "edit.warpCage", label: "Warp Transform (4×4 Cage)…", menu: "Edit", shortcut: None, description: "Bicubic 4×4 Warp cage with Arc/Flag/Fish/Inflate" },
-    CommandSpec { id: "filter.blurGallery", label: "Blur & Lens Gallery…", menu: "Filter", shortcut: None, description: "Field, Iris Bokeh, Spin, Path Blur & Lens Correction" },
-    CommandSpec { id: "filter.distort.polar", label: "Polar Coordinates", menu: "Filter", shortcut: None, description: "Wrap rectangular pixels to polar coordinates" },
-    CommandSpec { id: "filter.distort.wave", label: "Wave Distort", menu: "Filter", shortcut: None, description: "Dual-axis sinusoidal ripple distortion" },
-    CommandSpec { id: "filter.stylize.oilPaint", label: "Oil Paint (Kuwahara)", menu: "Filter", shortcut: None, description: "Edge-preserving 4-quadrant painterly filter" },
-    CommandSpec { id: "filter.pixelate.crystallize", label: "Crystallize (Voronoi)", menu: "Filter", shortcut: None, description: "Voronoi polygonal crystal mosaic" },
-    CommandSpec { id: "image.colorLab", label: "3D LUT / Proof / Color Lab…", menu: "Image", shortcut: None, description: "3D .cube LUTs, ICC soft-proof, Replace & Match Color" },
-    CommandSpec { id: "image.hdrMerge", label: "Merge to HDR (Exposure Fusion)", menu: "Image", shortcut: None, description: "Mertens-style exposure fusion of visible raster layers" },
-    CommandSpec { id: "image.focusStack", label: "Focus Stack Layers", menu: "Image", shortcut: None, description: "Keep sharpest local pixels across visible raster layers" },
-    CommandSpec { id: "image.panoramaStitch", label: "Photomerge Panorama Stitch", menu: "Image", shortcut: None, description: "Stitch visible raster layers horizontally with feather seam" },
-    // Phase 4: OpenRaster .ora, Web Slices, Symmetry Painting, Autosave
-    CommandSpec { id: "file.export.exportOra", label: "Export OpenRaster (.ora)", menu: "File", shortcut: None, description: "Save layered OpenRaster ZIP archive" },
-    CommandSpec { id: "file.export.webSlices", label: "Save for Web / Slices…", menu: "File", shortcut: None, description: "Export multi-slice web assets, .ora, or .svg" },
-    CommandSpec { id: "view.cycleSymmetry", label: "Cycle Symmetry Painting", menu: "View", shortcut: None, description: "Toggle Off/V/H/Dual/Radial6/Radial8 brush symmetry" },
-    CommandSpec { id: "file.autosave", label: "Write Crash-Recovery Autosave", menu: "File", shortcut: None, description: "Save recovery snapshot to disk" },
-    // Studio v4: Restore Autosave, Video/GIF Timeline, 3D Studio, Local AI Studio, Shader Plugin VM, Print Queue, Pressure
-    CommandSpec { id: "file.restoreAutosave", label: "Restore Crash-Recovery Autosave", menu: "File", shortcut: None, description: "Reload latest autosave recovery snapshot" },
-    CommandSpec { id: "window.timeline", label: "Video / GIF Timeline…", menu: "View", shortcut: None, description: "Open multi-frame keyframe animation timeline" },
-    CommandSpec { id: "file.export.exportGif", label: "Export Animated GIF…", menu: "File", shortcut: None, description: "Encode looping animated GIF89a from Timeline frames" },
-    CommandSpec { id: "timeline.addFrame", label: "Timeline: New Frame", menu: "View", shortcut: None, description: "Append keyframe to animation timeline" },
-    CommandSpec { id: "timeline.dupFrame", label: "Timeline: Duplicate Frame", menu: "View", shortcut: None, description: "Duplicate active animation frame" },
-    CommandSpec { id: "window.studio3d", label: "3D Scene & Mesh Studio…", menu: "View", shortcut: None, description: "Z-buffered Phong 3D viewer textured from document" },
-    CommandSpec { id: "image.ai.studio", label: "AI / Compute Studio…", menu: "Image", shortcut: None, description: "Local Generative Expand, Subject Mask, 2× Super-Res, Denoise" },
-    CommandSpec { id: "image.ai.generativeExpand", label: "AI: Generative Expand (+20%)", menu: "Image", shortcut: None, description: "Local texture-synthesis outpainting on all 4 borders" },
-    CommandSpec { id: "image.ai.autoSubject", label: "AI: Select Subject", menu: "Select", shortcut: None, description: "Saliency + border-background subject cutout mask" },
-    CommandSpec { id: "image.ai.superRes2x", label: "AI: 2× Super-Resolution", menu: "Image", shortcut: None, description: "Edge-directed 2× upscale with Laplacian refinement" },
-    CommandSpec { id: "image.ai.denoise", label: "AI: Bilateral Denoise", menu: "Filter", shortcut: None, description: "Edge-preserving noise reduction" },
-    CommandSpec { id: "filter.shaderPluginLab", label: "Shader Plugin VM Lab…", menu: "Filter", shortcut: None, description: "Sandboxed programmable pixel-shader plugin editor" },
-    CommandSpec { id: "filter.shaderPluginRun", label: "Run Active Shader Plugin", menu: "Filter", shortcut: None, description: "Execute sandboxed shader expression across active layer" },
-    CommandSpec { id: "file.printQueue", label: "Print Queue / Spooler…", menu: "File", shortcut: None, description: "Local PDF/IPP-ready print job queue manager" },
-    CommandSpec { id: "file.submitPrintJob", label: "Queue PDF Print Job", menu: "File", shortcut: None, description: "Render PDF 1.4 job into local print spooler" },
-    CommandSpec { id: "view.cyclePressureCurve", label: "Cycle Stylus Pressure Curve", menu: "View", shortcut: None, description: "Cycle velocity-sensitive brush pressure (Off/Soft/Lin/Firm)" },
-    CommandSpec { id: "select.quickSelect", label: "Quick Selection Tool", menu: "Select", shortcut: None, description: "Edge-aware region-growing selection brush" },
-];
+pub use crate::studio5::project::automation::{NamedAction, RecordedAction, default_action_sets};
+pub use crate::studio5::project::catalog::{COMMAND_CATALOG, CommandSpec, command_catalog};
 
 pub struct StudioSession {
     pub doc: Document,
     pub path: Option<PathBuf>,
+    /// The folder of the file that the session opens at this moment. A reader looks there for
+    /// files that belong to the document, for example the textures of a 3D model, and reads them
+    /// through `io`. It is `None` at all other times and for data without a file.
+    pub open_folder: Option<PathBuf>,
     pub title: String,
     pub dirty: bool,
-    pub past: Vec<(String, Document, HashMap<u32, TypeLayerSpec>)>,
-    pub future: Vec<(String, Document, HashMap<u32, TypeLayerSpec>)>,
+    /// The undo steps, oldest first.
+    pub past: Vec<HistoryEntry>,
+    /// The undone steps. The last one is the next step to redo.
+    pub future: Vec<HistoryEntry>,
+    /// The names of all history states. `past.len()` is the index of the current state.
     pub history_labels: Vec<String>,
+    /// Limits, named snapshots, the live preview and the revision counter.
+    pub history: History,
     pub type_specs: HashMap<u32, TypeLayerSpec>,
-    pub clipboard: Option<Surface>,
+    pub clipboard: Option<Clipboard>,
     pub foreground: Rgba8,
     pub background: Rgba8,
     pub recording: bool,
@@ -429,6 +101,10 @@ pub struct StudioSession {
     pub shader_code: String,
     pub print_queue: crate::studio_pro4::PrintQueueState,
     pub pressure_curve: crate::studio_pro4::PressureCurve,
+    /// Limits for all file commands. The MCP server sets a read root and a write root.
+    pub io: IoPolicy,
+    /// State of the Studio v5 areas.
+    pub v5: Studio5State,
 }
 
 impl StudioSession {
@@ -438,11 +114,13 @@ impl StudioSession {
         Self {
             doc,
             path: None,
+            open_folder: None,
             title: title.into(),
             dirty: false,
             past: Vec::new(),
             future: Vec::new(),
             history_labels: vec!["New Document".into()],
+            history: History::default(),
             type_specs: HashMap::new(),
             clipboard: None,
             foreground: Rgba8::new(56, 189, 248, 255),
@@ -485,366 +163,31 @@ impl StudioSession {
             proof_profile: crate::studio_pro3::ColorProfile::Srgb,
             gamut_warning: false,
             symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
+            autosave_path: crate::studio5::clock::temp_dir().join("rattlecraft_autosave.rcraft").display().to_string(),
             timeline,
             scene_3d: crate::studio_pro4::Scene3DState::default(),
             shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
             print_queue: crate::studio_pro4::PrintQueueState::new(),
             pressure_curve: crate::studio_pro4::PressureCurve::Linear,
-        }
-    }
-
-    /// Creates the rich flagship showcase document ("Sierra Dusk.rcraft") demonstrating
-    /// gradient fills, procedural clouds, atmospheric mountain silhouettes, glowing sun
-    /// with Outer Glow FX, floating vector badge with Drop Shadow, live TrueType Type
-    /// layers (Inter SemiBold + JetBrains Mono), and a non-destructive Vibrance adjustment layer.
-    pub fn new_showcase_doc() -> Self {
-        let w = 960u32;
-        let h = 600u32;
-        let mut doc = Document::new(w, h, Rgba8::new(11, 18, 36, 255));
-        doc.layers[0].name = b"Twilight Sky".to_vec();
-        let no_sel = Mask8::new(1, 1, 0);
-
-        // Rich twilight sky gradient
-        for y in 0..h {
-            let t = ((y as u32) * 255) / h.max(1);
-            let r = if t < 150 { lerp_u8(13, 88, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(88, 234, (((t - 150) * 255) / 105).min(255) as u8) };
-            let g = if t < 150 { lerp_u8(20, 44, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(44, 118, (((t - 150) * 255) / 105).min(255) as u8) };
-            let b = if t < 150 { lerp_u8(52, 110, ((t * 255) / 150).min(255) as u8) } else { lerp_u8(110, 96, (((t - 150) * 255) / 105).min(255) as u8) };
-            for x in 0..w {
-                doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(r, g, b, 255));
-            }
-        }
-
-        // Layer 2: Soft Clouds (Screen, 28% opacity)
-        let mut clouds = Layer::new_raster(2, b"Atmospheric Clouds", w, h, Rgba8::transparent());
-        clouds.pixels = render_clouds(w, h, Rgba8::new(255, 224, 196, 255), Rgba8::new(25, 20, 56, 255), 77);
-        clouds.blend = BlendMode::Screen;
-        clouds.opacity = 72;
-        doc.add_layer(clouds);
-
-        // Layer 3: Glowing Sun (Shape layer with Outer Glow FX)
-        let mut sun = Layer::new_raster(3, b"Solstice Sun", 1, 1, Rgba8::transparent());
-        sun.kind = LayerKind::Shape;
-        sun.has_pixels = false;
-        sun.shape = ShapeStyle {
-            kind: ShapeKind::Ellipse,
-            fill: Rgba8::new(253, 224, 128, 255),
-            stroke: Rgba8::white(),
-            stroke_width: 0,
-            corner_radius: 0,
-            sides: 6,
-            x: 380,
-            y: 120,
-            w: 200,
-            h: 200,
-        };
-        sun.effects.outer_glow_on = true;
-        sun.effects.outer_glow_color = Rgba8::new(251, 146, 60, 255);
-        sun.effects.outer_glow_opacity = 210;
-        sun.effects.outer_glow_radius = 18;
-        doc.add_layer(sun);
-
-        // Layer 4: Far Mountain Ridge
-        let mut ridge1 = Layer::new_raster(4, b"Distant Ridge", w, h, Rgba8::transparent());
-        for x in 0..w {
-            let xf = x as f32;
-            let peak = 335.0
-                + (xf * 0.0085).sin() * 48.0
-                + (xf * 0.023 + 1.2).cos() * 24.0
-                - (xf - 480.0).abs().max(0.0) * -0.02;
-            let py = peak.clamp(180.0, h as f32) as u32;
-            for y in py..h {
-                let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
-                let col = Rgba8::new(lerp_u8(67, 28, d), lerp_u8(48, 25, d), lerp_u8(94, 58, d), 255);
-                ridge1.pixels.set_pixel(x, y, col);
-            }
-        }
-        doc.add_layer(ridge1);
-
-        // Layer 5: Foreground Peak + Lake Reflection
-        let mut ridge2 = Layer::new_raster(5, b"Alpine Foreground", w, h, Rgba8::transparent());
-        for x in 0..w {
-            let xf = x as f32;
-            let peak = 420.0
-                + (xf * 0.011 + 2.5).sin() * 54.0
-                + (xf * 0.031).sin() * 19.0
-                - ((xf - 210.0).abs() * 0.01);
-            let py = peak.clamp(260.0, h as f32) as u32;
-            for y in py..h {
-                let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
-                let col = Rgba8::new(lerp_u8(20, 8, d), lerp_u8(24, 12, d), lerp_u8(48, 26, d), 255);
-                ridge2.pixels.set_pixel(x, y, col);
-            }
-        }
-        // Soft warm atmospheric valley mist stroke
-        let bp = BrushParams {
-            mode: BrushMode::Brush,
-            radius: 38,
-            hardness: 5,
-            opacity: 42,
-            flow: 255,
-            color: Rgba8::new(253, 186, 116, 110),
-            spacing_pct: 35,
-        };
-        stroke_segment(&mut ridge2.pixels, 240, 360, 720, 360, bp, false, &no_sel);
-        doc.add_layer(ridge2);
-
-        // Layer 6: Floating Glass Accent Card (Shape with Drop Shadow & Stroke)
-        let mut badge = Layer::new_raster(6, b"Caption Card", 1, 1, Rgba8::transparent());
-        badge.kind = LayerKind::Shape;
-        badge.has_pixels = false;
-        badge.opacity = 225;
-        badge.shape = ShapeStyle {
-            kind: ShapeKind::RoundedRect,
-            fill: Rgba8::new(15, 23, 42, 215),
-            stroke: Rgba8::new(148, 163, 184, 125),
-            stroke_width: 2,
-            corner_radius: 18,
-            sides: 4,
-            x: 56,
-            y: 446,
-            w: 510,
-            h: 108,
-        };
-        badge.effects.drop_shadow_on = true;
-        badge.effects.drop_shadow_dx = 0;
-        badge.effects.drop_shadow_dy = 10;
-        badge.effects.drop_shadow_blur = 14;
-        badge.effects.drop_shadow_opacity = 165;
-        doc.add_layer(badge);
-
-        // Layer 7: Live Type Title Layer
-        let mut type_specs = HashMap::new();
-        let title_spec = TypeLayerSpec {
-            text: "RATTLE CRAFT".into(),
-            font: TypeFont::InterSemiBold,
-            size_px: 38.0,
-            color: Rgba8::new(248, 250, 252, 255),
-            x: 84,
-            y: 468,
-            line_height: 1.15,
-            tracking: 1.5,
-            align: TextAlign::Left,
-        };
-        let mut title_layer = Layer::new_raster(7, "Title · Inter SemiBold".as_bytes(), w, h, Rgba8::transparent());
-        title_layer.kind = LayerKind::Text;
-        rasterize_type_layer(&mut title_layer.pixels, &title_spec);
-        title_layer.effects.drop_shadow_on = true;
-        title_layer.effects.drop_shadow_dy = 2;
-        title_layer.effects.drop_shadow_blur = 4;
-        title_layer.effects.drop_shadow_opacity = 120;
-        let title_id = title_layer.id;
-        doc.add_layer(title_layer);
-        type_specs.insert(title_id, title_spec);
-
-        // Layer 8: Subtitle Type Layer
-        let sub_spec = TypeLayerSpec {
-            text: "Pure Rattle core · 100 AnTT proofs · Native Rune GPU".into(),
-            font: TypeFont::JetBrainsMono,
-            size_px: 13.5,
-            color: Rgba8::new(125, 211, 252, 235),
-            x: 86,
-            y: 518,
-            line_height: 1.25,
-            tracking: 0.2,
-            align: TextAlign::Left,
-        };
-        let mut sub_layer = Layer::new_raster(8, "Subtitle · JetBrains Mono".as_bytes(), w, h, Rgba8::transparent());
-        sub_layer.kind = LayerKind::Text;
-        rasterize_type_layer(&mut sub_layer.pixels, &sub_spec);
-        let sub_id = sub_layer.id;
-        doc.add_layer(sub_layer);
-        type_specs.insert(sub_id, sub_spec);
-
-        // Layer 9: Non-destructive Vibrance Adjustment Layer
-        let adj = Layer::new_adjustment(
-            9,
-            b"Vibrance +22",
-            AdjustmentParams::Vibrance { vibrance: 22, saturation: 8 },
-        );
-        doc.add_layer(adj);
-
-        let art_history_snap = composite_document(&doc);
-        let timeline = crate::studio_pro4::TimelineState::from_doc(&doc);
-        Self {
-            doc,
-            path: None,
-            title: "Sierra Dusk.rcraft".into(),
-            dirty: false,
-            past: Vec::new(),
-            future: Vec::new(),
-            history_labels: vec!["Open Sierra Dusk.rcraft".into()],
-            type_specs,
-            clipboard: None,
-            foreground: Rgba8::new(56, 189, 248, 255),
-            background: Rgba8::new(15, 23, 42, 255),
-            recording: false,
-            recorded_actions: Vec::new(),
-            action_sets: default_action_sets(),
-            active_action_idx: 0,
-            action_step_cursor: 0,
-            color_mode: ColorMode::Rgb,
-            bit_depth: BitDepth::U8,
-            hdr_ev_stops: 0.0,
-            hdr_aces: true,
-            hdr_buffers: HashMap::new(),
-            indexed_palette: Vec::new(),
-            channel_vis: [true; 4],
-            solo_channel: None,
-            smart_objects: HashMap::new(),
-            paths: vec![VectorPath {
-                name: "Sun Arc".into(),
-                closed: false,
-                nodes: vec![
-                    BezierNode { x: 240.0, y: 260.0, in_dx: -30.0, in_dy: 20.0, out_dx: 80.0, out_dy: -140.0 },
-                    BezierNode { x: 480.0, y: 95.0, in_dx: -75.0, in_dy: 0.0, out_dx: 75.0, out_dy: 0.0 },
-                    BezierNode { x: 720.0, y: 260.0, in_dx: -80.0, in_dy: -140.0, out_dx: 30.0, out_dy: 20.0 },
-                ],
-            }],
-            active_path_idx: 0,
-            swatches: default_swatches(),
-            gradients: default_gradients(),
-            patterns: default_patterns(),
-            brushes: default_brushes(),
-            plugins: default_plugins(),
-            variables: vec![TemplateVar { layer_id: 7, var_name: "headline".into(), is_visibility: false }],
-            data_sets: vec![
-                DataSet { name: "Default".into(), values: [("headline".into(), "RATTLE CRAFT".into())].into_iter().collect() },
-                DataSet { name: "Release v1.0".into(), values: [("headline".into(), "RATTLE 1.0".into())].into_iter().collect() },
-                DataSet { name: "Night Edition".into(), values: [("headline".into(), "MIDNIGHT PRO".into())].into_iter().collect() },
-            ],
-            active_data_set: 0,
-            curves_pts: [vec![(0, 0), (64, 54), (192, 206), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)], vec![(0, 0), (255, 255)]],
-            brush_dynamics: BrushDynamics::default(),
-            mixer_reservoir: Rgba8::new(56, 189, 248, 255),
-            art_history_snap,
-            print_settings: PrintSettings::default(),
-            ext_styles: HashMap::new(),
-            copied_style: None,
-            vector_masks: HashMap::new(),
-            alpha_channels: Vec::new(),
-            web_slices: crate::studio_pro3::default_web_slices(w, h),
-            lut_preset: "Teal & Orange".into(),
-            proof_profile: crate::studio_pro3::ColorProfile::Srgb,
-            gamut_warning: false,
-            symmetry_mode: crate::studio_pro3::SymmetryMode::Off,
-            autosave_path: "/tmp/rattlecraft_autosave.rcraft".into(),
-            timeline,
-            scene_3d: crate::studio_pro4::Scene3DState::default(),
-            shader_code: crate::studio_pro4::shader_plugin_presets()[0].code.into(),
-            print_queue: crate::studio_pro4::PrintQueueState::new(),
-            pressure_curve: crate::studio_pro4::PressureCurve::Linear,
-        }
-    }
-
-    pub fn push_history(&mut self, label: impl Into<String>) {
-        let lbl = label.into();
-        // Truncate any redo labels past current snapshot index
-        let keep = self.past.len() + 1;
-        if self.history_labels.len() > keep {
-            self.history_labels.truncate(keep);
-        }
-        if self.past.len() >= 32 {
-            self.past.remove(0);
-            if self.history_labels.len() > 1 {
-                self.history_labels.remove(1);
-            }
-        }
-        self.past.push((lbl.clone(), self.doc.clone_doc(), self.type_specs.clone()));
-        self.history_labels.push(lbl);
-        self.future.clear();
-        self.dirty = true;
-    }
-
-    pub fn undo(&mut self) -> bool {
-        if let Some((lbl, prev_doc, prev_types)) = self.past.pop() {
-            let cur = (lbl, self.doc.clone_doc(), self.type_specs.clone());
-            self.future.push(cur);
-            self.doc = prev_doc;
-            self.type_specs = prev_types;
-            self.dirty = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn redo(&mut self) -> bool {
-        if let Some((lbl, next_doc, next_types)) = self.future.pop() {
-            let cur = (lbl, self.doc.clone_doc(), self.type_specs.clone());
-            self.past.push(cur);
-            self.doc = next_doc;
-            self.type_specs = next_types;
-            self.dirty = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn can_undo(&self) -> bool {
-        !self.past.is_empty()
-    }
-
-    pub fn can_redo(&self) -> bool {
-        !self.future.is_empty()
-    }
-
-    /// Jumps directly to a snapshot index inside `history_labels` (`0` = oldest base snapshot).
-    pub fn jump_to_history(&mut self, target_idx: usize) -> bool {
-        let cur_pos = self.past.len();
-        if target_idx == cur_pos {
-            return true;
-        }
-        if target_idx < cur_pos {
-            let steps = cur_pos - target_idx;
-            for _ in 0..steps {
-                if !self.undo() {
-                    return false;
-                }
-            }
-            true
-        } else {
-            let steps = target_idx - cur_pos;
-            for _ in 0..steps {
-                if !self.redo() {
-                    return false;
-                }
-            }
-            true
-        }
-    }
-
-    pub fn rename_active_layer(&mut self, new_name: &str) {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if !new_name.trim().is_empty() {
-                l.name = new_name.trim().as_bytes().to_vec();
-                self.dirty = true;
-            }
+            io: IoPolicy::unrestricted(),
+            v5: Studio5State::default(),
         }
     }
 
     pub fn active_layer_idx(&self) -> usize {
-        if self.doc.layers.is_empty() {
-            0
-        } else {
-            self.doc.active_layer.min(self.doc.layers.len() - 1)
-        }
+        if self.doc.layers.is_empty() { 0 } else { self.doc.active_layer.min(self.doc.layers.len() - 1) }
     }
 
+    /// Flattens the document for the canvas, with the view settings: soft proof, gamut
+    /// warning, channel view and exposure.
     pub fn composite_rgba(&self) -> Surface {
-        let mut s = crate::studio_pro3::composite_document_fast(&self.doc, &self.ext_styles, &self.vector_masks);
-        if self.bit_depth == BitDepth::F32 && (self.hdr_ev_stops.abs() > 0.01) {
-            let hdr = surface_to_hdr(&s);
-            s = hdr_to_surface(&hdr, s.w, s.h, self.hdr_ev_stops, self.hdr_aces);
-        }
-        if self.proof_profile != crate::studio_pro3::ColorProfile::Srgb || self.gamut_warning {
-            s = crate::studio_pro3::apply_soft_proof(&s, self.proof_profile, self.gamut_warning);
-        }
-        apply_channel_view(&mut s, self.color_mode, self.channel_vis, self.solo_channel);
-        s
+        crate::studio5::compositor::composite_view(self)
+    }
+
+    /// Flattens the document for export and for commands that read merged pixels. The view
+    /// settings do not change this result.
+    pub fn composite_output(&self) -> Surface {
+        crate::studio5::compositor::composite_output(self)
     }
 
     /// Parallelized checkerboard compositing for ultra-fast GPU viewport frame updates.
@@ -854,33 +197,31 @@ impl StudioSession {
         let h = flat.h as usize;
         let csz = cell.max(2) as usize;
         let mut out = vec![0u8; w * h * 4];
-        out.par_chunks_mut(w * 4)
-            .enumerate()
-            .for_each(|(y, row)| {
-                let src_row = &flat.data[y * w * 4..(y + 1) * w * 4];
-                for x in 0..w {
-                    let light = ((x / csz) + (y / csz)) % 2 == 0;
-                    let bg = if light { 204u8 } else { 153u8 };
-                    let o = x * 4;
-                    let sa = src_row[o + 3];
-                    if sa == 255 {
-                        row[o] = src_row[o];
-                        row[o + 1] = src_row[o + 1];
-                        row[o + 2] = src_row[o + 2];
-                        row[o + 3] = 255;
-                    } else if sa == 0 {
-                        row[o] = bg;
-                        row[o + 1] = bg;
-                        row[o + 2] = bg;
-                        row[o + 3] = 255;
-                    } else {
-                        row[o] = lerp_u8(bg, src_row[o], sa);
-                        row[o + 1] = lerp_u8(bg, src_row[o + 1], sa);
-                        row[o + 2] = lerp_u8(bg, src_row[o + 2], sa);
-                        row[o + 3] = 255;
-                    }
+        out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+            let src_row = &flat.data[y * w * 4..(y + 1) * w * 4];
+            for x in 0..w {
+                let light = ((x / csz) + (y / csz)) % 2 == 0;
+                let bg = if light { 204u8 } else { 153u8 };
+                let o = x * 4;
+                let sa = src_row[o + 3];
+                if sa == 255 {
+                    row[o] = src_row[o];
+                    row[o + 1] = src_row[o + 1];
+                    row[o + 2] = src_row[o + 2];
+                    row[o + 3] = 255;
+                } else if sa == 0 {
+                    row[o] = bg;
+                    row[o + 1] = bg;
+                    row[o + 2] = bg;
+                    row[o + 3] = 255;
+                } else {
+                    row[o] = lerp_u8(bg, src_row[o], sa);
+                    row[o + 1] = lerp_u8(bg, src_row[o + 1], sa);
+                    row[o + 2] = lerp_u8(bg, src_row[o + 2], sa);
+                    row[o + 3] = 255;
                 }
-            });
+            }
+        });
         out
     }
 
@@ -890,151 +231,11 @@ impl StudioSession {
     }
 
     pub fn layer_name(&self, idx: usize) -> String {
-        self.doc
-            .layers
-            .get(idx)
-            .map(|l| String::from_utf8_lossy(&l.name).into_owned())
-            .unwrap_or_default()
+        self.doc.layers.get(idx).map(|l| String::from_utf8_lossy(&l.name).into_owned()).unwrap_or_default()
     }
 
-    pub fn rerasterize_type_layer(&mut self, layer_id: u32) {
-        if let Some(spec) = self.type_specs.get(&layer_id).cloned() {
-            if let Some(idx) = self.doc.find_layer_index(layer_id) {
-                let mut surf = Surface::blank(self.doc.w, self.doc.h);
-                rasterize_type_layer(&mut surf, &spec);
-                self.doc.layers[idx].pixels = surf;
-                self.doc.layers[idx].has_pixels = true;
-                self.doc.layers[idx].kind = LayerKind::Text;
-                let preview: String = spec.text.chars().take(24).collect();
-                self.doc.layers[idx].name = preview.into_bytes();
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn paint_stroke(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, bp: BrushParams) {
-        let idx = self.active_layer_idx();
-        if let Some(layer) = self.doc.layers.get_mut(idx) {
-            if layer.has_pixels && !layer.flags.locked_pixels && !layer.flags.locked_all {
-                stroke_segment(
-                    &mut layer.pixels,
-                    x0 - layer.offset_x,
-                    y0 - layer.offset_y,
-                    x1 - layer.offset_x,
-                    y1 - layer.offset_y,
-                    bp,
-                    self.doc.has_selection,
-                    &self.doc.selection,
-                );
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn flood_fill(&mut self, x: u32, y: u32, color: Rgba8, tolerance: u8, contiguous: bool) {
-        self.push_history("Paint Bucket");
-        let idx = self.active_layer_idx();
-        if let Some(layer) = self.doc.layers.get_mut(idx) {
-            if layer.has_pixels {
-                paint_bucket(
-                    &mut layer.pixels,
-                    x,
-                    y,
-                    color,
-                    tolerance,
-                    contiguous,
-                    self.doc.has_selection,
-                    &self.doc.selection,
-                );
-            }
-        }
-    }
-
-    pub fn apply_gradient(&mut self, kind: GradientKind, x0: i32, y0: i32, x1: i32, y1: i32) {
-        self.push_history("Gradient Fill");
-        let fg = self.foreground;
-        let bg = self.background;
-        let idx = self.active_layer_idx();
-        if let Some(layer) = self.doc.layers.get_mut(idx) {
-            if layer.has_pixels {
-                render_gradient(
-                    &mut layer.pixels,
-                    kind,
-                    x0,
-                    y0,
-                    x1,
-                    y1,
-                    fg,
-                    bg,
-                    self.doc.has_selection,
-                    &self.doc.selection,
-                );
-            }
-        }
-    }
-
-    pub fn add_shape_layer(&mut self, kind: ShapeKind, x: i32, y: i32, w: u32, h: u32, corner_radius: u16) {
-        self.push_history("New Shape Layer");
-        let id = self.doc.next_layer_id;
-        let mut l = Layer::new_raster(id, b"Shape Layer", 1, 1, Rgba8::transparent());
-        l.kind = LayerKind::Shape;
-        l.has_pixels = false;
-        l.shape = ShapeStyle {
-            kind,
-            fill: self.foreground,
-            stroke: Rgba8::white(),
-            stroke_width: 2,
-            corner_radius,
-            sides: 6,
-            x,
-            y,
-            w: w.max(8),
-            h: h.max(8),
-        };
-        l.name = format!("{kind:?}").into_bytes();
-        self.doc.add_layer(l);
-    }
-
-    pub fn add_type_layer(&mut self, text: String, x: i32, y: i32, size_px: f32) -> u32 {
-        self.push_history("New Type Layer");
-        let id = self.doc.next_layer_id;
-        let spec = TypeLayerSpec {
-            text: text.clone(),
-            font: TypeFont::InterSemiBold,
-            size_px,
-            color: self.foreground,
-            x,
-            y,
-            line_height: 1.2,
-            tracking: 0.0,
-            align: TextAlign::Left,
-        };
-        let mut l = Layer::new_raster(id, text.as_bytes(), self.doc.w, self.doc.h, Rgba8::transparent());
-        l.kind = LayerKind::Text;
-        rasterize_type_layer(&mut l.pixels, &spec);
-        let idx = self.doc.add_layer(l);
-        let real_id = self.doc.layers[idx].id;
-        self.type_specs.insert(real_id, spec);
-        real_id
-    }
-
-    pub fn sample_color(&self, x: u32, y: u32) -> Rgba8 {
-        self.composite_rgba().get_pixel(x, y)
-    }
-
-    /// Dispatches any command in `COMMAND_CATALOG` using JSON parameters.
-    pub fn dispatch(&mut self, id: &str, params: &Value) -> Result<Value, String> {
-        if self.recording && id != "edit.undo" && id != "edit.redo" && !id.starts_with("actions.") {
-            let rec = RecordedAction {
-                id: id.into(),
-                params: params.clone(),
-                enabled: true,
-            };
-            self.recorded_actions.push(rec.clone());
-            if let Some(act) = self.action_sets.get_mut(self.active_action_idx) {
-                act.steps.push(rec);
-            }
-        }
+    /// The commands that no Studio v5 area implements. Use [`Self::dispatch`] to run a command.
+    pub(crate) fn dispatch_base(&mut self, id: &str, params: &Value) -> Result<Value, String> {
         let get_u32 = |k: &str, def: u32| params.get(k).and_then(|v| v.as_u64()).map_or(def, |v| v as u32);
         let get_i32 = |k: &str, def: i32| params.get(k).and_then(|v| v.as_i64()).map_or(def, |v| v as i32);
         let get_str = |k: &str| params.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
@@ -1043,94 +244,11 @@ impl StudioSession {
         let idx = self.active_layer_idx();
 
         match id {
-            "file.new" => {
-                let w = get_u32("width", 1280).clamp(1, 16384);
-                let h = get_u32("height", 720).clamp(1, 16384);
-                let bg_hex = get_str("bg").unwrap_or_else(|| "transparent".into());
-                let bg = if bg_hex == "white" {
-                    Rgba8::white()
-                } else if bg_hex == "black" {
-                    Rgba8::black()
-                } else {
-                    Rgba8::transparent()
-                };
-                *self = Self::new_blank("Untitled.rcraft", w, h, bg);
-                Ok(json!({"ok": true, "width": w, "height": h}))
-            }
-            "file.open" => {
-                let p = PathBuf::from(get_str("path").ok_or("Missing `path`")?);
-                let doc = open_document_file(&p)?;
-                let title = p.file_name().and_then(|s| s.to_str()).unwrap_or("Opened").to_string();
-                self.doc = doc;
-                self.title = title;
-                self.path = Some(p);
-                self.dirty = false;
-                self.past.clear();
-                self.future.clear();
-                self.type_specs.clear();
-                self.history_labels = vec![format!("Open {}", self.title)];
-                Ok(json!({"ok": true, "width": self.doc.w, "height": self.doc.h, "layers": self.doc.layers.len()}))
-            }
-            "file.save" | "file.export.exportAs" | "file.export.quickExportAsPng" | "file.export.exportPsd" => {
-                let p_str = get_str("path").or_else(|| self.path.as_ref().map(|p| p.to_string_lossy().into_owned()))
-                    .ok_or("Missing `path`")?;
-                let q = get_u32("quality", 92).clamp(1, 100) as u8;
-                let path = PathBuf::from(p_str);
-                let bytes = save_document_file(&self.doc, &path, q)?;
-                self.dirty = false;
-                if id == "file.save" {
-                    self.path = Some(path.clone());
-                }
-                Ok(json!({"ok": true, "path": path.display().to_string(), "bytes": bytes, "format": ExportFormat::from_path(&path).ext()}))
-            }
-            "edit.undo" => Ok(json!({"ok": self.undo()})),
-            "edit.redo" => Ok(json!({"ok": self.redo()})),
-            "edit.toggleLastState" => {
-                let ok = if self.can_undo() { self.undo() } else { self.redo() };
-                Ok(json!({"ok": ok}))
-            }
-            "edit.copy" => {
-                if let Some(l) = self.doc.layers.get(idx) {
-                    if l.has_pixels {
-                        self.clipboard = Some(l.pixels.clone_surface());
-                    }
-                }
-                Ok(json!({"ok": true}))
-            }
-            "edit.copyMerged" => {
-                self.clipboard = Some(self.composite_rgba());
-                Ok(json!({"ok": true}))
-            }
-            "edit.paste" => {
-                if let Some(cb) = self.clipboard.clone() {
-                    self.push_history("Paste");
-                    let mut l = Layer::new_raster(self.doc.next_layer_id, b"Pasted Layer", 1, 1, Rgba8::transparent());
-                    l.pixels = cb;
-                    l.has_pixels = true;
-                    self.doc.add_layer(l);
-                    Ok(json!({"ok": true}))
-                } else {
-                    Err("Clipboard is empty".into())
-                }
-            }
-            "edit.clear" => {
-                self.push_history("Clear");
-                if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels {
-                        if self.doc.has_selection {
-                            for y in 0..l.pixels.h {
-                                for x in 0..l.pixels.w {
-                                    if self.doc.selection.get(x, y) > 127 {
-                                        l.pixels.set_pixel(x, y, Rgba8::transparent());
-                                    }
-                                }
-                            }
-                        } else {
-                            l.pixels.fill_all(Rgba8::transparent());
-                        }
-                    }
-                }
-                Ok(json!({"ok": true}))
+            "file.export.exportPsd" => {
+                let name = crate::studio5::project::file::file_name(&self.title, "psd");
+                let p = self.output_path(params, &name).with_extension("psd");
+                let (path, bytes) = self.save_path(p, params)?;
+                Ok(json!({"ok": true, "path": path.display().to_string(), "bytes": bytes, "format": "psd"}))
             }
             "edit.fill" => {
                 self.push_history("Fill");
@@ -1174,7 +292,8 @@ impl StudioSession {
                 let w = get_u32("w", self.doc.w);
                 let h = get_u32("h", self.doc.h);
                 self.push_history("Crop");
-                let ok = crate::rt_core::engine::apply_command(&mut self.doc, crate::rt_core::engine::CommandOp::Crop { rect: Rect::new(x, y, w, h) });
+                let ok =
+                    crate::rt_core::engine::apply_command(&mut self.doc, crate::rt_core::engine::CommandOp::Crop { rect: Rect::new(x, y, w, h) });
                 Ok(json!({"ok": ok, "width": self.doc.w, "height": self.doc.h}))
             }
             "image.trim" => {
@@ -1305,7 +424,13 @@ impl StudioSession {
             }
             "image.autoTone" => {
                 let h = self.histogram();
-                let adj = AdjustmentParams::Levels { in_black: h.min_luma, in_white: h.max_luma.max(h.min_luma.saturating_add(1)), gamma_x100: 100, out_black: 0, out_white: 255 };
+                let adj = AdjustmentParams::Levels {
+                    in_black: h.min_luma,
+                    in_white: h.max_luma.max(h.min_luma.saturating_add(1)),
+                    gamma_x100: 100,
+                    out_black: 0,
+                    out_white: 255,
+                };
                 self.apply_direct_adj("Auto Tone", adj);
                 Ok(json!({"ok": true, "min": h.min_luma, "max": h.max_luma}))
             }
@@ -1406,11 +531,27 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.colorBalance" => {
-                self.add_adj_layer("Color Balance", AdjustmentParams::ColorBalance { shadows_r: 0, shadows_g: 2, shadows_b: 12, mid_r: 10, mid_g: 0, mid_b: -6, hi_r: 14, hi_g: 6, hi_b: -8 });
+                self.add_adj_layer(
+                    "Color Balance",
+                    AdjustmentParams::ColorBalance {
+                        shadows_r: 0,
+                        shadows_g: 2,
+                        shadows_b: 12,
+                        mid_r: 10,
+                        mid_g: 0,
+                        mid_b: -6,
+                        hi_r: 14,
+                        hi_g: 6,
+                        hi_b: -8,
+                    },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.blackAndWhite" => {
-                self.add_adj_layer("Black & White", AdjustmentParams::BlackWhite { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 });
+                self.add_adj_layer(
+                    "Black & White",
+                    AdjustmentParams::BlackWhite { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80 },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.photoFilter" => {
@@ -1430,7 +571,10 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.gradientMap" => {
-                self.add_adj_layer("Gradient Map", AdjustmentParams::GradientMap { dark: Rgba8::new(15, 23, 62, 255), light: Rgba8::new(253, 224, 128, 255) });
+                self.add_adj_layer(
+                    "Gradient Map",
+                    AdjustmentParams::GradientMap { dark: Rgba8::new(15, 23, 62, 255), light: Rgba8::new(253, 224, 128, 255) },
+                );
                 Ok(json!({"ok": true}))
             }
             "layer.newAdjustmentLayer.colorLookup" => {
@@ -1445,7 +589,11 @@ impl StudioSession {
             }
             "layer.newFillLayer.gradient" => {
                 self.push_history("New Gradient Fill Layer");
-                let l = Layer::new_fill(self.doc.next_layer_id, b"Gradient Fill", FillSpec::LinearGradient { start: self.foreground, end: self.background, angle_deg: 45 });
+                let l = Layer::new_fill(
+                    self.doc.next_layer_id,
+                    b"Gradient Fill",
+                    FillSpec::LinearGradient { start: self.foreground, end: self.background, angle_deg: 45 },
+                );
                 self.doc.add_layer(l);
                 Ok(json!({"ok": true}))
             }
@@ -1625,16 +773,6 @@ impl StudioSession {
                 }
                 Ok(json!({"ok": true}))
             }
-            "file.revert" => {
-                let Some(p) = self.path.clone() else { return Err("Document has no saved path".into()); };
-                let doc = open_document_file(&p)?;
-                self.doc = doc;
-                self.dirty = false;
-                self.past.clear();
-                self.future.clear();
-                self.history_labels = vec![format!("Revert {}", self.title)];
-                Ok(json!({"ok": true}))
-            }
             "file.scripts.deleteAllEmptyLayers" => {
                 self.push_history("Delete Empty Layers");
                 let mut removed = 0usize;
@@ -1669,60 +807,30 @@ impl StudioSession {
                 }
                 Ok(json!({"ok": true}))
             }
-            "edit.cut" => {
-                self.push_history("Cut");
-                if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels {
-                        self.clipboard = Some(l.pixels.clone_surface());
-                        if self.doc.has_selection {
-                            for y in 0..l.pixels.h {
-                                for x in 0..l.pixels.w {
-                                    if self.doc.selection.get(x, y) > 127 {
-                                        l.pixels.set_pixel(x, y, Rgba8::transparent());
-                                    }
-                                }
-                            }
-                        } else {
-                            l.pixels.fill_all(Rgba8::transparent());
-                        }
-                    }
-                }
-                Ok(json!({"ok": true}))
-            }
-            "edit.fade" => {
-                let pct = get_u32("opacity", 50).min(100) as u8;
-                let alpha = ((pct as u32 * 255) / 100) as u8;
-                let Some((_, prev_doc, _)) = self.past.last().cloned() else {
-                    return Err("Nothing to fade".into());
-                };
-                self.push_history("Fade");
-                if let (Some(cur_l), Some(prev_l)) = (self.doc.layers.get_mut(idx), prev_doc.layers.get(idx)) {
-                    if cur_l.has_pixels && prev_l.has_pixels && cur_l.pixels.w == prev_l.pixels.w && cur_l.pixels.h == prev_l.pixels.h {
-                        for i in 0..cur_l.pixels.data.len() {
-                            cur_l.pixels.data[i] = lerp_u8(prev_l.pixels.data[i], cur_l.pixels.data[i], alpha);
-                        }
-                    }
-                }
-                Ok(json!({"ok": true}))
-            }
             "image.adjustments.autoContrast" => {
                 self.push_history("Auto Contrast");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::auto_contrast_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::auto_contrast_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "image.adjustments.autoColor" => {
                 self.push_history("Auto Color");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::auto_color_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::auto_color_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "image.adjustments.equalize" => {
                 self.push_history("Equalize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { crate::tools_ext::equalize_surface(&mut l.pixels); }
+                    if l.has_pixels {
+                        crate::tools_ext::equalize_surface(&mut l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1805,7 +913,9 @@ impl StudioSession {
                 let ang = get_i32("angle", 0);
                 self.push_history("Motion Blur");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::motion_blur_filter(&l.pixels, dist, ang); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::motion_blur_filter(&l.pixels, dist, ang);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1813,14 +923,18 @@ impl StudioSession {
                 let strength = get_u32("strength", 8);
                 self.push_history("Radial Blur");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::radial_blur_filter(&l.pixels, strength); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::radial_blur_filter(&l.pixels, strength);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.noise.median" => {
                 self.push_history("Median (3x3)");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::median_filter_3x3(&l.pixels); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::median_filter_3x3(&l.pixels);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1828,7 +942,9 @@ impl StudioSession {
                 let amt = get_i32("amount", 60);
                 self.push_history("Spherize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, amt); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, amt);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1836,7 +952,9 @@ impl StudioSession {
                 let amt = get_i32("amount", 60);
                 self.push_history("Pinch");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, -amt.abs()); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::spherize_or_pinch_filter(&l.pixels, -amt.abs());
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -1844,36 +962,32 @@ impl StudioSession {
                 let thr = get_u32("threshold", 128).min(255) as u8;
                 self.push_history("Solarize");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = crate::tools_ext::solarize_filter(&l.pixels, thr); }
+                    if l.has_pixels {
+                        l.pixels = crate::tools_ext::solarize_filter(&l.pixels, thr);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.sharpen.sharpen" => {
                 self.push_history("Sharpen");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = unsharp_mask(&l.pixels, 1, 80, 0); }
+                    if l.has_pixels {
+                        l.pixels = unsharp_mask(&l.pixels, 1, 80, 0);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
             "filter.blur.blurMore" => {
                 self.push_history("Blur More");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_pixels { l.pixels = gaussian_blur(&l.pixels, 3); }
+                    if l.has_pixels {
+                        l.pixels = gaussian_blur(&l.pixels, 3);
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
-            // Image Mode & Bit Depth
-            "image.mode.rgb" => { self.convert_mode(ColorMode::Rgb); Ok(json!({"mode": "RGB"})) }
-            "image.mode.grayscale" => { self.convert_mode(ColorMode::Gray); Ok(json!({"mode": "Gray"})) }
-            "image.mode.cmyk" => { self.convert_mode(ColorMode::Cmyk); Ok(json!({"mode": "CMYK"})) }
-            "image.mode.lab" => { self.convert_mode(ColorMode::Lab); Ok(json!({"mode": "Lab"})) }
-            "image.mode.indexed" => { self.convert_mode(ColorMode::Indexed); Ok(json!({"mode": "Indexed", "palette": self.indexed_palette.len()})) }
-            "image.mode.bitmap" => { self.convert_mode(ColorMode::Bitmap); Ok(json!({"mode": "Bitmap"})) }
-            "image.mode.8BitsPerChannel" => { self.set_bit_depth(BitDepth::U8); Ok(json!({"depth": "8"})) }
-            "image.mode.16BitsPerChannel" => { self.set_bit_depth(BitDepth::U16); Ok(json!({"depth": "16"})) }
-            "image.mode.32BitsPerChannel" => { self.set_bit_depth(BitDepth::F32); Ok(json!({"depth": "32F"})) }
             "image.adjustments.curvesSpline" => {
-                self.apply_curves_lut_active();
+                self.apply_curves_lut_active()?;
                 Ok(json!({"ok": true}))
             }
             "edit.freeTransform" => {
@@ -1896,8 +1010,14 @@ impl StudioSession {
                 self.reorder_layer(from, to);
                 Ok(json!({"ok": true}))
             }
-            "layer.smartObjects.convertToSmartObject" => { self.convert_active_to_smart_object(); Ok(json!({"ok": true})) }
-            "layer.smartObjects.rasterize" => { self.rasterize_active_smart_object(); Ok(json!({"ok": true})) }
+            "layer.smartObjects.convertToSmartObject" => {
+                self.convert_active_to_smart_object();
+                Ok(json!({"ok": true}))
+            }
+            "layer.smartObjects.rasterize" => {
+                self.rasterize_active_smart_object();
+                Ok(json!({"ok": true}))
+            }
             "layer.smartObjects.addFilter" => {
                 let fid = params.get("filter").and_then(|v| v.as_str()).unwrap_or("gaussianBlur").to_string();
                 let pval = params.get("param").and_then(|v| v.as_i64()).unwrap_or(4) as i32;
@@ -1933,7 +1053,9 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "paths.toggleClosed" => {
-                if let Some(vp) = self.paths.get_mut(self.active_path_idx) { vp.closed = !vp.closed; }
+                if let Some(vp) = self.paths.get_mut(self.active_path_idx) {
+                    vp.closed = !vp.closed;
+                }
                 Ok(json!({"ok": true}))
             }
             "paths.stroke" => {
@@ -1941,11 +1063,20 @@ impl StudioSession {
                 self.stroke_active_path(r);
                 Ok(json!({"ok": true}))
             }
-            "paths.fill" => { self.fill_active_path(); Ok(json!({"ok": true})) }
-            "paths.makeSelection" => { self.active_path_to_selection(); Ok(json!({"ok": true})) }
+            "paths.fill" => {
+                self.fill_active_path();
+                Ok(json!({"ok": true}))
+            }
+            "paths.makeSelection" => {
+                self.active_path_to_selection();
+                Ok(json!({"ok": true}))
+            }
             "channels.toggleVisibility" => {
                 let ci = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                if ci < 4 { self.channel_vis[ci] = !self.channel_vis[ci]; self.solo_channel = None; }
+                if ci < 4 {
+                    self.channel_vis[ci] = !self.channel_vis[ci];
+                    self.solo_channel = None;
+                }
                 Ok(json!({"ok": true}))
             }
             "channels.solo" => {
@@ -1954,51 +1085,70 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "presets.addSwatch" => {
-                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", self.foreground.r, self.foreground.g, self.foreground.b));
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .unwrap_or_else(|| format!("#{:02X}{:02X}{:02X}", self.foreground.r, self.foreground.g, self.foreground.b));
                 self.swatches.push((name, self.foreground));
                 Ok(json!({"ok": true, "count": self.swatches.len()}))
             }
             "presets.applyGradient" => {
                 let gi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                self.apply_gradient_preset(gi);
+                self.apply_gradient_preset(gi)?;
                 Ok(json!({"ok": true}))
             }
             "presets.fillPattern" => {
                 let pi = params.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-                self.apply_pattern_preset(pi);
+                self.apply_pattern_preset(pi)?;
                 Ok(json!({"ok": true}))
             }
             "presets.exportAco" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.aco");
+                let p = self.output_path(params, "rattlecraft.aco");
                 let bytes = encode_aco(&self.swatches);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportAbr" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.abr");
+                let p = self.output_path(params, "rattlecraft.abr");
                 let bytes = encode_abr(&self.brushes);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportPat" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.pat");
+                let p = self.output_path(params, "rattlecraft.pat");
                 let pat = self.patterns.first().ok_or("No pattern")?;
                 let bytes = encode_pat_preset(pat);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "presets.exportGrd" => {
-                let p = params.get("path").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft.grd");
+                let p = self.output_path(params, "rattlecraft.grd");
                 let grd = self.gradients.first().ok_or("No gradient")?;
                 let bytes = encode_grd_preset(grd);
-                std::fs::write(p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
-            "filter.plugin.ortonGlow" => { self.apply_plugin_id("orton_glow"); Ok(json!({"ok": true})) }
-            "filter.plugin.filmGrain" => { self.apply_plugin_id("film_grain"); Ok(json!({"ok": true})) }
-            "filter.plugin.tealOrange" => { self.apply_plugin_id("teal_orange"); Ok(json!({"ok": true})) }
-            "filter.plugin.duotone" => { self.apply_plugin_id("duotone_split"); Ok(json!({"ok": true})) }
-            "filter.plugin.edgeSketch" => { self.apply_plugin_id("edge_sketch"); Ok(json!({"ok": true})) }
+            "filter.plugin.ortonGlow" => {
+                self.apply_plugin_id("orton_glow")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.filmGrain" => {
+                self.apply_plugin_id("film_grain")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.tealOrange" => {
+                self.apply_plugin_id("teal_orange")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.duotone" => {
+                self.apply_plugin_id("duotone_split")?;
+                Ok(json!({"ok": true}))
+            }
+            "filter.plugin.edgeSketch" => {
+                self.apply_plugin_id("edge_sketch")?;
+                Ok(json!({"ok": true}))
+            }
             "image.variables.define" => {
                 let vn = params.get("name").and_then(|v| v.as_str()).unwrap_or("var1").to_string();
                 let is_vis = params.get("visibility").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2008,7 +1158,8 @@ impl StudioSession {
                 Ok(json!({"ok": true, "count": self.variables.len()}))
             }
             "image.variables.addDataSet" => {
-                let name = params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Set {}", self.data_sets.len() + 1));
+                let name =
+                    params.get("name").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| format!("Set {}", self.data_sets.len() + 1));
                 let mut values = std::collections::BTreeMap::new();
                 for v in &self.variables {
                     values.insert(v.var_name.clone(), format!("{name}"));
@@ -2022,7 +1173,7 @@ impl StudioSession {
                 Ok(json!({"ok": true}))
             }
             "file.print" => {
-                let out_path = params.get("path").and_then(|v| v.as_str()).map(String::from).unwrap_or_else(|| self.print_settings.out_path.clone());
+                let out_path = self.configured_path(params, &self.print_settings.out_path).display().to_string();
                 let bytes = self.export_pdf_print(&out_path)?;
                 Ok(json!({"ok": true, "path": out_path, "bytes": bytes}))
             }
@@ -2030,7 +1181,7 @@ impl StudioSession {
                 let p = params.get("path").and_then(|v| v.as_str()).ok_or("missing path")?;
                 let ev = params.get("ev").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
                 let warmth = params.get("warmth").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
-                let raw = std::fs::read(p).map_err(|e| e.to_string())?;
+                let raw = self.io.read(p)?;
                 let surf = decode_raw_bytes(&raw, ev, warmth)?;
                 let mut d = Document::new(surf.w, surf.h, Rgba8::black());
                 d.layers[0].pixels = surf;
@@ -2078,14 +1229,12 @@ impl StudioSession {
                 Ok(json!({"ok": true, "guides": 0}))
             }
             "image.variables.exportAll" => {
-                let out_dir = params.get("dir").and_then(|v| v.as_str()).unwrap_or("/tmp/rattlecraft_datasets");
-                let files = self.export_all_data_sets(out_dir)?;
+                let out_dir = get_str("dir").map(PathBuf::from).unwrap_or_else(|| self.io.default_output("rattlecraft_datasets"));
+                let files = self.export_all_data_sets(&out_dir)?;
                 Ok(json!({"ok": true, "count": files.len(), "files": files}))
             }
             "edit.contentAwareFill" => {
-                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false)
-                    || params.get("mode").is_some()
-                {
+                if params.get("apply").and_then(|v| v.as_bool()).unwrap_or(false) || params.get("mode").is_some() {
                     let mode_s = get_str("mode").unwrap_or_else(|| "diffusion".into());
                     let mode = match mode_s.as_str() {
                         "exemplar" => crate::studio_pro2::ContentAwareMode::PatchExemplar,
@@ -2112,10 +1261,7 @@ impl StudioSession {
                         for (i, item) in arr.iter().take(4).enumerate() {
                             if let Some(xy) = item.as_array() {
                                 if xy.len() >= 2 {
-                                    quad.corners[i] = (
-                                        xy[0].as_f64().unwrap_or(0.0) as f32,
-                                        xy[1].as_f64().unwrap_or(0.0) as f32,
-                                    );
+                                    quad.corners[i] = (xy[0].as_f64().unwrap_or(0.0) as f32, xy[1].as_f64().unwrap_or(0.0) as f32);
                                 }
                             }
                         }
@@ -2140,15 +1286,33 @@ impl StudioSession {
                     } else {
                         crate::studio_pro2::CameraRawParams::default()
                     };
-                    if let Some(v) = params.get("exposure").and_then(|v| v.as_f64()) { p.exposure_ev = v as f32; }
-                    if params.get("contrast").is_some() { p.contrast = get_i32("contrast", p.contrast); }
-                    if params.get("highlights").is_some() { p.highlights = get_i32("highlights", p.highlights); }
-                    if params.get("shadows").is_some() { p.shadows = get_i32("shadows", p.shadows); }
-                    if params.get("temperature").is_some() { p.temperature = get_i32("temperature", p.temperature); }
-                    if params.get("vibrance").is_some() { p.vibrance = get_i32("vibrance", p.vibrance); }
-                    if params.get("saturation").is_some() { p.saturation = get_i32("saturation", p.saturation); }
-                    if params.get("clarity").is_some() { p.clarity = get_i32("clarity", p.clarity); }
-                    if params.get("dehaze").is_some() { p.dehaze = get_i32("dehaze", p.dehaze); }
+                    if let Some(v) = params.get("exposure").and_then(|v| v.as_f64()) {
+                        p.exposure_ev = v as f32;
+                    }
+                    if params.get("contrast").is_some() {
+                        p.contrast = get_i32("contrast", p.contrast);
+                    }
+                    if params.get("highlights").is_some() {
+                        p.highlights = get_i32("highlights", p.highlights);
+                    }
+                    if params.get("shadows").is_some() {
+                        p.shadows = get_i32("shadows", p.shadows);
+                    }
+                    if params.get("temperature").is_some() {
+                        p.temperature = get_i32("temperature", p.temperature);
+                    }
+                    if params.get("vibrance").is_some() {
+                        p.vibrance = get_i32("vibrance", p.vibrance);
+                    }
+                    if params.get("saturation").is_some() {
+                        p.saturation = get_i32("saturation", p.saturation);
+                    }
+                    if params.get("clarity").is_some() {
+                        p.clarity = get_i32("clarity", p.clarity);
+                    }
+                    if params.get("dehaze").is_some() {
+                        p.dehaze = get_i32("dehaze", p.dehaze);
+                    }
                     self.push_history("Camera Raw Filter");
                     let cur = self.active_or_composite_surface();
                     let graded = crate::studio_pro2::apply_camera_raw(&cur, &p);
@@ -2221,12 +1385,12 @@ impl StudioSession {
                 Ok(json!({"ok": true, "command": cmd_id}))
             }
             "actions.exportJson" => {
-                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let path = self.output_path(params, "rattlecraft_actions.json").display().to_string();
                 let bytes = self.export_actions_json(&path)?;
                 Ok(json!({"ok": true, "path": path, "bytes": bytes}))
             }
             "actions.importJson" => {
-                let path = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_actions.json".into());
+                let path = self.output_path(params, "rattlecraft_actions.json").display().to_string();
                 let count = self.import_actions_json(&path)?;
                 Ok(json!({"ok": true, "path": path, "actions": count}))
             }
@@ -2263,7 +1427,12 @@ impl StudioSession {
             "select.saveToAlpha" => {
                 let nm = get_str("name").unwrap_or_else(|| format!("Alpha {}", self.alpha_channels.len() + 1));
                 let m = if self.doc.has_selection { self.doc.selection.clone_mask() } else { Mask8::new(self.doc.w, self.doc.h, 255) };
-                self.alpha_channels.push(crate::studio_pro3::AlphaChannel { name: nm.clone(), mask: m, visible: false, tint: Rgba8::new(235, 45, 75, 160) });
+                self.alpha_channels.push(crate::studio_pro3::AlphaChannel {
+                    name: nm.clone(),
+                    mask: m,
+                    visible: false,
+                    tint: Rgba8::new(235, 45, 75, 160),
+                });
                 Ok(json!({"ok": true, "name": nm, "count": self.alpha_channels.len()}))
             }
             "select.loadFromAlpha" => {
@@ -2297,7 +1466,10 @@ impl StudioSession {
             "layer.layerMask.invert" => {
                 self.push_history("Invert Mask");
                 if let Some(l) = self.doc.layers.get_mut(idx) {
-                    if l.has_mask { l.mask.invert(); self.dirty = true; }
+                    if l.has_mask {
+                        l.mask.invert();
+                        self.dirty = true;
+                    }
                 }
                 Ok(json!({"ok": true}))
             }
@@ -2393,10 +1565,10 @@ impl StudioSession {
                 Ok(json!({"ok": true, "op": op.label()}))
             }
             "file.export.exportSvg" => {
-                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_paths.svg".into());
+                let p = self.output_path(params, "rattlecraft_paths.svg");
                 let svg = crate::studio_pro3::export_svg_paths(self.doc.w, self.doc.h, &self.paths);
-                std::fs::write(&p, svg.as_bytes()).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": svg.len()}))
+                let p = self.io.write(&p, svg.as_bytes())?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": svg.len()}))
             }
             // Phase 3: Warp Cage, Blur/Lens Gallery, Filters, Color Lab, HDR/Focus/Pano
             "edit.warpCage" => Ok(json!({"ui_action": "warpCage"})),
@@ -2433,7 +1605,13 @@ impl StudioSession {
             }
             "image.colorLab" => Ok(json!({"ui_action": "colorLab"})),
             "image.hdrMerge" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().collect();
                 let merged = crate::studio_pro3::hdr_exposure_merge(&refs, self.doc.w, self.doc.h);
                 self.push_history("HDR Exposure Merge");
@@ -2441,7 +1619,13 @@ impl StudioSession {
                 Ok(json!({"ok": true, "layers": rasters.len()}))
             }
             "image.focusStack" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().collect();
                 let stacked = crate::studio_pro3::focus_stack_merge(&refs, self.doc.w, self.doc.h);
                 self.push_history("Focus Stack");
@@ -2449,7 +1633,13 @@ impl StudioSession {
                 Ok(json!({"ok": true, "layers": rasters.len()}))
             }
             "image.panoramaStitch" => {
-                let rasters: Vec<Surface> = self.doc.layers.iter().filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster).map(|l| l.pixels.clone_surface()).collect();
+                let rasters: Vec<Surface> = self
+                    .doc
+                    .layers
+                    .iter()
+                    .filter(|l| l.flags.visible && l.has_pixels && l.kind == LayerKind::Raster)
+                    .map(|l| l.pixels.clone_surface())
+                    .collect();
                 let refs: Vec<&Surface> = rasters.iter().take(4).collect();
                 let pano = crate::studio_pro3::panorama_stitch_horizontal(&refs, 25);
                 self.push_history("Panorama Stitch");
@@ -2463,15 +1653,15 @@ impl StudioSession {
             }
             // Phase 4: OpenRaster .ora, Web Slices, Symmetry, Autosave
             "file.export.exportOra" => {
-                let p = get_str("path").unwrap_or_else(|| "/tmp/rattlecraft_export.ora".into());
+                let p = self.output_path(params, "rattlecraft_export.ora");
                 let bytes = crate::studio_pro3::export_ora_bytes(&self.doc);
-                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
-                Ok(json!({"ok": true, "path": p, "bytes": bytes.len()}))
+                let p = self.io.write(&p, &bytes)?;
+                Ok(json!({"ok": true, "path": p.display().to_string(), "bytes": bytes.len()}))
             }
             "file.export.webSlices" => {
                 if let Some(dir) = get_str("dir") {
                     let flat = self.composite_rgba();
-                    let files = crate::studio_pro3::export_web_slices(&flat, &self.web_slices, &dir)?;
+                    let files = crate::studio_pro3::export_web_slices(&flat, &self.web_slices, &dir, &self.io)?;
                     Ok(json!({"ok": true, "count": files.len(), "files": files}))
                 } else {
                     Ok(json!({"ui_action": "webSlices"}))
@@ -2481,27 +1671,13 @@ impl StudioSession {
                 self.symmetry_mode = self.symmetry_mode.next();
                 Ok(json!({"ok": true, "mode": self.symmetry_mode.label()}))
             }
-            "file.autosave" => {
-                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
-                let b = crate::studio_pro3::write_autosave(&self.doc, &p)?;
-                Ok(json!({"ok": true, "path": p, "bytes": b}))
-            }
             // Studio v4: Restore Autosave, Timeline/GIF, 3D Studio, Local AI Studio, Shader VM, Print Queue, Pressure, Quick Select
-            "file.restoreAutosave" => {
-                let p = get_str("path").unwrap_or_else(|| self.autosave_path.clone());
-                let restored = crate::studio_pro3::load_autosave(&p)?;
-                self.push_history("Restore Autosave");
-                self.doc = restored;
-                self.timeline = crate::studio_pro4::TimelineState::from_doc(&self.doc);
-                self.dirty = true;
-                Ok(json!({"ok": true, "path": p, "w": self.doc.w, "h": self.doc.h}))
-            }
             "window.timeline" => Ok(json!({"ui_action": "timeline"})),
             "file.export.exportGif" => {
-                let p = get_str("path").unwrap_or_else(|| self.timeline.out_path.clone());
+                let p = self.configured_path(params, &self.timeline.out_path);
                 let max_w = get_i32("max_w", 640).clamp(64, 1920) as u32;
                 let bytes = crate::studio_pro4::export_animated_gif(&self.doc, &self.timeline, max_w)?;
-                std::fs::write(&p, &bytes).map_err(|e| e.to_string())?;
+                let p = self.io.write(&p, &bytes)?.display().to_string();
                 self.timeline.out_path = p.clone();
                 Ok(json!({"ok": true, "path": p, "bytes": bytes.len(), "frames": self.timeline.frames.len()}))
             }
@@ -2573,7 +1749,7 @@ impl StudioSession {
                     self.print_queue.copies = c.clamp(1, 99) as u8;
                 }
                 let flat = self.composite_rgba();
-                let job = self.print_queue.submit_pdf_job(&flat, &self.title, &self.print_settings)?;
+                let job = self.print_queue.submit_pdf_job(&flat, &self.title, &self.print_settings, &self.io)?;
                 Ok(json!({"ok": true, "id": job.id, "path": job.spool_path, "bytes": job.bytes, "copies": job.copies}))
             }
             "view.cyclePressureCurve" => {
@@ -2585,713 +1761,17 @@ impl StudioSession {
         }
     }
 
-    pub fn quick_select_at(&mut self, x: i32, y: i32, radius: u32, tol: u8, add: bool) {
-        let flat = self.composite_rgba();
-        if !self.doc.has_selection || self.doc.selection.w != self.doc.w || self.doc.selection.h != self.doc.h {
-            self.doc.selection = Mask8::new(self.doc.w, self.doc.h, 0);
-        }
-        crate::studio_pro3::quick_select_stroke(&flat, &mut self.doc.selection, x, y, radius, tol, add);
-        self.doc.has_selection = true;
-        self.dirty = true;
-    }
-
-    pub fn active_or_composite_surface(&self) -> Surface {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get(idx) {
-            if l.has_pixels && l.kind == LayerKind::Raster {
-                return l.pixels.clone_surface();
-            }
-        }
-        self.composite_rgba()
-    }
-
-    pub fn replace_or_add_raster_pixels(&mut self, fallback_name: &str, surf: Surface) {
-        let idx = self.active_layer_idx();
-        if self.doc.layers.get(idx).map_or(false, |l| l.has_pixels && l.kind == LayerKind::Raster) {
-            self.doc.layers[idx].pixels = surf;
-            self.doc.layers[idx].offset_x = 0;
-            self.doc.layers[idx].offset_y = 0;
-        } else {
-            let nid = self.doc.next_layer_id;
-            let mut l = Layer::new_raster(nid, fallback_name.as_bytes(), 1, 1, Rgba8::transparent());
-            l.pixels = surf;
-            l.has_pixels = true;
-            self.doc.add_layer(l);
-        }
-        self.dirty = true;
-    }
-
-    pub fn apply_content_aware_fill(&mut self, p: crate::studio_pro2::ContentAwareParams) {
-        self.push_history("Content-Aware Fill");
-        let w = self.doc.w;
-        let h = self.doc.h;
-        let mask = if self.doc.has_selection && self.doc.selection.w == w && self.doc.selection.h == h {
-            self.doc.selection.clone_mask()
-        } else {
-            // Auto-select central 28% region when invoked directly without an active marquee
-            let mut m = Mask8::new(w, h, 0);
-            let x0 = (w as f32 * 0.36) as u32;
-            let x1 = (w as f32 * 0.64) as u32;
-            let y0 = (h as f32 * 0.36) as u32;
-            let y1 = (h as f32 * 0.64) as u32;
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    m.set(x, y, 255);
-                }
-            }
-            m
-        };
-        let src = self.active_or_composite_surface();
-        let filled = crate::studio_pro2::content_aware_fill(&src, &mask, p);
-        if p.new_layer {
-            let nid = self.doc.next_layer_id;
-            let mut l = Layer::new_raster(nid, b"Content-Aware Fill", 1, 1, Rgba8::transparent());
-            l.pixels = filled;
-            l.has_pixels = true;
-            self.doc.add_layer(l);
-        } else {
-            self.replace_or_add_raster_pixels("Content-Aware Fill", filled);
-        }
-        self.dirty = true;
-    }
-
-    pub fn new_action_set(&mut self, name: String) {
-        self.action_sets.push(NamedAction { name, steps: Vec::new() });
-        self.active_action_idx = self.action_sets.len().saturating_sub(1);
-        self.action_step_cursor = 0;
-    }
-
-    pub fn delete_action_set(&mut self, idx: usize) {
-        if idx < self.action_sets.len() {
-            self.action_sets.remove(idx);
-            if self.active_action_idx >= self.action_sets.len() {
-                self.active_action_idx = self.action_sets.len().saturating_sub(1);
-            }
-            self.action_step_cursor = 0;
-        }
-    }
-
-    pub fn duplicate_active_action(&mut self) {
-        if let Some(a) = self.action_sets.get(self.active_action_idx).cloned() {
-            self.action_sets.push(NamedAction {
-                name: format!("{} Copy", a.name),
-                steps: a.steps,
-            });
-            self.active_action_idx = self.action_sets.len().saturating_sub(1);
-            self.action_step_cursor = 0;
-        }
-    }
-
-    pub fn add_step_to_active_action(&mut self, cmd_id: String, params: Value) {
-        if self.action_sets.is_empty() {
-            self.new_action_set("Action 1".into());
-        }
-        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
-            a.steps.push(RecordedAction { id: cmd_id, params, enabled: true });
-        }
-    }
-
-    pub fn toggle_action_step(&mut self, step_idx: usize) {
-        if let Some(step) = self.action_sets.get_mut(self.active_action_idx).and_then(|a| a.steps.get_mut(step_idx)) {
-            step.enabled = !step.enabled;
-        }
-    }
-
-    pub fn move_action_step(&mut self, step_idx: usize, up: bool) {
-        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
-            if up && step_idx > 0 && step_idx < a.steps.len() {
-                a.steps.swap(step_idx, step_idx - 1);
-            } else if !up && step_idx + 1 < a.steps.len() {
-                a.steps.swap(step_idx, step_idx + 1);
-            }
-        }
-    }
-
-    pub fn delete_action_step(&mut self, step_idx: usize) {
-        if let Some(a) = self.action_sets.get_mut(self.active_action_idx) {
-            if step_idx < a.steps.len() {
-                a.steps.remove(step_idx);
-                if self.action_step_cursor >= a.steps.len() {
-                    self.action_step_cursor = 0;
-                }
-            }
-        }
-    }
-
-    pub fn play_action_set(&mut self, idx: usize) -> Result<usize, String> {
-        let Some(act) = self.action_sets.get(idx).cloned() else {
-            return Err("Action index out of range".into());
-        };
-        let was_rec = self.recording;
-        self.recording = false;
-        let mut ran = 0usize;
-        for step in act.steps {
-            if step.enabled && !step.id.starts_with("actions.") {
-                self.dispatch(&step.id, &step.params)?;
-                ran += 1;
-            }
-        }
-        self.recording = was_rec;
-        self.action_step_cursor = 0;
-        Ok(ran)
-    }
-
-    pub fn step_active_action(&mut self) -> Result<Option<String>, String> {
-        let Some(act) = self.action_sets.get(self.active_action_idx).cloned() else {
-            return Ok(None);
-        };
-        if act.steps.is_empty() {
-            return Ok(None);
-        }
-        let mut i = self.action_step_cursor % act.steps.len();
-        for _ in 0..act.steps.len() {
-            let st = &act.steps[i];
-            i = (i + 1) % act.steps.len();
-            if st.enabled && !st.id.starts_with("actions.") {
-                let was_rec = self.recording;
-                self.recording = false;
-                self.dispatch(&st.id, &st.params)?;
-                self.recording = was_rec;
-                self.action_step_cursor = i;
-                return Ok(Some(st.id.clone()));
-            }
-        }
-        Ok(None)
-    }
-
-    pub fn export_actions_json(&self, path: &str) -> Result<usize, String> {
-        let bytes = serde_json::to_vec_pretty(&self.action_sets).map_err(|e| e.to_string())?;
-        std::fs::write(path, &bytes).map_err(|e| format!("Failed writing {path}: {e}"))?;
-        Ok(bytes.len())
-    }
-
-    pub fn import_actions_json(&mut self, path: &str) -> Result<usize, String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("Failed reading {path}: {e}"))?;
-        let parsed: Vec<NamedAction> = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid actions JSON: {e}"))?;
-        let n = parsed.len();
-        if n > 0 {
-            self.action_sets = parsed;
-            self.active_action_idx = 0;
-            self.action_step_cursor = 0;
-        }
-        Ok(n)
-    }
-
-    pub fn export_all_data_sets(&mut self, out_dir: &str) -> Result<Vec<String>, String> {
-        let dir = std::path::Path::new(out_dir);
-        std::fs::create_dir_all(dir).map_err(|e| format!("Failed creating {out_dir}: {e}"))?;
-        let count = self.data_sets.len();
-        if count == 0 {
-            return Err("No Data Sets defined".into());
-        }
-        let saved_idx = self.active_data_set;
-        let mut written = Vec::with_capacity(count);
-        for i in 0..count {
-            self.apply_data_set_idx(i);
-            let raw_name = self.data_sets[i].name.clone();
-            let slug: String = raw_name
-                .chars()
-                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
-                .collect();
-            let path = dir.join(format!("{slug}.png"));
-            save_document_file(&self.doc, &path, 92)?;
-            written.push(path.to_string_lossy().into_owned());
-        }
-        self.apply_data_set_idx(saved_idx);
-        Ok(written)
-    }
-
-    pub fn apply_lasso_selection(&mut self, pts: &[(f32, f32)]) {
-        if pts.len() >= 3 {
-            self.push_history("Lasso Select");
-            self.doc.selection = crate::tools_ext::rasterize_polygon_mask(self.doc.w, self.doc.h, pts);
-            self.doc.has_selection = true;
-        }
-    }
-
-    pub fn magic_erase(&mut self, x: u32, y: u32, tolerance: u8, contiguous: bool) {
-        self.push_history("Magic Eraser");
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                crate::tools_ext::magic_eraser_flood(&mut l.pixels, x, y, tolerance, contiguous, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn clone_stamp(&mut self, src_snap: &Surface, x0: i32, y0: i32, x1: i32, y1: i32, sdx: i32, sdy: i32, radius: u32, opacity: u8) {
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                crate::tools_ext::clone_stamp_segment(&mut l.pixels, src_snap, x0 - l.offset_x, y0 - l.offset_y, x1 - l.offset_x, y1 - l.offset_y, sdx, sdy, radius, opacity, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn retouch_stroke(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, mode: crate::tools_ext::RetouchMode, radius: u32, strength: u8) {
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                crate::tools_ext::retouch_brush_segment(&mut l.pixels, x0 - l.offset_x, y0 - l.offset_y, x1 - l.offset_x, y1 - l.offset_y, mode, radius, strength, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn stroke_pen_path(&mut self, pts: &[(f32, f32)], closed: bool, radius: u32) {
-        if pts.len() < 2 { return; }
-        self.push_history("Stroke Path");
-        let fg = self.foreground;
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                crate::tools_ext::stroke_polygon_path(&mut l.pixels, pts, closed, fg, radius, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn fill_pen_path(&mut self, pts: &[(f32, f32)]) {
-        if pts.len() < 3 { return; }
-        self.push_history("Fill Path");
-        let fg = self.foreground;
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                crate::tools_ext::fill_polygon_path(&mut l.pixels, pts, fg, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn paint_quick_mask(&mut self, x: i32, y: i32, radius: u32, add: bool) {
-        if !self.doc.has_selection {
-            self.doc.selection = Mask8::new(self.doc.w, self.doc.h, 0);
-            self.doc.has_selection = true;
-        }
-        let r = radius.max(1) as i32;
-        let r2 = r * r;
-        let val = if add { 255u8 } else { 0u8 };
-        for dy in -r..=r {
-            let py = y + dy;
-            if py < 0 || py >= self.doc.selection.h as i32 { continue; }
-            for dx in -r..=r {
-                if dx * dx + dy * dy > r2 { continue; }
-                let px = x + dx;
-                if px < 0 || px >= self.doc.selection.w as i32 { continue; }
-                self.doc.selection.set(px as u32, py as u32, val);
-            }
-        }
-    }
-
+    /// The color mode and the bit depth for the status line, for example `CMYK/16`.
     pub fn mode_badge(&self) -> String {
-        format!("{}/{}", color_mode_label(self.color_mode), bit_depth_label(self.bit_depth))
-    }
-
-    pub fn convert_mode(&mut self, mode: ColorMode) {
-        self.push_history(format!("Convert Mode: {}", color_mode_label(mode)));
-        self.color_mode = mode;
-        self.solo_channel = None;
-        self.channel_vis = [true; 4];
-        let mut pal = Vec::new();
-        for l in &mut self.doc.layers {
-            if l.has_pixels {
-                let p = convert_surface_mode(&mut l.pixels, mode);
-                if !p.is_empty() && pal.is_empty() {
-                    pal = p;
-                }
-            }
-        }
-        self.indexed_palette = pal;
-        self.dirty = true;
-    }
-
-    pub fn set_bit_depth(&mut self, depth: BitDepth) {
-        self.push_history(format!("Bit Depth: {} bit", bit_depth_label(depth)));
-        self.bit_depth = depth;
-        if depth == BitDepth::U8 {
-            self.hdr_buffers.clear();
-        } else {
-            for l in &self.doc.layers {
-                if l.has_pixels {
-                    self.hdr_buffers.insert(l.id, surface_to_hdr(&l.pixels));
-                }
-            }
-        }
-        self.dirty = true;
-    }
-
-    pub fn convert_active_to_smart_object(&mut self) {
-        let idx = self.active_layer_idx();
-        self.push_history("Convert to Smart Object");
-        let flat_fallback = if self.doc.layers.get(idx).map(|l| l.has_pixels).unwrap_or(false) {
-            self.doc.layers[idx].pixels.clone_surface()
-        } else {
-            self.composite_rgba()
-        };
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            let so = SmartObjectData::from_surface(flat_fallback.clone_surface());
-            l.kind = LayerKind::SmartObject;
-            l.pixels = flat_fallback;
-            l.has_pixels = true;
-            self.smart_objects.insert(l.id, so);
-            self.dirty = true;
-        }
-    }
-
-    pub fn rasterize_active_smart_object(&mut self) {
-        let idx = self.active_layer_idx();
-        self.push_history("Rasterize Smart Object");
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.remove(&l.id) {
-                l.pixels = so.render();
-                l.has_pixels = true;
-            }
-            l.kind = LayerKind::Raster;
-            self.dirty = true;
-        }
-    }
-
-    pub fn add_smart_filter(&mut self, fid: &str, param: i32) {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get(idx) {
-            if !self.smart_objects.contains_key(&l.id) {
-                self.convert_active_to_smart_object();
-            }
-        }
-        self.push_history(format!("Smart Filter: {fid}"));
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.get_mut(&l.id) {
-                so.filters.push(SmartFilterEntry { id: fid.to_string(), label: fid.to_string(), param, enabled: true });
-                l.pixels = so.render();
-                l.has_pixels = true;
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn toggle_smart_filter(&mut self, fidx: usize) {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.get_mut(&l.id) {
-                if let Some(f) = so.filters.get_mut(fidx) {
-                    f.enabled = !f.enabled;
-                    l.pixels = so.render();
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn remove_smart_filter(&mut self, fidx: usize) {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.get_mut(&l.id) {
-                if fidx < so.filters.len() {
-                    so.filters.remove(fidx);
-                    l.pixels = so.render();
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn reset_smart_transform(&mut self) {
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.get_mut(&l.id) {
-                so.transform = TransformParams::default();
-                l.pixels = so.render();
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn apply_transform_to_active(&mut self, tf: TransformParams) {
-        self.push_history("Free Transform");
-        let idx = self.active_layer_idx();
-        let (dw, dh) = (self.doc.w, self.doc.h);
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if let Some(so) = self.smart_objects.get_mut(&l.id) {
-                so.transform = tf;
-                l.pixels = so.render();
-            } else if l.has_pixels {
-                l.pixels = apply_free_transform(&l.pixels, dw, dh, tf);
-                l.offset_x = 0;
-                l.offset_y = 0;
-            }
-            self.dirty = true;
-        }
-    }
-
-    pub fn reorder_layer(&mut self, from: usize, to: usize) {
-        let n = self.doc.layers.len();
-        if from >= n || to >= n || from == to {
-            return;
-        }
-        self.push_history("Reorder Layer");
-        let layer = self.doc.layers.remove(from);
-        let dst = to.min(self.doc.layers.len());
-        self.doc.layers.insert(dst, layer);
-        self.doc.active_layer = dst;
-        self.dirty = true;
-    }
-
-    pub fn stroke_active_path(&mut self, radius: u32) {
-        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
-            if vp.nodes.len() < 2 { return; }
-            self.push_history("Stroke Bezier Path");
-            let fg = self.foreground;
-            let idx = self.active_layer_idx();
-            let has_sel = self.doc.has_selection;
-            let sel = self.doc.selection.clone_mask();
-            if let Some(l) = self.doc.layers.get_mut(idx) {
-                if l.has_pixels {
-                    vp.stroke(&mut l.pixels, fg, radius, has_sel, &sel);
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn fill_active_path(&mut self) {
-        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
-            if vp.nodes.len() < 3 { return; }
-            self.push_history("Fill Bezier Path");
-            let fg = self.foreground;
-            let idx = self.active_layer_idx();
-            let has_sel = self.doc.has_selection;
-            let sel = self.doc.selection.clone_mask();
-            if let Some(l) = self.doc.layers.get_mut(idx) {
-                if l.has_pixels {
-                    vp.fill(&mut l.pixels, fg, has_sel, &sel);
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn active_path_to_selection(&mut self) {
-        if let Some(vp) = self.paths.get(self.active_path_idx).cloned() {
-            if vp.nodes.len() < 3 { return; }
-            self.push_history("Path to Selection");
-            self.doc.selection = vp.to_mask(self.doc.w, self.doc.h);
-            self.doc.has_selection = true;
-        }
-    }
-
-    pub fn apply_gradient_preset(&mut self, gi: usize) {
-        if let Some(g) = self.gradients.get(gi).cloned() {
-            self.push_history(format!("Gradient: {}", g.name));
-            let idx = self.active_layer_idx();
-            if let Some(l) = self.doc.layers.get_mut(idx) {
-                if l.has_pixels {
-                    render_gradient_preset(&mut l.pixels, &g, true);
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn apply_pattern_preset(&mut self, pi: usize) {
-        if let Some(pat) = self.patterns.get(pi).cloned() {
-            self.push_history(format!("Pattern: {}", pat.name));
-            let idx = self.active_layer_idx();
-            if let Some(l) = self.doc.layers.get_mut(idx) {
-                if l.has_pixels {
-                    fill_pattern_surface(&mut l.pixels, &pat, 220);
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn apply_plugin_id(&mut self, plugin_id: &str) {
-        if let Some(pl) = self.plugins.iter().find(|x| x.id == plugin_id).cloned() {
-            self.push_history(format!("Plugin: {}", pl.name));
-            let idx = self.active_layer_idx();
-            if let Some(l) = self.doc.layers.get_mut(idx) {
-                if l.has_pixels {
-                    run_plugin(&mut l.pixels, &pl);
-                    self.dirty = true;
-                }
-            }
-        }
-    }
-
-    pub fn apply_curves_lut_active(&mut self) {
-        let luts = [
-            build_curves_lut(&self.curves_pts[0]),
-            build_curves_lut(&self.curves_pts[1]),
-            build_curves_lut(&self.curves_pts[2]),
-            build_curves_lut(&self.curves_pts[3]),
-        ];
-        self.push_history("Curves Spline");
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                apply_curves_luts(&mut l.pixels, &luts, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn apply_data_set_idx(&mut self, di: usize) {
-        let Some(ds) = self.data_sets.get(di).cloned() else { return; };
-        self.push_history(format!("Data Set: {}", ds.name));
-        self.active_data_set = di;
-        for tv in &self.variables {
-            let Some(val) = ds.values.get(&tv.var_name) else { continue; };
-            if let Some(li) = self.doc.find_layer_index(tv.layer_id) {
-                if tv.is_visibility {
-                    let vis = matches!(val.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "show");
-                    self.doc.layers[li].flags.visible = vis;
-                } else if let Some(spec) = self.type_specs.get_mut(&tv.layer_id) {
-                    spec.text = val.clone();
-                    let sp = spec.clone();
-                    let l = &mut self.doc.layers[li];
-                    l.pixels = Surface::new(self.doc.w, self.doc.h, Rgba8::transparent());
-                    rasterize_type_layer(&mut l.pixels, &sp);
-                }
-            }
-        }
-        self.dirty = true;
+        crate::studio5::deep::badge(self)
     }
 
     pub fn export_pdf_print(&self, out_path: &str) -> Result<usize, String> {
-        let flat = self.composite_rgba();
-        let mut cfg = self.print_settings.clone();
-        cfg.out_path = out_path.to_string();
-        let bytes = export_print_pdf(&flat, &cfg)?;
-        std::fs::write(out_path, &bytes).map_err(|e| format!("Failed writing PDF: {e}"))?;
-        Ok(bytes.len())
-    }
-
-    pub fn spot_heal(&mut self, x: i32, y: i32, radius: u32) {
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels { spot_healing_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, has_sel, &sel); self.dirty = true; }
-        }
-    }
-
-    pub fn healing_brush(&mut self, x: i32, y: i32, sdx: i32, sdy: i32, radius: u32) {
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels { healing_brush_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, sdx, sdy, radius, has_sel, &sel); self.dirty = true; }
-        }
-    }
-
-    pub fn patch_active_selection(&mut self, sdx: i32, sdy: i32) {
-        self.push_history("Patch Tool");
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels { patch_selection(&mut l.pixels, has_sel, &sel, sdx, sdy); self.dirty = true; }
-        }
-    }
-
-    pub fn red_eye(&mut self, x: i32, y: i32, radius: u32) {
-        self.push_history("Red Eye Removal");
-        let idx = self.active_layer_idx();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels { red_eye_remove(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, 65); self.dirty = true; }
-        }
-    }
-
-    pub fn mixer_stroke(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32) {
-        let idx = self.active_layer_idx();
-        let fg = self.foreground;
-        let cfg = self.brush_dynamics;
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                mixer_brush_stroke(&mut l.pixels, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, &mut self.mixer_reservoir, fg, cfg, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn art_history_stroke_seg(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32, seed: u64) {
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        let snap = &self.art_history_snap;
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                art_history_stroke(&mut l.pixels, snap, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, seed, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn color_replace_stroke(&mut self, x: i32, y: i32, radius: u32, tol: u8) {
-        let idx = self.active_layer_idx();
-        let fg = self.foreground;
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                color_replacement_stroke(&mut l.pixels, x - l.offset_x, y - l.offset_y, radius, fg, tol, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn dynamic_brush_stroke(&mut self, ax: f32, ay: f32, bx: f32, by: f32, radius: u32, hardness: u8, opacity: u8, seed: u64) {
-        let idx = self.active_layer_idx();
-        let fg = self.foreground;
-        let cfg = self.brush_dynamics;
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                apply_dynamic_brush_segment(&mut l.pixels, ax - l.offset_x as f32, ay - l.offset_y as f32, bx - l.offset_x as f32, by - l.offset_y as f32, radius, hardness, opacity, fg, cfg, seed, has_sel, &sel);
-                self.dirty = true;
-            }
-        }
-    }
-
-    pub fn magnetic_snap(&self, x: f32, y: f32) -> (f32, f32) {
-        let flat = self.composite_rgba();
-        magnetic_lasso_snap(&flat, x, y, 12)
-    }
-
-    fn apply_direct_adj(&mut self, label: &str, adj: AdjustmentParams) {
-        self.push_history(label);
-        let idx = self.active_layer_idx();
-        let has_sel = self.doc.has_selection;
-        let sel = self.doc.selection.clone_mask();
-        if let Some(l) = self.doc.layers.get_mut(idx) {
-            if l.has_pixels {
-                apply_adjustment_surface(&mut l.pixels, adj, has_sel, &sel);
-            }
-        }
-    }
-
-    fn add_adj_layer(&mut self, label: &str, adj: AdjustmentParams) {
-        self.push_history(format!("New {label} Layer"));
-        let l = Layer::new_adjustment(self.doc.next_layer_id, label.as_bytes(), adj);
-        self.doc.add_layer(l);
+        use crate::studio5::print::{commands, output, pdf::DateTime};
+        let (request, _) = commands::request(self, "file.print", &json!({}))?;
+        let pdf = output::pdf(self, &request, Some(DateTime::now()))?;
+        self.io.write(out_path, &pdf.bytes)?;
+        Ok(pdf.bytes.len())
     }
 
     pub fn blend_mode_label(mode: BlendMode) -> &'static str {

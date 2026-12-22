@@ -7,11 +7,14 @@
 pub mod codecs_io;
 pub mod color_modes;
 pub mod formats_pro;
+pub mod io_policy;
 pub mod mcp;
 pub mod pro_tools;
 pub mod psd;
+#[rustfmt::skip]
 pub mod rt_core;
 pub mod session;
+pub mod studio5;
 pub mod studio_fx;
 pub mod studio_pro2;
 pub mod studio_pro3;
@@ -218,7 +221,9 @@ mod tests {
 
         // Plugins
         let mut s2 = session::StudioSession::new_blank("plug", 32, 24, rt_core::color::Rgba8::new(90, 120, 180, 255));
-        for cid in ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"] {
+        for cid in
+            ["filter.plugin.ortonGlow", "filter.plugin.filmGrain", "filter.plugin.tealOrange", "filter.plugin.duotone", "filter.plugin.edgeSketch"]
+        {
             s2.dispatch(cid, &json!({})).unwrap();
         }
         assert!(session::COMMAND_CATALOG.len() >= 178);
@@ -258,7 +263,8 @@ mod tests {
         s.dispatch("filter.stylize.halftone", &json!({"cell": 6})).unwrap();
 
         // Actions CRUD & JSON save/load
-        let path = "/tmp/rc_test_actions.json";
+        let path = std::env::temp_dir().join(format!("rc_test_actions_{}.json", std::process::id()));
+        let path = path.to_str().unwrap();
         s.dispatch("actions.new", &json!({"name": "Test Macro"})).unwrap();
         s.dispatch("actions.addStep", &json!({"command": "image.autoTone"})).unwrap();
         s.dispatch("actions.play", &json!({})).unwrap();
@@ -295,12 +301,18 @@ mod tests {
         s.dispatch("layer.new.layer", &json!({})).unwrap();
         s.dispatch("layer.layerStyle.paste", &json!({})).unwrap();
         s.paths.push(pro_tools::VectorPath {
-            name: "TriA".into(), closed: true,
+            name: "TriA".into(),
+            closed: true,
             nodes: vec![pro_tools::BezierNode::corner(4.0, 4.0), pro_tools::BezierNode::corner(40.0, 4.0), pro_tools::BezierNode::corner(20.0, 40.0)],
         });
         s.paths.push(pro_tools::VectorPath {
-            name: "TriB".into(), closed: true,
-            nodes: vec![pro_tools::BezierNode::corner(20.0, 8.0), pro_tools::BezierNode::corner(56.0, 8.0), pro_tools::BezierNode::corner(38.0, 44.0)],
+            name: "TriB".into(),
+            closed: true,
+            nodes: vec![
+                pro_tools::BezierNode::corner(20.0, 8.0),
+                pro_tools::BezierNode::corner(56.0, 8.0),
+                pro_tools::BezierNode::corner(38.0, 44.0),
+            ],
         });
         s.dispatch("layer.vectorMask.fromPath", &json!({})).unwrap();
         s.dispatch("paths.boolean", &json!({"op": "unite"})).unwrap();
@@ -337,15 +349,17 @@ mod tests {
         assert_eq!((back.w, back.h), (64, 48));
         assert!(!back.layers.is_empty());
         assert_eq!(studio_pro3::symmetry_points(studio_pro3::SymmetryMode::Radial8, 10.0, 10.0, 64, 48).len(), 8);
-        let slice_dir = "/tmp/rc_slices_test";
-        let files = studio_pro3::export_web_slices(&s.composite_rgba(), &s.web_slices, slice_dir).unwrap();
+        let slice_dir = std::env::temp_dir().join(format!("rc_slices_test_{}", std::process::id()));
+        let slice_dir = slice_dir.to_str().unwrap();
+        let io = io_policy::IoPolicy::unrestricted();
+        let files = studio_pro3::export_web_slices(&s.composite_rgba(), &s.web_slices, slice_dir, &io).unwrap();
         assert_eq!(files.len(), 3);
         let _ = std::fs::remove_dir_all(slice_dir);
-        let as_path = "/tmp/rc_autosave_test.rcraft";
-        studio_pro3::write_autosave(&s.doc, as_path).unwrap();
-        let rec = studio_pro3::load_autosave(as_path).unwrap();
+        let as_path = std::env::temp_dir().join(format!("rc_autosave_test_{}.rcraft", std::process::id()));
+        s.dispatch("file.autosave", &json!({"path": as_path})).unwrap();
+        let rec = rt_core::format::decode_rcraft(&std::fs::read(&as_path).unwrap()).unwrap();
         assert_eq!((rec.w, rec.h), (64, 48));
-        let _ = std::fs::remove_file(as_path);
+        let _ = std::fs::remove_file(&as_path);
     }
 
     #[test]
@@ -379,6 +393,11 @@ mod tests {
         assert_eq!((subj.w, subj.h), (64, 48));
         let sr = studio_pro4::ai_super_res_2x(&s.doc.layers[0].pixels);
         assert_eq!((sr.w, sr.h), (128, 96));
+        let wide = |w, h| rt_core::raster::Surface::new(w, h, rt_core::color::Rgba8::white());
+        let sr = [wide(3000, 2), wide(12_000, 40)].map(|s| studio_pro4::ai_super_res_2x(&s)).map(|s| (s.w, s.h));
+        assert_eq!(sr, [(6000, 4), (16_384, 55)], "both sides use the same factor");
+        let exp = [wide(5000, 10), wide(16_384, 10)].map(|s| studio_pro4::ai_generative_expand(&s, 20)).map(|s| (s.w, s.h));
+        assert_eq!(exp, [(7000, 26), (16_384, 26)], "the picture keeps its size");
         let dn = studio_pro4::ai_denoise_bilateral(&s.doc.layers[0].pixels, 40);
         assert_eq!((dn.w, dn.h), (64, 48));
 
@@ -388,7 +407,7 @@ mod tests {
         assert!(vm_out.get_pixel(32, 24).r >= s.doc.layers[0].pixels.get_pixel(32, 24).r);
 
         // 5. Local Print Queue PDF Spooler & Pressure Curve
-        let job = s.print_queue.submit_pdf_job(&s.composite_rgba(), "v4", &s.print_settings).unwrap();
+        let job = s.print_queue.submit_pdf_job(&s.composite_rgba(), "v4", &s.print_settings, &s.io).unwrap();
         assert!(job.bytes > 100 && std::path::Path::new(&job.spool_path).exists());
         let _ = std::fs::remove_file(&job.spool_path);
         s.print_queue.cancel_job(job.id);

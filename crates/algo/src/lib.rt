@@ -534,8 +534,8 @@ pub fn add_noise(src: &Surface, amount: u8, mono: bool, seed: u32) -> Surface {
                     a: p.a,
                 });
             } else {
-                let ng = ((coord_hash_u8(x, y, seed + 17) as i32) - 128) * amp / 100;
-                let nb = ((coord_hash_u8(x, y, seed + 53) as i32) - 128) * amp / 100;
+                let ng = ((coord_hash_u8(x, y, seed.wrapping_add(17u32)) as i32) - 128) * amp / 100;
+                let nb = ((coord_hash_u8(x, y, seed.wrapping_add(53u32)) as i32) - 128) * amp / 100;
                 out.set_pixel(x, y, Rgba8 {
                     r: clamp_u8_i32((p.r as i32) + nr),
                     g: clamp_u8_i32((p.g as i32) + ng),
@@ -631,10 +631,10 @@ pub fn render_clouds(w: u32, h: u32, fg: Rgba8, bg: Rgba8, seed: u32) -> Surface
                 let gy = y / step;
                 let fx = ((x % step) * 255) / step;
                 let fy = ((y % step) * 255) / step;
-                let v00 = coord_hash_u8(gx, gy, seed + oct * 31) as i32;
-                let v10 = coord_hash_u8(gx + 1, gy, seed + oct * 31) as i32;
-                let v01 = coord_hash_u8(gx, gy + 1, seed + oct * 31) as i32;
-                let v11 = coord_hash_u8(gx + 1, gy + 1, seed + oct * 31) as i32;
+                let v00 = coord_hash_u8(gx, gy, seed.wrapping_add(oct * 31u32)) as i32;
+                let v10 = coord_hash_u8(gx + 1, gy, seed.wrapping_add(oct * 31u32)) as i32;
+                let v01 = coord_hash_u8(gx, gy + 1, seed.wrapping_add(oct * 31u32)) as i32;
+                let v11 = coord_hash_u8(gx + 1, gy + 1, seed.wrapping_add(oct * 31u32)) as i32;
                 let top = v00 + ((v10 - v00) * (fx as i32)) / 255;
                 let bot = v01 + ((v11 - v01) * (fx as i32)) / 255;
                 let val = clamp_i32(top + ((bot - top) * (fy as i32)) / 255, 0, 255) as u32;

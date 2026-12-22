@@ -13,7 +13,7 @@ use crate::psd::{decode_psd, encode_psd};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::Document;
-use crate::rt_core::format::{decode_rcraft, encode_png_rgba, encode_rcraft};
+use crate::rt_core::format::{encode_png_rgba, encode_rcraft};
 use crate::rt_core::raster::Surface;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,11 +75,7 @@ impl ExportFormat {
     }
 
     pub fn from_path(path: &Path) -> ExportFormat {
-        let ext = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("png")
-            .to_ascii_lowercase();
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("png").to_ascii_lowercase();
         match ext.as_str() {
             "rcraft" | "rcrf" => ExportFormat::Rcraft,
             "psd" => ExportFormat::Psd,
@@ -98,7 +94,7 @@ impl ExportFormat {
 pub fn open_document_bytes(bytes: &[u8], hint_name: &str) -> Result<Document, String> {
     let lower = hint_name.to_ascii_lowercase();
     if bytes.starts_with(b"RCRF") || lower.ends_with(".rcraft") {
-        return decode_rcraft(bytes).ok_or_else(|| "Failed to decode .rcraft document".into());
+        return crate::studio5::project::container::read_document(bytes);
     }
     if bytes.starts_with(b"8BPS") || lower.ends_with(".psd") {
         return decode_psd(bytes);
@@ -124,7 +120,11 @@ pub fn open_document_bytes(bytes: &[u8], hint_name: &str) -> Result<Document, St
 }
 
 pub fn open_document_file(path: &Path) -> Result<Document, String> {
-    let bytes = fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+    let bytes = if crate::studio5::clock::IN_BROWSER {
+        crate::studio5::memory_files::read(path)
+    } else {
+        fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))
+    }?;
     let hint = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
     open_document_bytes(&bytes, hint)
 }
@@ -134,8 +134,7 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
     let h = surf.h;
     if fmt == ExportFormat::Png {
         let mut cursor = std::io::Cursor::new(Vec::new());
-        let img = RgbaImage::from_raw(w, h, surf.data.clone())
-            .ok_or("Invalid RGBA surface dimensions")?;
+        let img = RgbaImage::from_raw(w, h, surf.data.clone()).ok_or("Invalid RGBA surface dimensions")?;
         DynamicImage::ImageRgba8(img)
             .write_to(&mut cursor, ImageFormat::Png)
             .or_else(|_| {
@@ -147,8 +146,7 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
             .map_err(|e| format!("PNG encode failed: {e}"))?;
         return Ok(cursor.into_inner());
     }
-    let img = RgbaImage::from_raw(w, h, surf.data.clone())
-        .ok_or("Invalid RGBA surface dimensions")?;
+    let img = RgbaImage::from_raw(w, h, surf.data.clone()).ok_or("Invalid RGBA surface dimensions")?;
     let mut out = std::io::Cursor::new(Vec::new());
     match fmt {
         ExportFormat::Jpeg => {
@@ -157,35 +155,22 @@ pub fn encode_surface_format(surf: &Surface, fmt: ExportFormat, quality: u8) -> 
             enc.encode_image(&rgb).map_err(|e| format!("JPEG encode failed: {e}"))?;
         }
         ExportFormat::Webp => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::WebP)
-                .map_err(|e| format!("WebP encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::WebP).map_err(|e| format!("WebP encode failed: {e}"))?;
         }
         ExportFormat::Bmp => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Bmp)
-                .map_err(|e| format!("BMP encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Bmp).map_err(|e| format!("BMP encode failed: {e}"))?;
         }
         ExportFormat::Tga => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Tga)
-                .map_err(|e| format!("TGA encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Tga).map_err(|e| format!("TGA encode failed: {e}"))?;
         }
         ExportFormat::Tiff => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Tiff)
-                .map_err(|e| format!("TIFF encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Tiff).map_err(|e| format!("TIFF encode failed: {e}"))?;
         }
         ExportFormat::Qoi => {
-            DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, ImageFormat::Qoi)
-                .map_err(|e| format!("QOI encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Qoi).map_err(|e| format!("QOI encode failed: {e}"))?;
         }
         ExportFormat::Ppm => {
-            DynamicImage::ImageRgba8(img)
-                .to_rgb8()
-                .write_to(&mut out, ImageFormat::Pnm)
-                .map_err(|e| format!("PPM encode failed: {e}"))?;
+            DynamicImage::ImageRgba8(img).to_rgb8().write_to(&mut out, ImageFormat::Pnm).map_err(|e| format!("PPM encode failed: {e}"))?;
         }
         _ => return Err("Expected flat image format".into()),
     }
@@ -201,7 +186,7 @@ pub fn save_document_bytes(doc: &Document, fmt: ExportFormat, quality: u8, scale
             if scale_pct != 100 && scale_pct >= 10 && scale_pct <= 400 {
                 let nw = ((flat.w as u64 * scale_pct as u64) / 100).max(1) as u32;
                 let nh = ((flat.h as u64 * scale_pct as u64) / 100).max(1) as u32;
-                flat = flat.resample_bilinear(nw, nh);
+                flat = crate::studio5::transform::resample::resize_surface(&flat, nw, nh, &Default::default())?;
             }
             encode_surface_format(&flat, flat_fmt, quality)
         }
@@ -211,6 +196,10 @@ pub fn save_document_bytes(doc: &Document, fmt: ExportFormat, quality: u8, scale
 pub fn save_document_file(doc: &Document, path: &Path, quality: u8) -> Result<usize, String> {
     let fmt = ExportFormat::from_path(path);
     let bytes = save_document_bytes(doc, fmt, quality, 100)?;
+    if crate::studio5::clock::IN_BROWSER {
+        crate::studio5::memory_files::write(path, &bytes)?;
+        return Ok(bytes.len());
+    }
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| format!("Cannot create dir {}: {e}", parent.display()))?;

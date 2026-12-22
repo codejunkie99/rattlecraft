@@ -1,0 +1,195 @@
+-- Studio v5, part 4: undo history, layer ids, path confinement and step budgets
+-- `tools/verify-antt.sh` checks this file with antt. See verification/VERIFICATION.md.
+-- The history is a list of states. State `i` is the state before change `i`. After `n` changes
+-- with the limit `limit`, the list has the newest `undo_len n limit` states in order.
+
+from Prim.Native.Nat use max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from native.Nat use mul-le-mul
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+--@ def undo_len(n, limit) = min(n, limit)
+abbrev pub undo_len : ℕ → ℕ → ℕ
+undo_len n limit = min n limit
+
+-- The number of the state at position `i` of the list.
+--@ def undo_entry(n, limit, i) = n - min(n, limit) + i
+abbrev pub undo_entry : ℕ → ℕ → ℕ → ℕ
+undo_entry n limit i = (n - min n limit) + i
+
+-- The next free layer id after the loader finds the id `id`.
+--@ def next_after_load(next, id) = max(next, id + 1)
+abbrev pub next_after_load : ℕ → ℕ → ℕ
+next_after_load next id = max next (id + 1)
+
+-- 1. The list is never longer than the limit.
+--@ forall n limit: undo_len(n, limit) <= limit
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_limit : (n limit : ℕ) → undo_len n limit ≤ limit
+undo_limit n limit = omega
+
+-- 2. A push adds one state, and it removes one state only when the list is full.
+--@ forall n limit: undo_len(n + 1, limit) == min(undo_len(n, limit) + 1, limit)
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_push_length : (n limit : ℕ) → undo_len (n + 1) limit ≡ min (undo_len n limit + 1) limit
+undo_push_length n limit = omega
+
+-- 3. The last entry is the newest state.
+--@ forall n limit: 0 < limit => undo_entry(n + 1, limit, undo_len(n + 1, limit) - 1) == n
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_newest_is_last : (n limit : ℕ) → 0 < limit →
+  undo_entry (n + 1) limit (undo_len (n + 1) limit - 1) ≡ n
+undo_newest_is_last n limit h = omega h
+
+-- 4. A push to a full list removes the oldest state, and each other state moves by one position.
+--@ forall n limit i: limit <= n => undo_entry(n + 1, limit, i) == undo_entry(n, limit, i + 1)
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_full_push_moves : (n limit i : ℕ) → limit ≤ n →
+  undo_entry (n + 1) limit i ≡ undo_entry n limit (i + 1)
+undo_full_push_moves n limit i h = omega h
+
+-- 5. A push to a list with free space keeps the position of each state.
+--@ forall n limit i: n < limit => undo_entry(n + 1, limit, i) == undo_entry(n, limit, i)
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_push_keeps : (n limit i : ℕ) → n < limit →
+  undo_entry (n + 1) limit i ≡ undo_entry n limit i
+undo_push_keeps n limit i h = omega h
+
+-- 6. The states are in the order of the changes.
+--@ forall n limit i j: i < j => undo_entry(n, limit, i) < undo_entry(n, limit, j)
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_keeps_order : (n limit i j : ℕ) → i < j → undo_entry n limit i < undo_entry n limit j
+undo_keeps_order n limit i j h = omega h
+
+-- 7. The list has each of the newest `limit` states. The position of state `s` is
+-- `s - (n - undo_len n limit)`.
+--@ forall n limit s: s < n; n <= s + limit =>
+--@   n - undo_len(n, limit) <= s and s < n - undo_len(n, limit) + undo_len(n, limit)
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_has_newest : (n limit s : ℕ) → s < n → n ≤ s + limit →
+  (n - undo_len n limit ≤ s) × (s < (n - undo_len n limit) + undo_len n limit)
+undo_has_newest n limit s h1 h2 = (omega (h1, h2), omega (h1, h2))
+
+-- 8. The list has no older state.
+--@ forall n limit i: i < undo_len(n, limit) => undo_entry(n, limit, i) < n <= undo_entry(n, limit, i) + limit
+--@ engine session::StudioSession::push_history, rt_core::engine::HistoryStack::push_snapshot
+pub undo_has_only_newest : (n limit i : ℕ) → i < undo_len n limit →
+  (undo_entry n limit i < n) × (n ≤ undo_entry n limit i + limit)
+undo_has_only_newest n limit i h = (omega h, omega h)
+
+-- 9. A jump to state `t` makes `p - t` undo steps or `t - p` redo steps. It ends at state `t`, and it
+-- needs no more redo steps than there are. `p` counts the undo states and `f` the redo states.
+--@ forall p f t: t <= p + f => p - monus(p, t) + monus(t, p) == t and monus(t, p) <= f
+--@ engine session::StudioSession::jump_to_history
+pub jump_reaches_target : (p f t : ℕ) → t ≤ p + f →
+  ((p - (p - t)) + (t - p) ≡ t) × (t - p ≤ f)
+jump_reaches_target p f t h = (omega, omega h)
+
+-- 10. A jump loses no state.
+--@ forall p f t: t <= p + f => t + (f + monus(p, t) - monus(t, p)) == p + f
+--@ engine session::StudioSession::jump_to_history
+pub jump_keeps_all_states : (p f t : ℕ) → t ≤ p + f →
+  t + ((f + (p - t)) - (t - p)) ≡ p + f
+jump_keeps_all_states p f t h = omega h
+
+-- 11. After a push there is one label more than undo states. The engine first removes the labels of
+-- the redo states, then the label of the oldest state if the list is full.
+--@ forall p f limit: 0 < limit; p <= limit =>
+--@   min(p + f + 1, p + 1) + 1 - (p + 1 - min(p + 1, limit)) == min(p + 1, limit) + 1
+--@ engine session::StudioSession::push_history
+pub labels_after_push : (p f limit : ℕ) → 0 < limit → p ≤ limit →
+  (min (p + f + 1) (p + 1) + 1) - ((p + 1) - min (p + 1) limit) ≡ min (p + 1) limit + 1
+labels_after_push p f limit h1 h2 = omega (h1, h2)
+
+-- 12. Each id is less than the next free id. A new layer gets the id `next`, and then the next free
+-- id is `next + 1`. So the rule is true for the old ids and for the new id.
+--@ forall id next: id <= next => id < next + 1
+--@ engine rt_core::doc::Document::add_layer
+pub layer_insert_keeps_rule : (id next : ℕ) → id ≤ next → id < next + 1
+layer_insert_keeps_rule id next h = omega h
+
+-- 13. Two layers that the document adds at different times have different ids. A delete between the
+-- two changes nothing, because the engine does not decrease the next free id.
+--@ forall first i j: i < j => first + i < first + j
+--@ engine rt_core::doc::Document::add_layer
+pub layer_ids_increase : (first i j : ℕ) → i < j → first + i < first + j
+layer_ids_increase first i j h = omega h
+
+-- 14. After the load of a file, the next free id is above each id that the loader keeps.
+--@ forall next id: id < next_after_load(next, id) and next <= next_after_load(next, id)
+--@ engine rt_core::doc::Document::repair_layer_ids
+pub load_keeps_ids_free : (next id : ℕ) →
+  (id < next_after_load next id) × (next ≤ next_after_load next id)
+load_keeps_ids_free next id = (omega, omega)
+
+-- 15. A path without `..` stays below the root. The root has `r` components, and the relative path
+-- adds `n` components at the end. Component `i` is from the root or from the relative path.
+--@ forall r n i: i < r + n => i < r or i < r + n and monus(i, r) < n
+--@ engine io_policy::IoPolicy::resolve_write, io_policy::IoPolicy::resolve_read
+pub path_component_source : (r n i : ℕ) → i < r + n → (i < r) ⊎ (i - r < n)
+path_component_source r n i h = omega h
+
+-- 16. A `..` below the root does not remove a component of the root.
+--@ forall r depth: r < depth => r <= depth - 1
+--@ engine io_policy::IoPolicy::resolve_write, io_policy::IoPolicy::resolve_read
+pub path_pop_below_root : (r depth : ℕ) → r < depth → r ≤ depth - 1
+path_pop_below_root r depth h = omega h
+
+-- 17. A `..` at the root leaves the root. The final comparison with the root rejects such a path.
+--@ forall r: 0 < r => r - 1 < r
+--@ engine io_policy::IoPolicy::resolve_write, io_policy::IoPolicy::resolve_read
+pub path_pop_at_root : (r : ℕ) → 0 < r → r - 1 < r
+path_pop_at_root r h = omega h
+
+-- 18. After `m` names and `p` times `..`, the path is below the root if `p ≤ m` holds for each start
+-- part of the list of components.
+--@ forall r m p: p <= m => r <= r + m - p
+--@ engine io_policy::IoPolicy::resolve_write, io_policy::IoPolicy::resolve_read
+pub path_balance : (r m p : ℕ) → p ≤ m → r ≤ (r + m) - p
+path_balance r m p h = omega h
+
+-- 19. Each step of a shader decreases the budget, so a program with a loop ends.
+--@ forall left cost: 0 < cost; cost <= left => left - cost < left
+--@ engine studio5::shader::render::render
+pub budget_decreases : (left cost : ℕ) → 0 < cost → cost ≤ left → left - cost < left
+budget_decreases left cost h1 h2 = omega (h1, h2)
+
+-- 20. A program cannot make more steps than the budget has units.
+--@ forall steps cost budget: 0 < cost; steps * cost <= budget => steps <= budget
+--@ engine studio5::shader::render::render
+pub budget_limits_steps : (steps cost budget : ℕ) → 0 < cost → steps * cost ≤ budget → steps ≤ budget
+budget_limits_steps steps cost budget h1 h2 =
+  let h3 : steps ≤ steps = omega in
+  let h4 : 1 ≤ cost = omega h1 in
+  let h5 : steps * 1 ≤ steps * cost = mul-le-mul h3 h4 in
+  omega (h2, h5)
+
+-- 21. The work for an image is at most the number of pixels times the budget of one pixel.
+--@ forall w h used budget: used <= budget => w * h * used <= w * h * budget
+--@ engine studio5::shader::render::render
+pub budget_for_image : (w h used budget : ℕ) → used ≤ budget → w * h * used ≤ w * h * budget
+budget_for_image w h used budget hu =
+  let h1 : w * h ≤ w * h = omega in
+  mul-le-mul h1 hu
+
+-- 22. The loader keeps only ids below the limit. Then the next free id does not pass the limit.
+--@ forall next id limit: next <= limit; id < limit => next_after_load(next, id) <= limit
+--@ engine rt_core::doc::Document::repair_layer_ids
+pub load_id_stays_below_limit : (next id limit : ℕ) → next ≤ limit → id < limit →
+  next_after_load next id ≤ limit
+load_id_stays_below_limit next id limit h1 h2 = omega (h1, h2)
+
+-- 23. The loader replaces an id that is too large or already used. The replacement number `k` is
+-- above each kept id and above each replacement before it, so all ids are different.
+--@ forall next id j k: id < next; j < k => id < next + k and next + j < next + k
+--@ engine rt_core::doc::Document::repair_layer_ids
+pub repaired_id_is_new : (next id j k : ℕ) → id < next → j < k →
+  (id < next + k) × (next + j < next + k)
+repaired_id_is_new next id j k h1 h2 = (omega h1, omega h2)
+
+-- 24. After the load of at most 1024 layers, more than one million ids are free in 32 bits.
+--@ forall next n: next <= 4293918719; n <= 1024 => next + n + 1047552 <= 4294967295
+--@ engine rt_core::doc::Document::repair_layer_ids
+pub repaired_ids_leave_room : (next n : ℕ) → next ≤ 4293918719 → n ≤ 1024 →
+  next + n + 1047552 ≤ 4294967295
+repaired_ids_leave_room next n h1 h2 = omega (h1, h2)
