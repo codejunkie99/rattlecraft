@@ -82,7 +82,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
 | PSD and PSB | [Yes](https://getartcraft.com/apps/photocraft) | `file.open`, `file.export.exportPsd`, `file.psdInfo`, [psd.md](studio5/psd.md) | partial: type layers, smart objects, artboards, shapes, adjustments and styles can change. The file keeps vertical text, text on a path, slices, smart filters and warps with a grid, but the document cannot change them |
-| Round trip of real PSD files | [134 of 135 files byte for byte](https://getartcraft.com/apps/photocraft) | `file.psdVerify` compares a file with its new copy | partial: no result with a collection of real Adobe files. A test with real files is in preparation |
+| Round trip of real PSD files | [134 of 135 files byte for byte](https://getartcraft.com/apps/photocraft) | 77 of 77 files byte for byte, `file.psdVerify`, [psd.md](studio5/psd.md#real-files) | complete. Note: our set has no PSB file, no CMYK or Lab file and no adjustment layer |
 
 ### Drawing and systems
 

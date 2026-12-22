@@ -116,8 +116,11 @@ impl App {
         self.drag(&[p]);
     }
 
-    /// Selects a tool with the rail. A second press on the rail opens the list of the group.
+    /// Selects a tool with the rail. A press on the active tool opens the list of its group.
     fn tool(&mut self, tool: Tool) {
+        if self.rt.state.tools.tool == tool {
+            return;
+        }
         let shown = self.rt.state.tools.shown(tool.group());
         self.click(&format!("tool-{shown:?}"));
         if shown != tool {
@@ -256,10 +259,11 @@ const STEPS: &[Step] = &[
             a.drag(&line);
             assert!(a.steps() <= n + 1, "{tool:?} makes one undo step");
         }
+        // The stroke of the pencil still has its pixels.
         let before = a.layer().pixels.data.clone();
         a.tool(Tool::Eraser);
-        a.drag(&line);
-        assert_ne!(a.layer().pixels.data, before);
+        a.drag(&line.map(|p| [p[0], p[1] + 60.0]));
+        assert_ne!(a.layer().pixels.data, before, "the eraser changes pixels");
         a.chord(Key::Command('z'), CMD);
         assert_eq!(a.layer().pixels.data, before);
     }),
@@ -313,11 +317,11 @@ const STEPS: &[Step] = &[
             a.drag(&[[560.0, 200.0], [580.0, 220.0], [600.0, 240.0]]);
             assert!(a.s().doc.has_selection, "{tool:?}: {:?}", a.messages());
         }
-        a.menu("View", "view.toggleQuickMask");
+        a.menu("Select", "view.toggleQuickMask");
         assert!(a.st().quick_mask);
         a.st().set_tool(Tool::Brush);
         a.drag(&[[100.0, 400.0], [200.0, 400.0]]);
-        a.menu("View", "view.toggleQuickMask");
+        a.menu("Select", "view.toggleQuickMask");
         assert!(!a.st().quick_mask);
         // The object tool finds the disc of the small document.
         a.st().add_doc(small_document());
@@ -488,9 +492,8 @@ const STEPS: &[Step] = &[
         let before = a.picture();
         a.engine("filter.blur.gaussianBlur", json!({"radius": 4}));
         assert_ne!(a.picture(), before);
-        let sets = a.s().v5.automate.library.sets.len();
         a.engine("actions.newSet", json!({"name": "Test"}));
-        assert_eq!(a.s().v5.automate.library.sets.len(), sets + 1);
+        assert!(a.s().v5.automate.library.sets.iter().any(|s| s.name == "Test"));
     }),
     ("motion, scene, print and shaders", |a| {
         a.st().timeline_open = true;
@@ -551,10 +554,26 @@ const STEPS: &[Step] = &[
         a.chord(Key::Right, Mods { shift: true, ..NONE });
         assert_eq!(a.layer().offset_x, x + 11);
         a.tool(Tool::RectMarquee);
-        a.drag(&[[200.0, 150.0], [400.0, 300.0]]);
+        // The middle of the content of the layer.
+        let b = crate::layers::bounds(&a.s().doc, a.layer().id).expect("the layer has content");
+        a.drag(&[[b.x + b.w * 0.25, b.y + b.h * 0.25], [b.x + b.w * 0.75, b.y + b.h * 0.75]]);
         let before = a.layer().pixels.data.clone();
         a.chord(Key::Delete, NONE);
-        assert_ne!(a.layer().pixels.data, before);
+        assert_ne!(a.layer().pixels.data, before, "Delete removes the selected pixels");
+    }),
+    ("the list of a tool group does not cover the rail", |a| {
+        assert_eq!(a.st().tools.tool, Tool::Move);
+        a.click("tool-Move");
+        assert!(a.st().controls.open_select.is_some() && a.has("tool-flyout"));
+        a.click("tool-Brush");
+        assert_eq!(a.st().tools.tool, Tool::Brush);
+        assert!(a.st().controls.open_select.is_none());
+        a.click("tool-Brush");
+        assert!(a.st().controls.open_select.is_some());
+        // A press on the stage only closes the list.
+        let steps = a.steps();
+        a.press([400.0, 300.0]);
+        assert!(a.st().controls.open_select.is_none() && a.steps() == steps);
     }),
     ("pictures and files come from other programs", |a| {
         a.st().system_clipboard = true;

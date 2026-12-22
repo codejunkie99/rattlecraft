@@ -66,12 +66,13 @@ Decisions:
 - `auto` selects PSB if a side is larger than 30,000 pixels or if the file is larger than 2 GB.
 - A layer with damaged pixels opens as an empty layer, with a warning. The file keeps its bytes until the user changes the layer.
 
-Four rules come from measurements of files that Photoshop wrote:
+Five rules come from measurements of files that Photoshop wrote:
 
 - Photoshop mixes the merged image of a transparent document with white. For the color `C` and the opacity `a`, the file has `C * a + (1 - a)`. A document with 8 or 16 bits mixes encoded values. A document with 32 bits mixes linear light. The reader removes the white, and the writer adds it.
 - The colors of effects and fill layers in a file with 32 bits are linear light, multiplied by 255. The reader converts them to encoded values, and the writer converts them back.
 - The value "Smoothness" of a gradient (`Intr`, 0 to 4096) selects a point between straight lines and a cubic curve. Between two stops, the curve is `f(t) = -t^3 + 1.5 t^2 + 0.5 t`. The largest difference to a file of Photoshop was 0.00014. A document with 32 bits calculates the gradient in linear light.
 - A gradient fill layer with the option "Align with Layer" uses the box of its mask.
+- An inner bevel with the technique "Smooth" blurs the shape with a standard deviation of 0.58 to 0.6 of its size. The height of the relief is the size multiplied by the depth. The light is the usual product of the normal and the light direction. Its value goes from the light on a flat surface to 0 for the shadow, and to 1 for the highlight. The outer bevel, emboss and pillow emboss have no measurement.
 
 ## Checks
 
@@ -83,7 +84,24 @@ Four rules come from measurements of files that Photoshop wrote:
 
 The test `psd::corpus` reads the folder in `RATTLECRAFT_PSD_CORPUS` with all its folders. It opens and saves each file and compares the bytes. It also does one change and one undo, and it compares the picture with the merged image of the file. `RATTLECRAFT_PSD_REPORT` is the path of the JSON report. Without the first variable, the test does nothing.
 
-This test did not run. A separate script read the structure of 77 files with the rules of this reader. The files are from the packages `psd` 0.3.5 (crates.io) and `pytoshop` 1.2.1 (PyPI). In 67 files, the metadata names Adobe Photoshop (CS3 to CC 2019, 21.1) or Photoshop Elements as the creator. The files are not in the repository. The structure of all 77 files agrees with the rules of the reader.
+The files are from the packages `psd` 0.3.5 (crates.io, 46 files) and `pytoshop` 1.2.1 (PyPI, 31 files). In 67 files, the metadata names Adobe Photoshop (CS3 to CC 2019, 21.1) or Photoshop Elements as the creator. The files are not in the repository.
+
+| Check | Result |
+|---|---|
+| Open, and write the document again | 77 of 77 files have the same bytes |
+| The command `file.save` | 77 of 77 files have the same bytes |
+| One change, one undo, and write | 77 of 77 files have the same bytes |
+| The changed file opens again | 77 of 77 |
+| Picture of the document and merged image of Photoshop | @PSDPIC@ |
+
+The four files with the largest difference:
+
+| File | Mean difference | Cause |
+|---|---|---|
+| `layer_comps.psd` | @LC@ | Bevel, small strokes and gradients of effects |
+| `layer_params.psd` | @LP@ | Glow with a gradient, stroke with a gradient |
+| `layer-larger.psd` | 1.0 level in one channel | One pixel, rounding |
+| `transparentbg.psd` | 0.73 levels | The smooth edge of a shape. The edge of Photoshop differs from the exact area by 0.034 of the opacity |
 
 The set has RGB files with 8, 16 and 32 bits and gray files with 8 and 16 bits. It has no PSB file, no file in another color mode and no adjustment layer. So these parts have no check with a real file.
 

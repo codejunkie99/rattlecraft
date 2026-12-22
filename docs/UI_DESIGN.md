@@ -173,6 +173,9 @@ Each control has a key, a role, a color for the pointer, and a tooltip (`help`) 
 - `State` has only what the panel remembers itself: what is open, a filter text, the selected row.
 - The panel does not stop with an error if the document has no layer, a group as the active layer, or a size of 1 x 1.
 - A long list shows a limited number of rows, because each row is an element of the window.
+- The Libraries panel shows its presets in groups. At the start, only the first group is open. A group with a new preset opens.
+- A button that does its work with the default values calls `AppState::run_now`. `AppState::run` opens a window if the command
+  has parameters and the caller gives none. A command that has only an optional name runs at once.
 - A panel with a fixed footer sets its own height, for example the Actions panel. All other panels let the dock scroll.
 
 ### Dialogs
@@ -198,6 +201,7 @@ pixels. The sizes in `Place` are the sizes of the content.
 - A tool gets a `StageInput` for each event of a drag. It must go back to the state before the drag if `cancelled` is true.
 - A drag shorter than three pixels is a press (`moved` is false).
 - Lines and handles are in `overlay`. They are above the picture and do not change it.
+- The list of a tool group does not cover the rail. So one press selects another tool, also while the list is open.
 - The options bar has only the controls that a person changes often.
 
 ### Keys during a drag
