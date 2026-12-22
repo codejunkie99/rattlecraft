@@ -46,6 +46,11 @@ jobs:
         run: python3 tools/rattle_to_rust.py --check
       - name: Theorems with numbers (this is not a proof)
         run: python3 -I tools/check_proofs.py
+      - name: One revision of Rune in all workflows
+        run: |
+          revisions=$(grep -hoE "RUNE_REF \|\| '[^']+'" .github/workflows/*.yml | sort -u)
+          echo "$revisions"
+          [ "$(wc -l <<<"$revisions")" -eq 1 ]
       - name: Shell scripts
         run: for f in tools/*.sh; do bash -n "$f"; done
       - name: Install Rust
@@ -59,7 +64,7 @@ jobs:
           cargo fmt --check --manifest-path rust-engine/Cargo.toml
           cargo fmt --all --check --manifest-path tools/ui-harness/Cargo.toml
 
-  # The job "ui" does this work for macOS.
+  # The workflow macos.yml does this work for macOS.
   engine:
     name: Engine, CLI and MCP (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -141,7 +146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -176,44 +181,22 @@ jobs:
         run: cargo build --release --manifest-path rune-app/Cargo.toml
       - name: Test
         run: cargo test --release --no-fail-fast --manifest-path rune-app/Cargo.toml
-      # The settings are in rune-app/Cargo.toml. The macOS application gets a signature without a certificate.
+      # The settings are in rune-app/Cargo.toml.
       - name: Packages
         run: |
           case "$RUNNER_OS" in
-            macOS) set -- --format app,app-zip --icon rune-app/assets/icon.icns --category public.app-category.photography --sign-identity - ;;
             Windows) set -- --format win-zip ;;
             *) set -- --format tar-gz,deb --category Graphics ;;
           esac
           cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- \
             bundle --manifest-path rune-app/Cargo.toml --out-dir dist "$@"
-          if [ "$RUNNER_OS" = macOS ]; then
-            zip=$(echo dist/*.app.zip)
-            tools/make-dmg.sh dist/RattleCraft.app "${zip%.app.zip}.dmg"
-          fi
       - uses: actions/upload-artifact@v4
         with:
           name: RattleCraft-${{ runner.os }}-${{ runner.arch }}
           path: |
             rattlecraft/dist/*.zip
-            rattlecraft/dist/*.dmg
             rattlecraft/dist/*.tar.gz
             rattlecraft/dist/*.deb
-          if-no-files-found: error
-      # GitHub has few Macs, and it cancels a job that waits for more than 15 minutes. So one job does all the work for
-      # macOS. The tests use the release build, and the target folder already has the engine from the step "Build".
-      - name: Engine, CLI and MCP on macOS
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        env:
-          CARGO_TARGET_DIR: rune-app/target
-          RATTLECRAFT_CLI: rune-app/target/release/rattlecraft-cli
-        run: |
-          cargo test --release --locked --no-fail-fast --manifest-path rust-engine/Cargo.toml
-          python3 tests/test_mcp.py
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: rattlecraft-cli-${{ runner.os }}-${{ runner.arch }}
-          path: rattlecraft/rune-app/target/release/rattlecraft-cli
           if-no-files-found: error
 
   # The web page. This job installs the target and the tool only on the computer of the CI.

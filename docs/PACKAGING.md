@@ -79,15 +79,20 @@ The file in the repository comes from the earlier version. It does not contain t
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` has these jobs:
+`.github/workflows/ci.yml` has these jobs for Linux and Windows:
 
 | Job | Contents |
 | --- | --- |
 | Repository checks | Paths, crate lists, `rt_core`, theorems with numbers, scripts, format |
 | Engine, CLI and MCP | Build, tests and a program file for Linux and Windows |
 | Window with the test double | The tests of the window without Rune |
-| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. On macOS, this job also has the tests of the engine and the command-line program. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
+| Rune GPU UI | The window with Rune on Linux and Windows, its tests and the packages. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
 | Web page | The web page, and its start in Chrome |
 
-The workflow runs for each pull request and for each change on `main`. The packages, the programs and the web page are artifacts of
+`.github/workflows/macos.yml` has one job for macOS: the window with Rune, its tests, the packages, the tests of the engine and
+the command-line program. GitHub has few Macs, and it cancels a job that waits for more than 15 minutes. To start only this
+workflow again, add the label `macos` to the pull request, or use the button *Run workflow* on the page of the workflow. The button
+is there after the file is on `main`.
+
+The workflows run for each pull request and for each change on `main`. The packages, the programs and the web page are artifacts of
 the run.

@@ -104,8 +104,9 @@ The largest mean differences: `layer_params.psd` 1.06, `layer-larger.psd` 1.00, 
 
 ## Linux, macOS, Windows and the browser
 
-The workflow `.github/workflows/ci.yml` builds the engine and the window on Linux, macOS and Windows, runs all their tests, and makes
-the packages. It also builds the web page and starts it in Chrome. The checks of a commit on GitHub show the result for each system.
+The workflows `.github/workflows/ci.yml` and `.github/workflows/macos.yml` build the engine and the window on Linux, macOS and
+Windows, run all their tests, and make the packages. `ci.yml` also builds the web page and starts it in Chrome. The checks of a commit
+on GitHub show the result for each system.
 
 Results of the tests of the window with the real Rune, with commit `dcdc9bb`:
 

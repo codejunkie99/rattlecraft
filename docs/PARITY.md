@@ -89,7 +89,7 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
 | GPU canvas | [Yes](https://getartcraft.com/apps/photocraft) | The GPU moves, scales and turns the picture as tiles, `rune-app/src/render.rs` | complete. Note: the compositor and the filters calculate the picture on the CPU |
-| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: CI builds the program, runs its tests and makes `RattleCraft.app` and a DMG file. Nobody used it on a Mac with a display |
+| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/macos.yml`, [PACKAGING.md](PACKAGING.md) | partial: CI builds the program, runs its tests and makes `RattleCraft.app` and a DMG file. Nobody used it on a Mac with a display |
 | Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: CI builds the program, runs its tests and makes a ZIP file. Nobody used it on a Windows computer with a display. Direct printing does not work there |
 | Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: only for x86-64. CI makes `.tar.gz` and `.deb` files, but nobody published a package |
 | FreeBSD | [Yes](https://getartcraft.com/apps/photocraft) | The window and the engine use the code for Linux there, and Rune has code for FreeBSD | partial: nobody built or started the program on FreeBSD, and no CI job tests it |
