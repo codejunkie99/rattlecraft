@@ -10,7 +10,7 @@ use super::model::{Channel, File, LayerRecord, Version};
 use super::tests::{FILES, Random, damage, file};
 use super::{Module, import};
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
-use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind};
+use crate::rt_core::doc::{AdjustmentParams, Layer, LayerKind, ShapeKind};
 use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
 use crate::studio5::compositor::options::{BlendOptions, Knockout, MaskOptions};
@@ -321,4 +321,19 @@ fn artboards_and_shapes_go_into_the_file_and_back() {
     assert_eq!(back.v5.layout.content.artboards, [board]);
     let (a, b) = (&s.v5.vector.shapes[&id], &back.v5.vector.shapes[&id]);
     assert_eq!((&a.items, &a.fill, &a.stroke), (&b.items, &b.fill, &b.stroke));
+}
+
+#[test]
+fn a_shape_of_the_shape_tool_is_an_editable_shape_in_the_file() {
+    let mut s = StudioSession::new_blank("t", 90, 70, Rgba8::white());
+    s.foreground = Rgba8::new(10, 160, 40, 255);
+    for kind in [ShapeKind::Ellipse, ShapeKind::RoundedRect, ShapeKind::Star] {
+        s.add_shape_layer(kind, 20, 15, 50, 40, 9);
+    }
+    let back = reopen(&s);
+    for l in &s.doc.layers[1..] {
+        assert!(back.v5.vector.shapes.contains_key(&l.id), "{:?}", l.shape.kind);
+    }
+    let far = s.composite_output().data.iter().zip(&back.composite_output().data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(far <= 1, "{far}");
 }

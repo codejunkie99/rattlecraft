@@ -17,6 +17,7 @@ use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, LayerStyle};
 use crate::studio5::deep::{self, DeepBuffer};
+use crate::studio5::vector::layer::ShapeLayer;
 use crate::studio5::vector::simple;
 use crate::text_engine::{TypeLayerSpec, rasterize_type_layer};
 
@@ -79,6 +80,8 @@ pub(super) struct NewLayer {
     pub vector_mask: Option<Mask8>,
     /// The transform that the type or smart object data does not contain.
     pub own_matrix: Option<Mat3>,
+    /// The new form of a simple shape that got an angle. Store it after the hooks, because it has the transform already.
+    pub shape: Option<ShapeLayer>,
 }
 
 /// Which parts of a layer change, and how.
@@ -259,6 +262,7 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
         fill: session.v5.compositor.fills.get(&l.id).map(|f| turn_fill(f, m)),
         vector_mask: session.vector_masks.get(&l.id).cloned(),
         own_matrix: super::layer_matrix(session, l),
+        shape: None,
     };
     let place = Mat3::translate(l.offset_x as f64, l.offset_y as f64).then(m);
     let surface = |s: &Surface, m: &Mat3| transform_surface(s, m, &job.window, &job.options);
@@ -283,10 +287,21 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
                 }
             }
             None => {
-                // The style has no angle. Draw the shape and transform its pixels.
-                let (w, h) = (session.doc.w, session.doc.h);
-                let d = simple::draw(&l.shape, w, h);
-                put(&mut n, surface(&d.pixels, &Mat3::translate(d.x as f64, d.y as f64).then(&place))?);
+                if let Some(a) = connect::affine(m) {
+                    // The style has no angle, but a vector shape can have each angle. Its edges stay sharp.
+                    let mut shape = simple::of_layer(l);
+                    shape.transform(a)?;
+                    let size = |a: i64, b: i64| (b - a).max(1) as u32;
+                    let canvas = &job.canvas;
+                    let (pixels, x, y) = shape.render(size(canvas.x0 as i64, canvas.x1 as i64), size(canvas.y0 as i64, canvas.y1 as i64))?;
+                    (n.layer.pixels, n.layer.offset_x, n.layer.offset_y) = (pixels, x, y);
+                    shape.offset = (x, y);
+                    n.shape = Some(shape);
+                } else {
+                    // Only pixels can have a perspective.
+                    let d = simple::draw(&l.shape, session.doc.w, session.doc.h);
+                    put(&mut n, surface(&d.pixels, &Mat3::translate(d.x as f64, d.y as f64).then(&place))?);
+                }
                 n.layer.kind = LayerKind::Raster;
                 n.layer.has_pixels = true;
             }
@@ -413,7 +428,8 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
         return Err(format!("The result needs {:.1} GB for its layers. The limit is {} GB", bytes / 1e9, MAX_BYTES >> 30));
     }
     let job = LayerJob { matrix: m, window, canvas, options: c.options, scale_styles: c.scale_styles, mask: true, vector_mask: true };
-    let layers = session.doc.layers.iter().map(|l| change_layer(session, l, &job)).collect::<Result<Vec<_>, _>>()?;
+    let mut layers = session.doc.layers.iter().map(|l| change_layer(session, l, &job)).collect::<Result<Vec<_>, _>>()?;
+    let shapes: Vec<(u32, ShapeLayer)> = layers.iter_mut().filter_map(|n| Some((n.layer.id, n.shape.take()?))).collect();
     let mask = |s: &Mask8| transform_mask(s, m, &canvas, 0, &c.options);
     let selection = if session.doc.has_selection { Some(mask(&session.doc.selection)?) } else { None };
     let channels = session.alpha_channels.iter().map(|a| mask(&a.mask)).collect::<Result<Vec<_>, _>>()?;
@@ -457,6 +473,7 @@ pub fn change_document(session: &mut StudioSession, label: &str, c: &DocumentCha
     for hook in DOCUMENT_HOOKS {
         hook(session, c)?;
     }
+    session.v5.vector.shapes.extend(shapes.into_iter().map(|(id, s)| (id, Arc::new(s))));
     session.dirty = true;
     Ok(())
 }

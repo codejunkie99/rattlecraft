@@ -605,7 +605,7 @@ impl Writer<'_> {
     fn write_shape(&self, rec: &mut LayerRecord, l: &Layer) -> Result<bool, String> {
         let mut new = match self.s.v5.vector.shapes.get(&l.id) {
             Some(v) => (**v).clone(),
-            None if l.kind == LayerKind::Shape => vector::simple::layer(&l.shape),
+            None if l.kind == LayerKind::Shape => vector::simple::of_layer(l),
             None => return Ok(false),
         };
         let d = (l.offset_x.saturating_sub(new.offset.0), l.offset_y.saturating_sub(new.offset.1));

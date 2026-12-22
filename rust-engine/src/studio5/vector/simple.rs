@@ -9,7 +9,7 @@ use super::path::{Path, Subpath};
 use super::shapes::Shape;
 use super::stroke::{Align, StrokeStyle};
 use crate::rt_core::color::Rgba8;
-use crate::rt_core::doc::{ShapeKind, ShapeStyle};
+use crate::rt_core::doc::{Layer, ShapeKind, ShapeStyle};
 use crate::rt_core::raster::Surface;
 
 /// The inner radius of a star, as a part of the outer radius.
@@ -57,6 +57,17 @@ impl Direction {
             _ => Self::Up,
         }
     }
+}
+
+/// The style of a shape layer with the layer offset in its position.
+pub fn placed(l: &Layer) -> ShapeStyle {
+    let s = l.shape;
+    ShapeStyle { x: s.x.saturating_add(l.offset_x), y: s.y.saturating_add(l.offset_y), ..s }
+}
+
+/// The vector form of a layer with a simple shape, in document coordinates.
+pub fn of_layer(l: &Layer) -> ShapeLayer {
+    ShapeLayer { offset: (l.offset_x, l.offset_y), ..layer(&placed(l)) }
 }
 
 /// The vector form of a simple shape. The box of the style contains the shape with its stroke. A line has the color and

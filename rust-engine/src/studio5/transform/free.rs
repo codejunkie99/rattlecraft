@@ -16,6 +16,7 @@ use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::deep::{self, DeepBuffer};
+use crate::studio5::vector::layer::ShapeLayer;
 use crate::studio5::vector::state::{NamedPath, redraw_mask, sync_in, sync_out};
 
 /// What a transform changes.
@@ -355,6 +356,7 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         new.push(change_layer(session, l, &job)?);
     }
     session.push_history(label);
+    let shapes: Vec<(u32, Arc<ShapeLayer>)> = new.iter_mut().filter_map(|n| Some((n.layer.id, Arc::new(n.shape.take()?)))).collect();
     if !r.copy {
         let ids: Vec<u32> = new.iter().map(|n| n.layer.id).collect();
         for (i, n) in list.iter().zip(new) {
@@ -363,6 +365,7 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
         for id in &ids {
             run_layer_hooks(session, *id, m)?;
         }
+        session.v5.vector.shapes.extend(shapes);
         return Ok(ids);
     }
     // The copies go above the highest original layer. Children keep their new parent.
@@ -403,6 +406,7 @@ fn transform_layers(session: &mut StudioSession, label: &str, m: &Mat3, r: &Requ
     for id in &ids {
         run_layer_hooks(session, *id, m)?;
     }
+    session.v5.vector.shapes.extend(shapes.into_iter().map(|(id, s)| (fresh[&id], s)));
     session.doc.active_layer = position - 1;
     for f in &mut session.timeline.frames {
         // New layers are visible in each frame, as in the base commands.

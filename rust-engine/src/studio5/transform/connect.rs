@@ -26,7 +26,7 @@ pub(super) fn homography(m: &Mat3) -> Homography {
 }
 
 /// The matrix in the form of the vector area. `None` for a perspective.
-fn affine(m: &Mat3) -> Option<Matrix> {
+pub fn affine(m: &Mat3) -> Option<Matrix> {
     let n = &m.0;
     let w = n[2][2];
     m.is_affine().then(|| Matrix::new(n[0][0] / w, n[1][0] / w, n[0][1] / w, n[1][1] / w, n[0][2] / w, n[1][2] / w))

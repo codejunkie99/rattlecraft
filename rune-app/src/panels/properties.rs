@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rattlecraft_engine::color::Rgba8;
 use rattlecraft_engine::doc::{FillSpec, Layer, LayerKind, ShapeKind, ShapeStyle};
@@ -11,6 +12,11 @@ use rattlecraft_engine::studio5::adjust::model::LevelsChannel;
 use rattlecraft_engine::studio5::blend::{self, BLEND_MODES};
 use rattlecraft_engine::studio5::compositor::style::{EffectFill, GradientStyle};
 use rattlecraft_engine::studio5::smart;
+use rattlecraft_engine::studio5::vector::geom::Matrix;
+use rattlecraft_engine::studio5::vector::layer::{Paint, ShapeLayer, ShapeStroke};
+use rattlecraft_engine::studio5::vector::shapes::Shape;
+use rattlecraft_engine::studio5::vector::state::redraw;
+use rattlecraft_engine::studio5::vector::stroke::{Align, StrokeStyle};
 use rattlecraft_engine::text_engine::TypeFont;
 use rune::{El, Icon, col, el, row};
 use serde_json::{Value, json};
@@ -222,6 +228,7 @@ pub fn view(ui: &Ui) -> El {
             let m = adjust::of_layer(ui.s, l);
             out.child(adjust::editor(ui, "layer", &m, W, adjust::layer_histogram(ui.s, l), adjust::edit_layer))
         }
+        LayerKind::Raster if let Some(s) = ui.s.session().v5.vector.shapes.get(&l.id) => out.child(vector_shape(ui, l, s)).child(align(ui)),
         LayerKind::Raster => out.child(place(ui, l)).child(align(ui)).child(ui.gap(4.0)).child(quick_actions(ui)),
         LayerKind::Group => out.child(group(ui, l)),
         LayerKind::Fill => out.child(fill(ui, l)),
@@ -233,7 +240,12 @@ pub fn view(ui: &Ui) -> El {
 }
 
 fn title(ui: &Ui, l: &Layer) -> El {
-    let name = if l.kind == LayerKind::Adjustment { adjust::label(adjust::of_layer(ui.s, l).key()) } else { layers::kind_label(l) };
+    let vector = ui.s.session().v5.vector.shapes.contains_key(&l.id);
+    let name = match l.kind {
+        LayerKind::Adjustment => adjust::label(adjust::of_layer(ui.s, l).key()),
+        LayerKind::Raster if vector => "Vector shape",
+        _ => layers::kind_label(l),
+    };
     let own = layers::name(l);
     let kind_w = measure::med(name);
     row()
@@ -483,6 +495,140 @@ fn shape(ui: &Ui, l: &Layer) -> El {
         }))
 }
 
+// ---- Vector shapes ----
+
+/// Changes the data of a vector shape layer and draws the layer again.
+fn edit_vector(st: &mut AppState, phase: Edit, f: impl FnOnce(&mut ShapeLayer)) {
+    let Some(l) = st.active_layer() else { return };
+    let (id, x, y) = (l.id, l.offset_x, l.offset_y);
+    let Some(old) = st.session().v5.vector.shapes.get(&id).cloned() else { return };
+    let mut now = (*old).clone();
+    // The Move tool changes only the layer offset.
+    let d = (x - old.offset.0, y - old.offset.1);
+    if d != (0, 0) && now.transform(Matrix::translate(d.0 as f64, d.1 as f64)).is_err() {
+        return;
+    }
+    now.offset = (x, y);
+    let before = now.clone();
+    f(&mut now);
+    st.edit("Edit shape", phase, now != before, move |s| {
+        s.v5.vector.shapes.insert(id, Arc::new(now));
+        // A shape without a valid outline keeps its last pixels.
+        let _ = redraw(s, id);
+    });
+}
+
+/// Gives a shape a new box: x, y, width and height. The stroke keeps its width.
+fn set_box(s: &mut ShapeLayer, set: impl FnOnce(&mut [f64; 4])) {
+    let Some(b) = s.path().ok().and_then(|p| p.bounds()) else { return };
+    let old = [b.x0, b.y0, b.w().max(1e-6), b.h().max(1e-6)];
+    let mut new = old;
+    set(&mut new);
+    if let [item] = &mut s.items[..]
+        && item.matrix == Matrix::IDENTITY
+        && let Shape::Rectangle { x, y, w, h, .. } | Shape::Ellipse { x, y, w, h } | Shape::Triangle { x, y, w, h, .. } = &mut item.shape
+    {
+        // The corners of a rectangle keep their radius.
+        [*x, *y, *w, *h] = new;
+        return;
+    }
+    let stroke = s.stroke.clone();
+    let m = Matrix::translate(-old[0], -old[1]).then(Matrix::scale(new[2] / old[2], new[3] / old[3])).then(Matrix::translate(new[0], new[1]));
+    if s.transform(m).is_ok() {
+        s.stroke = stroke;
+    }
+}
+
+fn vector_shape(ui: &Ui, l: &Layer, s: &ShapeLayer) -> El {
+    let b = s.path().ok().and_then(|p| p.bounds());
+    let b = b.map_or([0.0; 4], |b| [b.x0 + (l.offset_x - s.offset.0) as f64, b.y0 + (l.offset_y - s.offset.1) as f64, b.w(), b.h()]);
+    let field = |key: &'static str, name: &str, k: usize| {
+        let least = if k < 2 { -FAR } else { 1.0 };
+        ui.num_field(key, name, Num::new(b[k] as f32, least, FAR, "px").step(1.0, 1), HALF, move |st: &mut AppState, v, phase| {
+            edit_vector(st, phase, |s| set_box(s, |b| b[k] = v as f64));
+        })
+    };
+    let mut out = col()
+        .w(W)
+        .gap(8.0)
+        .child(row().gap(8.0).child(field("properties-x", "X", 0)).child(field("properties-y", "Y", 1)))
+        .child(row().gap(8.0).child(field("properties-w", "W", 2)).child(field("properties-h", "H", 3)));
+    if let [item] = &s.items[..] {
+        match &item.shape {
+            Shape::Rectangle { w, h, radii, .. } => {
+                let most = (w.min(*h) as f32 * 0.5).max(1.0);
+                let r = Num::new((radii[0] as f32).min(most), 0.0, most, "px");
+                out = out.child(ui.slider("properties-radius", "Corner radius", r, 0.0, W, |st, v, phase| {
+                    edit_vector(st, phase, |s| {
+                        if let Some(Shape::Rectangle { radii, .. }) = s.items.first_mut().map(|i| &mut i.shape) {
+                            *radii = [v.round() as f64; 4];
+                        }
+                    });
+                }));
+            }
+            Shape::Polygon { sides, .. } => {
+                out = out.child(ui.slider("properties-sides", "Sides", Num::new(*sides as f32, 3.0, 24.0, ""), 5.0, W, |st, v, phase| {
+                    edit_vector(st, phase, |s| {
+                        if let Some(Shape::Polygon { sides, .. }) = s.items.first_mut().map(|i| &mut i.shape) {
+                            *sides = v.round() as u32;
+                        }
+                    });
+                }));
+            }
+            _ => {}
+        }
+    }
+    let color = |p: &Paint| {
+        let [r, g, b, a] = p.main_color();
+        Rgba8::new(r, g, b, a)
+    };
+    let solid = |c: Rgba8| Paint::solid([c.r, c.g, c.b, 255]);
+    let width = s.stroke.as_ref().map_or(0.0, |k| k.style.width as f32);
+    let line = s.stroke.as_ref().map_or(Rgba8::black(), |k| color(&k.paint));
+    out = out
+        .child(params::color_row(ui, "properties-shape-fill", "Fill", color(&s.fill), move |st, c, phase| edit_vector(st, phase, |s| s.fill = solid(c))))
+        .child(params::color_row(ui, "properties-shape-stroke", "Stroke", line, move |st, c, phase| {
+            edit_vector(st, phase, |s| match &mut s.stroke {
+                Some(k) => k.paint = solid(c),
+                None => s.stroke = Some(ShapeStroke { style: StrokeStyle::default(), paint: solid(c) }),
+            });
+        }))
+        .child(ui.slider("properties-stroke-width", "Stroke width", Num::new(width, 0.0, 200.0, "px").curve(2.0), 0.0, W, |st, v, phase| {
+            edit_vector(st, phase, |s| {
+                let w = v.round() as f64;
+                match &mut s.stroke {
+                    Some(k) => k.style.width = w,
+                    None if w > 0.0 => {
+                        s.stroke = Some(ShapeStroke { style: StrokeStyle { width: w, ..Default::default() }, paint: Paint::solid([0, 0, 0, 255]) })
+                    }
+                    None => {}
+                }
+            });
+        }));
+    if let Some(k) = &s.stroke {
+        const ALIGN: [(Align, &str); 3] = [(Align::Inside, "Inside"), (Align::Center, "Center"), (Align::Outside, "Outside")];
+        let now = ALIGN.iter().position(|a| a.0 == k.style.align).unwrap_or(1);
+        out = out.child(ui.segmented("properties-stroke-align", &ALIGN.map(|a| a.1), now, W, |st, i| {
+            edit_vector(st, Edit::End, |s| {
+                if let (Some(k), Some(a)) = (&mut s.stroke, ALIGN.get(i)) {
+                    k.style.align = a.0;
+                }
+            });
+        }));
+    }
+    let more = |key: &'static str, name: &'static str, id: &'static str| {
+        ui.btn(key, name, Button::Secondary).on_press(move |st: &mut AppState| {
+            st.cmd(id);
+        })
+    };
+    out.child(
+        row()
+            .gap(8.0)
+            .child(more("properties-vector-fill", "Gradient fill…", "layer.shape.setFill"))
+            .child(more("properties-vector-stroke", "Stroke settings…", "layer.shape.setStroke")),
+    )
+}
+
 // ---- Type layers ----
 
 const FONTS: [(TypeFont, &str); 4] =
@@ -710,6 +856,10 @@ pub fn scenes() -> Vec<Scene> {
         ("properties-hue-saturation", |s| {
             adjusted(s, "layer.newAdjustmentLayer.hueSaturation", &[("hue", json!(-18)), ("saturation", json!(24))]);
         }),
+        ("properties-vector", |s| {
+            select_kind(s, LayerKind::Shape);
+            s.run_now("layer.shape.setStroke", json!({"width": 6, "color": "#fff2c0", "align": "outside"}));
+        }),
         ("properties-shape", |s| {
             select_kind(s, LayerKind::Shape);
             s.show_panel(Panel::Properties);
@@ -738,6 +888,33 @@ mod tests {
 
     fn state() -> AppState {
         AppState::new(true)
+    }
+
+    #[test]
+    fn a_vector_shape_has_its_own_settings() {
+        let mut st = AppState::new(true);
+        assert!(select_kind(&mut st, LayerKind::Shape));
+        let steps = st.session().past.len();
+        // This command makes a complete vector shape.
+        assert!(st.run_now("layer.shape.setStroke", json!({"width": 3, "color": "#00ff00"})));
+        let shape = |st: &AppState| st.session().v5.vector.shapes[&st.active_layer().unwrap().id].clone();
+        let id = st.active_layer().unwrap().id;
+        edit_vector(&mut st, Edit::Begin, |_| {});
+        for w in [90.0, 80.0] {
+            edit_vector(&mut st, Edit::Change, |s| set_box(s, |b| b[2] = w));
+        }
+        edit_vector(&mut st, Edit::End, |s| set_box(s, |b| b[2] = 70.0));
+        assert_eq!(st.session().past.len(), steps + 2, "one drag is one undo step");
+        let bounds = |st: &AppState| shape(st).path().unwrap().bounds().unwrap();
+        assert!((bounds(&st).w() - 70.0).abs() < 1e-6);
+        assert_eq!(shape(&st).stroke.as_ref().unwrap().style.width, 3.0);
+        // The Move tool changes the offset. The next change starts at the new place.
+        let x = bounds(&st).x0;
+        let i = st.session().doc.find_layer_index(id).unwrap();
+        st.session_mut().doc.layers[i].offset_x += 25;
+        edit_vector(&mut st, Edit::End, |s| s.fill = Paint::solid([1, 2, 3, 255]));
+        assert!((bounds(&st).x0 - x - 25.0).abs() < 1e-6);
+        assert_eq!(shape(&st).fill.main_color(), [1, 2, 3, 255]);
     }
 
     #[test]

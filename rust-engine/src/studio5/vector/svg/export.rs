@@ -14,6 +14,7 @@ use crate::studio5::vector::layer::{Gradient, Paint, ShapeLayer, Spread};
 use crate::studio5::vector::path::{Builder, FillRule, Path};
 use crate::studio5::vector::pathdata::format_number;
 use crate::studio5::vector::shapes::Shape;
+use crate::studio5::vector::state::shape_data;
 use crate::studio5::vector::stroke::{Align, Cap, Join, to_path};
 use crate::text_engine::{TextAlign, TypeLayerSpec};
 
@@ -163,7 +164,7 @@ impl Writer {
             attrs.push_str(" display=\"none\"");
         }
         let has_effects = (l.effects.effects_enabled && l.effects.has_any()) || session.ext_styles.contains_key(&l.id);
-        let isolated = has_effects || !(l.kind == LayerKind::Group || l.has_pixels || l.kind == LayerKind::Raster);
+        let isolated = has_effects || !(l.has_pixels || matches!(l.kind, LayerKind::Group | LayerKind::Raster | LayerKind::Shape));
         // The compositor draws an isolated layer with its masks and opacity.
         if !isolated || l.kind == LayerKind::Group {
             let alpha = l.opacity as f64 / 255.0 * if l.kind == LayerKind::Group { 1.0 } else { l.fill_opacity as f64 / 255.0 };
@@ -221,8 +222,8 @@ impl Writer {
             if has_effects {
                 self.warnings.push(format!("The layer `{name}` became an image with its effects"));
             }
-        } else if let Some(s) = v.shapes.get(&l.id) {
-            let mut s = (**s).clone();
+        } else if let Some(s) = shape_data(session, l) {
+            let mut s = (*s).clone();
             let d = (l.offset_x - s.offset.0, l.offset_y - s.offset.1);
             if d != (0, 0) {
                 s.transform(Matrix::translate(d.0 as f64, d.1 as f64))?;

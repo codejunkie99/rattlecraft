@@ -10,6 +10,7 @@ use super::stroke::StrokeStyle;
 use super::{add_shape_layer, commands, is_shape_layer, refresh, svg, transform_all};
 use crate::pro_tools::{BezierNode, VectorPath};
 use crate::rt_core::color::{BlendMode, Rgba8};
+use crate::rt_core::doc::{LayerKind, ShapeKind};
 use crate::session::StudioSession;
 use crate::studio5::AreaState;
 use crate::studio5::compositor::composite_doc;
@@ -352,4 +353,94 @@ fn hostile_svg_files_give_errors_and_no_panic() {
     assert!(svg::open(&mut s, "a.png", b"\x89PNG").is_none());
     assert!(svg::open(&mut s, "a.svg", b"<svg").unwrap().is_err());
     assert_eq!(s.title, "test");
+}
+
+/// Two shapes of the shape tool: an ellipse and above it a rectangle.
+fn simple_shapes() -> StudioSession {
+    let mut s = StudioSession::new_blank("t", 200, 160, Rgba8::white());
+    s.foreground = Rgba8::new(200, 30, 10, 255);
+    for (kind, x, y, w, h) in [(ShapeKind::Ellipse, 20, 30, 80, 60), (ShapeKind::Rect, 60, 40, 90, 70)] {
+        s.add_shape_layer(kind, x, y, w, h, 0);
+        s.doc.layers.last_mut().unwrap().shape.stroke_width = 0;
+    }
+    s
+}
+
+#[test]
+fn a_shape_of_the_shape_tool_works_with_all_shape_commands() {
+    let mut s = simple_shapes();
+    let id = s.doc.layers[2].id;
+    let before = s.composite_output();
+    let info = s.dispatch("layer.shape.info", &json!({})).unwrap();
+    assert_eq!(info["bounds"], json!([60.0, 40.0, 90.0, 70.0]));
+    assert_eq!(s.doc.layers[2].kind, LayerKind::Shape, "a question changes nothing");
+
+    // A command makes a complete vector shape, and Undo brings the simple shape back.
+    s.dispatch("layer.shape.setStroke", &json!({"width": 4, "color": "#0000ff", "align": "inside"})).unwrap();
+    assert!(is_shape_layer(&s, id) && s.doc.layers[2].kind == LayerKind::Raster);
+    assert_eq!(s.composite_output().get_pixel(61, 70), Rgba8::new(0, 0, 255, 255));
+    assert!(s.undo());
+    assert!(!is_shape_layer(&s, id) && s.doc.layers[2].kind == LayerKind::Shape);
+    assert!(s.composite_output().data == before.data);
+
+    // Two simple shapes become one layer.
+    s.dispatch("layer.shape.combine", &json!({})).unwrap();
+    assert_eq!((s.doc.layers.len(), s.v5.vector.shapes[&id].items.len()), (2, 2));
+    let after = s.composite_output();
+    let far = after.data.iter().zip(&before.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(far <= 1, "the same colors give the same picture: {far}");
+
+    // The SVG file has shapes and not pictures.
+    let s = simple_shapes();
+    let (text, warnings) = svg::export(&s, &svg::Options { precision: 3, minify: true }).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let shapes = ["<ellipse", "<rect", "<path"].iter().map(|t| text.matches(t).count()).sum::<usize>();
+    assert!(shapes >= 2 && text.matches("<image").count() <= 1, "{text}");
+}
+
+#[test]
+fn a_turned_simple_shape_stays_a_shape() {
+    let mut s = simple_shapes();
+    let id = s.doc.layers[2].id;
+    let before = s.composite_output();
+    s.dispatch("edit.transform.rotate", &json!({"angle": 30})).unwrap();
+    assert!(is_shape_layer(&s, id), "a turned rectangle is a vector shape");
+    let turned = s.composite_output();
+    assert!(turned.data != before.data);
+    s.dispatch("edit.transform.rotate", &json!({"angle": -30})).unwrap();
+    let back = s.composite_output();
+    let far = back.data.iter().zip(&before.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(far <= 2, "two turns give the first picture again: {far}");
+    // A quarter turn, a size and a mirror keep the simple style.
+    let mut s = simple_shapes();
+    for (cmd, p) in [("rotate", json!({"angle": 90})), ("scale", json!({"scaleX": 1.5, "scaleY": 0.5})), ("flipHorizontal", json!({}))] {
+        s.dispatch(&format!("edit.transform.{cmd}"), &p).unwrap();
+        assert_eq!(s.doc.layers[2].kind, LayerKind::Shape, "{cmd}");
+    }
+    // The complete document turns.
+    let mut s = simple_shapes();
+    s.dispatch("image.imageRotation.arbitrary", &json!({"angle": 20})).unwrap();
+    let ids: Vec<u32> = s.doc.layers[1..].iter().map(|l| l.id).collect();
+    assert!(ids.iter().all(|i| is_shape_layer(&s, *i)));
+    let red = |s: &StudioSession| s.composite_output().data.chunks_exact(4).filter(|p| p[0] > 190 && p[1] < 40 && p[3] == 255).count() as f64;
+    let (a, b) = (red(&simple_shapes()), red(&s));
+    assert!((a - b).abs() < a * 0.05, "{a} and {b} red pixels");
+}
+
+#[test]
+fn a_mirrored_line_goes_in_the_other_direction() {
+    let mut s = StudioSession::new_blank("t", 100, 100, Rgba8::white());
+    s.foreground = Rgba8::black();
+    s.add_shape_layer(ShapeKind::Line, 20, 30, 60, 40, 0);
+    let l = s.doc.layers.last_mut().unwrap();
+    (l.shape.stroke, l.shape.stroke_width, l.shape.sides) = (Rgba8::black(), 4, 0);
+    let dark = |s: &StudioSession| {
+        let c = s.composite_output();
+        [(22, 31), (77, 31), (22, 68), (77, 68)].map(|(x, y)| c.get_pixel(x, y).r < 128)
+    };
+    assert_eq!(dark(&s), [true, false, false, true]);
+    s.dispatch("edit.transform.flipVertical", &json!({})).unwrap();
+    assert_eq!((dark(&s), s.doc.layers[1].kind), ([false, true, true, false], LayerKind::Shape));
+    s.dispatch("edit.transform.flipHorizontal", &json!({})).unwrap();
+    assert_eq!(dark(&s), [true, false, false, true]);
 }

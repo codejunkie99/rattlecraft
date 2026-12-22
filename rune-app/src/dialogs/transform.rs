@@ -1,7 +1,10 @@
 //! Free Transform. The controls are in the options bar, the handles are on the picture.
 //!
 //! The dialog keeps a copy of the layers that it changes. Each preview is calculated from this copy, so previews do not
-//! add up, and only these layers are copied and not the complete document. The main button makes one undo step.
+//! add up, and only these layers are copied and not the complete document. The preview changes 8-bit pixels only.
+//!
+//! The main button runs the command of the engine, which makes one undo step. So type, shapes and smart objects stay
+//! editable, and a document with 16 or 32 bits keeps its exact values.
 //!
 //! The place of the content is a quad (scale, rotate, skew, distort, perspective) and, for a warp, a Bezier patch with
 //! 4 x 4 points inside this quad.
@@ -14,9 +17,12 @@ use rattlecraft_engine::color_modes::SmartObjectData;
 use rattlecraft_engine::doc::{Layer, LayerKind};
 use rattlecraft_engine::raster::{Mask8, Surface};
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::deep::DeepBuffer;
+use rattlecraft_engine::studio5::vector::is_shape_layer;
 use rattlecraft_engine::text_engine::TypeLayerSpec;
 use rayon::prelude::*;
 use rune::{El, Key, KeyEvent, Mods, Shape, el};
+use serde_json::{Value, json};
 
 use super::{Dialog, Place};
 use crate::app::AppState;
@@ -55,7 +61,9 @@ pub enum Method {
     Bicubic,
 }
 
-const METHODS: [(Method, &str); 3] = [(Method::Bicubic, "Bicubic"), (Method::Bilinear, "Bilinear"), (Method::Nearest, "Nearest neighbor")];
+/// The method, its label, and its name in the engine.
+const METHODS: [(Method, &str, &str); 3] =
+    [(Method::Bicubic, "Bicubic", "bicubic"), (Method::Bilinear, "Bilinear", "bilinear"), (Method::Nearest, "Nearest neighbor", "nearest")];
 
 /// What a drag on the stage changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,8 +90,14 @@ struct Saved {
     layers: Vec<Layer>,
     types: Vec<(u32, TypeLayerSpec)>,
     smart: Vec<(u32, SmartObjectData)>,
+    /// The exact pixels of a document with 16 or 32 bits. The preview uses the 8-bit pixels without them.
+    deep: Vec<(u32, DeepBuffer)>,
     /// The selection, if the dialog changes the selection and not the layer.
     selection: Option<Mask8>,
+    /// The layer that the person transforms. The other layers are in this group.
+    top: u32,
+    /// Only the selected pixels of one layer change.
+    part: bool,
     dirty: bool,
 }
 
@@ -118,14 +132,24 @@ pub fn open(st: &mut AppState) {
     let id = l.id;
     let s = st.session();
     let ids = layers::family(&s.doc, id);
-    let Some(src) = layers::bounds(&s.doc, id).filter(|r| r.w >= 1.0 && r.h >= 1.0) else {
-        return st.error("The layer is empty, so there is nothing to transform.");
+    // With a selection, the selected pixels change. Type, shapes and smart objects have no single pixels.
+    let part = s.doc.has_selection && l.kind == LayerKind::Raster && l.has_pixels && !is_shape_layer(s, id);
+    let src = if part { selected_bounds(l, &s.doc.selection) } else { layers::bounds(&s.doc, id) };
+    let Some(src) = src.filter(|r| r.w >= 1.0 && r.h >= 1.0) else {
+        return st.error(if part {
+            "The selected area of the layer has no pixels."
+        } else {
+            "The layer is empty, so there is nothing to transform."
+        });
     };
     let saved = Saved {
         layers: s.doc.layers.iter().filter(|l| ids.contains(&l.id)).cloned().collect(),
         types: ids.iter().filter_map(|i| Some((*i, s.type_specs.get(i)?.clone()))).collect(),
         smart: ids.iter().filter_map(|i| Some((*i, s.smart_objects.get(i)?.clone()))).collect(),
+        deep: ids.iter().filter_map(|i| Some((*i, s.v5.deep.layers.get(i)?.clone()))).collect(),
         selection: None,
+        top: id,
+        part,
         dirty: s.dirty,
     };
     let targets = move_::snap_targets(st, &ids);
@@ -138,9 +162,61 @@ pub fn open_selection(st: &mut AppState) {
     let Some(src) = Some(&s.doc).filter(|d| d.has_selection).and_then(|d| mask_bounds(&d.selection)) else {
         return st.error("Nothing is selected. Make a selection first.");
     };
-    let saved = Saved { layers: Vec::new(), types: Vec::new(), smart: Vec::new(), selection: Some(s.doc.selection.clone_mask()), dirty: s.dirty };
+    let saved = Saved {
+        layers: Vec::new(),
+        types: Vec::new(),
+        smart: Vec::new(),
+        deep: Vec::new(),
+        selection: Some(s.doc.selection.clone_mask()),
+        top: 0,
+        part: false,
+        dirty: s.dirty,
+    };
     let targets = move_::snap_targets(st, &[]);
     st.open_dialog(FreeTransform::new(saved, src, targets));
+}
+
+/// The value of the selection at a pixel of a layer.
+fn selected_at(l: &Layer, selection: &Mask8, x: usize, y: usize) -> u8 {
+    let (x, y) = (x as i64 + l.offset_x as i64, y as i64 + l.offset_y as i64);
+    if x >= 0 && y >= 0 && x < selection.w as i64 && y < selection.h as i64 { selection.get(x as u32, y as u32) } else { 0 }
+}
+
+/// The box around the visible pixels of a layer that the selection contains.
+fn selected_bounds(l: &Layer, selection: &Mask8) -> Option<Rect> {
+    let w = l.pixels.w.max(1) as usize;
+    let mut m = Mask8::new(l.pixels.w, l.pixels.h, 0);
+    m.data.par_chunks_mut(w).zip(l.pixels.data.par_chunks(w * 4)).enumerate().for_each(|(y, (row, px))| {
+        for (x, (v, p)) in row.iter_mut().zip(px.chunks_exact(4)).enumerate() {
+            *v = (p[3] > 0 && selected_at(l, selection, x, y) > 0) as u8;
+        }
+    });
+    mask_bounds(&m).map(|r| Rect::new(r.x + l.offset_x as f32, r.y + l.offset_y as f32, r.w, r.h))
+}
+
+/// The pixels of a layer inside of the selection, or outside of it.
+fn part_of(l: &Layer, selection: &Mask8, inside: bool) -> Surface {
+    let mut out = l.pixels.clone_surface();
+    let w = out.w.max(1) as usize;
+    out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+        for (x, p) in row.chunks_exact_mut(4).enumerate() {
+            let v = selected_at(l, selection, x, y) as u32;
+            p[3] = ((p[3] as u32 * if inside { v } else { 255 - v } + 127) / 255) as u8;
+        }
+    });
+    out
+}
+
+/// Draws a picture over another one with the same size.
+fn over(below: &mut Surface, top: &Surface) {
+    below.data.par_chunks_exact_mut(4).zip(top.data.par_chunks_exact(4)).filter(|(_, t)| t[3] > 0).for_each(|(b, t)| {
+        let a = t[3] as f32 / 255.0;
+        let k = b[3] as f32 / 255.0 * (1.0 - a);
+        for c in 0..3 {
+            b[c] = ((t[c] as f32 * a + b[c] as f32 * k) / (a + k)).round() as u8;
+        }
+        b[3] = ((a + k) * 255.0).round() as u8;
+    });
 }
 
 fn mask_bounds(m: &Mask8) -> Option<Rect> {
@@ -677,6 +753,9 @@ impl FreeTransform {
     // ---- Document ----
 
     fn restore(&self, s: &mut StudioSession) {
+        for (id, d) in &self.saved.deep {
+            s.v5.deep.layers.insert(*id, d.clone());
+        }
         for l in &self.saved.layers {
             if let Some(i) = s.doc.find_layer_index(l.id) {
                 s.doc.layers[i] = l.clone();
@@ -703,35 +782,80 @@ impl FreeTransform {
         self.now.patch.is_none() && parallel && p.w > 0.0 && p.h > 0.0 && p.angle.abs() < 1e-3 && p.skew.abs() < 1e-3
     }
 
+    /// The transform as a matrix of the engine. The points have small errors, and these errors must not blur a move or a
+    /// quarter turn.
+    fn matrix(&self) -> Option<[f64; 9]> {
+        let q = self.now.quad.map(|p| p.map(f64::from));
+        if (0..2).any(|k| (q[0][k] - q[1][k] + q[2][k] - q[3][k]).abs() > 1e-3) {
+            return M3::rect_to_quad(self.src, &self.now.quad).map(|m| m.0);
+        }
+        let (w, h) = (self.src.w as f64, self.src.h as f64);
+        let near = |v: f64, side: f64| [-1.0, 0.0, 1.0].into_iter().find(|t| (v - t).abs() * side < 5e-3).unwrap_or(v);
+        let (a, b) = (near((q[1][0] - q[0][0]) / w, w), near((q[1][1] - q[0][1]) / w, w));
+        let (c, d) = (near((q[3][0] - q[0][0]) / h, h), near((q[3][1] - q[0][1]) / h, h));
+        // Whole and half pixels.
+        let place = |v: f64| if (v * 2.0 - (v * 2.0).round()).abs() < 1e-2 { (v * 2.0).round() / 2.0 } else { v };
+        let (x, y) = (self.src.x as f64, self.src.y as f64);
+        Some([a, c, place(q[0][0] - a * x - c * y), b, d, place(q[0][1] - b * x - d * y), 0.0, 0.0, 1.0])
+    }
+
+    /// The command of the engine for this transform. `None`: the engine has no warp for a group or for the box of a simple
+    /// shape.
+    fn command(&self, selected: bool) -> Option<(&'static str, Value)> {
+        if let Some(patch) = &self.now.patch {
+            let [l] = &self.saved.layers[..] else { return None };
+            let pixels = l.has_pixels && l.kind != LayerKind::Shape && (self.saved.part || !selected);
+            return pixels.then(|| ("edit.warpCage", json!({"columns": 1, "rows": 1, "points": patch.to_vec(), "rasterize": true})));
+        }
+        let target = match (&self.saved.selection, self.saved.part) {
+            (Some(_), _) => "selectionOutline",
+            (_, true) => "selectedPixels",
+            _ => "layers",
+        };
+        let mut p = json!({"matrix": self.matrix()?.to_vec(), "target": target, "method": METHODS[self.method].2});
+        if target == "layers" {
+            p["layers"] = json!([self.saved.top]);
+        }
+        Some(("edit.freeTransform", p))
+    }
+
     /// Writes the new layers into the document. The text tells which layers are pixels now.
-    fn write(&self, s: &mut StudioSession, method: Method) -> Option<&'static str> {
+    fn write(&self, s: &mut StudioSession, method: Method) {
         let (w, h) = (s.doc.w as i32, s.doc.h as i32);
         let canvas = [0, 0, w, h];
         if let Some(m) = &self.saved.selection {
-            let inv = Inverse::new(self.src, &self.now, canvas)?;
+            let Some(inv) = Inverse::new(self.src, &self.now, canvas) else { return };
             s.doc.selection = warp_mask(m, &inv, 0);
             s.doc.has_selection = s.doc.selection.data.iter().any(|v| *v > 0);
-            return None;
+            return;
         }
         // The new content can be larger than the canvas. It stays, up to one canvas size on each side.
         let points: Vec<P> = self.now.quad.iter().copied().chain(self.now.patch.iter().flatten().copied()).collect();
-        let b = Rect::around(&points)?
-            .intersect(&Rect::new(-w as f32, -h as f32, 3.0 * w as f32, 3.0 * h as f32))
-            .unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let Some(b) = Rect::around(&points) else { return };
+        let b = b.intersect(&Rect::new(-w as f32, -h as f32, 3.0 * w as f32, 3.0 * h as f32)).unwrap_or(Rect::new(0.0, 0.0, 1.0, 1.0));
         let (x0, y0) = ((b.x.floor() as i32 - 1).min(0), (b.y.floor() as i32 - 1).min(0));
         let (x1, y1) = ((b.right().ceil() as i32 + 1).max(w), (b.bottom().ceil() as i32 + 1).max(h));
         // Content that is inside the canvas gets a layer with the size of the canvas.
         let area = [if x0 < -1 { x0 } else { 0 }, if y0 < -1 { y0 } else { 0 }, x1, y1];
         let area = [area[0], area[1], (if x1 > w + 1 { x1 } else { w }) - area[0], (if y1 > h + 1 { y1 } else { h }) - area[1]];
-        let inv = Inverse::new(self.src, &self.now, area)?;
+        let Some(inv) = Inverse::new(self.src, &self.now, area) else { return };
         let p = self.parts();
         let scale = (p.w.abs() * p.h.abs()).sqrt();
-        let to = M3::rect_to_quad(self.src, &self.now.quad)?;
+        let Some(to) = M3::rect_to_quad(self.src, &self.now.quad) else { return };
         let plain = self.plain();
-        let mut note = None;
         for l in &self.saved.layers {
             let Some(i) = s.doc.find_layer_index(l.id) else { continue };
             let mut new = l.clone();
+            s.v5.deep.layers.remove(&l.id);
+            if self.saved.part {
+                let still = Inverse::Matrix(M3([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
+                let at = [l.offset_x, l.offset_y];
+                let mut rest = warp_surface(&part_of(l, &s.doc.selection, false), at, &still, area, 1.0, Method::Nearest);
+                over(&mut rest, &warp_surface(&part_of(l, &s.doc.selection, true), at, &inv, area, scale, method));
+                (new.pixels, new.offset_x, new.offset_y) = (rest, area[0], area[1]);
+                s.doc.layers[i] = new;
+                continue;
+            }
             if l.has_mask {
                 // The border of the mask tells if the mask shows or hides what is outside of it.
                 new.mask = warp_mask(&l.mask, &inv, l.mask.data.first().copied().unwrap_or(255));
@@ -748,7 +872,6 @@ impl FreeTransform {
                 LayerKind::Shape => {
                     new.pixels = warp_surface(&shape_pixels(s, l), [0, 0], &inv, area, scale, method);
                     (new.offset_x, new.offset_y, new.has_pixels, new.kind) = (area[0], area[1], true, LayerKind::Raster);
-                    note = Some("The shape is a pixel layer now, because a shape layer cannot hold this transform.");
                 }
                 LayerKind::Text if plain && (p.w - p.h).abs() < 1e-3 && type_spec.is_some() => {
                     if let Some(t) = type_spec {
@@ -768,7 +891,6 @@ impl FreeTransform {
                     if l.kind == LayerKind::Text {
                         s.type_specs.remove(&l.id);
                         new.kind = LayerKind::Raster;
-                        note = Some("The type is a pixel layer now, because a type layer cannot hold this transform.");
                     }
                     new.pixels = warp_surface(&l.pixels, [l.offset_x, l.offset_y], &inv, area, scale, method);
                     (new.offset_x, new.offset_y) = (area[0], area[1]);
@@ -788,7 +910,6 @@ impl FreeTransform {
             }
             s.doc.layers[i] = new;
         }
-        note
     }
 
     /// Shows the transform on the canvas. A slow preview skips steps, but the last one always runs.
@@ -892,13 +1013,37 @@ impl Dialog for FreeTransform {
         if self.unchanged() {
             return true;
         }
-        let method = METHODS[self.method].0;
-        let mut note = None;
-        let label = if self.saved.selection.is_some() { "Transform Selection" } else { "Free Transform" };
-        st.edit_once(label, |s| note = self.write(s, method));
-        st.session_mut().dirty = true;
-        if let Some(n) = note {
-            st.info(n);
+        let live = |s: &StudioSession, id: u32| {
+            is_shape_layer(s, id) || s.doc.layers.iter().any(|l| l.id == id && !matches!(l.kind, LayerKind::Raster | LayerKind::Group))
+        };
+        let before: Vec<u32> = self.saved.layers.iter().map(|l| l.id).filter(|id| live(st.session(), *id)).collect();
+        match self.command(st.session().doc.has_selection) {
+            Some((id, params)) => {
+                if st.apply(id, &params).is_none() {
+                    // The message of the engine is visible, and the person can change the transform.
+                    self.preview(st, true);
+                    return false;
+                }
+            }
+            None => {
+                let method = METHODS[self.method].0;
+                st.edit_once("Free Transform", |s| {
+                    self.write(s, method);
+                    // The layers have only pixels now.
+                    for l in &self.saved.layers {
+                        s.v5.vector.shapes.remove(&l.id);
+                        s.v5.smart.objects.remove(&l.id);
+                        s.smart_objects.remove(&l.id);
+                        if let Some(l) = s.doc.layers.iter_mut().find(|n| n.id == l.id && n.kind == LayerKind::SmartObject) {
+                            l.kind = LayerKind::Raster;
+                        }
+                    }
+                });
+                st.session_mut().dirty = true;
+            }
+        }
+        if before.iter().any(|id| !live(st.session(), *id)) {
+            st.info("The layer is a pixel layer now, because its type cannot hold this transform.");
         }
         true
     }
@@ -1172,6 +1317,72 @@ mod tests {
             s.cmd("edit.undo");
             assert_eq!(pixels(&s), before, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn a_shape_type_and_a_smart_object_stay_editable() {
+        let mut s = state();
+        s.session_mut().add_shape_layer(rattlecraft_engine::doc::ShapeKind::Ellipse, 40, 30, 80, 60, 0);
+        let id = s.active_layer().unwrap().id;
+        let turn = |s: &mut AppState, angle: f32| {
+            open(s);
+            change(s, Edit::End, |d| d.set_parts(|p| p.angle = angle));
+            assert!(s.confirm_dialog());
+        };
+        turn(&mut s, 30.0);
+        assert!(is_shape_layer(s.session(), id), "a turned ellipse is a vector shape");
+        // The second transform starts with the vector shape and not with its pixels.
+        turn(&mut s, -30.0);
+        let b = s.session().v5.vector.shapes[&id].path().unwrap().bounds().unwrap();
+        assert!((b.x0 - 40.0).abs() < 0.6 && (b.w() - 80.0).abs() < 0.6, "{b:?}");
+
+        let text = s.session_mut().add_type_layer("Turn".into(), 40, 80, 30.0);
+        turn(&mut s, 20.0);
+        assert_eq!(s.active_layer().map(|l| (l.id, l.kind)), Some((text, LayerKind::Text)));
+
+        s.select_layer(0);
+        assert!(s.run_now("layer.smartObjects.convertToSmartObject", serde_json::json!({})));
+        let smart = s.active_layer().unwrap().id;
+        turn(&mut s, 45.0);
+        assert!(s.session().v5.smart.object(smart).is_ok(), "the smart object keeps its contents");
+    }
+
+    #[test]
+    fn with_a_selection_only_the_selected_pixels_move() {
+        let mut s = state();
+        s.view.snap = false;
+        // The right half of the red rectangle.
+        s.apply("select.rect", &serde_json::json!({"x": 50, "y": 30, "w": 60, "h": 60}));
+        let steps = s.session().past.len();
+        open(&mut s);
+        assert_eq!(s.dialog_ref::<FreeTransform>().unwrap().src, Rect::new(50.0, 40.0, 20.0, 20.0));
+        drag(&mut s, [60.0, 50.0], [120.0, 90.0]);
+        let red = |s: &AppState, x: u32, y: u32| s.session().composite_output().get_pixel(x, y) == Rgba8::new(255, 0, 0, 255);
+        let check = |s: &AppState| assert_eq!([red(s, 35, 50), red(s, 60, 50), red(s, 120, 90)], [true, false, true]);
+        check(&s);
+        assert!(s.confirm_dialog());
+        check(&s);
+        assert_eq!(s.session().past.len(), steps + 1);
+        assert!(s.session().doc.selection.get(120, 90) > 200, "the selection moves with the pixels");
+    }
+
+    #[test]
+    fn a_document_with_16_bits_keeps_its_exact_values() {
+        let mut s = state();
+        s.view.snap = false;
+        assert!(s.run_now("image.mode.16BitsPerChannel", serde_json::json!({})));
+        let id = s.active_layer().unwrap().id;
+        let exact = |s: &AppState| s.session().v5.deep.layers.get(&id).is_some_and(|d| d.rgba.chunks_exact(4).any(|p| p[3] > 0.0));
+        assert!(exact(&s));
+        let before = s.session().composite_output().data;
+        open(&mut s);
+        drag(&mut s, [40.0, 45.0], [80.0, 75.0]);
+        assert_ne!(s.session().composite_output().data, before, "the preview shows the change");
+        assert!(s.confirm_dialog());
+        assert!(exact(&s), "the layer has its 16-bit values");
+        assert_ne!(s.session().composite_output().data, before);
+        s.cmd("edit.undo");
+        assert_eq!(s.session().composite_output().data, before);
     }
 
     #[test]

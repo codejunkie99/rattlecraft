@@ -10,7 +10,7 @@ use super::layer::{Gradient, Paint, Pattern, ShapeItem, ShapeLayer, ShapeStroke,
 use super::path::{AnchorKind, End, Path, PathOp, Subpath};
 use super::pen;
 use super::shapes::Shape;
-use super::state::{NamedPath, WORK_PATH, add_shape_layer, adopt_offset, redraw, redraw_mask, sync_in, sync_out};
+use super::state::{NamedPath, WORK_PATH, add_shape_layer, adopt_offset, redraw, redraw_mask, shape_data, sync_in, sync_out};
 use super::stroke::{Align, Cap, Join, StrokeStyle, outline, to_path};
 use super::trace::{TraceOptions, contours, fit_contours, trace};
 use super::{library, svg};
@@ -397,12 +397,12 @@ fn layer_id(session: &StudioSession) -> Result<u32, String> {
 }
 
 fn shape_of(session: &StudioSession) -> Result<(u32, Arc<ShapeLayer>), String> {
-    let id = layer_id(session)?;
-    let s = session.v5.vector.shapes.get(&id).cloned().ok_or("The active layer is not a shape layer")?;
-    if session.doc.layers.iter().any(|l| l.id == id && l.flags.locked_all) {
+    let l = session.doc.layers.get(session.active_layer_idx()).ok_or("The document has no layer")?;
+    let s = shape_data(session, l).ok_or("The active layer is not a shape layer")?;
+    if l.flags.locked_all {
         return Err("The active layer is locked".into());
     }
-    Ok((id, s))
+    Ok((l.id, s))
 }
 
 /// Changes the data of the active shape layer and draws it again.
@@ -416,7 +416,8 @@ fn change_shape(session: &mut StudioSession, label: &str, id: u32, shape: ShapeL
 }
 
 fn shape_info(session: &StudioSession, id: u32) -> Result<Value, String> {
-    let s = session.v5.vector.shapes.get(&id).ok_or("The active layer is not a shape layer")?;
+    let layer = session.doc.layers.iter().find(|l| l.id == id);
+    let s = layer.and_then(|l| shape_data(session, l)).ok_or("The active layer is not a shape layer")?;
     let path = s.path()?;
     let b = path.bounds();
     let fill = match &s.fill {
@@ -1065,19 +1066,24 @@ fn shapes(session: &mut StudioSession, id: &str, raw: &Value) -> Result<Value, S
                     .ok_or("`layers` must be a list of layer ids")?,
                 None => {
                     let at = session.active_layer_idx();
-                    let below = session.doc.layers[..at].iter().rev().find(|l| session.v5.vector.shapes.contains_key(&l.id));
+                    let below = session.doc.layers[..at].iter().rev().find(|l| shape_data(session, l).is_some());
                     vec![below.map(|l| l.id).ok_or("No shape layer is below the active layer")?]
                 }
             };
-            let mut order: Vec<u32> = session.doc.layers.iter().map(|l| l.id).filter(|i| *i == lid || ids.contains(i)).collect();
-            order.dedup();
-            if order.len() < 2 || ids.iter().any(|i| !session.v5.vector.shapes.contains_key(i)) {
+            let used: Vec<(u32, Arc<ShapeLayer>)> = session
+                .doc
+                .layers
+                .iter()
+                .filter(|l| l.id == lid || ids.contains(&l.id))
+                .filter_map(|l| Some((l.id, shape_data(session, l)?)))
+                .collect();
+            let order: Vec<u32> = used.iter().map(|s| s.0).collect();
+            if order.len() < 2 || ids.iter().any(|i| !order.contains(i)) {
                 return Err("`layers` must name at least one other shape layer".into());
             }
             // The lowest layer is the base. The operation applies to each higher layer.
             let mut out = ShapeLayer { items: Vec::new(), ..(*top).clone() };
-            for (n, i) in order.iter().enumerate() {
-                let s = &session.v5.vector.shapes[i];
+            for (n, (_, s)) in used.iter().enumerate() {
                 if s.items.len() == 1 {
                     let mut item = s.items[0].clone();
                     item.op = if n == 0 { PathOp::Combine } else { op };

@@ -10,7 +10,7 @@ use super::layer::{Paint, ShapeLayer, VectorMask};
 use super::path::{Anchor, FillRule, Path, Subpath};
 use crate::pro_tools::{BezierNode, VectorPath};
 use crate::rt_core::color::Rgba8;
-use crate::rt_core::doc::{Document, Layer};
+use crate::rt_core::doc::{Document, Layer, LayerKind};
 use crate::session::StudioSession;
 use crate::studio5::{AreaState, Chunk};
 
@@ -154,6 +154,12 @@ pub fn is_shape_layer(session: &StudioSession, id: u32) -> bool {
     session.v5.vector.shapes.contains_key(&id)
 }
 
+/// The shape data of a layer in document coordinates. A simple shape of the base engine gives its vector form.
+pub fn shape_data(session: &StudioSession, l: &Layer) -> Option<Arc<ShapeLayer>> {
+    let simple = || (l.kind == LayerKind::Shape).then(|| Arc::new(super::simple::of_layer(l)));
+    session.v5.vector.shapes.get(&l.id).cloned().or_else(simple)
+}
+
 /// Adds a shape layer above the active layer and draws it. The caller adds the undo step.
 pub fn add_shape_layer(session: &mut StudioSession, name: &str, shape: ShapeLayer) -> Result<u32, String> {
     let mut l = Layer::new_raster(session.doc.next_layer_id, name.as_bytes(), 1, 1, Rgba8::transparent());
@@ -174,6 +180,10 @@ pub fn redraw(session: &mut StudioSession, id: u32) -> Result<(), String> {
     let layer = session.doc.layers.iter_mut().find(|l| l.id == id).ok_or("The shape layer does not exist")?;
     (layer.pixels, layer.offset_x, layer.offset_y) = (pixels, x, y);
     layer.has_pixels = true;
+    if layer.kind == LayerKind::Shape {
+        // A simple shape got settings that only a vector shape can have.
+        layer.kind = LayerKind::Raster;
+    }
     session.v5.vector.shapes.insert(id, Arc::new(ShapeLayer { offset: (x, y), ..(*shape).clone() }));
     session.dirty = true;
     Ok(())
