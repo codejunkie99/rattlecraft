@@ -27,7 +27,6 @@ use crate::rt_core::color::{BlendMode, Rgba8, blend_rgba8, lerp_u8};
 use crate::rt_core::doc::{Document, FillSpec, Layer, LayerKind};
 use crate::rt_core::geom::{cos_deg_fp, isqrt_u64, sin_deg_fp};
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::rt_core::vector::rasterize_shape;
 
 #[inline]
 fn clamp_u8(v: i32) -> u8 {
@@ -1861,9 +1860,7 @@ pub fn composite_document_fast(doc: &Document, ext_styles: &HashMap<u32, Extende
             _ => {
                 let shape_tmp;
                 let src = if layer.kind == LayerKind::Shape {
-                    let mut st = Surface::blank(doc.w, doc.h);
-                    rasterize_shape(&mut st, layer.shape);
-                    shape_tmp = Some(st);
+                    shape_tmp = Some(crate::studio5::vector::simple::surface(&layer.shape, doc.w, doc.h));
                     shape_tmp.as_ref().unwrap()
                 } else if layer.has_pixels {
                     &layer.pixels

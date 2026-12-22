@@ -603,9 +603,8 @@ pub fn preview(session: &StudioSession, m: &Mat3, r: &Request, max_side: u32) ->
             let r = crate::studio5::smart::preview_transform(session, l.id, &quad)?;
             put(&r.pixels, r.x, r.y, &Mat3::IDENTITY)?;
         } else if l.kind == LayerKind::Shape {
-            let mut s = Surface::blank(w, h);
-            crate::rt_core::vector::rasterize_shape(&mut s, l.shape);
-            put(&s, l.offset_x, l.offset_y, m)?;
+            let d = crate::studio5::vector::simple::draw(&l.shape, w, h);
+            put(&d.pixels, d.x.saturating_add(l.offset_x), d.y.saturating_add(l.offset_y), m)?;
         } else if pixels_only && l.has_pixels {
             let cut = |inverse| Surface {
                 data: select_alpha(&l.pixels.data, l.pixels.w as usize, l.offset_x, l.offset_y, &session.doc.selection, inverse),

@@ -2,6 +2,7 @@
 
 use rattlecraft_engine::doc::{AdjustmentParams, Document, Layer, LayerKind, ShapeKind};
 use rattlecraft_engine::raster::Surface;
+use rattlecraft_engine::studio5::vector::simple;
 use rune::Icon;
 
 use crate::geometry::Rect;
@@ -93,7 +94,15 @@ pub fn at(doc: &Document, p: [i32; 2]) -> Option<usize> {
             return false;
         }
         match l.kind {
-            LayerKind::Shape => bounds(doc, l.id).is_some_and(|r| r.contains([p[0] as f32, p[1] as f32])),
+            LayerKind::Shape => {
+                let d = simple::draw(&l.shape, doc.w, doc.h);
+                // A thin line is easier to find with some pixels around it.
+                let reach = if l.shape.kind == ShapeKind::Line { 2 } else { 0 };
+                let shows = |x: i32, y: i32| {
+                    x >= 0 && y >= 0 && (x as u32) < d.pixels.w && (y as u32) < d.pixels.h && d.pixels.get_pixel(x as u32, y as u32).a > 12
+                };
+                (-reach..=reach).any(|dy| (-reach..=reach).any(|dx| shows(p[0] - d.x + dx, p[1] - d.y + dy)))
+            }
             _ if l.has_pixels => {
                 let (x, y) = (p[0] - l.offset_x, p[1] - l.offset_y);
                 x >= 0 && y >= 0 && (x as u32) < l.pixels.w && (y as u32) < l.pixels.h && l.pixels.get_pixel(x as u32, y as u32).a > 12

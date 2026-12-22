@@ -17,6 +17,7 @@ use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::compositor::style::{EffectFill, LayerStyle};
 use crate::studio5::deep::{self, DeepBuffer};
+use crate::studio5::vector::simple;
 use crate::text_engine::{TypeLayerSpec, rasterize_type_layer};
 
 /// A change of the complete document.
@@ -130,7 +131,7 @@ fn move_shape(l: &Layer, m: &Mat3) -> Option<crate::rt_core::doc::ShapeStyle> {
     let same = match s.kind {
         ShapeKind::Rect | ShapeKind::RoundedRect | ShapeKind::Ellipse => true,
         ShapeKind::Triangle | ShapeKind::Polygon | ShapeKind::Star => !turned && n[1][1] > 0.0,
-        ShapeKind::Line => !turned && n[0][0] > 0.0 && n[1][1] > 0.0,
+        ShapeKind::Line => true,
     };
     if !same {
         return None;
@@ -143,6 +144,11 @@ fn move_shape(l: &Layer, m: &Mat3) -> Option<crate::rt_core::doc::ShapeStyle> {
     (out.x, out.y) = (b.0.round() as i32, b.1.round() as i32);
     (out.w, out.h) = ((b.2 - b.0).round().max(1.0) as u32, (b.3 - b.1).round().max(1.0) as u32);
     (out.stroke_width, out.corner_radius) = (length(s.stroke_width), length(s.corner_radius));
+    if s.kind == ShapeKind::Line {
+        // A quarter turn or a mirror changes the direction of a line.
+        let (dx, dy) = simple::Direction::of(&s).vector();
+        out.sides = simple::Direction::to(n[0][0] * dx + n[0][1] * dy, n[1][0] * dx + n[1][1] * dy) as u8;
+    }
     Some(out)
 }
 
@@ -279,9 +285,8 @@ pub(super) fn change_layer(session: &StudioSession, l: &Layer, job: &LayerJob) -
             None => {
                 // The style has no angle. Draw the shape and transform its pixels.
                 let (w, h) = (session.doc.w, session.doc.h);
-                let mut s = Surface::blank(w, h);
-                crate::rt_core::vector::rasterize_shape(&mut s, l.shape);
-                put(&mut n, surface(&s, &place)?);
+                let d = simple::draw(&l.shape, w, h);
+                put(&mut n, surface(&d.pixels, &Mat3::translate(d.x as f64, d.y as f64).then(&place))?);
                 n.layer.kind = LayerKind::Raster;
                 n.layer.has_pixels = true;
             }

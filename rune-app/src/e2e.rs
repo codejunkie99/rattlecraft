@@ -359,6 +359,20 @@ const STEPS: &[Step] = &[
             assert_eq!(a.s().doc.layers.len(), n + 1, "{tool:?}");
             assert_eq!(a.layer().kind, LayerKind::Shape, "{tool:?}");
         }
+        // A line goes from the start of the drag to its end, in each direction.
+        a.st().session_mut().foreground = Rgba8::new(250, 10, 200, 255);
+        for (from, to) in
+            [([200.0, 300.0], [420.0, 150.0]), ([420.0, 300.0], [200.0, 150.0]), ([200.0, 220.0], [420.0, 220.0]), ([300.0, 150.0], [300.0, 300.0])]
+        {
+            a.tool(Tool::Line);
+            a.drag(&[from, [310.0, 225.0], to]);
+            let picture = a.s().composite_output();
+            for p in [from, to] {
+                let near = |x: f32| [x as u32 - 3, x as u32 - 1, x as u32, x as u32 + 2];
+                let found = near(p[0]).iter().any(|x| near(p[1]).iter().any(|y| picture.get_pixel(*x, *y) == Rgba8::new(250, 10, 200, 255)));
+                assert!(found, "the line from {from:?} to {to:?} has no end at {p:?}");
+            }
+        }
         a.tool(Tool::Pen);
         for p in [[100.0, 100.0], [220.0, 100.0], [160.0, 220.0], [100.0, 100.0]] {
             a.press(p);

@@ -17,6 +17,7 @@ pub mod path;
 pub mod pathdata;
 pub mod pen;
 pub mod shapes;
+pub mod simple;
 pub mod state;
 pub mod stroke;
 pub mod svg;

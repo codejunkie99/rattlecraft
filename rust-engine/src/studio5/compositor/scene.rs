@@ -20,7 +20,6 @@ use crate::rt_core::algo::eval_adjustment_pixel;
 use crate::rt_core::color::{BitDepth, BlendMode, Rgba8};
 use crate::rt_core::doc::{AdjustmentParams, Document, Layer, LayerKind};
 use crate::rt_core::raster::Surface;
-use crate::rt_core::vector::rasterize_shape;
 use crate::session::StudioSession;
 
 /// Groups that are deeper in the tree attach to the root. The limit protects the stack.
@@ -438,10 +437,12 @@ impl<'a> Builder<'a> {
                 })
             }
             LayerKind::Shape if !l.has_pixels => {
-                let mut s = Surface::blank(self.doc.w, self.doc.h);
-                rasterize_shape(&mut s, l.shape);
-                let (w, hh) = (s.w, s.h);
-                Content::Pixels(PixelSource::new(Pixels::Own(Arc::new(s)), w, hh, l.offset_x, l.offset_y, linear, wide))
+                // The offset is a part of the shape, so that the part near the document is complete.
+                let mut style = l.shape;
+                (style.x, style.y) = (style.x.saturating_add(l.offset_x), style.y.saturating_add(l.offset_y));
+                let d = crate::studio5::vector::simple::draw(&style, self.doc.w, self.doc.h);
+                let (w, hh) = (d.pixels.w, d.pixels.h);
+                Content::Pixels(PixelSource::new(Pixels::Own(d.pixels), w, hh, d.x, d.y, linear, wide))
             }
             _ if !l.has_pixels => return None,
             _ => {

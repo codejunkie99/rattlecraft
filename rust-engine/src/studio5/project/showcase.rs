@@ -6,7 +6,6 @@ use crate::color_modes::{DataSet, TemplateVar};
 use crate::pro_tools::{BezierNode, VectorPath};
 use crate::rt_core::algo::render_clouds;
 use crate::rt_core::color::{BlendMode, Rgba8, lerp_u8};
-use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{AdjustmentParams, Document, Layer, LayerKind, ShapeKind, ShapeStyle};
 use crate::session::StudioSession;
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
@@ -176,11 +175,11 @@ impl StudioSession {
         doc.add_layer(adj);
 
         let mut s = Self::new_blank("Sierra Dusk.rcraft", w, h, Rgba8::transparent());
-        s.art_history_snap = composite_document(&doc);
         s.timeline = crate::studio_pro4::TimelineState::from_doc(&doc);
         s.doc = doc;
         s.history_labels = vec!["Open Sierra Dusk.rcraft".into()];
         s.type_specs = type_specs;
+        s.art_history_snap = s.composite_output();
         s.paths = vec![VectorPath {
             name: "Sun Arc".into(),
             closed: false,

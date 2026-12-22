@@ -9,7 +9,7 @@ use super::boolean::unite;
 use super::geom::{Bounds, Matrix, Pt, pt};
 use super::path::{FLATNESS, FillRule, Path, PathOp};
 use super::shapes::Shape;
-use super::stroke::{StrokeStyle, drawn};
+use super::stroke::{Align, StrokeStyle, drawn};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio5::outline::{Window, coverage};
 
@@ -295,6 +295,7 @@ impl ShapeLayer {
             (coverage(&parts, window, FillRule::NonZero), paint)
         });
         let (fill_at, line_at) = (self.fill.painter(bounds), line.as_ref().map(|l| l.1.painter(bounds)));
+        let inside = self.stroke.as_ref().is_some_and(|s| s.style.align == Align::Inside);
         let mut out = Surface::blank(window.w, window.h);
         let row = window.w as usize;
         out.data.par_chunks_mut(row * 4).enumerate().for_each(|(y, pixels)| {
@@ -312,12 +313,15 @@ impl ShapeLayer {
                     _ => [0.0; 4],
                 };
                 let (wa, wb) = (a[3] / 255.0 * f, b[3] / 255.0 * s);
-                let sum = wb + wa * (1.0 - wb);
+                // The visible part of the fill. An inner stroke is always a part of the filled area, so the edge of the
+                // shape stays as soft as without a stroke.
+                let below = if inside { a[3] / 255.0 * (s * (1.0 - b[3] / 255.0) + (f - s).max(0.0)) } else { wa * (1.0 - wb) };
+                let sum = wb + below;
                 if sum <= 0.0 {
                     continue;
                 }
                 for n in 0..3 {
-                    px[n] = ((b[n] * wb + a[n] * wa * (1.0 - wb)) / sum).round().clamp(0.0, 255.0) as u8;
+                    px[n] = ((b[n] * wb + a[n] * below) / sum).round().clamp(0.0, 255.0) as u8;
                 }
                 px[3] = (sum * 255.0).round().min(255.0) as u8;
             }

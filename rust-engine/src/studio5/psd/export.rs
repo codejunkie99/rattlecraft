@@ -33,7 +33,7 @@ use crate::studio5::deep::DeepBuffer;
 use crate::studio5::descriptor::{self, Descriptor, Item};
 use crate::studio5::formats::metadata::{Metadata, write_iptc};
 use crate::studio5::typography::{self, model::CharStyle};
-use crate::studio5::vector::geom::Matrix;
+use crate::studio5::vector::{self, geom::Matrix};
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -603,8 +603,11 @@ impl Writer<'_> {
 
     /// Writes the data of a shape layer that is new or different. `false`: there is no such data.
     fn write_shape(&self, rec: &mut LayerRecord, l: &Layer) -> Result<bool, String> {
-        let Some(new) = self.s.v5.vector.shapes.get(&l.id) else { return Ok(false) };
-        let mut new = (**new).clone();
+        let mut new = match self.s.v5.vector.shapes.get(&l.id) {
+            Some(v) => (**v).clone(),
+            None if l.kind == LayerKind::Shape => vector::simple::layer(&l.shape),
+            None => return Ok(false),
+        };
         let d = (l.offset_x.saturating_sub(new.offset.0), l.offset_y.saturating_sub(new.offset.1));
         if d != (0, 0) {
             new.transform(Matrix::translate(d.0 as f64, d.1 as f64))?;

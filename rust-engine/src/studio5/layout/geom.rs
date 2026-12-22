@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use crate::rt_core::doc::{Document, Layer, LayerKind, ShapeKind};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
-use crate::rt_core::vector::rasterize_shape;
 use crate::session::StudioSession;
+use crate::studio5::vector::simple;
 
 /// Largest distance of an object from the origin of the canvas, in pixels.
 pub const MAX_POS: i32 = 1_000_000;
@@ -333,9 +333,7 @@ fn shape_pixels(layer: &Layer) -> Option<(Surface, i64, i64)> {
     let origin = (s.x as i64 + layer.offset_x as i64 - pad as i64, s.y as i64 + layer.offset_y as i64 - pad as i64);
     s.x = pad as i32;
     s.y = pad as i32;
-    let mut out = Surface::blank(w, h);
-    rasterize_shape(&mut out, s);
-    Some((out, origin.0, origin.1))
+    Some((simple::surface(&s, w, h), origin.0, origin.1))
 }
 
 /// The bounds of one layer that is not a group. `None` means that the layer shows nothing,
@@ -501,9 +499,7 @@ mod tests {
             let mut s = session(120, 90);
             s.add_shape_layer(kind, 31, 22, 41, 33, 6);
             let id = s.doc.layers.last().unwrap().id;
-            let mut drawn = Surface::blank(120, 90);
-            rasterize_shape(&mut drawn, s.doc.layers.last().unwrap().shape);
-            let b = drawn.opaque_bounds();
+            let b = simple::surface(&s.doc.layers.last().unwrap().shape, 120, 90).opaque_bounds();
             let expected = IRect::new(b.x as i32, b.y as i32, b.w, b.h);
             assert_eq!(layer_bounds(&s, &Tree::new(&s.doc), id, BoundsMode::Pixels), Some(expected), "{kind:?}");
             assert_eq!(layer_bounds(&s, &Tree::new(&s.doc), id, BoundsMode::Shape), Some(IRect::new(31, 22, 41, 33)), "{kind:?}");

@@ -269,9 +269,9 @@ impl Renderer {
                 s
             })
         } else if src.kind == LayerKind::Shape {
-            let mut s = Surface::blank(session.doc.w, session.doc.h);
-            crate::rt_core::vector::rasterize_shape(&mut s, src.shape);
-            Some(s)
+            let d = crate::studio5::vector::simple::draw(&src.shape, session.doc.w, session.doc.h);
+            origin = (d.x, d.y);
+            Some(d.pixels.clone_surface())
         } else {
             None
         };

@@ -31,7 +31,7 @@ impl StudioSession {
         let mut l = Layer::new_raster(0, format!("{kind:?}").as_bytes(), 1, 1, Rgba8::transparent());
         l.kind = LayerKind::Shape;
         l.has_pixels = false;
-        let (w, h) = (w.max(8), h.max(8));
+        let (w, h) = (w.max(1), h.max(1));
         l.shape = ShapeStyle { kind, fill: self.foreground, stroke: Rgba8::white(), stroke_width: 2, corner_radius, sides: 6, x, y, w, h };
         self.doc.add_layer(l);
     }

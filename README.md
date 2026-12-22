@@ -105,6 +105,8 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
 - **`bin/rattle-craft`:** This small program for Linux x86-64 comes from the earlier version. The
   Rattle compiler made it from `crates/` with the option `--unproved`. It does not contain the
   functions of the 25 areas.
+- **Rattle sources:** The Rust compiler and the tests check the generated copies of `crates/`. The Rattle compiler did
+  not run on the changes of this version, because it needs hours.
 - **Image analysis and neural networks:** All methods run on the local computer. The selection and
   the removal of objects use classical algorithms. The only trained model is for super resolution.
 - **Pictures:** `docs/window/` shows the window of this version, drawn by the real Rune. `docs/screenshots/` shows the

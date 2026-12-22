@@ -431,6 +431,10 @@ fn shape(ui: &Ui, l: &Layer) -> El {
                     if *k == ShapeKind::RoundedRect && s.corner_radius == 0 {
                         s.corner_radius = 16;
                     }
+                    if *k == ShapeKind::Line {
+                        // A line has only the color and the width of the stroke.
+                        (s.sides, s.stroke_width, s.stroke.a) = (0, s.stroke_width.max(1), 255);
+                    }
                 });
             }
         }))
@@ -460,14 +464,18 @@ fn shape(ui: &Ui, l: &Layer) -> El {
             edit_shape(st, phase, |s| s.sides = v.round() as u8);
         }));
     }
-    out.child(params::color_row(ui, "properties-shape-fill", "Fill", s.fill, |st, c, phase| edit_shape(st, phase, |s| s.fill = c)))
-        .child(params::color_row(ui, "properties-shape-stroke", "Stroke", s.stroke, |st, c, phase| {
+    let line = s.kind == ShapeKind::Line;
+    if !line {
+        out = out.child(params::color_row(ui, "properties-shape-fill", "Fill", s.fill, |st, c, phase| edit_shape(st, phase, |s| s.fill = c)));
+    }
+    let (stroke, width, least) = if line { ("Color", "Width", 1.0) } else { ("Stroke", "Stroke width", 0.0) };
+    out.child(params::color_row(ui, "properties-shape-stroke", stroke, s.stroke, |st, c, phase| {
             edit_shape(st, phase, |s| {
                 s.stroke = c;
                 s.stroke_width = s.stroke_width.max(1);
             });
         }))
-        .child(ui.slider("properties-stroke-width", "Stroke width", Num::new(s.stroke_width as f32, 0.0, 200.0, "px").curve(2.0), 0.0, W, |st, v, phase| {
+        .child(ui.slider("properties-stroke-width", width, Num::new(s.stroke_width as f32, least, 200.0, "px").curve(2.0), least, W, |st, v, phase| {
             edit_shape(st, phase, |s| {
                 s.stroke_width = v.round() as u16;
                 s.stroke.a = 255;
