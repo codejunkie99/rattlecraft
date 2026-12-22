@@ -19,11 +19,10 @@ pub const MAX_SIZE: f32 = 500.0;
 const TEXTURE_HEIGHT: f32 = 4.0;
 /// The size for [`field::blur`] that gives the blur of Photoshop for a shadow, a glow or a satin with this size.
 ///
-/// [`field::blur`] ends a hard edge at the distance `size`, and its standard deviation is a third of this distance. The standard
-/// deviation of Photoshop is 0.4 of the size. Two files that Photoshop wrote agree with this rule: a glow with a size of 40
-/// pixels and a shadow with a size of 9 pixels. See `docs/studio5/psd.md`.
+/// The standard deviation of Photoshop is 0.4 of the size. Two files that Photoshop wrote agree with this rule: a glow with a
+/// size of 40 pixels, and shadows with a size of 9 and 2.5 pixels. See `docs/studio5/psd.md`.
 fn soft(size: f32) -> f32 {
-    (size * 1.2 - 0.9).max(size)
+    field::size_of_deviation(size * 0.4)
 }
 
 /// The value of a flat surface in the coverage of a bevel.

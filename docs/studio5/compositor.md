@@ -125,8 +125,9 @@ entries of layers that do not exist.
 The complete test run of the merged engine includes all tests of this area. The result is in the
 [test report](../TEST_REPORT.md).
 
-No independent program checked the pictures of this area. `docs/studio5/psd.md` compares pictures of PSD files with
-the merged image in the file.
+The sizes of shadows, glows and bevels, the range of a glow and the smoothness of a gradient use rules that come from
+measurements of files that Photoshop wrote. [`psd.md`](psd.md) has these rules. It also compares the pictures of PSD
+files with the merged image in the file. The satin and the techniques "Chisel" have no measurement.
 
 ## Performance
 

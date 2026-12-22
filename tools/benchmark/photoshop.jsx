@@ -116,8 +116,11 @@
         measure("PSD save", function () {
             doc.saveAs(psd, new PhotoshopSaveOptions(), true, Extension.LOWERCASE);
         });
+        // Without this value, Photoshop writes a PNG file without compression.
+        var options = new PNGSaveOptions();
+        options.compression = 6;
         measure("PNG export", function () {
-            doc.saveAs(png, new PNGSaveOptions(), true, Extension.LOWERCASE);
+            doc.saveAs(png, options, true, Extension.LOWERCASE);
         });
         var copy = null;
         measure("PSD open", function () {

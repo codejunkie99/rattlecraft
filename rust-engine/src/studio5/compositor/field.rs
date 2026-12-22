@@ -77,6 +77,19 @@ impl Box3 {
     }
 }
 
+/// The size for [`blur`] that gives this standard deviation.
+///
+/// A box with the radius `n` and with the weight `e` for the two pixels outside it has the variance
+/// `(n (n + 1) (2 n + 1) / 3 + 2 e (n + 1)^2) / (2 n + 1 + 2 e)`. Three boxes have three times this variance.
+pub fn size_of_deviation(deviation: f32) -> f32 {
+    let one = deviation.max(0.0).powi(2) / 3.0;
+    // The largest box with a whole radius that is not too wide: ((2 n + 1)^2 - 1) / 12 is its variance.
+    let n = (((12.0 * one + 1.0).sqrt() - 1.0) * 0.5).floor();
+    let inner = n * (n + 1.0) * (2.0 * n + 1.0) / 3.0;
+    let edge = (one * (2.0 * n + 1.0) - inner) / (2.0 * ((n + 1.0).powi(2) - one));
+    3.0 * (n + edge.clamp(0.0, 1.0))
+}
+
 /// The margin that [`blur`] needs around the output rectangle.
 pub fn blur_margin(size: f32) -> i32 {
     let b = Box3::new(size);
@@ -473,6 +486,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_blur_has_the_standard_deviation_that_the_caller_wants() {
+        for want in [0.4f32, 1.0, 1.44, 3.6, 7.0, 16.0] {
+            let size = size_of_deviation(want);
+            let out = Rect { x0: 0, y0: 0, x1: 121, y1: 1 };
+            let line = plane(out.expand(blur_margin(size)), |x, y| if x == 60 && (-60..60).contains(&y) { 1.0 } else { 0.0 });
+            let p = blur(&line, out, size);
+            let (mut sum, mut square) = (0.0f64, 0.0f64);
+            for (x, v) in p.data.iter().enumerate() {
+                sum += *v as f64;
+                square += *v as f64 * (x as f64 - 60.0).powi(2);
+            }
+            let got = (square / sum).sqrt();
+            assert!((got - want as f64).abs() < 0.02 * want as f64 + 0.01, "{want}: {got}");
+        }
+        assert_eq!(size_of_deviation(0.0), 0.0);
     }
 
     #[test]

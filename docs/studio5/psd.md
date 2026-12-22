@@ -72,7 +72,7 @@ These rules come from measurements of files that Photoshop wrote:
 - The colors of effects and fill layers in a file with 32 bits are linear light, multiplied by 255. The reader converts them to encoded values, and the writer converts them back.
 - The value "Smoothness" of a gradient (`Intr`, 0 to 4096) selects a point between straight lines and a cubic curve. Between two stops, the curve is `f(t) = -t^3 + 1.5 t^2 + 0.5 t`. The largest difference to a file of Photoshop was 0.00014. A document with 32 bits calculates the gradient in linear light.
 - A gradient fill layer with the option "Align with Layer" uses the box of its mask.
-- A shadow or a glow blurs the shape with a standard deviation of 0.4 of its size. The sources are a shadow with a size of 9 pixels and a glow with a size of 40 pixels.
+- A shadow or a glow blurs the shape with a standard deviation of 0.4 of its size. The sources are shadows with a size of 2.5 and 9 pixels and a glow with a size of 40 pixels.
 - A glow divides the value of the blur by the option "Range" and limits it to 1. This value goes through the contour. The gradient of the glow starts at the value 1.
 - An inner bevel with the technique "Smooth" blurs the shape with a standard deviation of 0.6 of its size. The height of the relief is the size multiplied by the depth. The light is the product of the normal and the light direction. The highlight goes from the light on a flat surface to 1, and the shadow from this light to 0. The outer bevel, the emboss and the pillow emboss have no measurement.
 
