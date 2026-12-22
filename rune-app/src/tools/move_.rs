@@ -336,8 +336,15 @@ impl AppState {
     /// Moves the selected pixels or the chosen layers.
     pub fn nudge(&mut self, dx: i32, dy: i32) -> bool {
         let Some(id) = self.active_layer_id() else { return false };
-        let target = if cuts(self) { Target::Pixels(id) } else { Target::Layers(linked(self)) };
-        self.nudge_target(target, [dx, dy])
+        if cuts(self) {
+            return self.nudge_target(Target::Pixels(id), [dx, dy]);
+        }
+        let ids = linked(self);
+        if let Err(e) = check(self, &ids) {
+            self.error(e);
+            return false;
+        }
+        self.nudge_target(Target::Layers(ids), [dx, dy])
     }
 
     /// Keys that follow in a short time make one undo step.
