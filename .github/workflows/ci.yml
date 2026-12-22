@@ -179,12 +179,16 @@ jobs:
       - name: Packages
         run: |
           case "$RUNNER_OS" in
-            macOS) set -- --format app-zip,dmg --category public.app-category.photography --sign-identity - ;;
+            macOS) set -- --format app,app-zip --category public.app-category.photography --sign-identity - ;;
             Windows) set -- --format win-zip ;;
             *) set -- --format tar-gz,deb --category Graphics ;;
           esac
           cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- \
             bundle --manifest-path rune-app/Cargo.toml --out-dir dist "$@"
+          if [ "$RUNNER_OS" = macOS ]; then
+            zip=$(echo dist/*.app.zip)
+            tools/make-dmg.sh dist/RattleCraft.app "${zip%.app.zip}.dmg"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: RattleCraft-${{ runner.os }}-${{ runner.arch }}

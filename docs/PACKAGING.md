@@ -34,11 +34,15 @@ Rune has the command `rune bundle` for packages. Its settings are in `rune-app/C
 `rune-app/assets/icon.png` and the file types. The command also builds the program. Run it in the folder of this
 repository, on the system of the package.
 
-macOS, `RattleCraft.app` and a DMG file:
+macOS, `RattleCraft.app`, a ZIP file and a DMG file:
 
 ```bash
-cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,dmg --category public.app-category.photography --sign-identity -
+cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,app-zip --category public.app-category.photography --sign-identity -
+tools/make-dmg.sh dist/RattleCraft.app dist/RattleCraft.dmg
 ```
+
+The script gives `hdiutil` the size of the volume. The format `dmg` of `rune bundle` gives no size, and then the volume is too
+small for the program. The DMG file has a link to the folder Applications, so a drag installs the program.
 
 `--sign-identity -` makes a signature without a certificate. This is sufficient for your own computer. On a different
 computer, macOS shows a warning. A package for other persons needs a Developer ID certificate and `--notarize`.
