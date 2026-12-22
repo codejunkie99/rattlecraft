@@ -49,7 +49,7 @@ const BAR_H: f32 = 36.0;
 const RULER_H: f32 = 28.0;
 const ROW: f32 = 24.0;
 /// The column with names and values.
-const LEFT: f32 = 292.0;
+const LEFT: f32 = 312.0;
 /// Free space before the time 0, so that the playhead and a keyframe at the start stay visible.
 const PAD_X: f32 = 10.0;
 const SCROLL_H: f32 = 10.0;

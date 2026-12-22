@@ -439,8 +439,13 @@ impl El {
 
     /// Draws an image in the element, below its children.
     pub fn pixels_fit(mut self, pixels: &Pixels, fit: SurfaceFit) -> Self {
+        // A strip with one row of colors shows only its middle color with `Fill`. This is always a mistake.
+        let [w, h] = pixels.data().map_or([0, 0], |p| [p.width, p.height]);
+        let strip = w.min(h) == 1 && w.max(h) >= 16;
+        assert!(!strip || fit == SurfaceFit::Stretch, "a picture of {w} x {h} pixels needs SurfaceFit::Stretch");
         let place = match fit {
             SurfaceFit::Fill => ImagePlace::Cover,
+            SurfaceFit::Stretch => ImagePlace::Stretch,
         };
         self.0.style.image = Some((pixels.clone(), place));
         self

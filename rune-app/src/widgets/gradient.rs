@@ -101,7 +101,7 @@ pub fn view(ui: &Ui, key: &str, g: &Gradient, method: GradientMethod, w: f32, se
                 .radius(3.0)
                 .clip_rounded(3.0)
                 .border(1.0, t.line_strong)
-                .child(el().w_full().h_full().pixels_fit(&Pixels::from_rgba(128, 1, px), SurfaceFit::Fill)),
+                .child(el().w_full().h_full().pixels_fit(&Pixels::from_rgba(128, 1, px), SurfaceFit::Stretch)),
         );
     let selected = ui.s.panels.properties.point.filter(|i| *i < g.colors.len());
     for (i, s) in g.colors.iter().enumerate() {

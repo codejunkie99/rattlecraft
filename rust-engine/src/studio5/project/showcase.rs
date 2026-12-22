@@ -8,8 +8,6 @@ use crate::rt_core::algo::render_clouds;
 use crate::rt_core::color::{BlendMode, Rgba8, lerp_u8};
 use crate::rt_core::compose::composite_document;
 use crate::rt_core::doc::{AdjustmentParams, Document, Layer, LayerKind, ShapeKind, ShapeStyle};
-use crate::rt_core::paint::{BrushMode, BrushParams, stroke_segment};
-use crate::rt_core::raster::Mask8;
 use crate::session::StudioSession;
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
 
@@ -23,7 +21,6 @@ impl StudioSession {
         let h = 600u32;
         let mut doc = Document::new(w, h, Rgba8::new(11, 18, 36, 255));
         doc.layers[0].name = b"Twilight Sky".to_vec();
-        let no_sel = Mask8::new(1, 1, 0);
 
         // Rich twilight sky gradient
         for y in 0..h {
@@ -94,17 +91,17 @@ impl StudioSession {
                 ridge2.pixels.set_pixel(x, y, col);
             }
         }
-        // Soft warm atmospheric valley mist stroke
-        let bp = BrushParams {
-            mode: BrushMode::Brush,
-            radius: 38,
-            hardness: 5,
-            opacity: 42,
-            flow: 255,
-            color: Rgba8::new(253, 186, 116, 110),
-            spacing_pct: 35,
-        };
-        stroke_segment(&mut ridge2.pixels, 240, 360, 720, 360, bp, false, &no_sel);
+        // A warm mist in the valley, behind the foreground. Its opacity ends smoothly on all sides.
+        for y in 312..=408u32 {
+            let high = 1.0 - ((y as f32 - 360.0) / 48.0).powi(2);
+            for x in 0..w {
+                let wide = 1.0 - ((x as f32 - 480.0) / 400.0).powi(2);
+                let a = (high.max(0.0).powi(2) * wide.max(0.0).powi(2) * 46.0).round() as u8;
+                if a > 0 && ridge2.pixels.get_pixel(x, y).a == 0 {
+                    ridge2.pixels.set_pixel(x, y, Rgba8::new(253, 186, 116, a));
+                }
+            }
+        }
         doc.add_layer(ridge2);
 
         // Layer 6: Floating Glass Accent Card (Shape with Drop Shadow & Stroke)

@@ -173,6 +173,8 @@ Each control has a key, a role, a color for the pointer, and a tooltip (`help`) 
 - `State` has only what the panel remembers itself: what is open, a filter text, the selected row.
 - The panel does not stop with an error if the document has no layer, a group as the active layer, or a size of 1 x 1.
 - A long list shows a limited number of rows, because each row is an element of the window.
+- A color strip is a picture with one row of pixels. Show it with `SurfaceFit::Stretch`. `SurfaceFit::Fill` keeps the
+  proportions, so it shows only the color in the middle.
 - The Libraries panel shows its presets in groups. At the start, only the first group is open. A group with a new preset opens.
 - A button that does its work with the default values calls `AppState::run_now`. `AppState::run` opens a window if the command
   has parameters and the caller gives none. A command that has only an optional name runs at once.

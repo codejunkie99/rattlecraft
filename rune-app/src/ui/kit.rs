@@ -488,7 +488,7 @@ impl<'a> Ui<'a> {
         let p = n.position();
         let track = match strip {
             Some(px) => el().w(w).h(KNOB).child(
-                el().absolute(0.0, 2.0).size(w, 6.0).radius(3.0).clip_rounded(3.0).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill)),
+                el().absolute(0.0, 2.0).size(w, 6.0).radius(3.0).clip_rounded(3.0).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Stretch)),
             ),
             None => {
                 let (from, to) = if n.signed { (x(p.min(n.position_of(0.0))), x(p.max(n.position_of(0.0)))) } else { (0.0, x(p)) };

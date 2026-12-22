@@ -51,6 +51,8 @@ pub enum ColorScheme {
 pub enum SurfaceFit {
     /// The image keeps its proportions and covers the element. The rest is cut.
     Fill,
+    /// The image takes the complete size of the element. The proportions can change.
+    Stretch,
 }
 
 /// The place of an image in its element.

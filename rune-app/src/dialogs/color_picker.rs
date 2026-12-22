@@ -423,7 +423,7 @@ fn drag_area(key: &str, dim: [f32; 2], px: &Pixels, mix: Mix, at: fn(Mix, [f32; 
                 }
             }
         })
-        .child(el().size(dim[0], dim[1]).radius(4.0).clip_rounded(4.0).inert().child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill)))
+        .child(el().size(dim[0], dim[1]).radius(4.0).clip_rounded(4.0).inert().child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Stretch)))
 }
 
 /// Saturation to the right and brightness to the top.

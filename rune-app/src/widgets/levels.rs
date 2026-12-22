@@ -130,7 +130,7 @@ pub fn view(
                 .size(w - 2.0 * PAD, STRIP_H)
                 .radius(3.0)
                 .clip_rounded(3.0)
-                .child(el().w_full().h_full().pixels_fit(&strip(128), SurfaceFit::Fill)),
+                .child(el().w_full().h_full().pixels_fit(&strip(128), SurfaceFit::Stretch)),
         );
     for (v, fill) in [(h[3], rgb(0, 0, 0)), (h[4], rgb(255, 255, 255))] {
         output = output.child(handle(ui, position(v, w), STRIP_H + 2.0, fill));

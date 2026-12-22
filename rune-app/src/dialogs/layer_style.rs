@@ -1611,7 +1611,7 @@ fn gradient_controls(out: El, c: &Controls, g: &GradientFill) -> El {
         [GradientStyle::Linear, GradientStyle::Radial, GradientStyle::Angle, GradientStyle::Reflected, GradientStyle::Diamond];
     let (ui, at, t) = (c.ui, c.at, c.ui.t);
     let strip = |px: &Pixels, w: f32, h: f32| {
-        el().w(w).h(h).radius(3.0).clip_rounded(3.0).border(1.0, t.line_strong).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Fill))
+        el().w(w).h(h).radius(3.0).clip_rounded(3.0).border(1.0, t.line_strong).child(el().w_full().h_full().pixels_fit(px, SurfaceFit::Stretch))
     };
 
     // The current gradient with one color field for each stop.
@@ -1876,7 +1876,7 @@ fn range_control(ui: &Ui, key: &str, name: &str, channel: usize, r: [u8; 4]) -> 
                 .radius(3.0)
                 .clip_rounded(3.0)
                 .border(1.0, t.line_strong)
-                .child(el().w_full().h_full().pixels_fit(&ramp, SurfaceFit::Fill)),
+                .child(el().w_full().h_full().pixels_fit(&ramp, SurfaceFit::Stretch)),
         )
         .child(canvas(shape).absolute(0.0, 0.0).size(RIGHT, BAR + 16.0).inert());
     let edges = ui.switch_row(format!("ls-soft-{key}"), "Soft edges", soft, move |st: &mut AppState, on| {
