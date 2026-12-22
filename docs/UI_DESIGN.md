@@ -203,6 +203,9 @@ pixels. The sizes in `Place` are the sizes of the content.
 - A tool gets a `StageInput` for each event of a drag. It must go back to the state before the drag if `cancelled` is true.
 - A drag shorter than three pixels is a press (`moved` is false).
 - Lines and handles are in `overlay`. They are above the picture and do not change it.
+- The final change of a tool or a dialog is a command of the engine. So type, shapes and smart objects stay editable, and a
+  document with 16 or 32 bits keeps its exact values. Only the preview during a drag can change the 8-bit pixels directly,
+  and it ends before the command runs.
 - The list of a tool group does not cover the rail. So one press selects another tool, also while the list is open.
 - The options bar has only the controls that a person changes often.
 
@@ -223,6 +226,7 @@ start). The help window *Keyboard shortcuts* has the same list in `dialogs/short
 | Clone stamp, healing brush | Straight line from the last stroke | Set the source | – | – |
 | Dodge, burn, blur, sharpen | Straight line from the last stroke | Change to the opposite tool | – | – |
 | Eyedropper | – | Set the background color | – | – |
+| Move | Keep one axis | A copy moves | Select the layer below the pointer | – |
 | Free Transform | Change the option for the proportions. Rotation: steps of 15° | Keep the center | Distort. With Shift on a side: skew. With Shift and Alt on a corner: perspective | Confirm |
 | Zoom | – | Zoom out | – | – |
 | Hand | – | – | – | Fit on the screen |

@@ -12,6 +12,7 @@ use rattlecraft_engine::studio5::adjust::model::LevelsChannel;
 use rattlecraft_engine::studio5::blend::{self, BLEND_MODES};
 use rattlecraft_engine::studio5::compositor::style::{EffectFill, GradientStyle};
 use rattlecraft_engine::studio5::smart;
+use rattlecraft_engine::studio5::transform::shift::Shift;
 use rattlecraft_engine::studio5::vector::geom::Matrix;
 use rattlecraft_engine::studio5::vector::layer::{Paint, ShapeLayer, ShapeStroke};
 use rattlecraft_engine::studio5::vector::shapes::Shape;
@@ -73,14 +74,14 @@ fn reset(st: &mut AppState) {
 
 /// Moves the visible content of the active layer to a position.
 fn move_to(st: &mut AppState, axis: usize, v: f32, phase: Edit) {
-    let Some(l) = st.active_layer() else { return };
-    let mut to = layers::position(l);
-    let Some(r) = st.layer_bounds(l.id) else {
+    let Some(id) = st.active_layer().map(|l| l.id) else { return };
+    let Some(r) = st.layer_bounds(id) else {
         return;
     };
     let d = (v.round() - [r.x, r.y][axis].round()) as i32;
-    to[axis] = to[axis].saturating_add(d);
-    st.edit_layer("Move layer", phase, d != 0, move |l| layers::set_position(l, to));
+    let (dx, dy) = if axis == 0 { (d, 0) } else { (0, d) };
+    // The linked masks move with the layer.
+    st.edit("Move layer", phase, d != 0, move |s| Shift::new(s, &[id]).to(s, dx, dy));
 }
 
 fn edit_shape(st: &mut AppState, phase: Edit, f: impl FnOnce(&mut ShapeStyle)) {
@@ -145,34 +146,7 @@ fn edit_mask(st: &mut AppState, which: MaskValue, v: f32, phase: Edit) {
 
 /// Multiplies the pixels with the mask and removes the mask.
 fn apply_mask(st: &mut AppState) {
-    let Some(l) = st.active_layer().filter(|l| l.kind == LayerKind::Raster && l.has_mask && l.has_pixels) else {
-        return;
-    };
-    let id = l.id;
-    let m = st.session().v5.compositor.masks.get(&id).copied().unwrap_or_default();
-    st.edit_once("Apply layer mask", move |s| {
-        let Some(l) = s.doc.layers.iter_mut().find(|l| l.id == id) else {
-            return;
-        };
-        let (w, h, ox, oy) = (l.pixels.w as i32, l.pixels.h as i32, l.offset_x, l.offset_y);
-        let (mw, mh) = (l.mask.w as i32, l.mask.h as i32);
-        for y in 0..h {
-            for x in 0..w {
-                let (mx, my) = (x + ox, y + oy);
-                let inside = mx >= 0 && my >= 0 && mx < mw && my < mh;
-                let v = if inside { l.mask.data.get((my * mw + mx) as usize).copied().unwrap_or(0) } else { 0 };
-                let keep = 1.0 - m.density * (1.0 - v as f32 / 255.0);
-                if let Some(a) = l.pixels.data.get_mut((y * w + x) as usize * 4 + 3) {
-                    *a = (*a as f32 * keep).round() as u8;
-                }
-            }
-        }
-        l.has_mask = false;
-        l.mask.data.fill(255);
-        if let Some(m) = s.v5.compositor.masks.get_mut(&id) {
-            (m.density, m.feather) = (1.0, 0.0);
-        }
-    });
+    st.run_now("layer.layerMask.apply", json!({}));
 }
 
 fn remove_background(st: &mut AppState) {

@@ -118,7 +118,8 @@ The keys of a drag are:
 
 The library is in `transform::resample` (`resize_surface`, `resize_deep`, `resize_mask`),
 `transform::warp` (`transform_surface`, `transform_deep`, `transform_mask`) and `transform::matrix`
-(`Mat3`).
+(`Mat3`). `transform::shift` moves layers by whole pixels with
+their linked masks. The Move tool uses it for each position of the pointer.
 
 ## File formats
 
@@ -171,7 +172,8 @@ cargo test --release --locked --manifest-path rust-engine/Cargo.toml --lib studi
 ## Limits
 
 - The longest side of an image is 16384 pixels.
-- A simple shape of the old shape commands with an angle or a skew becomes a pixel layer.
+- A shape of the shape tool with an angle or a skew becomes a vector shape. Its edges stay sharp, and it keeps its fill
+  and its stroke. A quarter turn, a mirror and a new size keep the simple shape, if its kind can have this form.
 - Guides do not follow a turn that is not a multiple of 90 degrees.
 - A perspective transform of a path changes its points and handles. The curve between the points is
   an approximation.

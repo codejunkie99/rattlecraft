@@ -949,3 +949,28 @@ fn the_data_of_other_areas_changes_one_time() {
     assert_eq!(s.doc.guides.iter().map(|g| (g.horizontal, g.pos_px)).collect::<Vec<_>>(), [(true, 20), (false, 40)]);
     assert_eq!(s.v5.layout.content.guides.iter().map(|g| g.pos).collect::<Vec<_>>(), [20.0, 40.0]);
 }
+
+#[test]
+fn a_perspective_matrix_works_when_the_corner_of_the_document_is_behind_the_horizon() {
+    let make = || {
+        let mut s = StudioSession::new_blank("t", 200, 160, Rgba8::transparent());
+        for (x, y) in (40..60).flat_map(|y| (30..70).map(move |x| (x, y))) {
+            s.doc.layers[0].pixels.set_pixel(x, y, Rgba8::new(255, (x * 3) as u8, 0, 255));
+        }
+        s
+    };
+    // This matrix moves the corner (30, 40) to (20, 25). The other three corners stay. Its last number is negative.
+    let matrix = [2.5625, 0.875, -91.875, 1.125, 2.5, -108.75, 0.01875, 0.0125, -0.0625];
+    let (mut a, mut b, mut c) = (make(), make(), make());
+    let corners = json!([[20, 25], [70, 40], [70, 60], [30, 60]]);
+    run(&mut a, "edit.freeTransform", json!({"matrix": matrix, "target": "layers"}));
+    run(&mut b, "edit.freeTransform", json!({"corners": corners, "target": "layers"}));
+    // The size of the numbers has no meaning.
+    run(&mut c, "edit.freeTransform", json!({"matrix": matrix.map(|v| v * -8.0), "target": "layers"}));
+    let pictures = [&a, &b, &c].map(|s| s.composite_output());
+    for p in &pictures[1..] {
+        let far = p.data.iter().zip(&pictures[0].data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(far <= 1, "{far}");
+    }
+    assert!(pictures[0].get_pixel(24, 28).a > 0 && pictures[0].get_pixel(68, 58).a > 0);
+}

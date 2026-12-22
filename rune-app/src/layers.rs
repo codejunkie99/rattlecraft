@@ -60,16 +60,9 @@ pub fn depth(doc: &Document, l: &Layer) -> usize {
     n
 }
 
+#[cfg(test)]
 pub fn position(l: &Layer) -> [i32; 2] {
     if l.kind == LayerKind::Shape { [l.shape.x, l.shape.y] } else { [l.offset_x, l.offset_y] }
-}
-
-pub fn set_position(l: &mut Layer, p: [i32; 2]) {
-    if l.kind == LayerKind::Shape {
-        (l.shape.x, l.shape.y) = (p[0], p[1]);
-    } else {
-        (l.offset_x, l.offset_y) = (p[0], p[1]);
-    }
 }
 
 /// The place of the visible content of a layer in the document. A group has the size of its content.

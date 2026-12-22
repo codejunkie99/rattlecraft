@@ -595,6 +595,18 @@ fn find_pattern(session: &StudioSession, p: &PatternFill) -> Option<Arc<Surface>
 }
 
 /// The mask settings of a layer, also for a layer without an entry.
+/// Multiplies the opacity of each pixel of a layer with its mask, with the density and the soft edge. `alpha` has one value
+/// for each pixel of the layer.
+pub fn multiply_mask(session: &StudioSession, l: &Layer, alpha: &mut [f32]) {
+    let (doc, o) = (&session.doc, mask_options(session, l.id));
+    let rect = Rect::new(0, 0, doc.w as i32, doc.h as i32);
+    let b = Builder { session, doc, rect, linear: false, children: HashMap::new(), count: 0, pins: Vec::new(), background: None };
+    let mask = b.mask(&l.mask.data, l.mask.w, l.mask.h, o.density, o.feather, rect);
+    for (y, row) in alpha.chunks_exact_mut(l.pixels.w.max(1) as usize).enumerate() {
+        mask.mul(l.offset_y.saturating_add(y as i32), l.offset_x, row);
+    }
+}
+
 pub fn mask_options(session: &StudioSession, id: u32) -> MaskOptions {
     session.v5.compositor.masks.get(&id).copied().unwrap_or_default()
 }

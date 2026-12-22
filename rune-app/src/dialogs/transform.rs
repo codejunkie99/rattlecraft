@@ -183,7 +183,7 @@ fn selected_at(l: &Layer, selection: &Mask8, x: usize, y: usize) -> u8 {
 }
 
 /// The box around the visible pixels of a layer that the selection contains.
-fn selected_bounds(l: &Layer, selection: &Mask8) -> Option<Rect> {
+pub fn selected_bounds(l: &Layer, selection: &Mask8) -> Option<Rect> {
     let w = l.pixels.w.max(1) as usize;
     let mut m = Mask8::new(l.pixels.w, l.pixels.h, 0);
     m.data.par_chunks_mut(w).zip(l.pixels.data.par_chunks(w * 4)).enumerate().for_each(|(y, (row, px))| {
@@ -195,7 +195,7 @@ fn selected_bounds(l: &Layer, selection: &Mask8) -> Option<Rect> {
 }
 
 /// The pixels of a layer inside of the selection, or outside of it.
-fn part_of(l: &Layer, selection: &Mask8, inside: bool) -> Surface {
+pub fn part_of(l: &Layer, selection: &Mask8, inside: bool) -> Surface {
     let mut out = l.pixels.clone_surface();
     let w = out.w.max(1) as usize;
     out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
@@ -207,15 +207,33 @@ fn part_of(l: &Layer, selection: &Mask8, inside: bool) -> Surface {
     out
 }
 
-/// Draws a picture over another one with the same size.
-fn over(below: &mut Surface, top: &Surface) {
-    below.data.par_chunks_exact_mut(4).zip(top.data.par_chunks_exact(4)).filter(|(_, t)| t[3] > 0).for_each(|(b, t)| {
-        let a = t[3] as f32 / 255.0;
-        let k = b[3] as f32 / 255.0 * (1.0 - a);
-        for c in 0..3 {
-            b[c] = ((t[c] as f32 * a + b[c] as f32 * k) / (a + k)).round() as u8;
+/// Draws a picture over another one, with its first pixel at `(x, y)`.
+pub fn over(below: &mut Surface, top: &Surface, x: i32, y: i32) {
+    let (bw, tw) = (below.w as i64, top.w as i64);
+    let (x, y) = (x as i64, y as i64);
+    let (from, to) = (x.max(0), (x + tw).min(bw));
+    if from >= to {
+        return;
+    }
+    below.data.par_chunks_mut(bw as usize * 4).enumerate().for_each(|(row, line)| {
+        let ty = row as i64 - y;
+        if ty < 0 || ty >= top.h as i64 {
+            return;
         }
-        b[3] = ((a + k) * 255.0).round() as u8;
+        let at = |x: i64, w: i64, y: i64| ((y * w + x) * 4) as usize;
+        let source = &top.data[at(from - x, tw, ty)..at(to - x, tw, ty)];
+        for (b, t) in line[from as usize * 4..to as usize * 4].chunks_exact_mut(4).zip(source.chunks_exact(4)).filter(|(_, t)| t[3] > 0) {
+            if b[3] == 0 || t[3] == 255 {
+                b.copy_from_slice(t);
+                continue;
+            }
+            let a = t[3] as f32 / 255.0;
+            let k = b[3] as f32 / 255.0 * (1.0 - a);
+            for c in 0..3 {
+                b[c] = ((t[c] as f32 * a + b[c] as f32 * k) / (a + k)).round() as u8;
+            }
+            b[3] = ((a + k) * 255.0).round() as u8;
+        }
     });
 }
 
@@ -851,7 +869,7 @@ impl FreeTransform {
                 let still = Inverse::Matrix(M3([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]));
                 let at = [l.offset_x, l.offset_y];
                 let mut rest = warp_surface(&part_of(l, &s.doc.selection, false), at, &still, area, 1.0, Method::Nearest);
-                over(&mut rest, &warp_surface(&part_of(l, &s.doc.selection, true), at, &inv, area, scale, method));
+                over(&mut rest, &warp_surface(&part_of(l, &s.doc.selection, true), at, &inv, area, scale, method), 0, 0);
                 (new.pixels, new.offset_x, new.offset_y) = (rest, area[0], area[1]);
                 s.doc.layers[i] = new;
                 continue;
@@ -1356,7 +1374,7 @@ mod tests {
         let steps = s.session().past.len();
         open(&mut s);
         assert_eq!(s.dialog_ref::<FreeTransform>().unwrap().src, Rect::new(50.0, 40.0, 20.0, 20.0));
-        drag(&mut s, [60.0, 50.0], [120.0, 90.0]);
+        change(&mut s, Edit::End, |d| d.move_by([60.0, 40.0]));
         let red = |s: &AppState, x: u32, y: u32| s.session().composite_output().get_pixel(x, y) == Rgba8::new(255, 0, 0, 255);
         let check = |s: &AppState| assert_eq!([red(s, 35, 50), red(s, 60, 50), red(s, 120, 90)], [true, false, true]);
         check(&s);
@@ -1371,6 +1389,8 @@ mod tests {
         let mut s = state();
         s.view.snap = false;
         assert!(s.run_now("image.mode.16BitsPerChannel", serde_json::json!({})));
+        // The blur makes values between two 8-bit levels.
+        assert!(s.run_now("filter.blur.gaussianBlur", serde_json::json!({"radius": 2})));
         let id = s.active_layer().unwrap().id;
         let exact = |s: &AppState| s.session().v5.deep.layers.get(&id).is_some_and(|d| d.rgba.chunks_exact(4).any(|p| p[3] > 0.0));
         assert!(exact(&s));

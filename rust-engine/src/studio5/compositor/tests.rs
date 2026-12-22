@@ -730,3 +730,29 @@ fn chunks_keep_all_settings_and_reject_damage() {
     s.v5.compositor.prune(&doc);
     assert!(!keep.is_empty() && s.v5.compositor.styles.is_empty());
 }
+
+#[test]
+fn a_mask_with_a_density_and_a_soft_edge_can_go_into_the_pixels() {
+    for command in ["image.mode.8BitsPerChannel", "image.mode.16BitsPerChannel"] {
+        let mut s = session(60, 40, gray(255));
+        s.dispatch(command, &json!({})).unwrap();
+        let id = add(&mut s, 5, 5, 45, 30, Rgba8::new(200, 10, 90, 255));
+        layer(&mut s, id).offset_x = 4;
+        s.dispatch("select.rect", &json!({"x": 20, "y": 10, "w": 20, "h": 15})).unwrap();
+        s.dispatch("layer.layerMask.revealSelection", &json!({"layer": id})).unwrap();
+        s.dispatch("select.deselect", &json!({})).unwrap();
+        s.dispatch("layer.layerMask.setOptions", &json!({"layer": id, "density": 70, "feather": 3})).unwrap();
+        let before = composite_output(&s);
+        assert!((1..254).contains(&before.get_pixel(20, 15).g), "the edge is soft");
+        s.dispatch("layer.layerMask.apply", &json!({"layer": id})).unwrap();
+        assert!(!layer(&mut s, id).has_mask);
+        let after = composite_output(&s);
+        let far = before.data.iter().zip(&after.data).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(far <= 1, "{command}: the picture differs by {far} levels");
+        if command.contains("16") {
+            // More than 256 opacities show that the layer keeps values between two 8-bit levels.
+            let d = crate::studio5::deep::resolve(&s, id).unwrap();
+            assert!(d.rgba.chunks_exact(4).any(|p| (p[3] * 255.0 - (p[3] * 255.0).round()).abs() > 0.05));
+        }
+    }
+}

@@ -76,6 +76,12 @@ writes it at the end. A path that did not change keeps its exact points and all 
 A shape layer is a raster layer with data in `State`. Thus each compositor draws it. A command that
 fails restores the document, the history, the masks and the `dirty` flag.
 
+The shape tool of the window makes simple shapes (`ShapeStyle` of the base engine). `vector::simple` gives each simple
+shape its vector form. So all areas draw it with smooth edges, and the PSD and SVG files contain an editable shape. All
+commands of the group `layer.shape` accept a simple shape. A command that changes it makes a complete vector shape. A
+line has its direction in the field `sides`: 1 goes up to the right, 2 is horizontal, 3 is vertical, and all other
+numbers go down to the right.
+
 ## File formats
 
 The project chunk is `state.json`. Pixels of patterns are base64 text.

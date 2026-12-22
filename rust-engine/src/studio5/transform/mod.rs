@@ -26,6 +26,7 @@ pub mod handles;
 pub mod matrix;
 pub mod resample;
 pub mod scan;
+pub mod shift;
 mod upscale;
 pub mod warp;
 
@@ -704,11 +705,15 @@ fn transform_command(session: &mut StudioSession, id: &str, p: &Params) -> Resul
                 ("Free Transform", Mat3::quad_to_quad(&box_quad, &q)?)
             } else if let Some(list) = p.array("matrix")? {
                 let v: Vec<f64> = list.iter().filter_map(|v| v.as_f64()).collect();
+                let (cx0, cy0, cx1, cy1) = b;
                 let [a, b, c, d, e, f, g, h, i] = v[..] else { return Err("`matrix` must be nine numbers, row by row".into()) };
-                if i == 0.0 {
-                    return Err("The last number of `matrix` must not be 0".into());
+                // The size of the numbers has no meaning. The content must be in front of the horizon, also if the corner
+                // of the document is behind it. For a matrix without a perspective, this is a division by the last number.
+                let k = g * (cx0 + cx1) / 2.0 + h * (cy0 + cy1) / 2.0 + i;
+                if k == 0.0 || !k.is_finite() {
+                    return Err("`matrix` puts the content on the horizon".into());
                 }
-                ("Free Transform", Mat3([[a / i, b / i, c / i], [d / i, e / i, f / i], [g / i, h / i, 1.0]]))
+                ("Free Transform", Mat3([[a / k, b / k, c / k], [d / k, e / k, f / k], [g / k, h / k, i / k]]))
             } else {
                 let mut t = TransformParams {
                     tx: p.f32("tx", 0.0, -32768.0..=32768.0)?,

@@ -13,7 +13,7 @@ use crate::rt_core::doc::{FillSpec, Layer, LayerEffects, LayerKind};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::{CommandSpec, StudioSession};
 use crate::studio5::blend;
-use crate::studio5::deep::DeepBuffer;
+use crate::studio5::deep::{self, DeepBuffer};
 use crate::studio5::layout::frames;
 use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{ParamSpec, Params, Unit, parse_color};
@@ -1120,6 +1120,7 @@ fn mask_command(s: &mut StudioSession, how: &str, p: &Params) -> Res {
     let need = || if has { Ok(()) } else { Err("The layer has no layer mask".to_string()) };
     let selection = || if s.doc.has_selection { Ok(s.doc.selection.clone_mask()) } else { Err("There is no selection".to_string()) };
     let mut pixels = None;
+    let mut exact = None;
     let mask: Option<Mask8> = match how {
         // Old callers use this command also for "reveal the selection".
         "revealAll" => Some(if s.doc.has_selection { selection()? } else { Mask8::new(w, h, 255) }),
@@ -1156,24 +1157,28 @@ fn mask_command(s: &mut StudioSession, how: &str, p: &Params) -> Res {
                 need()?;
             }
             let mut px = l.pixels.clone_surface();
+            if apply {
+                let mut visible = vec![1.0f32; px.w as usize * px.h as usize];
+                scene::multiply_mask(s, l, &mut visible);
+                px.data.chunks_exact_mut(4).zip(&visible).for_each(|(p, k)| p[3] = (p[3] as f32 * k).round() as u8);
+                // The exact values of a document with 16 or 32 bits.
+                let deep = deep::resolve(s, id).or_else(|| s.v5.deep.layers.get(&id).cloned());
+                exact = deep.filter(|d| (d.w, d.h) == (px.w, px.h)).map(|d| {
+                    let mut v = d.rgba.to_vec();
+                    v.chunks_exact_mut(4).zip(&visible).for_each(|(p, k)| p[3] *= k);
+                    DeepBuffer { rgba: Arc::new(v), ..d }
+                });
+            }
             let mut m = Mask8::new(w, h, 0);
-            for y in 0..px.h {
-                for x in 0..px.w {
-                    let (dx, dy) = (x as i64 + l.offset_x as i64, y as i64 + l.offset_y as i64);
-                    let inside = dx >= 0 && dy >= 0 && dx < w as i64 && dy < h as i64;
-                    let mut c = px.get_pixel(x, y);
-                    if apply {
-                        let near = (dx.clamp(0, w as i64 - 1) as u32, dy.clamp(0, h as i64 - 1) as u32);
-                        let k = if near.0 < l.mask.w && near.1 < l.mask.h { l.mask.get(near.0, near.1) } else { 0 };
-                        c.a = ((c.a as u32 * k as u32 + 127) / 255) as u8;
-                    } else {
-                        if inside {
-                            m.set(dx as u32, dy as u32, c.a);
-                        }
-                        c.a = if c.a > 0 { 255 } else { 0 };
-                    }
-                    px.set_pixel(x, y, c);
+            let (pw, ph) = (px.w, px.h);
+            for (x, y) in (0..ph).flat_map(|y| (0..pw).map(move |x| (x, y))).filter(|_| !apply) {
+                let (dx, dy) = (x as i64 + l.offset_x as i64, y as i64 + l.offset_y as i64);
+                let mut c = px.get_pixel(x, y);
+                if dx >= 0 && dy >= 0 && dx < w as i64 && dy < h as i64 {
+                    m.set(dx as u32, dy as u32, c.a);
                 }
+                c.a = if c.a > 0 { 255 } else { 0 };
+                px.set_pixel(x, y, c);
             }
             pixels = Some(px);
             (!apply).then_some(m)
@@ -1227,6 +1232,15 @@ fn mask_command(s: &mut StudioSession, how: &str, p: &Params) -> Res {
     if let Some(px) = pixels {
         l.pixels = px;
         s.v5.deep.layers.remove(&id);
+    }
+    if how == "apply"
+        && let Some(o) = s.v5.compositor.masks.get_mut(&id)
+    {
+        // The pixels contain the density and the soft edge now.
+        (o.density, o.feather) = (1.0, 0.0);
+    }
+    if let Some(d) = exact {
+        deep::store(s, id, d)?;
     }
     s.dirty = true;
     Ok(json!({"ok": true, "layer": id, "has_mask": s.doc.layers[i].has_mask}))
