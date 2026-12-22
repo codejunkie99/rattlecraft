@@ -835,7 +835,7 @@ impl Dialog for LayerStyleDialog {
             .h(SIZE[1])
             .child(effect_list(ui, e, self.page))
             .child(row().w(24.0).h(SIZE[1]).px(12.0).child(el().w(1.0).h(SIZE[1]).fill(ui.t.line)))
-            .child(el().key("ls-page").w(RIGHT).h(SIZE[1]).scroll(crate::ui::kit::scroll()).child(right))
+            .child(col().key("ls-page").w(RIGHT).h(SIZE[1]).scroll(crate::ui::kit::scroll()).child(right))
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {
@@ -927,7 +927,7 @@ fn effect_list(ui: &Ui, e: &Editing, page: Page) -> El {
             list = list.child(r.on_press(|st: &mut AppState| go(st, Page::Contour)));
         }
     }
-    el().key("ls-list").w(LIST_W).h(SIZE[1]).scroll(crate::ui::kit::scroll()).child(list)
+    col().key("ls-list").w(LIST_W).h(SIZE[1]).scroll(crate::ui::kit::scroll()).child(list)
 }
 
 fn list_row(ui: &Ui, key: &str, name: &str, selected: bool, check: Option<El>, add: Option<El>) -> El {

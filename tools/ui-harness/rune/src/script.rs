@@ -86,7 +86,8 @@ pub(crate) fn step<S: 'static>(rt: &mut Runtime<S>, on_key: Option<KeyFn<S>>, st
         }
     } else if has("wheel") {
         let (x, y) = position(rt, step, "wheel")?;
-        rt.wheel(x, y, step["dy"].as_f64().ok_or("`wheel` needs \"dy\"")? as f32);
+        // A positive number in a script shows what is below.
+        rt.turn_wheel(x, y, -step["dy"].as_f64().ok_or("`wheel` needs \"dy\"")? as f32);
     } else if has("key") {
         rt.key(&key_event(step)?, on_key);
     } else if has("type") {

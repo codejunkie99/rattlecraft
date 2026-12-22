@@ -502,7 +502,7 @@ impl Dialog for Preferences {
             .size(W, H)
             .child(side)
             .child(el().absolute(SIDE + 8.0, 0.0).size(1.0, H).fill(t.line))
-            .child(el().key("pref-body").absolute(SIDE + 24.0, 0.0).size(BODY + 24.0, H).scroll(scroll()).child(body));
+            .child(col().key("pref-body").absolute(SIDE + 24.0, 0.0).size(BODY + 24.0, H).scroll(scroll()).child(body));
         let units: Vec<String> = Unit::ALL.iter().map(|u| u.name().to_string()).collect();
         if self.section == 3
             && let Some(l) = select_list(

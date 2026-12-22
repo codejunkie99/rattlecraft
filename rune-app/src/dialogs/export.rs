@@ -386,7 +386,7 @@ impl Export {
         .on_wheel(|st: &mut AppState, w: WheelEvent, _: &mut Tx| {
             let doc = st.doc_size();
             st.with_dialog::<Export>(|e, _| {
-                let z = e.zoom_for(e.picture_size(doc)) * (-w.dy * 0.002).exp();
+                let z = e.zoom_for(e.picture_size(doc)) * (w.dy * 0.002).exp();
                 e.set_zoom(Some(z), doc);
             });
             true
@@ -651,7 +651,7 @@ impl Dialog for Export {
         el().size(W, H)
             .child(self.preview(ui).absolute(0.0, 0.0))
             .child(self.facts(ui).absolute(0.0, H - 32.0))
-            .child(el().key("export-settings").absolute(W - SIDE - 12.0, 0.0).size(SIDE + 12.0, H).scroll(scroll()).child(self.settings(ui)))
+            .child(col().key("export-settings").absolute(W - SIDE - 12.0, 0.0).size(SIDE + 12.0, H).scroll(scroll()).child(self.settings(ui)))
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {

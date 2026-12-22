@@ -232,6 +232,8 @@ pub struct Palette {
     chosen: (String, usize),
     /// The first visible line.
     first: usize,
+    /// The part of a row that two fingers moved after the last complete row.
+    turned: f32,
 }
 
 pub fn open(st: &mut AppState) {
@@ -244,7 +246,7 @@ pub fn open(st: &mut AppState) {
     let works = |i: &Item| if let Target::Command(id) = i.target { commands::enabled(st, id) } else { true };
     let texts: Vec<Texts> = items.iter().map(|i| Texts { works: works(i), ..Texts::new(&i.label, &i.detail) }).collect();
     let found = RefCell::new((String::new(), search("", &texts)));
-    st.open_dialog(Palette { query: TextEdit::new(""), items, texts, found, chosen: (String::new(), 0), first: 0 });
+    st.open_dialog(Palette { query: TextEdit::new(""), items, texts, found, chosen: (String::new(), 0), first: 0, turned: 0.0 });
 }
 
 impl Palette {
@@ -276,10 +278,14 @@ impl Palette {
         self.chosen = (self.query.text.clone(), to);
     }
 
-    fn scroll(&mut self, down: bool) {
+    /// One step of the wheel moves the list by two rows. Two fingers on a touchpad move it by the rows that they pass.
+    fn scroll(&mut self, ev: &WheelEvent) {
+        self.turned -= if ev.precise || ev.dy == 0.0 { ev.dy / ROW } else { 2.0 * ev.dy.signum() };
+        let rows = self.turned.trunc();
+        self.turned -= rows;
         let n = self.results().len();
         let (current, first) = (self.current(), self.first(n));
-        self.first = if down { (first + 2).min(n.saturating_sub(ROWS)) } else { first.saturating_sub(2) };
+        self.first = first.saturating_add_signed(rows as isize).min(n.saturating_sub(ROWS));
         self.chosen = (self.query.text.clone(), current);
     }
 
@@ -347,7 +353,7 @@ impl Dialog for Palette {
                 edit_of(st, |d: &mut Palette| &mut d.query)
             }));
         let mut list = col().key("palette-list").role("listbox").w(W).px(8.0).py(8.0).on_wheel(|st: &mut AppState, w: WheelEvent, _: &mut Tx| {
-            st.with_dialog::<Palette>(|d, _| d.scroll(w.dy > 0.0));
+            st.with_dialog::<Palette>(|d, _| d.scroll(&w));
             true
         });
         for (place, item) in found.iter().enumerate().skip(first).take(ROWS) {

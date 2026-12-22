@@ -420,7 +420,7 @@ impl Dialog for NewDocument {
         let mut out = el()
             .size(W, H)
             .child(tabs.absolute(0.0, 0.0))
-            .child(el().key("new-presets").role("listbox").absolute(0.0, 40.0).size(cards_w + 10.0, H - 40.0).scroll(scroll()).child(self.cards(ui)))
+            .child(col().key("new-presets").role("listbox").absolute(0.0, 40.0).size(cards_w + 10.0, H - 40.0).scroll(scroll()).child(self.cards(ui)))
             .child(el().absolute(SIDE_X - 20.0, 0.0).size(1.0, H).fill(t.line))
             .child(self.fields(ui).absolute(SIDE_X, 0.0));
 

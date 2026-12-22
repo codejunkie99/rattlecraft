@@ -457,7 +457,7 @@ fn details(ui: &Ui, f: &'static Function, enabled: bool) -> El {
     if let Some((_, note)) = s.last.as_ref().filter(|(l, _)| *l == id) {
         out = out.child(ui.paragraph(note.as_str(), w));
     }
-    el().w(W).px(28.0).pt(4.0).child(out).child(ui.gap(12.0))
+    col().w(W).px(28.0).pt(4.0).child(out).child(ui.gap(12.0))
 }
 
 // ---- Controls for parameters ----

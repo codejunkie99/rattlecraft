@@ -1,6 +1,8 @@
 //! The stage: the picture with the lines and handles above it, and the rulers.
 
-use rune::{Cursor, Drag, El, ElementShader, ImageFilter, LineCap, Pixels, PixelsWrap, PointerEvent, Shape, WheelEvent, canvas, el, row, text};
+use rune::{
+    Cursor, Drag, El, ElementShader, ImageFilter, LineCap, MagnifyEvent, Pixels, PixelsWrap, PointerEvent, Shape, WheelEvent, canvas, el, row, text,
+};
 
 use super::{Areas, taskbar};
 use crate::app::AppState;
@@ -76,6 +78,10 @@ pub fn view(ui: &Ui, a: &Areas) -> El {
         .hit()
         .on_drag(tools::on_stage_drag)
         .on_wheel(on_wheel)
+        .on_magnify(|st: &mut AppState, ev: MagnifyEvent, _| {
+            tools::navigate::pinch(st, 1.0 + ev.delta, [ev.x, ev.y]);
+            true
+        })
         .on_pointer_move_local(|st: &mut AppState, e: PointerEvent, _| st.hover = Some([e.x, e.y]))
         .on_drop_files(|st: &mut AppState, files: &[std::path::PathBuf], _| {
             st.drop_over = false;
@@ -152,10 +158,10 @@ fn drop_hint(ui: &Ui, w: f32, h: f32) -> El {
 }
 
 fn on_wheel(st: &mut AppState, ev: WheelEvent, tx: &mut rune::Tx) -> bool {
-    if ev.dy == 0.0 {
+    if [ev.dx, ev.dy] == [0.0; 2] {
         return false;
     }
-    tools::navigate::wheel(st, ev.dy, tx.mods());
+    tools::navigate::wheel(st, [ev.dx, ev.dy], ev.precise, tx.mods());
     true
 }
 

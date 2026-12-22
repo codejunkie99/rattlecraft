@@ -253,8 +253,9 @@ impl Engine<'_> {
         let start = [padding[3], padding[0]];
         let around = [padding[1] + padding[3], padding[0] + padding[2]];
         let inner = [limits.w.map(|w| (w - around[0]).max(0.0)), limits.h.map(|h| (h - around[1]).max(0.0))];
-        // The content of a scroll area can be higher than the area, so its height is not known.
-        let definite = [inner[0], if scrolls { None } else { inner[1] }];
+        // The content of a column can be higher than its scroll area, so its height is not known. In a
+        // row, the content gets the height of the area. Then it cannot scroll, as in Rune.
+        let definite = [inner[0], if scrolls && dir == Dir::Col { None } else { inner[1] }];
         let room = (limits.w.unwrap_or(limits.room) - around[0]).max(0.0);
 
         let (flowing, absolute): (Vec<usize>, Vec<usize>) =
@@ -500,7 +501,8 @@ mod tests {
     #[test]
     fn a_scroll_area_moves_its_content_and_keeps_the_offset_in_the_range() {
         let build = || {
-            el().key("area")
+            col()
+                .key("area")
                 .w(50.0)
                 .h(100.0)
                 .padding(5.0)
@@ -513,6 +515,17 @@ mod tests {
         assert_eq!(offsets["area"], 210.0);
         assert_eq!(rect(&t, "item"), [5.0, -205.0, 10.0, 10.0]);
         assert_eq!(t.items[t.by_key("area").unwrap()].max_scroll(), 210.0);
+    }
+
+    #[test]
+    fn a_plain_box_cannot_scroll_because_its_content_gets_its_height() {
+        let content = || col().key("content").w(50.0).child(el().key("item").size(10.0, 300.0));
+        let area = |a: El| a.key("area").size(50.0, 100.0).scroll(ScrollSpec { stick_bottom: false }).child(content());
+        let t = lay(area(el()));
+        assert_eq!(rect(&t, "content"), [0.0, 0.0, 50.0, 100.0]);
+        assert_eq!(t.items[t.by_key("area").unwrap()].max_scroll(), 0.0);
+        let t = lay(area(col()));
+        assert_eq!(t.items[t.by_key("area").unwrap()].max_scroll(), 200.0);
     }
 
     #[test]

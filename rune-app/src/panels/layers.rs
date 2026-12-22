@@ -1279,7 +1279,7 @@ fn divider(ui: &Ui, w: f32) -> El {
 
 fn card(ui: &Ui, key: &str, w: f32, h: f32, content: El) -> El {
     let t = ui.t;
-    el().key(key.to_string())
+    col().key(key.to_string())
         .w(w)
         .h(h)
         .padding(5.0)

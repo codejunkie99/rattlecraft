@@ -29,7 +29,7 @@ const FIXED: [(&str, &str); 13] = [
 ];
 
 /// Keys that change a drag or a press on the picture. The modules in `tools` and `transform.rs` have the code for them.
-const POINTER: [(&str, &str); 32] = [
+const POINTER: [(&str, &str); 34] = [
     ("Selection: add to the selection", "Shift at the start"),
     ("Selection: remove from the selection", "Alt at the start"),
     ("Selection: keep the common part", "Shift + Alt at the start"),
@@ -59,8 +59,10 @@ const POINTER: [(&str, &str); 32] = [
     ("Zoom tool: zoom out", "Alt + press"),
     ("Hand tool: fit the picture on the screen", "Double press"),
     ("Zoom", "Wheel"),
+    ("Zoom on a touchpad", "Pinch"),
     ("Zoom, if the wheel moves the view", "Ctrl, Cmd or Alt + wheel"),
-    ("Move the view to the side, if the wheel moves the view", "Shift + wheel"),
+    ("Move the view to the side", "Shift + wheel"),
+    ("Move the view on a touchpad", "Two fingers"),
     ("Type: select a part of the text", "Shift + arrow keys"),
 ];
 
@@ -159,7 +161,7 @@ impl Dialog for Shortcuts {
             list = list.child(ui.gap(12.0));
         }
         if found.is_empty() {
-            list = list.child(ui.empty("No shortcut found", "Try an other word, a menu name or a key.", None));
+            list = list.child(ui.empty("No shortcut found", "Try another word, a menu name or a key.", None));
         }
         let count: usize = found.iter().map(|(_, k)| k.len()).sum();
         let body =
@@ -167,7 +169,7 @@ impl Dialog for Shortcuts {
                 .child(row().absolute(16.0, 0.0).child(text_field(ui, "shortcuts-query", &self.query, "Search shortcuts", inner, |st| {
                     edit_of(st, |d: &mut Shortcuts| &mut d.query)
                 })))
-                .child(el().key("shortcuts-list").absolute(16.0, 40.0).size(inner, H - 48.0).scroll(scroll()).child(list));
+                .child(col().key("shortcuts-list").absolute(16.0, 40.0).size(inner, H - 48.0).scroll(scroll()).child(list));
         window(ui, "Keyboard shortcuts", [W, H], body, ui.hint(format!("{count} shortcuts")))
     }
 

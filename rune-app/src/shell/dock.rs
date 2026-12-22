@@ -22,7 +22,7 @@ pub fn view(ui: &Ui, r: Rect) -> El {
     if let Some(p) = s.panel {
         let h = upper_height(r.h);
         room -= h + 1.0;
-        let body = el()
+        let body = col()
             .key(format!("panel-{}", p.name()))
             .w(w)
             .h(h - size::HEADER_H)

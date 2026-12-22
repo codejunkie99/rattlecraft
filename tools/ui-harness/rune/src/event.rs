@@ -137,11 +137,55 @@ pub struct PointerEvent {
     pub y: f32,
 }
 
-/// A turn of the wheel. A negative `dy` is a turn away from the user.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A turn of the wheel, or two fingers on a touchpad. `dx` and `dy` are the movement of the content: positive values
+/// move it to the right and down. A turn of the wheel away from the user moves it down.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct WheelEvent {
+    pub dx: f32,
     pub dy: f32,
+    /// Position of the pointer from the top left corner of the element.
+    pub x: f32,
+    pub y: f32,
+    /// True for a touchpad, false for the steps of a wheel.
+    pub precise: bool,
+}
+
+impl WheelEvent {
+    pub fn new(dx: f32, dy: f32) -> Self {
+        Self { dx, dy, ..Self::default() }
+    }
+
+    /// Sets the position in the window. The runtime changes it to the position in the element.
+    pub fn at(self, x: f32, y: f32) -> Self {
+        Self { x, y, ..self }
+    }
+
+    pub fn precise(self, precise: bool) -> Self {
+        Self { precise, ..self }
+    }
+}
+
+/// Two fingers that move apart or together on a touchpad, or a turn of the wheel with Ctrl. The new size is
+/// `1.0 + delta` times the old size.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct MagnifyEvent {
+    pub delta: f32,
+    /// Position of the pointer from the top left corner of the element.
+    pub x: f32,
+    pub y: f32,
+}
+
+impl MagnifyEvent {
+    pub fn new(delta: f32) -> Self {
+        Self { delta, ..Self::default() }
+    }
+
+    /// Sets the position in the window. The runtime changes it to the position in the element.
+    pub fn at(self, x: f32, y: f32) -> Self {
+        Self { x, y, ..self }
+    }
 }
 
 /// The text of an input and its caret.

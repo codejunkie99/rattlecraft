@@ -1673,7 +1673,7 @@ fn zoom_slider(ui: &Ui, w: f32) -> El {
         .hit()
         .on_drag(move |st: &mut AppState, d: &mut Drag, _| set_zoom(st, (d.x - KNOB * 0.5) / (w - KNOB)))
         .on_wheel(move |st: &mut AppState, ev: WheelEvent, _| {
-            set_zoom(st, zoom - ev.dy.signum() * 0.05);
+            set_zoom(st, zoom + zoom_step(&ev));
             true
         })
         .child(el().absolute(0.0, 10.5).size(w, 3.0).radius(1.5).fill(t.track))
@@ -1731,7 +1731,7 @@ fn video_view(ui: &Ui, m: &motion::State, v: &VideoTimeline, area: Rect) -> El {
         rows = rows.child(sound_row(ui, m, c, sc, area.w));
     }
     let x = sc.x(v.current);
-    let mut body = el().w(area.w).h(rows_h).child(el().key("tl-rows").w(area.w).h(rows_h).scroll(scroll()).child(rows));
+    let mut body = el().w(area.w).h(rows_h).child(col().key("tl-rows").w(area.w).h(rows_h).scroll(scroll()).child(rows));
     if (0.0..=sc.w).contains(&x) {
         body = body.child(el().absolute(LEFT + 1.0 + x.round() - 0.5, 0.0).size(1.0, rows_h).fill(t.accent).inert());
     }
@@ -1887,9 +1887,14 @@ fn ruler(ui: &Ui, v: &VideoTimeline, sc: Scale) -> El {
     }
     let zoom = ui.s.panels.timeline.zoom;
     out.on_drag(move |st: &mut AppState, d: &mut Drag, _| ruler_drag(st, sc, d)).on_wheel(move |st: &mut AppState, ev: WheelEvent, _| {
-        set_zoom(st, zoom - ev.dy.signum() * 0.05);
+        set_zoom(st, zoom + zoom_step(&ev));
         true
     })
+}
+
+/// The change of the scale for one event. A touchpad sends many small movements, and a wheel sends few large steps.
+fn zoom_step(ev: &WheelEvent) -> f32 {
+    if ev.precise || ev.dy == 0.0 { ev.dy * 0.002 } else { ev.dy.signum() * 0.05 }
 }
 
 fn time_scroll(ui: &Ui, v: &VideoTimeline, sc: Scale, w: f32) -> El {
@@ -2228,7 +2233,7 @@ fn frames_view(ui: &Ui, a: &FrameAnimation, area: Rect) -> El {
         _ => None,
     });
     let mut strip = el().key("tl-frames").role("listbox").w(w).h(strip_h).clip_rounded(0.0).hit().on_wheel(move |st: &mut AppState, ev: WheelEvent, _| {
-        st.panels.timeline.strip = (scrolled + ev.dy).clamp(0.0, hidden);
+        st.panels.timeline.strip = (scrolled - ev.dx - ev.dy).clamp(0.0, hidden);
         true
     });
     for i in from..to.min(n) {

@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 use crate::clipboard::MemoryClipboard;
 use crate::el::{El, PressFn};
-use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Mods, Phase, PhysicalInput, PointerEvent, PointerKind, PointerMetrics, Tx, WheelEvent};
+use crate::event::{
+    Drag, FileDialogResult, Key, KeyEvent, MagnifyEvent, Mods, Phase, PhysicalInput, PointerEvent, PointerKind, PointerMetrics, Tx, WheelEvent,
+};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -277,22 +279,57 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// Turns the wheel. The innermost scroll area or wheel handler that uses the event gets it.
-    pub(crate) fn wheel(&mut self, x: f32, y: f32, dy: f32) -> bool {
+    /// Moves the scroll area at a position. A positive `dy` moves the content down, so it shows what is above. As in
+    /// Rune, no `on_wheel` handler gets this movement. Use [`Runtime::wheel_event`] for a turn of the wheel.
+    pub fn wheel(&mut self, x: f32, y: f32, dy: f32) {
+        self.send_wheel(WheelEvent::new(0.0, dy).at(x, y), false);
+    }
+
+    /// Sends a turn of the wheel or a movement of two fingers. The position of the event is in the window.
+    pub fn wheel_event(&mut self, event: WheelEvent) {
+        self.send_wheel(event, true);
+    }
+
+    pub(crate) fn turn_wheel(&mut self, x: f32, y: f32, dy: f32) -> bool {
+        self.send_wheel(WheelEvent::new(0.0, dy).at(x, y), true)
+    }
+
+    /// Sends a pinch of two fingers. The innermost element with a handler gets it first.
+    pub fn magnify_event(&mut self, event: MagnifyEvent) {
+        self.core.pointer = Some((event.x, event.y));
+        let Some(start) = self.scroll_target(event.x, event.y) else { return };
+        let chain: Vec<usize> = self.core.tree.chain(start).collect();
+        for index in chain {
+            let item = &self.core.tree.items[index];
+            let local = event.at(event.x - item.rect.x, event.y - item.rect.y);
+            if let Some(handler) = item.handlers.magnify.clone() {
+                let mut used = false;
+                self.call(|state, tx| used = handler(state, local, tx));
+                if used {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// The innermost scroll area or wheel handler that uses the event gets it. False if nothing uses it.
+    fn send_wheel(&mut self, event: WheelEvent, handlers: bool) -> bool {
+        let (x, y, dy) = (event.x, event.y, event.dy);
         self.core.pointer = Some((x, y));
         let tree = &self.core.tree;
         let Some(start) = self.scroll_target(x, y) else { return false };
         let chain: Vec<usize> = tree.chain(start).collect();
         for index in chain {
             let item = &self.core.tree.items[index];
-            if let Some(handler) = item.handlers.wheel.clone() {
+            let local = event.at(x - item.rect.x, y - item.rect.y);
+            if let Some(handler) = item.handlers.wheel.clone().filter(|_| handlers) {
                 let mut used = false;
-                self.call(|state, tx| used = handler(state, WheelEvent { dy }, tx));
+                self.call(|state, tx| used = handler(state, local, tx));
                 if used {
                     return true;
                 }
             } else if item.max_scroll() > 0.0 {
-                let offset = (item.scroll + dy).clamp(0.0, item.max_scroll());
+                let offset = (item.scroll - dy).clamp(0.0, item.max_scroll());
                 if offset != item.scroll {
                     let id = item.id.clone();
                     self.core.scroll.insert(id, offset);
@@ -449,7 +486,8 @@ mod tests {
     #[test]
     fn a_wheel_handler_can_leave_the_event_to_the_scroll_area() {
         let view: fn(&State, &mut Cx<State>) -> El = |_, _| {
-            el().key("area")
+            col()
+                .key("area")
                 .w(100.0)
                 .h(100.0)
                 .scroll(ScrollSpec { stick_bottom: false })
@@ -460,14 +498,39 @@ mod tests {
                 .child(el().key("b").w_full().h(150.0))
         };
         let mut rt = runtime(view);
-        assert!(rt.wheel(50.0, 50.0, 30.0));
+        assert!(rt.turn_wheel(50.0, 50.0, -30.0));
         rt.frame(0.0);
-        assert_eq!(rt.state.log, ["30"]);
+        assert_eq!(rt.state.log, ["-30"]);
         assert_eq!(rt.find("a"), Some((50.0, 45.0)));
-        assert!(rt.wheel(50.0, 50.0, 1000.0));
+        assert!(rt.turn_wheel(50.0, 50.0, -1000.0));
         rt.frame(0.0);
         assert_eq!(rt.find("b"), Some((50.0, 25.0)));
-        assert!(!rt.wheel(50.0, 50.0, 10.0), "the area is at its end");
+        assert!(!rt.turn_wheel(50.0, 50.0, -10.0), "the area is at its end");
+    }
+
+    #[test]
+    fn two_fingers_send_both_directions_and_a_pinch_in_the_element() {
+        let view: fn(&State, &mut Cx<State>) -> El = |_, _| {
+            el().w_full().h_full().child(
+                el().absolute(20.0, 30.0)
+                    .size(100.0, 100.0)
+                    .on_wheel(|s: &mut State, e: WheelEvent, _| {
+                        s.log.push(format!("wheel {} {} at {} {} {}", e.dx, e.dy, e.x, e.y, e.precise));
+                        true
+                    })
+                    .on_magnify(|s: &mut State, e: MagnifyEvent, _| {
+                        s.log.push(format!("pinch {} at {} {}", e.delta, e.x, e.y));
+                        true
+                    }),
+            )
+        };
+        let mut rt = runtime(view);
+        rt.wheel_event(WheelEvent::new(4.0, -6.0).at(50.0, 50.0).precise(true));
+        rt.magnify_event(MagnifyEvent::new(0.25).at(60.0, 70.0));
+        rt.magnify_event(MagnifyEvent::new(0.25).at(150.0, 150.0));
+        assert_eq!(rt.state.log, ["wheel 4 -6 at 30 20 true", "pinch 0.25 at 40 40"]);
+        rt.wheel(50.0, 50.0, 10.0);
+        assert_eq!(rt.state.log.len(), 2, "this function moves only scroll areas");
     }
 
     #[test]

@@ -49,18 +49,37 @@ pub fn guide_overlay(ui: &Ui, xf: &ViewXform, shape: Shape) -> Shape {
     handles::line(shape, xf.to_stage(a), xf.to_stage(b), handles::GUIDE)
 }
 
-/// The wheel zooms at the pointer. If the settings say so, it moves the view up and down, with Shift to the left and to
-/// the right, and it zooms only with Cmd, Ctrl or Alt.
-pub fn wheel(st: &mut AppState, dy: f32, m: Mods) {
-    if st.settings.wheel_moves && !command(m) && !m.alt {
-        let d = if m.shift { [-dy, 0.0] } else { [0.0, -dy] };
+/// A turn of the wheel, or two fingers on a touchpad. `d` is the movement of the content: a turn away from the person is
+/// positive. The wheel zooms at the pointer, and two fingers move the view. If the settings say so, the wheel also moves the
+/// view, with Shift to the side. With Cmd, Ctrl or Alt, both zoom.
+pub fn wheel(st: &mut AppState, d: [f32; 2], touchpad: bool, m: Mods) {
+    let zooms = command(m) || m.alt;
+    if !zooms && (touchpad || st.settings.wheel_moves || d[1] == 0.0) {
+        // Some systems change the direction themselves while Shift is down.
+        let d = if m.shift && d[0] == 0.0 { [d[1], 0.0] } else { d };
         return st.change_view(|v, stage, doc| v.pan_by(d, stage, doc));
     }
-    // A touchpad sends many small steps, a wheel sends few large steps.
-    let f = if dy.abs() < 4.0 { 1.04 } else { 1.1 };
+    // Some systems send a turn with Alt or Shift as a movement to the side.
+    let dy = if d[1] == 0.0 { d[0] } else { d[1] };
+    if dy == 0.0 {
+        return;
+    }
+    // A touchpad sends many small movements, and a wheel sends few large steps.
+    let f = if touchpad {
+        (dy.abs() * 0.01).exp()
+    } else if dy.abs() < 4.0 {
+        1.04
+    } else {
+        1.1
+    };
     let stage = st.stage_size();
     let at = st.hover.unwrap_or([stage[0] * 0.5, stage[1] * 0.5]);
-    st.change_view(|v, stage, _| v.zoom_at(v.zoom * if dy < 0.0 { f } else { 1.0 / f }, at, stage));
+    pinch(st, if dy > 0.0 { f } else { 1.0 / f }, at);
+}
+
+/// Makes the picture `k` times as large at a position of the stage. Two fingers that move apart on a touchpad do this.
+pub fn pinch(st: &mut AppState, k: f32, at: [f32; 2]) {
+    st.change_view(|v, stage, _| v.zoom_at(v.zoom * k.clamp(0.1, 10.0), at, stage));
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
@@ -150,21 +169,55 @@ mod tests {
         let mut s = AppState::new(true);
         let view = |s: &AppState| (s.doc_view().zoom, s.doc_view().center);
         let (zoom, _) = view(&s);
-        wheel(&mut s, -20.0, none);
-        assert!(view(&s).0 > zoom, "the usual setting zooms");
+        wheel(&mut s, [0.0, 20.0], false, none);
+        assert!(view(&s).0 > zoom, "a turn away from the person makes the picture larger");
         s.settings.wheel_moves = true;
         let (zoom, center) = view(&s);
-        wheel(&mut s, 30.0, none);
+        wheel(&mut s, [0.0, -30.0], false, none);
         let (z, down) = view(&s);
         assert!(z == zoom && down[1] > center[1] && down[0] == center[0]);
-        wheel(&mut s, 30.0, shift);
-        let (z, right) = view(&s);
-        assert!(z == zoom && right[0] > down[0] && right[1] == down[1]);
+        // With Shift, some systems send the movement to the side, and others send the usual movement.
+        for d in [[0.0, -30.0], [-30.0, 0.0]] {
+            let before = view(&s).1;
+            wheel(&mut s, d, false, shift);
+            let (z, right) = view(&s);
+            assert!(z == zoom && right[0] > before[0] && right[1] == before[1]);
+        }
         for m in [Mods { ctrl: true, ..none }, Mods { alt: true, ..none }, Mods { cmd: true, ..none }] {
             let before = view(&s).0;
-            wheel(&mut s, -20.0, m);
+            wheel(&mut s, [0.0, 20.0], false, m);
             assert!(view(&s).0 > before, "{m:?}");
         }
+    }
+
+    #[test]
+    fn two_fingers_move_the_view_and_a_pinch_zooms() {
+        let none = Mods::default();
+        let mut s = AppState::new(true);
+        let view = |s: &AppState| (s.doc_view().zoom, s.doc_view().center);
+        let (zoom, center) = view(&s);
+        wheel(&mut s, [-12.0, -8.0], true, none);
+        let (z, moved) = view(&s);
+        assert!(z == zoom && moved[0] > center[0] && moved[1] > center[1], "two fingers never zoom");
+        // Many small movements give the same zoom as one large movement.
+        let alt = Mods { alt: true, ..none };
+        (0..10).for_each(|_| wheel(&mut s, [0.0, 4.0], true, alt));
+        assert!((view(&s).0 / zoom - 0.4f32.exp()).abs() < 1e-3, "{}", view(&s).0 / zoom);
+        // The point below the fingers stays in its place. The view uses whole pixels of the screen.
+        let stage = s.stage_size();
+        let at = [stage[0] * 0.4, stage[1] * 0.6];
+        let ((zoom, center), point) = (view(&s), s.xform().to_doc(at));
+        pinch(&mut s, 1.25, at);
+        let after = s.xform().to_doc(at);
+        assert!((view(&s).0 / zoom - 1.25).abs() < 1e-3);
+        assert!((0..2).all(|k| (after[k] - point[k]).abs() * view(&s).0 <= 1.0), "{point:?} {after:?}");
+        pinch(&mut s, 0.8, at);
+        // Many small steps in both directions end at the start.
+        (0..200).for_each(|_| pinch(&mut s, 1.005, at));
+        (0..200).for_each(|_| pinch(&mut s, 1.0 / 1.005, at));
+        let end = view(&s);
+        assert!((end.0 / zoom - 1.0).abs() < 1e-3, "{} {zoom}", end.0);
+        assert!((0..2).all(|k| (end.1[k] - center[k]).abs() < 0.05), "{center:?} {:?}", end.1);
     }
 
     #[test]

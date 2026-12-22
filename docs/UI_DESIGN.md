@@ -234,10 +234,16 @@ start). The help window *Keyboard shortcuts* has the same list in `dialogs/short
 | Zoom | – | Zoom out | – | – |
 | Hand | – | – | – | Fit on the screen |
 
-The wheel zooms. With the option *The wheel moves the view* in the preferences, the wheel moves the view up and down, Shift
-and the wheel move it to the side, and Ctrl, Cmd or Alt and the wheel zoom.
+The wheel zooms at the pointer. A turn away from you makes the picture larger. Shift and the wheel move the view to the side.
+With the option *The wheel moves the view* in the preferences, the wheel moves the view up and down. Ctrl, Cmd or Alt and the
+wheel always zoom. On a touchpad, two fingers move the view, and a pinch zooms.
 
 ## 8. How to add a part
+
+### A scroll area
+
+Make a scroll area with `col()`, and give it a height. In an `el()` or a `row()`, the content gets the height of the area, and
+then nothing can scroll. A handler for the wheel gets `precise` for a touchpad, which sends many small movements.
 
 ### A panel
 

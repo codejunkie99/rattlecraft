@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::color::Color;
-use crate::event::{Drag, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
+use crate::event::{Drag, MagnifyEvent, PointerEvent, TextEdit, Tx, WheelEvent, downcast};
 use crate::motion::{Anim, ElementShader, Transition};
 use crate::shape::{Icon, Pixels, Shape};
 use crate::style::{Cursor, ImageFilter, ImagePlace, PixelsWrap, ScrollSpec, SurfaceFit, TextStyle};
@@ -21,6 +21,7 @@ pub struct El(pub(crate) Box<Node>);
 pub(crate) type PressFn = Rc<dyn Fn(&mut dyn Any, &mut Tx)>;
 pub(crate) type DragFn = Rc<dyn Fn(&mut dyn Any, &mut Drag, &mut Tx)>;
 pub(crate) type WheelFn = Rc<dyn Fn(&mut dyn Any, WheelEvent, &mut Tx) -> bool>;
+pub(crate) type MagnifyFn = Rc<dyn Fn(&mut dyn Any, MagnifyEvent, &mut Tx) -> bool>;
 pub(crate) type MoveFn = Rc<dyn Fn(&mut dyn Any, PointerEvent, &mut Tx)>;
 pub(crate) type DropFn = Rc<dyn Fn(&mut dyn Any, &[PathBuf], &mut Tx)>;
 pub(crate) type DropHoverFn = Rc<dyn Fn(&mut dyn Any, bool, &mut Tx)>;
@@ -110,6 +111,7 @@ pub(crate) struct Handlers {
     pub press: Option<PressFn>,
     pub drag: Option<DragFn>,
     pub wheel: Option<WheelFn>,
+    pub magnify: Option<MagnifyFn>,
     pub pointer_move: Option<MoveFn>,
     pub drop_files: Option<DropFn>,
     pub drop_hover: Option<DropHoverFn>,
@@ -170,9 +172,9 @@ fn node(kind: Kind, dir: Dir) -> El {
     }))
 }
 
-/// A box. It puts its children below each other.
+/// A plain box. As in Rune, it puts its children next to each other. Use [`col`] for a scroll area.
 pub fn el() -> El {
-    node(Kind::Box, Dir::Col)
+    node(Kind::Box, Dir::Row)
 }
 
 /// A box that puts its children next to each other.
@@ -558,6 +560,12 @@ impl El {
     /// Runs `handler` for a turn of the wheel. The result `true` stops the event.
     pub fn on_wheel<S: 'static>(mut self, handler: impl Fn(&mut S, WheelEvent, &mut Tx) -> bool + 'static) -> Self {
         self.0.handlers.wheel = Some(Rc::new(move |state, event, tx| handler(downcast(state), event, tx)));
+        self
+    }
+
+    /// Runs `handler` for a pinch of two fingers. The result `true` stops the event.
+    pub fn on_magnify<S: 'static>(mut self, handler: impl Fn(&mut S, MagnifyEvent, &mut Tx) -> bool + 'static) -> Self {
+        self.0.handlers.magnify = Some(Rc::new(move |state, event, tx| handler(downcast(state), event, tx)));
         self
     }
 

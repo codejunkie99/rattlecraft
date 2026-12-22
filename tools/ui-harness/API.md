@@ -90,6 +90,7 @@ matches of a text search, so it is approximate for short names.
 | `.on_press(\|state\| ..)` or `.on_press(\|state, tx\| ..)` | `overlays.rs:282` | 439 |
 | `.on_drag(\|state, drag: &mut Drag, tx\| ..)` | `panels_fx.rs:352` | 11 |
 | `.on_wheel(\|state, wheel: WheelEvent, tx\| -> bool)` | `view.rs:1476` | 1 |
+| `.on_magnify(\|state, pinch: MagnifyEvent, tx\| -> bool)` | `stage.rs` | 1 |
 | `.on_pointer_move_local(\|state, event: PointerEvent, tx\| ..)` | `view.rs:1018` | 1 |
 
 ## Events
@@ -104,7 +105,8 @@ matches of a text search, so it is approximate for short names.
 | `Drag { x, y, dx, dy, phase }` | `panels_studio4.rs:261` | 9 |
 | `Drag::cancelled() -> bool` | `view.rs:1391` | 1 |
 | `Phase::{Down, Move, Up}` | `panels_fx.rs:356` | 24 |
-| `WheelEvent { dy }` | `view.rs:1476` | 1 |
+| `WheelEvent { dx, dy, x, y, precise }` | `view.rs:1476` | 1 |
+| `MagnifyEvent { delta, x, y }` | `stage.rs` | 1 |
 | `PointerEvent { x, y }` | `view.rs:1018` | 1 |
 | `TextEdit::new(impl Into<String>)`, `.text` | `main.rs:590` | 43 |
 | `Tx::open_file(FileDialogOptions, \|state, Result<Option<PathBuf>, String>, tx\| ..)` | `overlays.rs:690` | 1 |
@@ -169,8 +171,10 @@ matches of a text search, so it is approximate for short names.
 
 These rules are decisions of the test double. The real framework can be different.
 
-- `el()` and `col()` put children below each other, `row()` next to each other. Boxes without a
-  size get the cross size of the parent. Text and icons keep their own size.
+- `col()` puts children below each other, `el()` and `row()` next to each other, as in Rune. Boxes
+  without a size get the cross size of the parent. Text and icons keep their own size.
+- A vertical scroll area must be a `col()`. In an `el()`, the content gets the height of the area,
+  and then nothing can scroll. This is also the behavior of Rune.
 - A border takes no space. Children do not shrink: they overflow. An element with `grow` gets the
   rest of the space, and its content has no influence on this size.
 - `wrap()` on a `text` breaks lines. The old UI uses `wrap()` only once, on a row whose children fit

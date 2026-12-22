@@ -569,7 +569,7 @@ impl Dialog for Print {
         el().size(W, H)
             .child(self.preview(ui).absolute(0.0, 0.0))
             .child(self.facts(ui).absolute(0.0, H - 32.0))
-            .child(el().key("print-settings").absolute(W - SIDE - 12.0, 0.0).size(SIDE + 12.0, H).scroll(scroll()).child(self.settings(ui)))
+            .child(col().key("print-settings").absolute(W - SIDE - 12.0, 0.0).size(SIDE + 12.0, H).scroll(scroll()).child(self.settings(ui)))
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {

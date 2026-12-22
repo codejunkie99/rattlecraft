@@ -417,7 +417,7 @@ impl Editor {
         // The free area below the text adds a line, like in a text editor.
         let used = self.lines.len() as f32 * LINE_H + 8.0 + if typing { 12.0 } else { 0.0 };
         list = list.child(el().key("shader-end").w(W).h((CODE_H - used).max(24.0)).hit().on_press(add_line));
-        el().key("shader-code").w(W).h(CODE_H).radius(size::R_BUTTON).fill(t.stage).border(1.0, t.line_strong).scroll(scroll()).child(list)
+        col().key("shader-code").w(W).h(CODE_H).radius(size::R_BUTTON).fill(t.stage).border(1.0, t.line_strong).scroll(scroll()).child(list)
     }
 
     fn status(&self, ui: &Ui, c: &Compiled) -> El {

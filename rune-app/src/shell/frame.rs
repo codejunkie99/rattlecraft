@@ -70,7 +70,7 @@ fn window(ui: &Ui, r: Rect, content: El) -> El {
 }
 
 fn framed(ui: &Ui, d: &dyn Dialog, w: f32, h: f32) -> El {
-    let content = el().key("dialog-body").w(w + 2.0 * PAD).h(h).px(PAD).scroll(scroll()).child(d.view(ui));
+    let content = col().key("dialog-body").w(w + 2.0 * PAD).h(h).px(PAD).scroll(scroll()).child(d.view(ui));
     col().w(w + 2.0 * PAD).child(head(ui, d, w + 2.0 * PAD)).child(content).child(ui.gap(12.0)).child(foot(ui, d, w + 2.0 * PAD))
 }
 
@@ -112,7 +112,7 @@ pub fn view(ui: &Ui, a: &Areas) -> Option<El> {
 /// A dialog that replaces the dock.
 pub fn workspace(ui: &Ui, r: Rect) -> El {
     let Some(d) = ui.s.dialog.as_deref() else { return el() };
-    let body = el().key("dialog-body").w(r.w - 1.0).h(r.h - HEAD - FOOT).px(PAD).scroll(scroll()).child(d.view(ui));
+    let body = col().key("dialog-body").w(r.w - 1.0).h(r.h - HEAD - FOOT).px(PAD).scroll(scroll()).child(d.view(ui));
     super::at(
         r,
         col()

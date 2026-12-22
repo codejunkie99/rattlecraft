@@ -642,7 +642,7 @@ impl Dialog for Files {
             spots = spots.child(line);
         }
         let list_w = INNER - SPOTS - 12.0;
-        let list = el()
+        let list = col()
             .key("save-list")
             .role("listbox")
             .size(list_w, LIST_H)

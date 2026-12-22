@@ -14,7 +14,7 @@ use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion::model::Timeline;
 use rattlecraft_engine::studio5::project::clipboard::Clipboard;
 use rune::clipboard::{MemoryClipboard, memory};
-use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, PointerKind, PointerMetrics, Runtime};
+use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, MagnifyEvent, Mods, PointerKind, PointerMetrics, Runtime, WheelEvent};
 use serde_json::{Value, json};
 
 use crate::app::AppState;
@@ -585,6 +585,41 @@ const STEPS: &[Step] = &[
         a.st().tools.paint.speed_pressure = true;
         a.drag(&line);
         assert!(width(a, 400) + 4 < width(a, 206), "{} {}", width(a, 400), width(a, 206));
+    }),
+    ("the wheel scrolls a list and zooms the picture", |a| {
+        let send = |a: &mut App, ev: WheelEvent| {
+            a.rt.wheel_event(ev);
+            a.frame();
+        };
+        // The sample has more layers than the panel shows.
+        let row = format!("ly-row-{}", a.s().doc.layers.last().expect("the top layer").id);
+        let place = |a: &App| a.rt.find(&row).map_or(f32::MIN, |p| p.1);
+        let before = place(a);
+        let (x, y) = a.rt.find("ly-list").expect("the list of the layers");
+        a.rt.pointer_move(x, y);
+        a.frame();
+        // A turn toward the person shows what is below.
+        (0..3).for_each(|_| send(a, WheelEvent::new(0.0, -40.0).at(x, y)));
+        // A pause ends a turn. Until then, all its steps go to the same area.
+        (0..60).for_each(|_| a.frame());
+        assert!(place(a) < before - 30.0, "the first row stays at {before}: {}", place(a));
+        let r = shell::stage_rect(&a.rt.state);
+        let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+        let view = |a: &App| (a.rt.state.doc_view().zoom, a.rt.state.doc_view().center);
+        a.rt.pointer_move(x, y);
+        a.frame();
+        let start = view(a);
+        send(a, WheelEvent::new(0.0, 120.0).at(x, y));
+        assert!(view(a).0 > start.0, "a turn away from the person makes the picture larger");
+        // Two fingers on a touchpad move the view, and a pinch zooms.
+        (0..60).for_each(|_| a.frame());
+        let before = view(a);
+        send(a, WheelEvent::new(-30.0, -20.0).at(x, y).precise(true));
+        let after = view(a);
+        assert!(after.0 == before.0 && after.1[0] > before.1[0] && after.1[1] > before.1[1], "{before:?} {after:?}");
+        a.rt.magnify_event(MagnifyEvent::new(0.5).at(x, y));
+        a.frame();
+        assert!((view(a).0 / after.0 - 1.5).abs() < 0.01, "a pinch zooms: {after:?} {:?}", view(a));
     }),
     ("a message does not cover an open menu", |a| {
         a.st().error("This layer has no pixels to paint on. Add a new layer, or rasterize this one.");

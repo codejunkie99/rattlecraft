@@ -144,11 +144,13 @@ impl DocView {
 
     /// Changes the zoom factor and keeps the document position under `anchor` (a stage position) in place.
     pub fn zoom_at(&mut self, zoom: f32, anchor: [f32; 2], stage: [f32; 2]) {
-        let before = self.xform(stage).to_doc(anchor);
+        // This does not use `xform`, because it rounds to whole pixels. The errors of many small steps would add up.
+        let from_center = |v: &Self| v.unrotate([(anchor[0] - stage[0] * 0.5) / v.zoom, (anchor[1] - stage[1] * 0.5) / v.zoom]);
+        let before = from_center(self);
         self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
         self.fit = Fit::Free;
-        let d = self.unrotate([(anchor[0] - stage[0] * 0.5) / self.zoom, (anchor[1] - stage[1] * 0.5) / self.zoom]);
-        self.center = [before[0] - d[0], before[1] - d[1]];
+        let after = from_center(self);
+        self.center = [self.center[0] + before[0] - after[0], self.center[1] + before[1] - after[1]];
     }
 
     /// The next zoom factor of the list, larger or smaller.

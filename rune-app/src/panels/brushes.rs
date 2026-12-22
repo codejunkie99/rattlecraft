@@ -396,7 +396,7 @@ fn presets(ui: &Ui) -> El {
                 .child(row().w(34.0).justify_end().child(ui.hint((b.radius * 2).to_string()))),
         );
     }
-    let list_el = if many { el().key("brush-list").w(W).h(5.0 * ROW_H).scroll(scroll()).child(rows) } else { rows };
+    let list_el = if many { col().key("brush-list").w(W).h(5.0 * ROW_H).scroll(scroll()).child(rows) } else { rows };
     let mut out = col().w(W).gap(4.0).child(list_el);
     if let Some(i) = at {
         let name = &list[i].name;

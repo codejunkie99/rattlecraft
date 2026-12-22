@@ -174,7 +174,7 @@ impl Dialog for Recovery {
                 ui.paragraph("The application closed before these documents were saved. These are the last automatic copies.".to_string(), W)
                     .absolute(0.0, 0.0),
             )
-            .child(el().key("recovery-list").absolute(0.0, 40.0).size(W, h).scroll(scroll()).child(list))
+            .child(col().key("recovery-list").absolute(0.0, 40.0).size(W, h).scroll(scroll()).child(list))
     }
 
     fn footer(&self, ui: &Ui) -> Option<El> {

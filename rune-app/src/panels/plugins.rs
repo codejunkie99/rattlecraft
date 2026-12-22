@@ -583,7 +583,7 @@ fn entry(ui: &Ui, e: &Entry, run: impl Fn(&mut AppState) + 'static, more: impl F
         if !e.help.is_empty() {
             inner = inner.child(ui.paragraph(e.help, w));
         }
-        out = out.child(el().w(W).px(28.0).pt(4.0).child(inner.child(more())).child(ui.gap(12.0)));
+        out = out.child(col().w(W).px(28.0).pt(4.0).child(inner.child(more())).child(ui.gap(12.0)));
     }
     out
 }

@@ -132,6 +132,8 @@ pub fn alpha(c: Color, a: f32) -> Color {
     Color { a: c.a * a, ..c }
 }
 
+/// The options of a scroll area. The area must be a column: in a row, the content gets the height
+/// of the area, and then nothing can scroll.
 pub fn scroll() -> ScrollSpec {
     ScrollSpec { stick_bottom: false }
 }
@@ -428,9 +430,12 @@ impl<'a> Ui<'a> {
                 }
             })
             .on_wheel(move |st: &mut AppState, ev: WheelEvent, _| {
-                let steps = if ev.dy < 0.0 {
-                    1.0
+                // A turn away from the person makes the number larger. Two fingers on a touchpad scroll the panel.
+                let steps = if ev.precise {
+                    return false;
                 } else if ev.dy > 0.0 {
+                    1.0
+                } else if ev.dy < 0.0 {
                     -1.0
                 } else {
                     return false;
@@ -694,7 +699,8 @@ impl<'a> Ui<'a> {
         if self.is_open(key) {
             let h = (options.len() as f32 * size::MENU_ROW_H + 10.0).min(220.0);
             fold = fold.child(self.gap(4.0)).child(
-                el().key(format!("{key}-list"))
+                col()
+                    .key(format!("{key}-list"))
                     .role("listbox")
                     .w(w)
                     .h(h)
@@ -726,7 +732,7 @@ impl<'a> Ui<'a> {
     /// A raised surface at a fixed place. The surface takes the press, so that it does not reach the layer behind it.
     pub fn card(&self, key: &str, at: [f32; 2], dim: [f32; 2], pad: f32, content: El) -> El {
         let t = self.t;
-        motion::surface(el().key(key.to_string()).absolute(at[0].round(), at[1].round()).size(dim[0], dim[1]))
+        motion::surface(col().key(key.to_string()).absolute(at[0].round(), at[1].round()).size(dim[0], dim[1]))
             .padding(pad)
             .radius(size::R_POPOVER)
             .fill(t.raised)
@@ -757,7 +763,7 @@ impl<'a> Ui<'a> {
 
     /// The content of a panel in a scroll area that uses the free height.
     pub fn panel_body(&self, key: &str, content: El) -> El {
-        el().key(key.to_string()).w_full().grow(1.0).scroll(scroll()).child(content)
+        col().key(key.to_string()).w_full().grow(1.0).scroll(scroll()).child(content)
     }
 
     /// Text in the middle of an empty panel, with one action.

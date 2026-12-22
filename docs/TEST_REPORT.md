@@ -4,16 +4,16 @@ This page has the results of the checks of this version. All checks ran on 22 De
 x86-64, 4 processor cores, 16 GB memory, Rust 1.97 and Python 3.13. The computer has no graphics processor, no display, no
 printer and no sound.
 
-The numbers of the engine and the window come from the CI run and the local run with the source code of commit `f663046`. The
-other numbers come from the last complete local run with commit `4770ea9`.
+The numbers of the engine come from the CI run with commit `188bea2`, and the numbers of the window from the version after it.
+The other numbers come from the last complete local run with commit `4770ea9`.
 
 ## Summary
 
 | Check | Result |
 |---|---|
 | Tests of the engine | 2,142 passed, 0 failed, 14 do not run by default (2,156 in total) |
-| Tests of the window with the test double of Rune | 438 passed, 0 failed (438 in total) |
-| The same tests of the window with the real Rune, without a display | 438 passed, 0 failed |
+| Tests of the window with the test double of Rune | 441 passed, 0 failed (441 in total) |
+| The same tests of the window with the real Rune, without a display | 441 passed, 0 failed |
 | Tests of the command-line program (`tests/cli.rs`) | 14 passed, 0 failed |
 | Tests of the MCP server (`tests/mcp_server.rs`) | 6 passed, 0 failed |
 | Comparison of the theorems with the engine (`tests/verification_formulas.rs`) | 33 passed, 0 failed |
@@ -45,7 +45,7 @@ The 14 tests that do not run by default measure times or write sample files.
 
 The tests run two times: with the test double of Rune in `tools/ui-harness`, and with the real Rune. Rune runs the window
 without a display for a test. The end-to-end test `a_person_uses_the_complete_window` works like a person, with the pointer, the
-keys and the menus. It has 22 steps:
+keys and the menus. It has 23 steps:
 
 1. Layers with menus and keys
 2. Painting tools change pixels and make one step for each stroke
@@ -64,11 +64,12 @@ keys and the menus. It has 22 steps:
 15. Motion, scene, print and shaders
 16. The pen changes the stroke and its end erases
 17. The mouse makes a line with the same width everywhere
-18. A message does not cover an open menu
-19. The timeline plays with the clock of the window
-20. The arrow keys and Delete work
-21. The list of a tool group does not cover the rail
-22. Pictures and files come from other programs
+18. The wheel scrolls a list and zooms the picture
+19. A message does not cover an open menu
+20. The timeline plays with the clock of the window
+21. The arrow keys and Delete work
+22. The list of a tool group does not cover the rail
+23. Pictures and files come from other programs
 
 Other tests of the complete window:
 
@@ -105,6 +106,14 @@ The largest mean differences: `layer_params.psd` 1.06, `layer-larger.psd` 1.00, 
 
 The workflow `.github/workflows/ci.yml` builds the engine and the window on Linux, macOS and Windows, runs all their tests, and makes
 the packages. It also builds the web page and starts it in Chrome. The checks of a commit on GitHub show the result for each system.
+
+Results of the tests of the window with the real Rune, with commit `188bea2`:
+
+| System | Tests | Packages |
+|---|---|---|
+| Linux x86-64 | 440 passed, 0 failed | `.tar.gz` and `.deb`, 41 MB each. The program has 103 MB |
+| Windows x86-64 | 439 passed, 0 failed. One test is only for Linux and macOS | ZIP, 40 MB |
+| macOS, Apple processor | 440 passed, 0 failed | `RattleCraft.app` and a ZIP file. The DMG file failed, and `tools/make-dmg.sh` corrects this |
 
 The first complete run on Windows, with commit `f663046`, passed 2,134 of 2,136 tests of the engine and 427 of 437 tests of the
 window. The later commits correct these errors. One of them was an error of the program: a project had the path of a linked file with
