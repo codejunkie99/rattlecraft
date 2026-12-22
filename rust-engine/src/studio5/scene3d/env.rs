@@ -166,14 +166,32 @@ impl OctMap {
         vec3(p[0], p[1], p[2])
     }
 
+    /// The value for a direction. The square has a fold at x = 0 and at z = 0 in the lower half of the sphere, and lines of
+    /// the same height have a corner there. So a position near the fold gets its value from the two sides at its own height.
     #[inline]
     pub fn sample(&self, d: Vec3) -> Vec3 {
+        if d.y < 0.0 {
+            // Half of a pixel.
+            let r = (d.x.abs() + d.y.abs() + d.z.abs()) / self.n as f32;
+            if d.z.abs() < r {
+                return self.read(vec3(d.x, d.y, -r)).lerp(self.read(vec3(d.x, d.y, r)), d.z / (2.0 * r) + 0.5);
+            }
+            if d.x.abs() < r {
+                return self.read(vec3(-r, d.y, d.z)).lerp(self.read(vec3(r, d.y, d.z)), d.x / (2.0 * r) + 0.5);
+            }
+        }
+        self.read(d)
+    }
+
+    #[inline]
+    fn read(&self, d: Vec3) -> Vec3 {
         let uv = oct_encode(d);
         let n = self.n as f32;
         let (x, y) = (uv.x * n + 0.5, uv.y * n + 0.5);
-        // The comparison also removes NaN.
-        let x = if x > 0.0 { x.min(n) } else { 0.0 };
-        let y = if y > 0.0 { y.min(n) } else { 0.0 };
+        // The map has one more pixel on each side, so the last position is in the middle between two pixels. The comparison
+        // also removes NaN.
+        let x = if x > 0.0 { x.min(n + 0.5) } else { 0.0 };
+        let y = if y > 0.0 { y.min(n + 0.5) } else { 0.0 };
         let (i, j) = (x as usize, y as usize);
         let (tx, ty) = (x - i as f32, y - j as f32);
         let w = self.n + 2;
@@ -312,7 +330,7 @@ impl EnvMap {
                 (d, oct_jacobian(d), small.texel(i % small.n, i / small.n))
             })
             .collect();
-        let dn = if n <= 8 { 8 } else { 32 };
+        let dn = if n <= 8 { 8 } else { 64 };
         let diffuse = OctMap::from_fn(dn, |x, y| {
             let d = OctMap::dir(dn, x, y);
             let (mut s, mut w) = (Vec3::ZERO, 0.0);
@@ -329,9 +347,8 @@ impl EnvMap {
         for i in 1..LEVELS {
             let rough = i as f32 / (LEVELS - 1) as f32;
             let size = match i {
-                1 => (n / 2).clamp(8.min(n), 128),
-                2 | 3 => (n / 4).clamp(8.min(n), 64),
-                _ => (n / 8).clamp(8.min(n), 32),
+                1..=3 => (n / 2).clamp(8.min(n), 128),
+                _ => (n / 4).clamp(8.min(n), 64),
             };
             levels.push(prefilter(&mips, size, rough));
         }
@@ -375,6 +392,17 @@ impl EnvMap {
     }
 }
 
+/// Two unit vectors at right angles to `d` that change smoothly, except at the direction straight down (Frisvad 2012).
+/// The formula with two cases in `math` would turn the samples suddenly, and a line would be visible on smooth objects.
+fn around(d: Vec3) -> (Vec3, Vec3) {
+    if d.y < -0.999_9 {
+        return (Vec3::X, Vec3::Z);
+    }
+    let a = 1.0 / (1.0 + d.y);
+    let b = -d.x * d.z * a;
+    (vec3(1.0 - d.x * d.x * a, -d.x, b), vec3(b, -d.z, 1.0 - d.z * d.z * a))
+}
+
 /// Averages the light around each direction with the GGX distribution. Each sample reads the
 /// mip level that has the size of the sample (Krivanek and Colbert 2008).
 fn prefilter(mips: &[OctMap], n: usize, rough: f32) -> OctMap {
@@ -398,7 +426,7 @@ fn prefilter(mips: &[OctMap], n: usize, rough: f32) -> OctMap {
         .collect();
     OctMap::from_fn(n, |x, y| {
         let d = OctMap::dir(n, x, y);
-        let (t, b) = d.basis();
+        let (t, b) = around(d);
         let (mut sum, mut w) = (Vec3::ZERO, 0.0);
         for (l, lod) in &samples {
             let dir = t * l.x + b * l.y + d * l.z;
@@ -826,6 +854,31 @@ mod tests {
             assert!((m.sample(d) - d).length() < 0.03, "{d:?} {:?}", m.sample(d));
         }
         assert!(m.sample(vec3(f32::NAN, 0.0, 0.0)).is_finite());
+    }
+
+    #[test]
+    fn a_reflection_changes_smoothly_with_the_direction() {
+        for d in [vec3(0.6, 0.0, 0.8), vec3(-0.48, 0.6, -0.64), vec3(0.0, -0.8, 0.6), Vec3::Y, -Vec3::Y] {
+            let (t, b) = around(d);
+            for v in [t.length() - 1.0, b.length() - 1.0, t.dot(b), t.dot(d), b.dot(d)] {
+                assert!(v.abs() < 1e-5, "{d:?}");
+            }
+        }
+        let m = maps(&EnvKind::Studio { preset: 0 }, None);
+        // The reflections of the lamps have sharp edges on smooth objects, so only rough ones can show a line of the map.
+        for rough in [0.6f32, 0.8, 1.0] {
+            for elevation in [-40.0f32, -10.0, 20.0, 50.0] {
+                let (sin, cos) = elevation.to_radians().sin_cos();
+                let at = |i: i32| {
+                    let a = (i as f32 * 0.5).to_radians();
+                    m.specular(vec3(a.cos() * cos, sin, a.sin() * cos), rough).average()
+                };
+                for i in 0..720 {
+                    let bend = (at(i + 2) - 2.0 * at(i + 1) + at(i)).abs() / at(i + 1).max(1e-3);
+                    assert!(bend < 0.03, "roughness {rough}, elevation {elevation}, azimuth {}: {bend}", i as f32 * 0.5);
+                }
+            }
+        }
     }
 
     #[test]

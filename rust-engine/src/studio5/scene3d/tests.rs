@@ -64,6 +64,26 @@ fn a_matte_sphere_has_the_cosine_profile_of_its_light() {
 }
 
 #[test]
+fn only_the_ground_near_an_object_is_dark() {
+    let mut s = bare(primitives::sphere(Vec3::ONE, 64), Material::default());
+    s.environment = Scene::default().environment;
+    s.ground.visible = true;
+    s.settings.occlusion = 1.0;
+    let (w, h) = (320, 240);
+    // From above, the sphere hides the place where it touches the ground.
+    for (pitch, contact) in [(4.0, 40), (18.0, 4), (60.0, 0)] {
+        s.camera.pitch = pitch;
+        let p = raster::render(&s, &LayerTextures::new(), w, h);
+        let alpha = |x: u32, y: u32| p.data[((y * w + x) * 4 + 3) as usize];
+        let free = (0..h).flat_map(|y| (0..60).map(move |x| (x, y))).map(|(x, y)| alpha(x, y)).max();
+        assert_eq!(free, Some(0), "the ground without objects at {pitch} degrees");
+        let edge = (0..h).rev().find(|y| alpha(w / 2, *y) == 255).expect("the sphere is visible");
+        let dark = (edge + 2..h.min(edge + 16)).map(|y| alpha(w / 2, y)).max().unwrap_or(0);
+        assert!(dark >= contact, "the darkest ground below the sphere at {pitch} degrees has {dark}");
+    }
+}
+
+#[test]
 fn the_picked_uv_and_the_visible_texel_are_correct_in_perspective() {
     let mut data = Vec::new();
     for y in 0..256u32 {

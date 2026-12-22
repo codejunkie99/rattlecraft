@@ -676,15 +676,23 @@ impl Occlusion {
             let r = half.ray(x as f32 + 0.5, y as f32 + 0.5);
             r.at(if half.ortho { d - half.near } else { d })
         };
-        let raw: Vec<f32> = (0..w * h)
+        // The open part of each pixel, and the direction of its surface.
+        let raw: Vec<(f32, Vec3)> = (0..w * h)
             .into_par_iter()
             .map(|i| {
                 let (x, y) = (i % w, i / w);
                 let d = depth[i as usize];
                 if d == f32::INFINITY {
-                    return 1.0;
+                    return (1.0, Vec3::ZERO);
                 }
                 let p = at(x, y, d);
+                let flat = stage.ground.as_ref().and_then(|g| ground_point(g, &half, x as f32 + 0.5, y as f32 + 0.5)).is_some_and(|(_, t)| t <= d);
+                let (low, high) = (stage.bounds.min, stage.bounds.max);
+                let nearest = vec3(p.x.clamp(low.x, high.x), p.y.clamp(low.y, high.y), p.z.clamp(low.z, high.z));
+                if flat && (p - nearest).length() >= radius {
+                    // Nothing can hide the sky above this part of the ground.
+                    return (1.0, Vec3::Y);
+                }
                 let get = |x: i32, y: i32| if x < 0 || y < 0 || x >= w || y >= h { f32::INFINITY } else { depth[(y * w + x) as usize] };
                 // The difference to the nearer neighbor stays on the same surface.
                 let edge = |dx: i32, dy: i32| {
@@ -699,17 +707,19 @@ impl Occlusion {
                 };
                 let (ex, ey) = (edge(1, 0), edge(0, 1));
                 let v = view.to_eye(p);
-                let n = ey.cross(ex).normalized_or(v);
+                let n = if flat { Vec3::Y } else { ey.cross(ex).normalized_or(v) };
                 let n = if n.dot(v) < 0.0 { -n } else { n };
                 let reach = (radius / half.pixel_size(p)).min(w.max(h) as f32 * 0.25);
                 if reach < 1.5 {
-                    return 1.0;
+                    return (1.0, n);
                 }
                 let noise = ((x & 3) * 4 + ((y & 3) ^ (x & 3))) as f32 / 16.0;
                 let shift = (((x & 1) * 2 + (y & 1)) as f32 + 0.5) / 4.0;
-                let mut open = 0.0;
-                const SLICES: i32 = 2;
-                const STEPS: i32 = 4;
+                // The open part, and the same sum for a surface without anything above it. Four directions are not enough for
+                // the exact sum, but the ratio is exactly 1 on a free surface.
+                let (mut open, mut free) = (0.0, 0.0);
+                const SLICES: i32 = 4;
+                const STEPS: i32 = 6;
                 for s in 0..SLICES {
                     let phi = (s as f32 + noise) / SLICES as f32 * PI;
                     let (sin, cos) = phi.sin_cos();
@@ -720,7 +730,6 @@ impl Occlusion {
                     let proj = n - axis * n.dot(axis);
                     let len = proj.length();
                     if len < 1e-4 {
-                        open += 1.0;
                         continue;
                     }
                     let gamma = (proj.dot(v) / len).clamp(-1.0, 1.0).acos() * if proj.dot(ortho) < 0.0 { -1.0 } else { 1.0 };
@@ -739,7 +748,9 @@ impl Occlusion {
                             }
                             let to = at(sx, sy, sd) - p;
                             let l2 = to.length_squared();
-                            if l2 <= 0.0 {
+                            // A pixel is not exactly in the direction of the search. So a point of the same flat surface
+                            // can seem to hide a part of the sky. Only points above the surface count.
+                            if to.dot(n) <= 0.02 * l2.sqrt() {
                                 continue;
                             }
                             let fade = (1.0 - l2 / (radius * radius)).clamp(0.0, 1.0);
@@ -751,11 +762,14 @@ impl Occlusion {
                         part += (gamma.cos() + 2.0 * a * gamma.sin() - (2.0 * a - gamma).cos()) * 0.25;
                     }
                     open += part * len;
+                    free += (gamma.cos() + gamma * gamma.sin()) * len;
                 }
-                (open / SLICES as f32).clamp(0.0, 1.0)
+                (if free > 1e-4 { (open / free).clamp(0.0, 1.0) } else { 1.0 }, n)
             })
             .collect();
-        // Remove the pattern of 4 by 4 pixels, but not over an edge.
+        let (raw, normals): (Vec<f32>, Vec<Vec3>) = raw.into_iter().unzip();
+        // Remove the pattern of 4 by 4 pixels, but not over an edge. Points near the plane of a surface belong to it, also
+        // if the plane goes away from the viewer and the depth changes fast.
         let blur = |src: &[f32], dx: i32, dy: i32| -> Vec<f32> {
             (0..w * h)
                 .into_par_iter()
@@ -765,6 +779,7 @@ impl Occlusion {
                     if d == f32::INFINITY {
                         return 1.0;
                     }
+                    let (p, n) = (at(x, y, d), normals[i as usize]);
                     let (mut s, mut k) = (0.0, 0.0);
                     for o in -2..=2 {
                         let (a, b) = (x + dx * o, y + dy * o);
@@ -772,8 +787,11 @@ impl Occlusion {
                             continue;
                         }
                         let j = (b * w + a) as usize;
+                        if depth[j] == f32::INFINITY {
+                            continue;
+                        }
                         let g = if o.abs() == 2 { 0.5 } else { 1.0 };
-                        let e = g * (1.0 - ((depth[j] - d) / (d.abs() * 0.02 + radius * 0.3)).abs()).max(0.0);
+                        let e = g * (1.0 - (at(a, b, depth[j]) - p).dot(n).abs() / (d.abs() * 0.002 + radius * 0.3)).max(0.0);
                         if e > 0.0 {
                             s += src[j] * e;
                             k += e;
@@ -783,7 +801,7 @@ impl Occlusion {
                 })
                 .collect()
         };
-        let ao = blur(&blur(&raw, 1, 0), 0, 1);
+        let ao = [(1, 0), (0, 1), (2, 0), (0, 2)].into_iter().fold(raw, |ao, (dx, dy)| blur(&ao, dx, dy));
         Occlusion { w, h, ao, depth }
     }
 
