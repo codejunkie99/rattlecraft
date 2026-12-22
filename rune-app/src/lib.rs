@@ -45,6 +45,12 @@ fn init() -> AppState {
     s
 }
 
+/// Opens the files that the system gives to the running program, for example after a double click in the Finder of macOS.
+/// Linux uses this function for `file://` addresses only. For paths, see `init`.
+fn open_files(s: &mut AppState, files: &[std::path::PathBuf], _: &mut rune::Tx) {
+    transfer::drop_files(s, files, transfer::Target::Tabs);
+}
+
 /// Starts the application. On the desktop the function returns when the last window closes. In a web page the browser
 /// calls it when the page is ready.
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
@@ -58,7 +64,7 @@ pub fn start() {
         scenes: scenes::all(),
         ..AppSpec::new("RattleCraft", (1440.0, 900.0), init, shell::view)
     };
-    let app = App::new(spec).color_scheme(ColorScheme::Dark).on_quit_request(dialogs::close::on_quit_request);
+    let app = App::new(spec).color_scheme(ColorScheme::Dark).on_quit_request(dialogs::close::on_quit_request).on_open_files(open_files);
     // Without a window, `rattlecraft-cli control` does the same work.
     #[cfg(not(target_arch = "wasm32"))]
     match control::options(std::env::args_os().skip(1)) {

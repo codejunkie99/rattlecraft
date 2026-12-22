@@ -95,22 +95,22 @@ The files are from the packages `psd` 0.3.5 (crates.io, 46 files) and `pytoshop`
 | The command `file.save` | 77 of 77 files have the same bytes |
 | One change, one undo, and write | 77 of 77 files have the same bytes |
 | The changed file opens again | 77 of 77 |
-| Picture of the document and merged image of Photoshop | @PSDPIC@ |
+| Picture of the document and merged image of Photoshop | 75 files have a merged image. 59 pictures are equal. 71 pictures have a mean difference below 0.2 of 255 levels in each channel. The largest mean difference is 1.06 levels |
 
 The four files with the largest difference:
 
 | File | Mean difference | Cause |
 |---|---|---|
-| `layer_comps.psd` | @LC@ | Bevel, small strokes and gradients of effects |
-| `layer_params.psd` | @LP@ | Glow with a gradient, stroke with a gradient |
+| `layer_params.psd` | 1.06, 0.86 and 0.90 levels (red, green, blue) | Glow with a gradient, stroke with a gradient |
 | `layer-larger.psd` | 1.0 level in one channel | One pixel, rounding |
+| `layer_comps.psd` | 0.46, 0.71 and 0.75 levels | Bevel, small strokes and gradients of effects |
 | `transparentbg.psd` | 0.73 levels | The smooth edge of a shape. The edge of Photoshop differs from the exact area by 0.034 of the opacity |
 
 The set has RGB files with 8, 16 and 32 bits and gray files with 8 and 16 bits. It has no PSB file, no file in another color mode and no adjustment layer. So these parts have no check with a real file.
 
 ## Performance
 
-Not measured.
+The page [Speed](../BENCHMARK.md) has the times to save and to open a PSD file with 234 MB and 20 layers.
 
 ## Limits
 

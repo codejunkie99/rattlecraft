@@ -109,7 +109,7 @@ the libraries that they use. In `crates/`, only `os` uses unsafe code, for syste
 
 ## Proofs
 
-`verification/` has 236 theorems about whole-number formulas, for example buffer sizes and pixel
+`verification/` has 244 theorems about whole-number formulas, for example buffer sizes and pixel
 positions. The checker `antt` was not available for this version, so no proof was checked.
 `tools/check_proofs.py` tests the statements with numbers, and
 `rust-engine/tests/verification_formulas.rs` compares the definitions with the engine. These tests

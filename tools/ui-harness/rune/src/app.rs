@@ -57,6 +57,11 @@ impl<S: 'static> App<S> {
         self
     }
 
+    /// The files that the system gives to the program. The harness has no system, so it does not call the function.
+    pub fn on_open_files(self, _f: fn(&mut S, &[std::path::PathBuf], &mut Tx)) -> Self {
+        self
+    }
+
     /// The handle for another thread. The harness has no loop for events, so its handle does nothing.
     pub fn handle(&self) -> AppHandle<S> {
         AppHandle { state: std::marker::PhantomData }

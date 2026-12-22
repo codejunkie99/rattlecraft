@@ -62,7 +62,7 @@ give the same formula a second time, in the syntax of Python expressions:
 --@ def packbits_max(n) = n + (n + 127) / 128
 --@ forall l: 1 <= l => 1 + l <= packbits_max(l)
 --@ engine rt_core::psd::packbits_encode_row
---@ engine ?studio5::psd::codec::row_bytes
+--@ engine studio5::psd::codec::row_bytes
 ```
 
 - `;` separates hypotheses. `=>` starts the conclusion. The next line starts with `--@   ` when a
@@ -102,7 +102,7 @@ All results are for the files of this version.
 4. **Numbers.** Each theorem was tested with all small numbers (up to 30,000 samples), with a grid
    of the constants in the statement plus and minus 1 (up to 15,000 samples), and with 3,000 random
    samples that satisfy the hypotheses. The random numbers have up to 40 bits before the program
-   changes them to satisfy a hypothesis. The 236 theorems had 7,338,103 samples. In 5,445,520 of
+   changes them to satisfy a hypothesis. The 244 theorems had 7,606,962 samples. In 5,578,111 of
    them all hypotheses were true. No statement was false.
 5. **Copies.** The 144 new theorems and 30 definitions agree with their copies for each sample.
 6. **Library lemmas.** The files use nine lemmas of the AnTT library. Their types come from their
@@ -115,61 +115,34 @@ All results are for the files of this version.
 
 ### The Rust test
 
-`rust-engine/tests/verification_formulas.rs` has 20 tests. The result is in the
+`rust-engine/tests/verification_formulas.rs` has 33 tests. The result is in the
 [test report](../TEST_REPORT.md). A test build stops at an integer overflow and at an unsigned result below zero.
 
-- `vectors_agree_with_the_engine` compares 505 samples and 14 complete tables with 1,511,776 values.
-  They belong to 23 definitions.
-- The other tests check the conclusions of the theorems on the engine functions: all pixels of 1,105
-  document sizes are in exactly one tile; all intersections of small intervals; 200,000 random color
-  mixes and 32,768 critical ones; 33 blend modes for all pairs of values, and Soft Light for the
-  pairs outside of the defect below; `HistoryStack` with the limits 4, 5 and 9, and the session with
-  its own limit; 300 random history jumps; 300 changes of a layer list; all path lists with up to
-  six components from `a`, `..` and `.`; sizes of BMP, PNG, PackBits rows and ZIP files; ZIP
-  comments up to 65,535 bytes.
+- `vectors_agree_with_the_engine` compares 590 samples and 14 complete tables with 1,511,776 values.
+  They belong to 27 definitions. For 11 more samples the engine has no value: the limits of
+  `clamp_n` are in the wrong order, or the timecode does not exist. The test checks that each such
+  timecode is one of the numbers that drop-frame timecode leaves out.
+- `values_at_the_limits_do_not_overflow` checks the corrections in the table of defects below.
+- The other tests check the conclusions of the theorems on the engine functions:
 
-### Functions of other branches
+| Area | Checked cases |
+| --- | --- |
+| Tiles, rectangles | All pixels of 1,105 document sizes are in exactly one tile. All intersections of small intervals. |
+| Colors | 200,000 random color mixes and 32,768 critical ones. 33 blend modes for all pairs of values. |
+| History, layers | `HistoryStack` with the limits 4, 5 and 9, and the session with its own limit. 300 random history jumps. 300 changes of a layer list. |
+| File access | All path lists with up to six components from `a`, `..` and `.`. |
+| Frame times | 6,000 frames for each of nine frame rates, up to frame 4,294,967,296. |
+| Timecode | All frames of 20 minutes, 4,000 frames around the end of a day, and all numbers of 20 minutes, for 29.97 and 59.94 frames per second. |
+| APNG, WAV | The sequence numbers of files with one to seven frames. The size fields of 81 WAV files, and the largest size. |
+| Projects | A file that ends at each possible position, and three wrong values for each byte. |
+| BMP, PNG, PSD, ZIP | Row sizes, file sizes, PackBits rows on both sides of the 16-bit limit, ZIP comments up to 65,535 bytes. |
+| IPP | A message that ends at each possible position, and all 256 values of each byte. |
+| Posters | 354 poster sizes from 1 to 2,395 points: the pages show each point, and no smaller number of pages is enough. |
+| Shaders | A program with an endless loop stops with an error. |
 
-Thirteen engine names have the mark `?`, because the code is in other branches. Four definitions for
-the timecode are in `links.txt` with this mark. The Rust test leaves them out (list `WAITING`).
-After the merge, `check_proofs.py` lists each of these functions that exists. Then do these steps:
-
-1. Connect the four timecode definitions in the Rust test, as below. Remove them from `WAITING`.
-2. Remove the `?` marks from `links.txt` and from the AnTT files, and name the theorems in the
-   comment above a test. `check_proofs.py` reports each theorem that no test names.
-
-```rust
-use rattlecraft_engine::studio5::motion::time::FrameRate;
-
-fn rate(name: &str) -> FrameRate {
-    if name.contains("60") { FrameRate::new(60_000, 1001).unwrap() } else { FrameRate::NTSC }
-}
-
-/// The number of the timecode of a frame, as if no number was left out.
-fn label(r: FrameRate, frame: u64) -> u64 {
-    let text = r.timecode(frame as i64, true);
-    let p: Vec<u64> = text.split([':', ';']).map(|f| f.parse().unwrap()).collect();
-    ((p[0] * 60 + p[1]) * 60 + p[2]) * r.nominal() as u64 + p[3]
-}
-
-/// The frame of a timecode number. `None` for a timecode that does not exist.
-fn frame(r: FrameRate, label: u64) -> Option<u64> {
-    let fps = r.nominal() as u64;
-    let s = label / fps;
-    let text = format!("{:02}:{:02}:{:02};{:02}", s / 3600, s / 60 % 60, s % 60, label % fps);
-    r.parse_timecode(&text, true).ok().map(|f| f as u64)
-}
-
-// In `engine`:
-"StudioV5Time.df_label" | "StudioV5Time.df60_label" => label(rate(name), a[0]),
-"StudioV5Time.df_frame" | "StudioV5Time.df60_frame" => return frame(rate(name), a[0]),
-// In `vectors_agree_with_the_engine`, before the comparison of a sample:
-if name.ends_with("_frame") && engine(name, &a).is_none() {
-    continue; // This timecode does not exist.
-}
-```
-
-Nobody compiled this code. Its types come from the source of the motion branch.
+All 50 engine names in the AnTT files exist. A theorem without an engine name is a general rule for whole numbers, or
+it is about the numbers of a format. A name with the mark `?` is a function in a different branch. No name has this
+mark now.
 
 ### Independent comparison
 
@@ -201,15 +174,19 @@ The formulas and tests showed these defects. The last column tells if this versi
 | `rt_core::vector::rasterize_shape` | The end of a shape that is left of the image or above it was negative, and the conversion to `u32` gave more than 4,000,000,000 columns. A very large ellipse overflowed 64 bits. | corrected |
 | Brush, gradient and retouch functions of `rt_core` | Differences of coordinates near the limits of `i32` overflowed. A radius above 2,147,483,647 became negative. | corrected, limits `MAX_COORD` and `MAX_DIM` |
 | `rt_core::algo::add_noise`, `render_clouds` | A seed near 4294967295 overflowed. | corrected |
-| `studio_pro4::ai_super_res_2x` | The function limits each side to 4096. A width of 3000 gives 4096 and not 6000, and the height still doubles. | open |
-| `studio_pro4::ai_generative_expand` | A width of 5000 becomes 4096. The image gets smaller. | open |
+| `rt_core::paint::stroke_segment` | The distance of the dabs overflowed with a radius above 21,474,836. | corrected, limit 250 |
+| `studio5::motion::audio::write_wav` | The size field overflowed for 4,294,967,257 bytes of samples, because the calculation did not include the added byte. | corrected |
+| `studio_pro4::ai_super_res_2x` | The function limited each side to 4096. A width of 3000 gave 4096 and not 6000, and the height still doubled. | corrected, one factor for both sides |
+| `studio_pro4::ai_generative_expand` | A width of 5000 became 4096. The image got smaller. | corrected, limit 16384 |
 
 A Python program compared the new Soft Light formula with the W3C formula in real numbers for all
 65,536 pairs. The largest difference is 0.502 levels, and no intermediate value leaves `0..2^32`.
 The simpler order `((16 * x * x + 260100 - 3060 * x) / 255) * x / 255` has differences up to 1.98
 levels because it cuts off three times, so the engine keeps the curve in steps of 1/255 level.
 
-No Rust test covers the corrections of this table yet.
+Rust tests cover the corrections of this table: `soft_light_agrees_with_the_real_formula`,
+`a_file_with_bad_layer_ids_gives_new_ids`, `a_color_cube_has_2_to_256_points`, `wav_sizes_agree_with_the_file` and
+`values_at_the_limits_do_not_overflow` in the file above, and `studio_v4_timeline_3d_ai_shader_print_suite` in `rust-engine/src/lib.rs`.
 
 ## Performance
 
@@ -230,9 +207,6 @@ Measured on the shared machine of this version, one run each, while other progra
 - The theorems are about natural numbers. They do not cover `f32` and `f64` calculations. The page
   layout of the print area uses `f64` values with a tolerance of 0.001.
 - There is no mechanical connection between AnTT and Rust. The Rust test compares values.
-- The theorems about the shader budget, WAV, APNG, IPP, poster pages and the project container use
-  the published formats or a general rule. No engine code for them was in this checkout, so no Rust
-  test connects them.
 - `antt-project.json` has no list of source files. A new file needs only a `pub mod` line in
   `verification/src/Lib.antt`.
 
@@ -337,17 +311,17 @@ variable in these samples. The last column names the engine functions that must 
 | `exclusion_stays_above_zero` | 33,029 | 33,010 | 255 | `rt_core::color::blend_channel` |
 | `exclusion_fits_u8` | 33,029 | 33,010 | 255 | `rt_core::color::blend_channel` |
 | `soft_light_base_goes_below_zero` | 33,013 | 3,073 | 63 | — |
-| `soft_light_dark_stays_above_zero` | 33,016 | 3,073 | 63 | — |
-| `soft_light_curve_limit` | 33,022 | 3,073 | 63 | — |
+| `soft_light_dark_stays_above_zero` | 33,016 | 3,073 | 63 | `rt_core::color::blend_channel` |
+| `soft_light_curve_limit` | 33,022 | 3,073 | 63 | `rt_core::color::blend_channel` |
 | `posterize_needs_no_limit` | 32,993 | 32,619 | 985,961,143,888 | `rt_core::algo::apply_posterize_ch` |
 | `stretch_needs_no_limit` | 33,134 | 8,502 | 1,097,392,452,600 | `rt_core::retouch::stretch_channel_u8` |
 | `stretch_black` | 32,978 | 17,899 | 1,055,791,652,581 | `rt_core::retouch::stretch_channel_u8` |
 | `stretch_white` | 32,978 | 17,899 | 1,081,137,826,053 | `rt_core::retouch::stretch_channel_u8` |
-| `soft_light_curve_above_input` | 33,019 | 3,073 | 63 | — |
-| `soft_light_product_fits_u32` | 36,887 | 33,943 | 1,088,181,975,672 | — |
-| `soft_light_bright_fits_u8` | 34,988 | 4,153 | 65,025 | — |
-| `soft_light_removed_fits` | 33,098 | 33,098 | 1,094,995,009,449 | — |
-| `cube_table_limit` | 33,010 | 3,263 | 256 | — |
+| `soft_light_curve_above_input` | 33,019 | 3,073 | 63 | `rt_core::color::blend_channel` |
+| `soft_light_product_fits_u32` | 36,887 | 33,943 | 1,088,181,975,672 | `rt_core::color::blend_channel` |
+| `soft_light_bright_fits_u8` | 34,988 | 4,153 | 65,025 | `rt_core::color::blend_channel` |
+| `soft_light_removed_fits` | 33,098 | 33,098 | 1,094,995,009,449 | `rt_core::color::blend_channel` |
+| `cube_table_limit` | 33,010 | 3,263 | 256 | `studio_pro3::Lut3D::parse_cube` |
 
 ### `StudioV5History.antt`
 
@@ -366,88 +340,88 @@ variable in these samples. The last column names the engine functions that must 
 | `labels_after_push` | 32,855 | 18,381 | 1,075,427,847,485 | `session::StudioSession::push_history` |
 | `layer_insert_keeps_rule` | 32,945 | 18,061 | 1,096,351,627,817 | `rt_core::doc::Document::add_layer` |
 | `layer_ids_increase` | 32,855 | 17,439 | 1,092,278,536,108 | `rt_core::doc::Document::add_layer` |
-| `load_keeps_ids_free` | 32,945 | 32,945 | 1,082,943,454,101 | `rt_core::format::decode_rcraft` |
+| `load_keeps_ids_free` | 32,945 | 32,945 | 1,082,943,454,101 | `rt_core::doc::Document::repair_layer_ids` |
 | `path_component_source` | 32,855 | 27,379 | 1,064,051,343,294 | `io_policy::IoPolicy::resolve_write`, `io_policy::IoPolicy::resolve_read` |
 | `path_pop_below_root` | 32,945 | 17,884 | 1,091,440,116,459 | `io_policy::IoPolicy::resolve_write`, `io_policy::IoPolicy::resolve_read` |
 | `path_pop_at_root` | 33,004 | 33,002 | 1,076,451,909,585 | `io_policy::IoPolicy::resolve_write`, `io_policy::IoPolicy::resolve_read` |
 | `path_balance` | 32,855 | 18,416 | 1,094,764,438,435 | `io_policy::IoPolicy::resolve_write`, `io_policy::IoPolicy::resolve_read` |
-| `budget_decreases` | 32,945 | 17,884 | 1,099,299,475,932 | `studio5::shader` (other branch) |
-| `budget_limits_steps` | 32,855 | 5,443 | 1,027,362,722,900,107,261 | `studio5::shader` (other branch) |
-| `budget_for_image` | 31,817 | 18,539 | 1,082,980,065,098 | `studio5::shader` (other branch) |
-| `load_id_stays_below_limit` | 32,855 | 12,940 | 1,083,569,380,191 | — |
-| `repaired_id_is_new` | 31,817 | 9,120 | 1,078,016,865,013 | — |
-| `repaired_ids_leave_room` | 33,185 | 33,001 | 4,293,918,719 | — |
+| `budget_decreases` | 32,945 | 17,884 | 1,099,299,475,932 | `studio5::shader::render::render` |
+| `budget_limits_steps` | 32,855 | 5,443 | 1,027,362,722,900,107,261 | `studio5::shader::render::render` |
+| `budget_for_image` | 31,817 | 18,539 | 1,082,980,065,098 | `studio5::shader::render::render` |
+| `load_id_stays_below_limit` | 32,855 | 12,940 | 1,083,569,380,191 | `rt_core::doc::Document::repair_layer_ids` |
+| `repaired_id_is_new` | 31,817 | 9,120 | 1,078,016,865,013 | `rt_core::doc::Document::repair_layer_ids` |
+| `repaired_ids_leave_room` | 33,185 | 33,001 | 4,293,918,719 | `rt_core::doc::Document::repair_layer_ids` |
 
 ### `StudioV5Time.antt`
 
 | Theorem | Samples | True hypotheses | Largest number | Engine |
 |---|---:|---:|---:|---|
-| `frame_round_trip` | 32,855 | 17,439 | 1,087,104,042,093 | `studio5::motion::time::FrameRate::frame_start` (other branch), `studio5::motion::time::FrameRate::frame_at` (other branch) |
-| `frame_start_is_first` | 32,855 | 16,968 | 1,092,310,038,672 | `studio5::motion::time::FrameRate::frame_start` (other branch), `studio5::motion::time::FrameRate::frame_at` (other branch) |
-| `frame_start_has_no_drift` | 32,855 | 31,878 | 1,078,675,343,425 | `studio5::motion::time::FrameRate::frame_start` (other branch) |
-| `frame_start_keeps_order` | 31,817 | 17,316 | 1,077,523,667,565 | `studio5::motion::time::FrameRate::frame_start` (other branch) |
-| `frame_durations_add` | 32,855 | 31,878 | 1,087,282,886,441 | `studio5::motion::time::FrameRate::frame_start` (other branch) |
-| `ntsc_ticks_are_exact` | 33,014 | 33,014 | 1,090,400,204,472 | `studio5::motion::time::FrameRate::frame_start` (other branch) |
-| `film_ticks_are_exact` | 33,014 | 33,014 | 935,353,798,669 | `studio5::motion::time::FrameRate::frame_start` (other branch) |
-| `df_label_tens` | 33,016 | 33,016 | 1,061,752,844,661 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `df_label_minutes` | 33,018 | 33,018 | 1,092,526,845,250 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `df_round_trip` | 33,018 | 33,018 | 1,063,850,175,257 | `studio5::motion::time::FrameRate::timecode` (other branch), `studio5::motion::time::FrameRate::parse_timecode` (other branch) |
-| `df_label_is_valid` | 33,018 | 3,008 | 17,983 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `df_label_increases` | 33,013 | 33,013 | 1,095,862,754,740 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `df_inverse_in_minute` | 33,018 | 32,978 | 1,078,758,865,916 | `studio5::motion::time::FrameRate::timecode` (other branch), `studio5::motion::time::FrameRate::parse_timecode` (other branch) |
-| `df_inverse_in_tenth` | 33,018 | 6,612 | 806,420,719,508 | `studio5::motion::time::FrameRate::timecode` (other branch), `studio5::motion::time::FrameRate::parse_timecode` (other branch) |
-| `df_one_hour` | 1 | 1 | 0 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `df_one_day` | 1 | 1 | 0 | `studio5::motion::time::FrameRate::timecode` (other branch) |
+| `frame_round_trip` | 32,855 | 17,439 | 1,087,104,042,093 | `studio5::motion::time::FrameRate::frame_start`, `studio5::motion::time::FrameRate::frame_at` |
+| `frame_start_is_first` | 32,855 | 16,968 | 1,092,310,038,672 | `studio5::motion::time::FrameRate::frame_start`, `studio5::motion::time::FrameRate::frame_at` |
+| `frame_start_has_no_drift` | 32,855 | 31,878 | 1,078,675,343,425 | `studio5::motion::time::FrameRate::frame_start` |
+| `frame_start_keeps_order` | 31,817 | 17,316 | 1,077,523,667,565 | `studio5::motion::time::FrameRate::frame_start` |
+| `frame_durations_add` | 32,855 | 31,878 | 1,087,282,886,441 | `studio5::motion::time::FrameRate::frame_start` |
+| `ntsc_ticks_are_exact` | 33,014 | 33,014 | 1,090,400,204,472 | `studio5::motion::time::FrameRate::frame_start` |
+| `film_ticks_are_exact` | 33,014 | 33,014 | 935,353,798,669 | `studio5::motion::time::FrameRate::frame_start` |
+| `df_label_tens` | 33,016 | 33,016 | 1,061,752,844,661 | `studio5::motion::time::FrameRate::timecode` |
+| `df_label_minutes` | 33,018 | 33,018 | 1,092,526,845,250 | `studio5::motion::time::FrameRate::timecode` |
+| `df_round_trip` | 33,018 | 33,018 | 1,063,850,175,257 | `studio5::motion::time::FrameRate::timecode`, `studio5::motion::time::FrameRate::parse_timecode` |
+| `df_label_is_valid` | 33,018 | 3,008 | 17,983 | `studio5::motion::time::FrameRate::timecode` |
+| `df_label_increases` | 33,013 | 33,013 | 1,095,862,754,740 | `studio5::motion::time::FrameRate::timecode` |
+| `df_inverse_in_minute` | 33,018 | 32,978 | 1,078,758,865,916 | `studio5::motion::time::FrameRate::timecode`, `studio5::motion::time::FrameRate::parse_timecode` |
+| `df_inverse_in_tenth` | 33,018 | 6,612 | 806,420,719,508 | `studio5::motion::time::FrameRate::timecode`, `studio5::motion::time::FrameRate::parse_timecode` |
+| `df_one_hour` | 1 | 1 | 0 | `studio5::motion::time::FrameRate::timecode` |
+| `df_one_day` | 1 | 1 | 0 | `studio5::motion::time::FrameRate::timecode` |
 | `df_error_of_one_day` | 1 | 1 | 0 | — |
-| `df60_round_trip` | 33,021 | 33,021 | 1,090,250,540,549 | `studio5::motion::time::FrameRate::timecode` (other branch), `studio5::motion::time::FrameRate::parse_timecode` (other branch) |
-| `df60_label_is_valid` | 33,021 | 3,010 | 35,965 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `clock_round_trip` | 33,010 | 33,010 | 1,070,605,539,012 | `studio5::motion::time::FrameRate::timecode` (other branch) |
-| `apng_starts_at_zero` | 1 | 1 | 0 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
-| `apng_data_follows_control` | 33,004 | 33,002 | 1,090,588,673,454 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
-| `apng_control_follows_data` | 33,004 | 33,004 | 1,064,190,417,982 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
-| `apng_number_count` | 33,004 | 33,002 | 1,092,505,822,048 | `studio5::motion::codec::anim::Encoder::finish` (other branch) |
+| `df60_round_trip` | 33,021 | 33,021 | 1,090,250,540,549 | `studio5::motion::time::FrameRate::timecode`, `studio5::motion::time::FrameRate::parse_timecode` |
+| `df60_label_is_valid` | 33,021 | 3,010 | 35,965 | `studio5::motion::time::FrameRate::timecode` |
+| `clock_round_trip` | 33,010 | 33,010 | 1,070,605,539,012 | `studio5::motion::time::FrameRate::timecode` |
+| `apng_starts_at_zero` | 1 | 1 | 0 | `studio5::motion::codec::anim::Encoder::finish` |
+| `apng_data_follows_control` | 33,004 | 33,002 | 1,090,588,673,454 | `studio5::motion::codec::anim::Encoder::finish` |
+| `apng_control_follows_data` | 33,004 | 33,004 | 1,064,190,417,982 | `studio5::motion::codec::anim::Encoder::finish` |
+| `apng_number_count` | 33,004 | 33,002 | 1,092,505,822,048 | `studio5::motion::codec::anim::Encoder::finish` |
 
 ### `StudioV5Format.antt`
 
 | Theorem | Samples | True hypotheses | Largest number | Engine |
 |---|---:|---:|---:|---|
-| `chunk_ends_inside` | 31,817 | 4,855 | 1,546,721,739,191 | `studio5::project::container::read_trailer` (other branch) |
-| `chunk_check_is_exact` | 31,817 | 4,855 | 1,796,176,620,380 | `studio5::project::container::read_trailer` (other branch) |
-| `chunk_walk_advances` | 32,855 | 31,878 | 1,097,967,313,164 | `studio5::project::container::read_trailer` (other branch) |
-| `chunk_count_limit` | 32,855 | 5,443 | 530,883,873,415,611,091 | `studio5::project::container::read_trailer` (other branch) |
+| `chunk_ends_inside` | 31,817 | 4,855 | 1,546,721,739,191 | `studio5::project::container::read_trailer` |
+| `chunk_check_is_exact` | 31,817 | 4,855 | 1,796,176,620,380 | `studio5::project::container::read_trailer` |
+| `chunk_walk_advances` | 32,855 | 31,878 | 1,097,967,313,164 | `studio5::project::container::read_trailer` |
+| `chunk_count_limit` | 32,855 | 5,443 | 530,883,873,415,611,091 | `studio5::project::container::read_trailer` |
 | `png_data_fits` | 33,218 | 33,010 | 16,384 | `rt_core::format::encode_png_rgba` |
 | `dib_stride_fits` | 33,013 | 33,013 | 1,091,273,977,532 | `rt_core::format::bmp_row_stride` |
 | `dib_stride_is_least` | 33,013 | 33,013 | 1,050,582,831,781 | `rt_core::format::bmp_row_stride` |
 | `dib_stride_24` | 33,013 | 33,013 | 1,095,939,975,282 | `rt_core::format::bmp_row_stride` |
 | `bmp_size_fits_u32` | 33,413 | 33,253 | 16,384 | `rt_core::format::encode_bmp24` |
-| `packed_row_fits` | 33,008 | 33,008 | 1,058,755,613,943 | `studio5::psd::codec::row_bytes` (other branch) |
+| `packed_row_fits` | 33,008 | 33,008 | 1,058,755,613,943 | `studio5::psd::codec::row_bytes` |
 | `pad4_range` | 33,006 | 33,006 | 1,095,213,031,683 | `rt_core::psd::encode_psd` |
 | `packbits_full_packet` | 33,009 | 33,009 | 1,058,451,020,706 | `rt_core::psd::packbits_encode_row` |
 | `packbits_packet_and_run` | 33,520 | 30,340 | 1,096,169,164,585 | `rt_core::psd::packbits_encode_row` |
 | `packbits_last_packet` | 33,008 | 33,006 | 1,098,203,551,743 | `rt_core::psd::packbits_encode_row` |
 | `packbits_run` | 33,010 | 32,464 | 1,078,666,975,977 | `rt_core::psd::packbits_encode_row` |
 | `packbits_fits_u16` | 33,014 | 33,010 | 65,026 | `rt_core::psd::packbits_encode_row` |
-| `packbits_u16_limit_is_exact` | 1 | 1 | 0 | `studio5::psd::codec::encode_with_code` (other branch) |
+| `packbits_u16_limit_is_exact` | 1 | 1 | 0 | `studio5::psd::codec::encode_with_code` |
 | `psd_channel_fits_u32` | 33,098 | 32,983 | 65,535 | `rt_core::psd::encode_psd` |
-| `psb_needs_u64` | 1 | 1 | 0 | `studio5::psd::bytes` (other branch) |
-| `wav_frames_round_trip` | 32,945 | 32,768 | 1,091,051,930,823 | `studio5::motion::audio::write_wav` (other branch) |
-| `wav_padding_is_even` | 33,004 | 33,004 | 1,073,992,522,507 | `studio5::motion::audio::write_wav` (other branch) |
-| `wav_size_fits_u32` | 33,098 | 9,801 | 4,294,967,256 | `studio5::motion::audio::write_wav` (other branch) |
-| `wav_limit_is_exact` | 1 | 1 | 0 | `studio5::motion::audio::write_wav` (other branch) |
+| `psb_needs_u64` | 1 | 1 | 0 | `studio5::psd::bytes::Reader::length` |
+| `wav_frames_round_trip` | 32,945 | 32,768 | 1,091,051,930,823 | `studio5::motion::audio::write_wav` |
+| `wav_padding_is_even` | 33,004 | 33,004 | 1,073,992,522,507 | `studio5::motion::audio::write_wav` |
+| `wav_size_fits_u32` | 33,098 | 9,801 | 4,294,967,256 | `studio5::motion::audio::write_wav` |
+| `wav_limit_is_exact` | 1 | 1 | 0 | `studio5::motion::audio::write_wav` |
 | `zip_file_adds` | 27,583 | 27,583 | 1,093,279,646,240 | `studio5::zip::write` |
 | `zip_end_is_found` | 33,125 | 14,532 | 1,096,687,641,058 | `studio5::zip::read` |
 | `zip_end_is_inside` | 32,993 | 14,479 | 1,093,835,036,371 | `studio5::zip::read` |
-| `ipp_attribute_ends_inside` | 33,962 | 3,335 | 1,101,154,047,222 | `studio5::print::ipp::Message::decode` (other branch) |
-| `ipp_walk_advances` | 33,134 | 33,134 | 1,098,260,355,056 | `studio5::print::ipp::Message::decode` (other branch) |
+| `ipp_attribute_ends_inside` | 33,962 | 3,335 | 1,101,154,047,222 | `studio5::print::ipp::Message::decode` |
+| `ipp_walk_advances` | 33,134 | 33,134 | 1,098,260,355,056 | `studio5::print::ipp::Message::decode` |
 
 ### `StudioV5Print.antt`
 
 | Theorem | Samples | True hypotheses | Largest number | Engine |
 |---|---:|---:|---:|---|
-| `pages_reach_end` | 32,855 | 31,878 | 1,081,780,104,930 | `studio5::print::layout::tiles` (other branch) |
-| `page_count_is_least` | 31,817 | 27,981 | 1,081,560,804,081 | `studio5::print::layout::tiles` (other branch) |
-| `page_count_is_positive` | 32,855 | 16,968 | 1,075,909,990,640 | `studio5::print::layout::tiles` (other branch) |
-| `last_page_is_needed` | 32,855 | 16,968 | 1,098,610,158,392 | `studio5::print::layout::tiles` (other branch) |
-| `point_has_a_page` | 32,855 | 29,435 | 1,060,607,290,382 | `studio5::print::layout::tiles` (other branch) |
-| `rest_is_on_last_page` | 31,817 | 8,901 | 1,078,936,939,005 | `studio5::print::layout::tiles` (other branch) |
-| `neighbor_pages_share` | 32,855 | 32,855 | 1,014,788,855,195 | `studio5::print::layout::tiles` (other branch) |
+| `pages_reach_end` | 32,855 | 31,878 | 1,081,780,104,930 | `studio5::print::layout::tiles` |
+| `page_count_is_least` | 31,817 | 27,981 | 1,081,560,804,081 | `studio5::print::layout::tiles` |
+| `page_count_is_positive` | 32,855 | 16,968 | 1,075,909,990,640 | `studio5::print::layout::tiles` |
+| `last_page_is_needed` | 32,855 | 16,968 | 1,098,610,158,392 | `studio5::print::layout::tiles` |
+| `point_has_a_page` | 32,855 | 29,435 | 1,060,607,290,382 | `studio5::print::layout::tiles` |
+| `rest_is_on_last_page` | 31,817 | 8,901 | 1,078,936,939,005 | `studio5::print::layout::tiles` |
+| `neighbor_pages_share` | 32,855 | 32,855 | 1,014,788,855,195 | `studio5::print::layout::tiles` |

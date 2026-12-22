@@ -16,7 +16,7 @@ tests ran and their results. The pages of the areas can be older than this repor
 
 | Folder | Contents |
 | --- | --- |
-| `crates/` | The core in Rattle: 17 crates, 8,834 lines. It uses whole numbers only |
+| `crates/` | The core in Rattle: 17 crates, 8,967 lines. It uses whole numbers only |
 | `rust-engine/src/rt_core/` | The Rust copy of 15 of these crates. `tools/rattle_to_rust.py` makes it. Do not edit it |
 | `rust-engine/src/studio5/` | 25 areas of the engine, for example layers, filters, type, PSD files and the timeline |
 | `rust-engine/src/mcp/` | The MCP server |

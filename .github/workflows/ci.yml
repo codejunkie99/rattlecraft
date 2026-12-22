@@ -139,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     env:
       RUNE_REF: ${{ vars.RUNE_REF }}
     steps:
@@ -176,6 +176,25 @@ jobs:
         run: cargo build --release --manifest-path rune-app/Cargo.toml
       - name: Test
         run: cargo test --release --manifest-path rune-app/Cargo.toml
+      # The settings are in rune-app/Cargo.toml. The macOS application gets a signature without a certificate.
+      - name: Packages
+        run: |
+          case "$RUNNER_OS" in
+            macOS) set -- --format app-zip,dmg --category public.app-category.photography --sign-identity - ;;
+            Windows) set -- --format win-zip ;;
+            *) set -- --format tar-gz,deb --category Graphics ;;
+          esac
+          cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- \
+            bundle --manifest-path rune-app/Cargo.toml --out-dir dist "$@"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RattleCraft-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            rattlecraft/dist/*.zip
+            rattlecraft/dist/*.dmg
+            rattlecraft/dist/*.tar.gz
+            rattlecraft/dist/*.deb
+          if-no-files-found: error
 
   # The web page. This job installs the target and the tool only on the computer of the CI.
   web:

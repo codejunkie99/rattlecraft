@@ -17,13 +17,13 @@ A script counted the entries in the source code.
 
 | Item | Number | Source |
 |---|---|---|
-| Commands | 1003 (240 base commands and 763 commands of the areas) | `studio5::project::catalog::command_catalog` |
+| Commands | 1007 (240 base commands and 767 commands of the areas) | `studio5::project::catalog::command_catalog` |
 | Areas | 25 | `rust-engine/src/studio5/` |
 | Filters | 135 (69 core filters and 66 filters of the gallery) | `studio5/filters/core/`, `studio5/filters/gallery/` |
 | Types of adjustment layers | 16 | `studio5/adjust/model.rs` |
 | Kinds of layer effects | 10 | `studio5/compositor/style.rs` |
 | Tools of the window | 54 in 21 groups | `rune-app/src/tools/catalog.rs` |
-| Panels of the window | 17 | `rune-app/src/panels/mod.rs` |
+| Panels of the window | 18 | `rune-app/src/panels/mod.rs` |
 | Tools of the MCP server | 15, and 7 more for an open window | `rust-engine/src/mcp/tools.rs`, `rust-engine/src/mcp/window.rs` |
 | Theorems | 244 | `tools/check_proofs.py` |
 
@@ -89,10 +89,10 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
 | GPU canvas | [Yes](https://getartcraft.com/apps/photocraft) | The GPU moves, scales and turns the picture as tiles, `rune-app/src/render.rs` | complete. Note: the compositor and the filters calculate the picture on the CPU |
-| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: nobody built or started the program on macOS |
-| Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: nobody built or started the program on Windows. Direct printing does not work there |
-| Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: built only on x86-64, and there is no release package for this version |
-| FreeBSD | [Yes](https://getartcraft.com/apps/photocraft) | None | missing |
+| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: the settings for `RattleCraft.app` and a DMG file exist, but nobody built or started the program on macOS |
+| Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: the settings for a ZIP file exist, but nobody built or started the program on Windows. Direct printing does not work there |
+| Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: built only on x86-64. The settings for `.tar.gz` and `.deb` files exist, but nobody published a package |
+| FreeBSD | [Yes](https://getartcraft.com/apps/photocraft) | The window and the engine use the code for Linux there, and Rune has code for FreeBSD | partial: nobody built or started the program on FreeBSD, and no CI job tests it |
 | Web | [Yes](https://getartcraft.com/apps/photocraft) | `tools/build-web.sh`, [web.md](studio5/web.md) | partial: the code is written, but nobody compiled it for the web or opened it in a browser |
 
 ### Automation

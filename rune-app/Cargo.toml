@@ -17,6 +17,27 @@ path = "src/main.rs"
 [features]
 tooling = ["rune/tooling"]
 
+# The settings of `rune bundle`, which makes the application for macOS, Windows and Linux. See docs/PACKAGING.md.
+# Only the own file type has a type name of macOS, because the package tool declares each name as a type of this
+# program.
+[package.metadata.rune.bundle]
+name = "RattleCraft"
+id = "dev.rattlecraft.studio"
+icon = "assets/icon.png"
+file_types = [
+    "rcraft:application/x-rattlecraft:dev.rattlecraft.project:Editor",
+    "psd:image/vnd.adobe.photoshop::Editor",
+    "psb:image/vnd.adobe.photoshop::Editor",
+    "png:image/png::Editor",
+    "jpg:image/jpeg::Editor",
+    "jpeg:image/jpeg::Editor",
+    "tif:image/tiff::Editor",
+    "tiff:image/tiff::Editor",
+    "webp:image/webp::Editor",
+    "bmp:image/bmp::Editor",
+    "gif:image/gif::Editor",
+]
+
 [dependencies]
 rattlecraft-engine = { path = "../rust-engine" }
 # Only the features that work in all browsers. The feature `jspi` needs a new Chromium, and it is in the default features.

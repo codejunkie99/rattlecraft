@@ -26,21 +26,42 @@ rustup toolchain install 1.99.1
 cargo +1.99.1 build --release --manifest-path rune-app/Cargo.toml
 ```
 
-The result is `rune-app/target/release/RattleCraft`. The program compiles with the source of
-Rune. No release package was made for this version. The CI workflow installs these packages on Ubuntu before the build:
-`libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev`.
+The result is `rune-app/target/release/RattleCraft`. The CI workflow installs these packages on Ubuntu before the
+build: `libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev`.
 
-### Application for macOS
+### Application packages
+
+Rune has the command `rune bundle` for packages. Its settings are in `rune-app/Cargo.toml`: the name, the icon
+`rune-app/assets/icon.png` and the file types. The command also builds the program. Run it in the folder of this
+repository, on the system of the package.
+
+macOS, `RattleCraft.app` and a DMG file:
 
 ```bash
-mkdir -p dist/RattleCraft.app/Contents/MacOS dist/RattleCraft.app/Contents/Resources
-cp rune-app/target/release/RattleCraft dist/RattleCraft.app/Contents/MacOS/RattleCraft
-# Add Contents/Info.plist with CFBundleIdentifier=dev.rattlecraft.studio, then:
-hdiutil create -volname RattleCraft -srcfolder dist/RattleCraft.app -ov -format UDZO dist/RattleCraft.dmg
+cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,dmg --category public.app-category.photography --sign-identity -
 ```
 
-These steps do not sign the application. macOS shows a warning for an application without a
-signature.
+`--sign-identity -` makes a signature without a certificate. This is sufficient for your own computer. On a different
+computer, macOS shows a warning. A package for other persons needs a Developer ID certificate and `--notarize`.
+
+Linux, a `.tar.gz` file and a `.deb` file:
+
+```bash
+cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format tar-gz,deb --category Graphics
+```
+
+Windows, a ZIP file:
+
+```bash
+cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format win-zip
+```
+
+After a double click on a file, macOS gives the file to the program, and the window opens it in a new tab. Linux and
+Windows give the file on the command line.
+
+On Linux x86-64, the command made all these packages except the DMG file. It used the settings of this repository and a
+program for Linux. This checked the contents of `Info.plist`, the file types and the menu entry of Linux. Nobody started
+a package on macOS or Windows.
 
 ## Small program for Linux (`bin/rattle-craft`)
 
@@ -62,6 +83,6 @@ The file in the repository comes from the earlier version. It does not contain t
 | Repository checks | Paths, crate lists, `rt_core`, theorems with numbers, scripts, format |
 | Engine, CLI and MCP | Build, tests and a program file for Linux, macOS and Windows |
 | Window with the test double | The tests of the window without Rune |
-| Rune GPU UI | The window with Rune. It runs only if the repository variable `RUNE_REF` has a revision of Rune |
+| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. It runs only if the repository variable `RUNE_REF` has a revision of Rune |
 
 This version of the workflow did not run yet.
