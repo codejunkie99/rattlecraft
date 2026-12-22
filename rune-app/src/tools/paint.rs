@@ -47,6 +47,8 @@ pub struct State {
     pub smoothing: f32,
     pub pressure_size: bool,
     pub pressure_opacity: bool,
+    /// A mouse has less pressure when it moves fast. Without this, a mouse always has the full pressure.
+    pub speed_pressure: bool,
     pub tolerance: f32,
     pub contiguous: bool,
     pub desaturate: bool,
@@ -66,6 +68,7 @@ impl Default for State {
             smoothing: 10.0,
             pressure_size: true,
             pressure_opacity: false,
+            speed_pressure: false,
             tolerance: 32.0,
             contiguous: true,
             desaturate: false,

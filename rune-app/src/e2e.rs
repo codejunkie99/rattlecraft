@@ -566,6 +566,45 @@ const STEPS: &[Step] = &[
         let rest = stroke(a, 1.0, true);
         assert!(rest * 2 < strong, "the eraser end leaves {rest} of {strong} pixels");
     }),
+    ("the mouse makes a line with the same width everywhere", |a| {
+        a.menu("Layer", "layer.new.layer");
+        a.tool(Tool::Brush);
+        a.st().tools.paint.smoothing = 0.0;
+        // The number of painted pixels in a column. The mouse moves faster and faster.
+        let width = |a: &App, x: u32| {
+            let l = a.layer();
+            let column = x as i32 - l.offset_x;
+            let painted = |y: &u32| l.pixels.data[((y * l.pixels.w) as usize + column as usize) * 4 + 3] > 127;
+            (0..l.pixels.h).filter(painted).count()
+        };
+        let line = [[200.0, 200.0], [204.0, 200.0], [212.0, 200.0], [230.0, 200.0], [270.0, 200.0], [340.0, 200.0], [440.0, 200.0]];
+        a.drag(&line);
+        let same = [215, 300, 400].map(|x| width(a, x));
+        assert!(same[0] >= 20 && same.iter().all(|w| w.abs_diff(same[0]) <= 1), "{same:?}");
+        a.chord(Key::Command('z'), CMD);
+        a.st().tools.paint.speed_pressure = true;
+        a.drag(&line);
+        assert!(width(a, 400) + 4 < width(a, 206), "{} {}", width(a, 400), width(a, 206));
+    }),
+    ("a message does not cover an open menu", |a| {
+        a.st().error("This layer has no pixels to paint on. Add a new layer, or rasterize this one.");
+        a.frame();
+        let (x, y) = a.rt.find("toast-0").expect("the window shows the message");
+        a.click("menu-Filter");
+        let menu = a.rt.find("menu-Filter").unwrap().0;
+        // The menu is at the left part of the message.
+        a.rt.pointer_move(menu + 60.0, y);
+        a.rt.pointer_down(menu + 60.0, y);
+        a.rt.pointer_up(menu + 60.0, y);
+        a.frame();
+        assert!(a.st().menu.is_open() && a.st().toasts.len() == 1, "the press goes to the menu");
+        a.escape();
+        a.rt.pointer_move(x, y);
+        a.rt.pointer_down(x, y);
+        a.rt.pointer_up(x, y);
+        a.frame();
+        assert!(a.st().toasts.is_empty(), "a press on the message removes it");
+    }),
     ("the timeline plays with the clock of the window", |a| {
         timeline::sample(a.st());
         a.frame();

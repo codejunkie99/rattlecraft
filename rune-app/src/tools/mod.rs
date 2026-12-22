@@ -580,6 +580,7 @@ mod tests {
         rt.physical_input(rune::PhysicalInput::Modifiers(later));
         rt.pointer_move(b.0, b.1);
         rt.pointer_up(b.0, b.1);
+        rt.frame(0.0);
         std::mem::replace(&mut rt.state, AppState::new(true))
     }
 

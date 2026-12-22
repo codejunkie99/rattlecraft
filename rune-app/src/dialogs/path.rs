@@ -215,6 +215,7 @@ pub(super) fn fits(s: &StudioSession, f: &Format) -> bool {
 /// Writes the document to a file. The result tells if the file contains the complete document. Without this, the file is
 /// only a copy: the document keeps its name, its changes stay unsaved, and its window must not close.
 fn write(st: &mut AppState, path: &Path) -> Option<bool> {
+    let path = &crate::platform::file_to_save(path);
     let name = file_name(path);
     let result = match path.to_str() {
         Some(p) => st.session_mut().dispatch("file.save", &json!({"path": p})),

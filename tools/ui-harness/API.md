@@ -144,11 +144,16 @@ matches of a text search, so it is approximate for short names.
 | `Cx::window_size() -> (f32, f32)` | `view.rs:2639` | 1 |
 | `Env { system_dark, scale }` | `main.rs:582` | 1 |
 | `Runtime::new(state, view, (w, h), Env)` | `main.rs:583` | 1 |
-| `Runtime::frame(dt: f32)` | `main.rs:564` | 49 |
+| `Runtime::frame(dt: f64) -> bool` | `main.rs:564` | 49 |
 | `Runtime::find(&str) -> Option<(f32, f32)>` | `main.rs:561` | 10 |
-| `Runtime::update(\|state, tx\| ..)` | `main.rs:569` | 27 |
+| `Runtime::update(\|state, tx\| ..)`, without a result | `main.rs:569` | 27 |
 | `Runtime::{pointer_down, pointer_move, pointer_up}(x, y)` | `main.rs:562` | 75 |
 | `Runtime::state` (public field) | `main.rs:585` | 182 |
+| `Runtime::invalidate()` after a direct change of `state` | `e2e.rs` | 1 |
+| `Runtime::{pointer_down_with, pointer_move_with, pointer_up_with}(x, y, PointerKind, id, Option<PointerMetrics>)` | `e2e.rs` | 4 |
+| `Runtime::physical_input(PhysicalInput::Modifiers(Mods))` | `layers.rs` | 7 |
+| `Runtime::use_clipboard(&MemoryClipboard)`, `clipboard::memory()`, `MemoryClipboard::{content, set_content}` | `e2e.rs` | 1 |
+| `Runtime::drop_files(Vec<PathBuf>, Option<(f32, f32)>)` | `e2e.rs` | 2 |
 
 ## Crate `rune_kit`
 

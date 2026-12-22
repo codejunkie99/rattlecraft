@@ -305,7 +305,18 @@ fn area_name(first: &str) -> String {
         "note" => "Notes".into(),
         "comps" => "Layer Comps".into(),
         "paint" => "Brushes and Strokes".into(),
+        "plugin" => "Plug-ins".into(),
         _ => words(first),
+    }
+}
+
+/// The name of a submenu for an inner part of an id.
+fn part_name(part: &str) -> String {
+    match part {
+        "deep" => "High Bit Depth".into(),
+        // The commands `filter.plugin.*` belong to the program. The installed plug-ins have their own submenu.
+        "plugin" => "Effects".into(),
+        _ => words(part),
     }
 }
 
@@ -330,8 +341,7 @@ fn group(ids: Vec<&'static str>, skip: usize) -> Vec<Item> {
         if v.len() == 1 {
             direct.push(Item::Cmd(v[0]));
         } else {
-            let label = if name == "deep" { "High Bit Depth".into() } else { words(&name) };
-            out.push(Item::Sub(label, group(v, skip + 1)));
+            out.push(Item::Sub(part_name(&name), group(v, skip + 1)));
         }
     }
     if !out.is_empty() && !direct.is_empty() {
@@ -440,7 +450,8 @@ fn lines<'a>(s: &AppState, items: &'a [Item]) -> Vec<Line<'a>> {
         match i {
             Item::Sep => out.push(line(String::new(), Kind::Sep)),
             Item::Cmd(id) => out.push(Line {
-                label: commands::spec(id).map_or(*id, |c| c.label).to_string(),
+                // The submenu Effects gives the same information as this prefix.
+                label: commands::spec(id).map_or(*id, |c| c.label.trim_start_matches("Plugin: ")).to_string(),
                 keys: keymap::shortcut(id).unwrap_or_default(),
                 checked: commands::checked(s, id),
                 enabled: commands::enabled(s, id),
@@ -664,6 +675,20 @@ mod tests {
         assert_eq!(unique.len(), seen.len(), "a command is in the menus two times");
         let missing: Vec<_> = commands::all().map(|c| c.id).filter(|id| !seen.contains(id) && !HIDDEN.contains(id)).collect();
         assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    #[test]
+    fn the_submenus_of_a_menu_have_different_names() {
+        fn check(items: &[Item]) {
+            let names: Vec<&String> = items.iter().filter_map(|i| if let Item::Sub(n, _) = i { Some(n) } else { None }).collect();
+            assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len(), "{names:?}");
+            items.iter().for_each(|i| {
+                if let Item::Sub(_, list) = i {
+                    check(list)
+                }
+            });
+        }
+        LAYOUT.iter().for_each(|m| check(m));
     }
 
     #[test]

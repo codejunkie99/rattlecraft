@@ -4,7 +4,7 @@
 //! `rattlecraft_engine::studio5::memory_files`. A picked file goes into this memory, and a file in the folder for downloads
 //! goes to the person as a download.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use rattlecraft_engine::studio5::clock::IN_BROWSER;
 use rattlecraft_engine::studio5::memory_files;
@@ -35,12 +35,37 @@ pub fn remove(p: &Path) -> Result<(), String> {
     if IN_BROWSER { memory_files::remove(p) } else { std::fs::remove_file(p).map_err(|e| e.to_string()) }
 }
 
+/// The file that the person gets when they save a document to this path. In the browser, only the folder for downloads goes to
+/// the person. A picked file is outside of it, so its document moves into this folder.
+pub fn file_to_save(p: &Path) -> PathBuf {
+    if IN_BROWSER { in_downloads(p) } else { p.to_path_buf() }
+}
+
+fn in_downloads(p: &Path) -> PathBuf {
+    if p.starts_with(memory_files::DOWNLOADS) { p.to_path_buf() } else { Path::new(memory_files::DOWNLOADS).join(p.file_name().unwrap_or_default()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_file_is_saved_as_a_download() {
+        assert_eq!(in_downloads(Path::new("test.psd")), Path::new("Downloads").join("test.psd"));
+        assert_eq!(in_downloads(&Path::new("Downloads").join("b").join("c.png")), Path::new("Downloads").join("b").join("c.png"));
+        assert_eq!(file_to_save(Path::new("/pictures/a.psd")), Path::new("/pictures/a.psd"), "the desktop keeps the folder");
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod system {
     use std::path::{Path, PathBuf};
 
     /// Only the browser needs a preparation.
     pub fn prepare() {}
+
+    /// On the desktop, the application asks before it ends.
+    pub fn set_unsaved(_: bool) {}
 
     pub fn read_settings() -> Option<String> {
         std::fs::read_to_string(crate::prefs::folder()?.join("settings.json")).ok()
@@ -76,14 +101,14 @@ mod system {
 
 #[cfg(target_arch = "wasm32")]
 mod system {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
 
     use js_sys::futures::{JsFuture, spawn_local};
     use rattlecraft_engine::studio5::{clock, memory_files};
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
-    use web_sys::{Blob, File, HtmlAnchorElement, HtmlInputElement, Storage, Url};
+    use web_sys::{Blob, Event, File, HtmlAnchorElement, HtmlInputElement, Storage, Url};
 
     use crate::app::AppState;
 
@@ -94,11 +119,28 @@ mod system {
     thread_local! {
         static HANDLE: RefCell<Option<rune::AppHandle<AppState>>> = const { RefCell::new(None) };
         static PICKED: RefCell<Option<Result<PathBuf, String>>> = const { RefCell::new(None) };
+        static UNSAVED: Cell<bool> = const { Cell::new(false) };
     }
 
-    /// Gives the clock of the browser to the engine. This comes before the first session.
+    /// Gives the clock of the browser to the engine. This comes before the first session. A page that closes loses its
+    /// documents, so the browser asks the person first if a document has changes.
     pub fn prepare() {
         clock::set_browser_clock(js_sys::Date::now);
+        let ask = Closure::<dyn Fn(Event)>::new(|e: Event| {
+            if UNSAVED.with(Cell::get) {
+                e.prevent_default();
+            }
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.add_event_listener_with_callback("beforeunload", ask.as_ref().unchecked_ref());
+        }
+        // The page needs the function until its end.
+        ask.forget();
+    }
+
+    /// Tells if a document has changes that are not in a file.
+    pub fn set_unsaved(unsaved: bool) {
+        UNSAVED.with(|u| u.set(unsaved));
     }
 
     /// Keeps the handle that wakes the window when a file is ready.

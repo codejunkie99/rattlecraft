@@ -1646,7 +1646,8 @@ mod tests {
         rt.pointer_down(x + by[0], y + by[1]);
         rt.pointer_up(x + by[0], y + by[1]);
         rt.physical_input(rune::PhysicalInput::Modifiers(NONE));
-        rt.frame(0.0);
+        // After one second the next press at this place is not a double press.
+        rt.frame(1.0);
     }
 
     fn visible(rt: &Runtime<AppState>) -> Vec<u32> {

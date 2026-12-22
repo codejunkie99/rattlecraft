@@ -443,6 +443,9 @@ impl Preferences {
             .child(ui.switch_row("pref-pressure-opacity", "Pressure changes the opacity", t.paint.pressure_opacity, |st: &mut AppState, on| {
                 st.tools.paint.pressure_opacity = on
             }))
+            .child(ui.switch_row("pref-pressure-speed", "A fast mouse has less pressure", t.paint.speed_pressure, |st: &mut AppState, on| {
+                st.tools.paint.speed_pressure = on
+            }))
     }
 }
 

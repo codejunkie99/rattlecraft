@@ -141,16 +141,17 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if let Some(e) = frame::view(&ui, &a) {
         root = root.child(e);
     }
+    // The messages are above the dialogs and below the menus, because a person uses an open menu now.
+    if let Some(e) = statusbar::toasts(&ui, &a) {
+        root = root.child(e);
+    }
     if let Some(e) = menus::view(&ui) {
         root = root.child(e);
     }
     for e in ui.take_overlays() {
         root = root.child(e);
     }
-    match statusbar::toasts(&ui, &a) {
-        Some(e) => root.child(e),
-        None => root,
-    }
+    root
 }
 
 #[cfg(test)]

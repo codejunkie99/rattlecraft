@@ -2435,7 +2435,8 @@ mod tests {
         let (x, y) = place(rt, key);
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        rt.frame(0.0);
+        // After one second the next press at this place is not a double press.
+        rt.frame(1.0);
     }
 
     fn drag_from(rt: &mut Runtime<AppState>, x: f32, y: f32, by: f32) {

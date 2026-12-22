@@ -212,11 +212,12 @@ fn begin(st: &mut AppState, tool: Tool, e: &StageInput) -> Result<Live, String> 
     Ok(Live { engine, start: e.time, tip: e.doc })
 }
 
-/// The pressure of the pen after the curve of the brush panel. Without a pen, the speed of the pointer gives a value if
-/// the pressure curve is on.
+/// The pressure of the pen after the curve of the brush panel. A mouse has no pressure, so its lines have the same width
+/// everywhere. Only if the person switches it on, the speed of the mouse gives a value.
 fn pressure(st: &AppState, e: &StageInput) -> Option<f32> {
     let curve = st.session().pressure_curve;
-    let by_speed = || (curve != PressureCurve::Off).then(|| curve.factor_from_velocity(distance(e.last, e.doc) * e.xf.zoom));
+    let on = st.tools.paint.speed_pressure && curve != PressureCurve::Off;
+    let by_speed = || on.then(|| curve.factor_from_velocity(distance(e.last, e.doc) * e.xf.zoom));
     e.pen.pressure.map(|p| crate::panels::brushes::pressure(st, p)).or_else(by_speed).map(|p| p.clamp(0.0, 1.0))
 }
 

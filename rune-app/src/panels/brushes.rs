@@ -523,6 +523,7 @@ fn pen(ui: &Ui) -> El {
         .child(ui.gap(4.0))
         .child(ui.switch_row("brush-pressure-size", "Pressure changes the size", st.tools.paint.pressure_size, |st, on| st.tools.paint.pressure_size = on))
         .child(ui.switch_row("brush-pressure-opacity", "Pressure changes the opacity", st.tools.paint.pressure_opacity, |st, on| st.tools.paint.pressure_opacity = on))
+        .child(ui.switch_row("brush-pressure-speed", "A fast mouse has less pressure", st.tools.paint.speed_pressure, |st, on| st.tools.paint.speed_pressure = on))
 }
 
 fn test_area(ui: &Ui) -> El {

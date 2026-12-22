@@ -297,6 +297,7 @@ mod tests {
         rt.physical_input(rune::PhysicalInput::Modifiers(Mods { ctrl: true, ..Mods::default() }));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
+        rt.frame(0.0);
         assert!(rt.state.session().doc.has_selection);
         assert!(rt.state.controls.typing.is_none());
     }

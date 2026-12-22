@@ -637,6 +637,7 @@ impl AppState {
         let mut changed = crate::jobs::poll(self, tx);
         if platform::IN_BROWSER {
             changed |= self.exchange_files();
+            platform::set_unsaved(self.docs.iter().any(|d| d.session.dirty));
         }
         if crate::panels::timeline::is_playing(self) {
             changed = true;

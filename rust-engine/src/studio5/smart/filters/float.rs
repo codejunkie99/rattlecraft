@@ -6,8 +6,6 @@
 
 use std::sync::Arc;
 
-use rayon::prelude::*;
-
 use super::*;
 use crate::rt_core::color::BitDepth;
 use crate::studio5::compositor::math::blend_color;

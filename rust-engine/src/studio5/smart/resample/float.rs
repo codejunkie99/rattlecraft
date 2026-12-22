@@ -5,8 +5,6 @@
 
 use std::sync::Arc;
 
-use rayon::prelude::*;
-
 use super::*;
 use crate::studio5::deep::DeepBuffer;
 

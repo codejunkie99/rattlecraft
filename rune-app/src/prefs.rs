@@ -41,6 +41,7 @@ fn to_json(st: &AppState) -> Value {
             "showFrame": st.tools.move_.show_frame,
             "pressureSize": st.tools.paint.pressure_size,
             "pressureOpacity": st.tools.paint.pressure_opacity,
+            "speedPressure": st.tools.paint.speed_pressure,
             "contiguous": st.tools.paint.contiguous,
             "desaturate": st.tools.paint.desaturate,
             "smoothing": st.tools.paint.smoothing,
@@ -72,6 +73,7 @@ fn from_json(st: &mut AppState, v: &Value) {
         ("showFrame", &mut m.show_frame),
         ("pressureSize", &mut p.pressure_size),
         ("pressureOpacity", &mut p.pressure_opacity),
+        ("speedPressure", &mut p.speed_pressure),
         ("contiguous", &mut p.contiguous),
         ("desaturate", &mut p.desaturate),
     ] {

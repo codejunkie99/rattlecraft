@@ -86,8 +86,8 @@ rt.frame(0.0); // the first layout; `find` needs it
 
 let (x, y) = rt.find("btn-export").unwrap(); // the center of the element with this key
 rt.pointer_down(x, y);
-rt.pointer_up(x, y);                         // `on_press` runs here
-rt.frame(1.0 / 60.0);                        // the new state becomes visible
+rt.pointer_up(x, y);
+rt.frame(1.0 / 60.0);                        // `on_press` ran, and the new state is visible
 
 rt.pointer_down(x, y);                       // a drag: Phase::Down, Move, Up
 rt.pointer_move(x + 40.0, y);

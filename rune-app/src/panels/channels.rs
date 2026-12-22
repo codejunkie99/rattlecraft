@@ -376,7 +376,8 @@ mod tests {
             rt.physical_input(rune::PhysicalInput::Modifiers(mods));
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
-            rt.frame(0.0);
+            // After one second the next press at this place is not a double press.
+            rt.frame(1.0);
             let s = rt.state.session();
             let sum: u64 = if s.doc.has_selection { s.doc.selection.data.iter().map(|v| *v as u64).sum() } else { 0 };
             (sum, s.solo_channel, s.channel_vis)
