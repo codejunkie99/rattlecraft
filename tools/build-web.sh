@@ -34,6 +34,11 @@ if [ ! -f "$rune/scripts/web-build.sh" ]; then
 fi
 [ "$missing" = 0 ] || exit 1
 
+# The script of Rune makes a small program by default. The pixel loops of the engine need a fast one. The vector instructions
+# work in Chrome 91, Firefox 89, Safari 16.4 and all later versions.
+export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-3}"
+export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128"
+
 mkdir -p "$root/dist/web"
 cd "$app"
 "$rune/scripts/web-build.sh" rattlecraft-app --out "$root/dist/web" "$@"
