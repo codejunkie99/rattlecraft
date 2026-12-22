@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use rattlecraft_engine::color::Rgba8;
-use rattlecraft_engine::doc::LayerKind;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::SaveRequest;
 use rune::{El, FileDialogOptions, Icon, Key, KeyEvent, TextEdit, Tx, col, el, row, text};
@@ -207,40 +206,34 @@ pub(super) fn file_name(p: &Path) -> String {
 
 // ---- Saving ----
 
-/// True if a flat picture file contains the complete document.
-pub(super) fn is_flat(s: &StudioSession) -> bool {
-    let [l] = s.doc.layers.as_slice() else { return false };
-    l.kind == LayerKind::Raster
-        && l.has_pixels
-        && (l.pixels.w, l.pixels.h) == (s.doc.w, s.doc.h)
-        && s.paths.is_empty()
-        && s.alpha_channels.is_empty()
-        && s.composite_output().data == l.pixels.data
+/// True if a file of this format contains the complete document. The engine decides it, because only the engine knows what
+/// each of its writers keeps.
+pub(super) fn fits(s: &StudioSession, f: &Format) -> bool {
+    s.fits_file(f.ext, &json!({}))
 }
 
-/// Writes the document to a file. The result tells if the file contains the complete document. A flat picture of a
-/// document with layers is only a copy, so the document keeps its name and its changes stay unsaved.
+/// Writes the document to a file. The result tells if the file contains the complete document. Without this, the file is
+/// only a copy: the document keeps its name, its changes stay unsaved, and its window must not close.
 fn write(st: &mut AppState, path: &Path) -> Option<bool> {
-    let complete = format_of_path(path).is_some_and(|f| f.layers) || is_flat(st.session());
     let name = file_name(path);
-    let result = if !complete {
-        st.session().save_path(path, &json!({})).map(|_| ())
-    } else if let Some(p) = path.to_str() {
-        st.session_mut().dispatch("file.save", &json!({"path": p})).map(|_| ())
-    } else {
+    let result = match path.to_str() {
+        Some(p) => st.session_mut().dispatch("file.save", &json!({"path": p})),
         // The parameters of a command are text. This path is not valid text.
-        st.session_mut().save_document(Some(path), &json!({})).map(|_| ())
+        None => st.session_mut().save_document(Some(path), &json!({})),
     };
-    if let Err(e) = result {
-        st.error(format!("{name} is not saved. {e}"));
-        return None;
-    }
+    let complete = match result {
+        Ok(v) => v["complete"] == json!(true),
+        Err(e) => {
+            st.error(format!("{name} is not saved. {e}"));
+            return None;
+        }
+    };
     if complete {
-        st.session_mut().title = name.clone();
         st.remember(path);
         st.info(format!("Saved {name}"));
     } else {
-        st.info(format!("Saved a flat copy as {name}. The layers are not saved yet."));
+        let rest = if st.session().doc.layers.len() > 1 { "The layers are" } else { "The complete document is" };
+        st.info(format!("Saved a flat copy as {name}. {rest} not saved yet."));
     }
     st.touch();
     Some(complete)
@@ -253,7 +246,7 @@ pub fn save(st: &mut AppState) {
 
 /// Saves the document and then calls `then`. `then` does not run if the person cancels or if the file is not complete.
 pub(super) fn save_then(st: &mut AppState, then: Option<After>) {
-    let path = st.session().path.clone().filter(|p| format_of_path(p).is_some_and(|f| f.layers || is_flat(st.session())));
+    let path = st.session().path.clone().filter(|p| format_of_path(p).is_some_and(|f| fits(st.session(), &f)));
     match path {
         Some(p) => {
             if write(st, &p) == Some(true)
@@ -273,7 +266,7 @@ pub fn save_as(st: &mut AppState) {
 fn open_save(st: &mut AppState, then: Option<After>) {
     let s = st.session();
     // A document with layers from a flat file, for example a JPEG picture with a new layer, needs another format.
-    let own = s.path.as_ref().and_then(|p| format_of_path(p)).filter(|f| f.layers || is_flat(s));
+    let own = s.path.as_ref().and_then(|p| format_of_path(p)).filter(|f| fits(s, f));
     let ext = own.map_or("rcraft", |f| f.ext);
     let name = format!("{}.{ext}", stem(&s.title));
     if st.headless {
@@ -565,7 +558,10 @@ impl Files {
                 .child(text(format!("{} exists already. Replace it?", measure::fit_middle(&name, 380.0, 12.0, 500.0))).font(TY_MED).color(t.text));
         }
         let note = match self.format() {
-            Some(f) if !f.layers && !is_flat(ui.s.session()) => format!("{} keeps one flat picture without layers. The document stays open.", f.name),
+            Some(f) if !f.layers && ui.s.session().doc.layers.len() > 1 => {
+                format!("{} keeps one flat picture without layers. The document stays open.", f.name)
+            }
+            Some(f) if !fits(ui.s.session(), &f) => format!("{} does not keep all data of this document. The document stays open.", f.name),
             Some(f) if f.ext != "rcraft" && f.layers => format!("{} keeps the layers. A RattleCraft project keeps all settings.", f.name),
             Some(f) if !f.alpha => format!("{} does not keep transparent pixels.", f.name),
             _ => String::new(),
@@ -939,6 +935,54 @@ mod tests {
 
     fn type_name(st: &mut AppState, name: &str) {
         st.with_dialog::<Files>(|d, _| d.name.text = name.into());
+    }
+
+    /// A document with one layer that has a transparent pixel, beside another document.
+    fn picture_with_a_hole(dir: &Path) -> AppState {
+        let mut st = AppState::new(true);
+        st.settings.folder = Some(dir.display().to_string());
+        st.add_doc(StudioSession::new_blank("Hole", 20, 10, Rgba8::white()));
+        st.edit_once("Erase", |s| s.doc.layers[0].pixels.set_pixel(3, 3, Rgba8::transparent()));
+        assert_eq!(st.docs.len(), 2);
+        st
+    }
+
+    #[test]
+    fn a_file_without_transparency_does_not_close_the_document() {
+        let dir = sample_folder("hole");
+        for ext in ["jpg", "bmp"] {
+            let mut st = picture_with_a_hole(&dir);
+            crate::dialogs::close::ask(&mut st);
+            st.confirm_dialog();
+            st.with_dialog::<Files>(|d, _| d.pick_format(format_of(ext).unwrap()));
+            let name = format!("Closed.{ext}");
+            type_name(&mut st, &name);
+            st.confirm_dialog();
+            assert!(dir.join(&name).is_file(), "{ext}: the copy is on the disk");
+            assert_eq!((st.docs.len(), st.session().dirty), (2, true), "{ext}: the document with the transparent pixel is still open");
+            assert_eq!(st.session().doc.layers[0].pixels.get_pixel(3, 3).a, 0);
+        }
+        // A PNG file keeps the pixel, so the document closes.
+        let mut st = picture_with_a_hole(&dir);
+        crate::dialogs::close::ask(&mut st);
+        st.confirm_dialog();
+        st.with_dialog::<Files>(|d, _| d.pick_format(format_of("png").unwrap()));
+        type_name(&mut st, "Closed.png");
+        st.confirm_dialog();
+        assert_eq!((st.docs.len(), dir.join("Closed.png").is_file()), (1, true));
+    }
+
+    #[test]
+    fn a_file_that_cannot_keep_a_change_gets_a_new_name() {
+        let dir = sample_folder("change");
+        // The document came from a JPEG file. Save must not write over it now, because the transparent pixel would go away.
+        let mut st = picture_with_a_hole(&dir);
+        let photo = dir.join("Photo.jpg");
+        std::fs::write(&photo, b"the old file").unwrap();
+        st.session_mut().path = Some(photo.clone());
+        save(&mut st);
+        assert_eq!(st.dialog_ref::<Files>().map(|d| d.name.text.as_str()), Some("Hole.rcraft"));
+        assert_eq!(std::fs::read(&photo).unwrap(), b"the old file");
     }
 
     #[test]

@@ -15,6 +15,7 @@ use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::studio_pro3::default_web_slices;
 use crate::studio_pro4::{PrintQueueState, TimelineState};
+use crate::studio5::motion::model::Timeline;
 use crate::studio5::params::{Params, parse_color};
 use crate::studio5::{self, SaveRequest};
 
@@ -218,12 +219,22 @@ impl StudioSession {
         Ok((written, bytes.len()))
     }
 
-    /// True when a flat image file contains the complete document.
+    /// True if a file with this extension and these options contains the complete document. Otherwise the file is only a
+    /// copy, and the document must stay unsaved.
+    pub fn fits_file(&self, ext: &str, params: &Value) -> bool {
+        keeps_layers(ext) || (self.is_flat_image() && export::keeps_pixels(self, ext, params))
+    }
+
+    /// True when the pixels of one layer are the complete document.
     fn is_flat_image(&self) -> bool {
         let [layer] = self.doc.layers.as_slice() else { return false };
         layer.kind == LayerKind::Raster
             && self.alpha_channels.is_empty()
             && self.paths.is_empty()
+            // A mask and a timeline can be off. Then the picture does not show them.
+            && !layer.has_mask
+            && !self.vector_masks.contains_key(&layer.id)
+            && self.v5.motion.timeline == Timeline::None
             && layer.has_pixels
             && (layer.pixels.w, layer.pixels.h) == (self.doc.w, self.doc.h)
             && self.composite_output().data == layer.pixels.data
@@ -242,8 +253,7 @@ impl StudioSession {
         }
         let ext = extension(&path).unwrap_or_default();
         studio5::automate::variables::leave_preview(self);
-        let keeps_pixels = || export::stores_transparency(&ext) || self.doc.layers[0].pixels.data.iter().skip(3).step_by(4).all(|a| *a == 255);
-        let complete = keeps_layers(&ext) || (self.is_flat_image() && keeps_pixels());
+        let complete = self.fits_file(&ext, params);
         let (written, bytes) = self.save_path(&path, params)?;
         let mut result = json!({"ok": true, "path": written.display().to_string(), "bytes": bytes, "format": canonical(&ext), "complete": complete});
         if complete {

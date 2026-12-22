@@ -6,14 +6,16 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use image::{ImageFormat, RgbImage};
 use rayon::prelude::*;
+use serde_json::Value;
 
 use super::resample::{Filter, resize};
 use crate::codecs_io::{ExportFormat, encode_surface_format};
-use crate::rt_core::color::Rgba8;
+use crate::rt_core::color::{BitDepth, Rgba8};
 use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::studio5::SaveRequest;
+use crate::studio5::deep::{Mode, depth_of, mode_of};
 use crate::studio5::params::Params;
 
 /// The file extensions that this module encodes.
@@ -23,6 +25,31 @@ pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "tga", "t
 /// color first.
 pub fn stores_transparency(ext: &str) -> bool {
     !matches!(ext, "jpg" | "jpeg" | "jpe" | "jfif" | "bmp" | "ppm" | "pnm" | "pdf")
+}
+
+/// True if a flat file with this extension and these options keeps each pixel of the document, with its transparency, its
+/// color mode and its bit depth. A JPEG file counts too, because the person chooses its small changes with the quality.
+pub fn keeps_pixels(session: &StudioSession, ext: &str, params: &Value) -> bool {
+    let (modes, bits): (&[Mode], u32) = match ext {
+        "tif" | "tiff" => (&[Mode::Rgb, Mode::Gray, Mode::Cmyk, Mode::Lab, Mode::Indexed, Mode::Bitmap], 32),
+        "png" => (&[Mode::Rgb, Mode::Gray, Mode::Indexed, Mode::Bitmap], 16),
+        "ppm" | "pnm" => (&[Mode::Rgb], 16),
+        "jpg" | "jpeg" | "jpe" | "jfif" | "webp" | "bmp" | "tga" | "qoi" | "ora" => (&[Mode::Rgb], 8),
+        "gif" => (&[Mode::Indexed], 8),
+        _ => return false,
+    };
+    let depth = match depth_of(session) {
+        BitDepth::U8 => 8,
+        BitDepth::U16 | BitDepth::F16 => 16,
+        BitDepth::F32 => 32,
+    };
+    let p = Params(params);
+    let opaque = || session.doc.layers.iter().all(|l| l.pixels.data.iter().skip(3).step_by(4).all(|a| *a == 255));
+    modes.contains(&mode_of(session))
+        && depth <= bits
+        && p.u32("bits", bits, 0..=64).is_ok_and(|b| depth <= b)
+        && p.u32("scale", 100, 1..=1600).is_ok_and(|s| s == 100)
+        && (stores_transparency(ext) || opaque())
 }
 
 /// The output size of an export. The scale is in percent.

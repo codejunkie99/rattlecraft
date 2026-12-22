@@ -18,7 +18,7 @@ use rune::{Drag, El, ImageFilter, Phase, Pixels, SurfaceFit, TextEdit, Tx, Wheel
 use serde_json::{Map, Value, json};
 
 use super::path::{
-    Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, is_flat, stem, text_field,
+    Format, bytes_label, check_name, default_folder, edit_of, file_name, folder_field, folder_of, format_of, formats, stem, text_field,
 };
 use super::preferences::short_folder;
 use super::{Dialog, Place};
@@ -221,12 +221,17 @@ impl Export {
         self.has_transparent && !f.layers && !(f.alpha && self.transparent)
     }
 
-    fn encode(&self, s: &StudioSession, percent: u32) -> Result<Vec<u8>, String> {
+    /// The options of the window as parameters for the engine.
+    fn params(&self, percent: u32) -> Value {
         let mut params = self.options.clone();
         params.insert("format".into(), json!(self.ext));
         params.insert("quality".into(), json!(self.quality));
         params.insert("scale".into(), json!(percent));
-        let params = Value::Object(params);
+        Value::Object(params)
+    }
+
+    fn encode(&self, s: &StudioSession, percent: u32) -> Result<Vec<u8>, String> {
+        let params = self.params(percent);
         let request = SaveRequest { ext: self.ext, quality: self.quality as u8, scale_pct: percent, params: &params };
         if self.fills() {
             let color = [Rgba8::white(), Rgba8::new(0, 0, 0, 255), s.background][self.fill];
@@ -688,8 +693,10 @@ impl Dialog for Export {
             }
         };
         let own = |p: &PathBuf| st.session().path.as_ref() == Some(p);
-        if !self.format().layers && !is_flat(st.session()) && files.iter().any(|(p, _)| own(p)) {
-            st.error("This is the file of the document. Choose another name, so that the layers are not lost.");
+        // A copy with less data must not replace the only complete file.
+        let complete = |percent: u32| !self.fills() && st.session().fits_file(self.ext, &self.params(percent));
+        if files.iter().any(|(p, percent)| own(p) && !complete(*percent)) {
+            st.error("This is the file of the document. Choose another name, so that no data is lost.");
             return false;
         }
         let exist: Vec<PathBuf> = files.iter().map(|(p, _)| p.clone()).filter(|p| crate::platform::exists(p)).collect();

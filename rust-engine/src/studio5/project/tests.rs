@@ -576,6 +576,56 @@ fn a_project_file_keeps_the_complete_session() {
 }
 
 #[test]
+fn a_file_is_complete_only_if_it_keeps_all_data() {
+    let dir = TempDir::new("complete");
+    let save = |s: &mut StudioSession, name: &str, mut params: Value| {
+        s.dirty = true;
+        let before = (s.path.clone(), s.title.clone());
+        params["path"] = json!(dir.0.join(name).display().to_string());
+        let r = run(s, "file.save", params);
+        let complete = r["complete"] == json!(true);
+        assert_eq!((s.dirty, r["warning"].is_string()), (!complete, !complete), "{name}");
+        if !complete {
+            assert_eq!((s.path.clone(), s.title.clone()), before, "{name}: a copy does not become the document");
+        }
+        complete
+    };
+    // The formats that are complete for a document, out of all these.
+    let all = ["png", "tiff", "jpg", "webp", "bmp", "tga", "qoi", "ppm", "gif", "pdf", "svg", "ora"];
+    let complete = |change: &dyn Fn(&mut StudioSession)| -> Vec<&str> {
+        let check = |ext: &&str| {
+            let mut s = blank(12, 8);
+            change(&mut s);
+            save(&mut s, &format!("a.{ext}"), json!({}))
+        };
+        all.into_iter().filter(check).collect()
+    };
+    let flat = ["png", "tiff", "jpg", "webp", "bmp", "tga", "qoi", "ppm", "ora"];
+    assert_eq!(complete(&|_| ()), flat);
+    // JPEG, BMP and PPM files have no transparency.
+    let hole = |s: &mut StudioSession| s.doc.layers[0].pixels.set_pixel(3, 3, Rgba8::transparent());
+    assert_eq!(complete(&hole), ["png", "tiff", "webp", "tga", "qoi", "ora"]);
+    let mode = |id: &'static str| move |s: &mut StudioSession| drop(run(s, id, json!({})));
+    assert_eq!(complete(&mode("image.mode.16BitsPerChannel")), ["png", "tiff", "ppm"]);
+    assert_eq!(complete(&mode("image.mode.32BitsPerChannel")), ["tiff"]);
+    assert_eq!(complete(&mode("image.mode.cmyk")), ["tiff"]);
+    assert_eq!(complete(&mode("image.mode.grayscale")), ["png", "tiff"]);
+    // The picture does not show a mask that is off, or a second layer without pixels.
+    let mask = |s: &mut StudioSession| {
+        run(s, "layer.layerMask.revealAll", json!({}));
+        run(s, "layer.layerMask.toggleEnabled", json!({"enabled": false}));
+    };
+    assert!(complete(&mask).is_empty());
+    assert!(complete(&mode("layer.new.layer")).is_empty());
+    // The options can remove data too.
+    let mut s = blank(12, 8);
+    assert!(!save(&mut s, "half.png", json!({"scale": 50})) && !save(&mut s, "half.jpg", json!({"scale": 50})));
+    assert!(save(&mut s, "same.png", json!({"scale": 100})));
+    run(&mut s, "image.mode.16BitsPerChannel", json!({}));
+    assert!(!save(&mut s, "less.tiff", json!({"bits": 8})) && save(&mut s, "same.tiff", json!({"bits": 16})));
+}
+
+#[test]
 fn a_damaged_project_file_never_stops_the_program() {
     let mut s = full_session();
     s.doc.layers.truncate(2);
