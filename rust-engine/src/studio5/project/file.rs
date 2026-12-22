@@ -26,6 +26,17 @@ fn keeps_layers(ext: &str) -> bool {
     matches!(ext, "rcraft" | "rcrf" | "psd" | "psb")
 }
 
+/// Checks that the parameter `scale` agrees with the format of an output file. A file with layers always has the size
+/// of the document.
+pub fn check_scale(path: &Path, params: &Value) -> Result<(), String> {
+    match extension(path) {
+        Some(ext) if keeps_layers(&ext) && Params(params).u32("scale", 100, 1..=1600)? != 100 => {
+            Err(format!("`scale` works only with flat image formats, not with .{ext}"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Different names of one format.
 fn canonical(ext: &str) -> &str {
     match ext {
@@ -200,9 +211,7 @@ impl StudioSession {
         let options = Params(params);
         let request =
             SaveRequest { ext: &ext, quality: options.u32("quality", 92, 1..=100)? as u8, scale_pct: options.u32("scale", 100, 1..=1600)?, params };
-        if request.scale_pct != 100 && keeps_layers(&ext) {
-            return Err(format!("`scale` works only with flat image formats, not with .{ext}"));
-        }
+        check_scale(p, params)?;
         self.io.resolve_write(p)?;
         let bytes = self.encode_document(&request)?;
         let written = self.io.write(p, &bytes)?;

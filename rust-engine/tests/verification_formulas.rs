@@ -20,12 +20,20 @@ use rattlecraft_engine::rt_core::retouch::{solarize_channel, stretch_channel_u8}
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio_pro3::Lut3D;
 use rattlecraft_engine::studio5::edit::mix;
-use rattlecraft_engine::studio5::{SaveRequest, zip};
+use rattlecraft_engine::studio5::motion::audio::{Format, riff_size, write_wav};
+use rattlecraft_engine::studio5::motion::codec::anim::{Encoder, Kind};
+use rattlecraft_engine::studio5::motion::time::{FrameRate, SECOND};
+use rattlecraft_engine::studio5::print::ipp::{Message, Value};
+use rattlecraft_engine::studio5::print::layout::{Art, Info, tiles};
+use rattlecraft_engine::studio5::print::marks::{Bars, PageText};
+use rattlecraft_engine::studio5::print::setup::{Orientation, PageSetup};
+use rattlecraft_engine::studio5::project::container::{read_trailer, write_trailer};
+use rattlecraft_engine::studio5::psd::bytes::{Put, Reader};
+use rattlecraft_engine::studio5::psd::codec::{Compression, decode_with_code, encode_with_code, row_bytes};
+use rattlecraft_engine::studio5::shader::render::{Inputs, compile, from_surface, render, to_surface};
+use rattlecraft_engine::studio5::{Chunk, SaveRequest, zip};
 
 const VECTORS: &str = include_str!("../../verification/vectors.tsv");
-
-/// Definitions whose engine function is in another branch. Connect them after the merge.
-const WAITING: [&str; 4] = ["StudioV5Time.df_label", "StudioV5Time.df_frame", "StudioV5Time.df60_label", "StudioV5Time.df60_frame"];
 
 /// A repeatable sequence of numbers (xorshift).
 struct Numbers(u64);
@@ -46,6 +54,26 @@ impl Numbers {
 
 fn blend(mode: BlendMode, a: &[u64]) -> Option<u64> {
     Some(blend_channel(mode, a[0] as u8, a[1] as u8) as u64)
+}
+
+/// The frame rate of a definition with drop-frame timecode: 29.97 or 59.94 frames per second.
+fn drop_rate(name: &str) -> FrameRate {
+    if name.contains("60") { FrameRate::new(60_000, 1001).unwrap() } else { FrameRate::NTSC }
+}
+
+/// The number of the timecode of a frame, as if the timecode left out no number.
+fn label(rate: FrameRate, frame: u64) -> u64 {
+    let text = rate.timecode(frame as i64, true);
+    let p: Vec<u64> = text.split([':', ';']).map(|f| f.parse().unwrap()).collect();
+    ((p[0] * 60 + p[1]) * 60 + p[2]) * rate.nominal() as u64 + p[3]
+}
+
+/// The frame of a timecode number. `None` for a timecode that does not exist.
+fn frame_of(rate: FrameRate, label: u64) -> Option<u64> {
+    let fps = rate.nominal() as u64;
+    let s = label / fps;
+    let text = format!("{:02}:{:02}:{:02};{:02}", s / 3600, s / 60 % 60, s % 60, label % fps);
+    rate.parse_timecode(&text, true).ok().map(|f| f as u64)
 }
 
 /// The engine value of a definition. `None` means that the definition has no value there.
@@ -88,21 +116,19 @@ fn engine(name: &str, a: &[u64]) -> Option<u64> {
             }
             mix(c, d, b(4)).r as u64
         }
+        "StudioV5Time.df_label" | "StudioV5Time.df60_label" => label(drop_rate(name), a[0]),
+        "StudioV5Time.df_frame" | "StudioV5Time.df60_frame" => return frame_of(drop_rate(name), a[0]),
         _ => panic!("{name} has no engine function in this test"),
     })
 }
 
-/// Definitions in all nine old files and in StudioV5Raster, StudioV5Color.
+/// Definitions in all nine old files and in StudioV5Raster, StudioV5Color, StudioV5Time.
 #[test]
 fn vectors_agree_with_the_engine() {
-    let (mut samples, mut tables, mut waiting) = (0, 0, 0);
+    let (mut samples, mut tables) = (0, 0);
     for line in VECTORS.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
         let field: Vec<&str> = line.split('\t').collect();
         let name = field[0];
-        if WAITING.contains(&name) {
-            waiting += 1;
-            continue;
-        }
         if let Some(axes) = field[1].strip_prefix("table ") {
             let axes: Vec<(u64, u64)> =
                 axes.split(' ').map(|a| a.split_once('/').unwrap()).map(|(l, s)| (l.parse().unwrap(), s.parse().unwrap())).collect();
@@ -123,11 +149,18 @@ fn vectors_agree_with_the_engine() {
             if name == "Geom.clamp_n" && a[1] > a[2] {
                 continue; // The theorems need lo <= hi. Without it, the engine gives `hi`.
             }
-            assert_eq!(engine(name, &a), Some(field[2].parse().unwrap()), "{name} {a:?}");
+            let value = engine(name, &a);
+            if name.ends_with("_frame") && value.is_none() {
+                // The first numbers of a minute do not exist, but each tenth minute has them.
+                let fps = drop_rate(name).nominal() as u64;
+                assert!(a[0] % (fps * 60) < fps / 15 && a[0] % (fps * 600) >= fps * 60, "{name} {a:?}");
+                continue;
+            }
+            assert_eq!(value, Some(field[2].parse().unwrap()), "{name} {a:?}");
             samples += 1;
         }
     }
-    assert!(samples > 300 && tables > 500_000 && waiting > 0, "{samples} {tables} {waiting}");
+    assert!(samples > 400 && tables > 500_000, "{samples} {tables}");
 }
 
 /// clamp_keeps_value, clamp_idempotent, clamp_keeps_order
@@ -658,4 +691,245 @@ fn zip_sizes_and_end_record() {
     for length in 0..22 {
         assert!(zip::read(&archive[..length]).is_err());
     }
+}
+
+/// frame_round_trip, frame_start_is_first, frame_start_has_no_drift, frame_start_keeps_order,
+/// frame_durations_add, ntsc_ticks_are_exact, film_ticks_are_exact
+#[test]
+fn frame_times_are_exact() {
+    let mut numbers = Numbers(6);
+    let fractions = [(24_000, 1001), (30_000, 1001), (60_000, 1001), (120_000, 1001), (25, 1), (1, 1), (120, 1), (999, 7), (12_345, 678)];
+    for (n, d) in fractions {
+        let rate = FrameRate::new(n, d).unwrap();
+        let (num, den) = (rate.num() as i128, SECOND as i128 * rate.den() as i128);
+        let check = |n: i64| {
+            let (start, next) = (rate.frame_start(n), rate.frame_start(n + 1));
+            assert_eq!(rate.frame_at(start), n);
+            assert!(n == 0 || rate.frame_at(start - 1) < n);
+            assert!(start <= next && rate.frame_at(next - 1) == n, "frame {n} lasts until the next frame");
+            let (exact, real) = (n as i128 * den, start as i128 * num);
+            assert!(exact <= real && real < exact + num, "frame {n} starts less than one tick late");
+        };
+        (0..3000).for_each(check);
+        (0..3000).for_each(|_| check(numbers.to(1 << 32) as i64));
+        let sum: i64 = (0..1000).map(|n| rate.frame_start(n + 1) - rate.frame_start(n)).sum();
+        assert_eq!(sum, rate.frame_start(1000));
+    }
+    for n in (0..200_000).step_by(7) {
+        assert_eq!(FrameRate::NTSC.frame_start(n), n * 23_543_520);
+        assert_eq!(FrameRate::NTSC_FILM.frame_start(n), n * 29_429_400);
+    }
+}
+
+/// df_label_tens, df_label_minutes, df_round_trip, df_label_is_valid, df_label_increases,
+/// df_inverse_in_minute, df_inverse_in_tenth, df_one_hour, df_one_day, df60_round_trip,
+/// df60_label_is_valid, clock_round_trip
+#[test]
+fn each_frame_has_its_own_drop_frame_timecode() {
+    for rate in [drop_rate("df"), drop_rate("df60")] {
+        let fps = rate.nominal() as u64;
+        let (skip, minute, tenth) = (fps / 15, fps * 60, fps * 600);
+        let block = tenth - 9 * skip;
+        let day = 2_589_408 * (fps / 30);
+        for range in [0..2 * block + 100, day - 2000..day + 2000] {
+            let mut last = None;
+            for f in range {
+                let n = label(rate, f);
+                assert!(last < Some(n), "the numbers increase at frame {f}");
+                last = Some(n);
+                assert_eq!(n / tenth, f / block);
+                assert_eq!(n / minute, 10 * (f / block) + (f % block).saturating_sub(skip) / (minute - skip));
+                assert!(n % minute >= skip || n % tenth < minute, "frame {f} has a number that does not exist");
+                assert_eq!(frame_of(rate, n), Some(f));
+            }
+        }
+        for n in 0..2 * tenth + 100 {
+            let exists = n % minute >= skip || n % tenth < minute;
+            assert_eq!(frame_of(rate, n).map(|f| label(rate, f)), exists.then_some(n));
+        }
+        assert_eq!(label(rate, day / 24), fps * 3600, "one hour");
+        assert_eq!(label(rate, day), fps * 86_400, "one day");
+    }
+    let whole = FrameRate::new(25, 1).unwrap();
+    for s in (0..200_000).step_by(11) {
+        assert_eq!(label(whole, s * 25), s * 25);
+    }
+}
+
+/// apng_starts_at_zero, apng_data_follows_control, apng_control_follows_data, apng_number_count
+#[test]
+fn an_animated_png_file_has_all_sequence_numbers() {
+    for frames in 1..=7u32 {
+        let mut encoder = Encoder::new(Kind::Apng, 0);
+        for k in 0..frames {
+            // Two equal frames become one frame, so each frame has its own color.
+            encoder.push(Surface::new(5, 4, Rgba8::new(30 * k as u8, 9, 9, 255)), SECOND / 10).unwrap();
+        }
+        let bytes = encoder.finish().unwrap();
+        let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+        let (mut at, mut found) = (8, Vec::new());
+        while at < bytes.len() {
+            let kind = &bytes[at + 4..at + 8];
+            if kind == b"fcTL" || kind == b"fdAT" {
+                found.push((kind == b"fcTL", word(at + 8)));
+            }
+            at += 12 + word(at) as usize;
+        }
+        // The data of the first frame has no number, because a normal PNG reader shows this frame.
+        let expected: Vec<(bool, u32)> =
+            (0..frames).flat_map(|k| [(true, (2 * k).saturating_sub(1)), (false, 2 * k)]).filter(|e| *e != (false, 0)).collect();
+        assert_eq!(found, expected, "{frames} frames");
+        assert_eq!(found.len() as u32, 2 * frames - 1);
+    }
+}
+
+/// wav_frames_round_trip, wav_padding_is_even, wav_size_fits_u32, wav_limit_is_exact
+#[test]
+fn wav_sizes_agree_with_the_file() {
+    for channels in [1u16, 2, 6] {
+        for format in [Format::I16, Format::I24, Format::F32] {
+            for frames in 0..9usize {
+                let bytes = write_wav(&vec![0.25; frames * channels as usize], 48_000, channels, format, false).unwrap();
+                let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+                let (block, size) = (u16::from_le_bytes([bytes[32], bytes[33]]) as usize, word(42) as usize);
+                assert_eq!((size / block, size % block, bytes.len() % 2), (frames, 0, 0));
+                assert_eq!((word(4) as usize, riff_size(38, size)), (bytes.len() - 8, Some(word(4))));
+            }
+        }
+    }
+    assert_eq!(riff_size(38, 4_294_967_256), Some(u32::MAX - 1));
+    assert_eq!(riff_size(38, 4_294_967_257), None);
+}
+
+/// chunk_ends_inside, chunk_check_is_exact, chunk_walk_advances, chunk_count_limit
+#[test]
+fn the_blocks_of_a_project_end_inside_the_file() {
+    let blocks = [("empty", Vec::new()), ("folder/name", vec![5; 1000]), ("bytes", (0..200).collect())].map(|(n, d)| Chunk::new(n, d));
+    let start = 9;
+    let mut bytes = vec![1; start];
+    write_trailer(&mut bytes, &blocks);
+    let read = |bytes: &[u8]| {
+        let mut warnings = Vec::new();
+        (read_trailer(bytes, start, &mut warnings), warnings)
+    };
+    assert_eq!(read(&bytes), (blocks.to_vec(), Vec::new()));
+    // A file that ends too early gives only complete blocks, and a message.
+    for length in start + 1..bytes.len() {
+        let (found, warnings) = read(&bytes[..length]);
+        assert!(blocks.starts_with(&found) && !warnings.is_empty(), "{length} bytes");
+    }
+    // The reader stops for each wrong byte, and never gives a changed block without a message.
+    for at in start..bytes.len() {
+        for change in [1, 0x80, 0xFF] {
+            let mut wrong = bytes.clone();
+            wrong[at] ^= change;
+            let (found, warnings) = read(&wrong);
+            assert!(found.len() <= bytes.len() / 32 && (found == blocks || !warnings.is_empty()), "byte {at}");
+        }
+    }
+    // A file with many starts of blocks, but without a valid block.
+    let mut wrong = bytes[..start + 32].to_vec();
+    wrong.extend(b"CHNK".repeat(20_000));
+    assert_eq!(read(&wrong).0, []);
+}
+
+/// packed_row_fits, packbits_u16_limit_is_exact, psb_needs_u64
+#[test]
+fn psd_rows_and_lengths() {
+    for bits in (0..5000).chain([299_999, 300_000]) {
+        let bytes = row_bytes(bits, 1);
+        assert!(bits <= bytes * 8 && bytes * 8 < bits + 8);
+    }
+    // A row without equal neighbors needs one more byte for each 128 bytes.
+    for (length, wide, method) in [(65_026, false, 1), (65_027, false, 0), (65_027, true, 1), (30_000 * 4, false, 0), (30_000 * 4, true, 1)] {
+        let row: Vec<u8> = (0..length as u32).map(|i| (i * 7) as u8).collect();
+        let data = encode_with_code(Compression::Rle, &row, length, 1, 8, wide);
+        assert_eq!(u16::from_be_bytes([data[0], data[1]]), method, "{length} bytes, wide: {wide}");
+        assert_eq!(decode_with_code(&data, length, 1, 8, wide).unwrap(), row);
+    }
+    // The largest channel of a PSB file has a length with 8 bytes. A reader without this data gives an error.
+    let channel = 300_000u64 * 300_000;
+    assert!(channel > u32::MAX as u64);
+    let mut data = Vec::new();
+    data.length(channel as usize, true);
+    assert_eq!(data, channel.to_be_bytes());
+    assert!(Reader::new(&data).length(true).is_err());
+    data.clear();
+    data.length(3, true);
+    data.put(&[7; 3]);
+    let mut reader = Reader::new(&data);
+    assert_eq!((reader.length(true), reader.rest()), (Ok(3), &[7u8; 3][..]));
+}
+
+/// ipp_attribute_ends_inside, ipp_walk_advances
+#[test]
+fn the_attributes_of_an_ipp_message_end_inside_the_message() {
+    let message = Message::request(0x000B, 7)
+        .with("printer-uri", Value::Text(0x45, "ipp://printer.example/ipp".into()))
+        .with("copies", Value::Integer(2))
+        .group(2)
+        .with_all("sides", vec![Value::keyword("one-sided"), Value::keyword("two-sided-long-edge")]);
+    let bytes = message.encode();
+    assert_eq!(Message::decode(&bytes).unwrap(), (message.clone(), bytes.len()));
+    let document = [&bytes[..], b"%PDF"].concat();
+    assert_eq!(Message::decode(&document).unwrap(), (message, bytes.len()), "the document follows the message");
+    for length in 0..bytes.len() {
+        assert!(Message::decode(&bytes[..length]).is_err(), "{length} bytes");
+    }
+    // All wrong values of each byte, also of the lengths.
+    for at in 0..bytes.len() {
+        for value in 0..=255 {
+            let mut wrong = bytes.clone();
+            wrong[at] = value;
+            if let Ok((_, end)) = Message::decode(&wrong) {
+                assert!(end <= wrong.len());
+            }
+        }
+    }
+}
+
+/// pages_reach_end, page_count_is_least, page_count_is_positive, last_page_is_needed,
+/// point_has_a_page, rest_is_on_last_page, neighbor_pages_share
+#[test]
+fn the_pages_of_a_poster_show_each_point() {
+    let setup = PageSetup { orientation: Orientation::Portrait, ..PageSetup::for_tiles() };
+    let text = PageText::default();
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    for size in (1..2400).step_by(7).chain([539, 540, 541, 719, 720, 721, 1043, 1044, 1045, 1404, 1405]) {
+        // One pixel is one point, so the size of the poster is a whole number of points.
+        let poster = tiles(&setup, &Art::new(size, size, 72.0), Info { text: &text, bars: Bars::Rgb }).unwrap();
+        let (rows, columns) = poster.grid;
+        assert_eq!(poster.pages.len(), rows * columns);
+        let end = size as f64;
+        // The start of each page in the poster, the length of a page, and the length that it shows.
+        let across: Vec<[f64; 3]> = poster.pages[..columns].iter().map(|p| [p.live.x - p.images[0].dst.x, p.live.w, p.trim.w]).collect();
+        let down: Vec<[f64; 3]> = poster.pages.iter().step_by(columns).map(|p| [p.live.y - p.images[0].dst.y, p.live.h, p.trim.h]).collect();
+        for pages in [across, down] {
+            let [last, page, shown] = pages[pages.len() - 1];
+            assert!(last + page >= end && near(last + shown, end), "the last page reaches the end");
+            if pages.len() > 1 {
+                assert!(last < end - setup.overlap, "the last page is not only overlap");
+                assert!(pages[pages.len() - 2][0] + page < end, "one page less is not enough");
+            }
+            for (k, pair) in pages.windows(2).enumerate() {
+                assert!(near(pair[0][0] + page - pair[1][0], setup.overlap), "pages {k} and {}", k + 1);
+                assert!(near(pair[0][2], page), "each page before the last page is full");
+            }
+            assert!(near(pages[0][0], 0.0));
+        }
+    }
+}
+
+/// budget_decreases, budget_limits_steps, budget_for_image
+#[test]
+fn a_shader_with_an_endless_loop_stops() {
+    let image = Surface::new(9, 7, Rgba8::new(10, 20, 30, 255));
+    let run = |code: &str| -> Result<Surface, String> {
+        let shader = compile(code).ready()?;
+        Ok(to_surface(&render(&shader, &from_surface(&image), &Inputs::new(&shader))?))
+    };
+    let error = run("float a = coord.x;\nwhile (a > -1.0) { a += 1.0; }\ncolor.r = a;").unwrap_err();
+    assert!(error.contains("line 2") && error.contains("steps"), "{error}");
+    let result = run("float a = 0.0;\nwhile (a < 100.0) { a += 1.0; }\ncolor.r = a / 200.0;").unwrap();
+    assert!(result.data.chunks_exact(4).all(|p| p[0] == 127 || p[0] == 128), "a loop inside the budget gives its result");
 }

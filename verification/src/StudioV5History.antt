@@ -150,13 +150,13 @@ path_balance r m p h = omega h
 
 -- 19. Each step of a shader decreases the budget, so a program with a loop ends.
 --@ forall left cost: 0 < cost; cost <= left => left - cost < left
---@ engine ?studio5::shader
+--@ engine studio5::shader::render::render
 pub budget_decreases : (left cost : ℕ) → 0 < cost → cost ≤ left → left - cost < left
 budget_decreases left cost h1 h2 = omega (h1, h2)
 
 -- 20. A program cannot make more steps than the budget has units.
 --@ forall steps cost budget: 0 < cost; steps * cost <= budget => steps <= budget
---@ engine ?studio5::shader
+--@ engine studio5::shader::render::render
 pub budget_limits_steps : (steps cost budget : ℕ) → 0 < cost → steps * cost ≤ budget → steps ≤ budget
 budget_limits_steps steps cost budget h1 h2 =
   let h3 : steps ≤ steps = omega in
@@ -166,7 +166,7 @@ budget_limits_steps steps cost budget h1 h2 =
 
 -- 21. The work for an image is at most the number of pixels times the budget of one pixel.
 --@ forall w h used budget: used <= budget => w * h * used <= w * h * budget
---@ engine ?studio5::shader
+--@ engine studio5::shader::render::render
 pub budget_for_image : (w h used budget : ℕ) → used ≤ budget → w * h * used ≤ w * h * budget
 budget_for_image w h used budget hu =
   let h1 : w * h ≤ w * h = omega in
@@ -174,7 +174,7 @@ budget_for_image w h used budget hu =
 
 -- 22. The loader keeps only ids below the limit. Then the next free id does not pass the limit.
 --@ forall next id limit: next <= limit; id < limit => next_after_load(next, id) <= limit
--- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+--@ engine rt_core::doc::Document::repair_layer_ids
 pub load_id_stays_below_limit : (next id limit : ℕ) → next ≤ limit → id < limit →
   next_after_load next id ≤ limit
 load_id_stays_below_limit next id limit h1 h2 = omega (h1, h2)
@@ -182,14 +182,14 @@ load_id_stays_below_limit next id limit h1 h2 = omega (h1, h2)
 -- 23. The loader replaces an id that is too large or already used. The replacement number `k` is
 -- above each kept id and above each replacement before it, so all ids are different.
 --@ forall next id j k: id < next; j < k => id < next + k and next + j < next + k
--- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+--@ engine rt_core::doc::Document::repair_layer_ids
 pub repaired_id_is_new : (next id j k : ℕ) → id < next → j < k →
   (id < next + k) × (next + j < next + k)
 repaired_id_is_new next id j k h1 h2 = (omega h1, omega h2)
 
 -- 24. After the load of at most 1024 layers, more than one million ids are free in 32 bits.
 --@ forall next n: next <= 4293918719; n <= 1024 => next + n + 1047552 <= 4294967295
--- Engine: rt_core::doc::Document::repair_layer_ids. No Rust test names this theorem yet.
+--@ engine rt_core::doc::Document::repair_layer_ids
 pub repaired_ids_leave_room : (next n : ℕ) → next ≤ 4293918719 → n ≤ 1024 →
   next + n + 1047552 ≤ 4294967295
 repaired_ids_leave_room next n h1 h2 = omega (h1, h2)

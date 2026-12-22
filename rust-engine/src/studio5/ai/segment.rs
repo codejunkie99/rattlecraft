@@ -360,6 +360,16 @@ impl Object {
     pub fn border_quality(&self) -> f32 {
         border_quality(&self.model, &self.region)
     }
+
+    /// Gives an error if the hints show no object: the mask is empty, or its border has no color edge at all. A
+    /// picture with one color is an example. An object that fills the complete picture has no border.
+    pub fn check(&self) -> Result<(), String> {
+        let complete = self.region.iter().all(|r| *r);
+        if self.mask.data.iter().any(|v| *v >= 128) && (complete || self.border_quality() >= 0.05) {
+            return Ok(());
+        }
+        Err("There is no object in this area. Draw the rectangle around a complete object, or press on the object.".into())
+    }
 }
 
 /// See [`Object::border_quality`].
@@ -437,7 +447,9 @@ fn seed_pixels(hints: &[Hint], w: usize, h: usize, scale: f32) -> std::collectio
 pub fn object_in_rect(image: &Surface, (x, y, w, h): (u32, u32, u32, u32)) -> Result<Mask8, String> {
     let model = Arc::new(ImageModel::new(image.clone_surface()));
     let rect = [x as f32, y as f32, x.saturating_add(w) as f32, y.saturating_add(h) as f32];
-    Ok(Object::select(model, vec![Hint::Rect(rect)])?.mask().clone_mask())
+    let object = Object::select(model, vec![Hint::Rect(rect)])?;
+    object.check()?;
+    Ok(object.mask().clone_mask())
 }
 
 /// Calls `f` for each pixel with its center in a stroke. A small stroke marks at least one pixel.

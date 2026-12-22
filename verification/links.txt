@@ -1,7 +1,6 @@
 # The AnTT definitions that have a public engine function with the same formula.
 # Module.name  engine::function  then, for each argument: limit, or limit/step
 # `limit` gives samples only. `limit/step` for all arguments also gives a hash of the complete table.
-# A `?` before the function means: the function is in another branch. Connect it after the merge.
 # Run `python3 -I tools/check_proofs.py --write-vectors` after a change.
 
 Geom.TILE_SIZE rt_core::geom::TILE_SIZE
@@ -27,7 +26,7 @@ ProParity.solarize_u8 rt_core::retouch::solarize_channel 255/1 255/1
 StudioV5Raster.meet_len rt_core::geom::intersect_rect 2147483647 2147483647 2147483647 2147483647
 StudioV5Color.mix_color studio5::edit::mix 255/51 255/51 255/51 255/51 255/15
 StudioV5Color.blend_exclusion rt_core::color::blend_channel 255/1 255/1
-StudioV5Time.df_label ?studio5::motion::time::FrameRate::timecode 5178816
-StudioV5Time.df_frame ?studio5::motion::time::FrameRate::parse_timecode 2591999
-StudioV5Time.df60_label ?studio5::motion::time::FrameRate::timecode 5178816
-StudioV5Time.df60_frame ?studio5::motion::time::FrameRate::parse_timecode 5183999
+StudioV5Time.df_label studio5::motion::time::FrameRate::timecode 5178816
+StudioV5Time.df_frame studio5::motion::time::FrameRate::parse_timecode 2591999
+StudioV5Time.df60_label studio5::motion::time::FrameRate::timecode 5178816
+StudioV5Time.df60_frame studio5::motion::time::FrameRate::parse_timecode 5183999

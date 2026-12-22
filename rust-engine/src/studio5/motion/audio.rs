@@ -153,6 +153,13 @@ pub fn to_bytes(samples: &[f32], format: Format, with_dither: bool) -> Vec<u8> {
     }
 }
 
+/// The size field of a WAV file: `head` bytes, and samples with an even number of bytes. `None` if the file needs
+/// more than 32 bits for this number.
+pub fn riff_size(head: usize, samples: usize) -> Option<u32> {
+    let size = head as u64 + samples as u64 + samples as u64 % 2;
+    u32::try_from(size).ok()
+}
+
 pub fn write_wav(samples: &[f32], rate: u32, channels: u16, format: Format, with_dither: bool) -> Result<Vec<u8>, String> {
     let data = to_bytes(samples, format, with_dither);
     let (tag, bits) = match format {
@@ -160,11 +167,11 @@ pub fn write_wav(samples: &[f32], rate: u32, channels: u16, format: Format, with
         Format::I24 => (1, 24),
         Format::F32 => (3, 32),
     };
-    let size = u32::try_from(data.len() + 38).map_err(|_| "A WAV file cannot be larger than 4 GB")?;
+    let size = riff_size(38, data.len()).ok_or("A WAV file cannot be larger than 4 GB")?;
     let align = channels * bits / 8;
     let mut out = Vec::with_capacity(data.len() + 46);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(size + (data.len() as u32 & 1)).to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&18u32.to_le_bytes());
     out.extend_from_slice(&tag.to_le_bytes());

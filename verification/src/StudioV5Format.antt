@@ -48,27 +48,27 @@ riff_size head size = head + (size + (size % 2))
 -- 1. A chunk has `k` bytes of header and checksum, and `n` bytes of data. If this check is true, the
 -- chunk ends inside the file. The check cannot overflow, because it only subtracts.
 --@ forall len pos n k: pos <= len; k <= len - pos; n <= monus(monus(len, pos), k) => pos + (k + n) <= len
---@ engine ?studio5::project::container::read_trailer
+--@ engine studio5::project::container::read_trailer
 pub chunk_ends_inside : (len pos n k : ℕ) → pos ≤ len → k ≤ len - pos → n ≤ (len - pos) - k →
   pos + (k + n) ≤ len
 chunk_ends_inside len pos n k h1 h2 h3 = omega (h1, h2, h3)
 
 -- 2. The check accepts each chunk that ends inside the file.
 --@ forall len pos n k: pos + (k + n) <= len => k <= len - pos and n <= len - pos - k
---@ engine ?studio5::project::container::read_trailer
+--@ engine studio5::project::container::read_trailer
 pub chunk_check_is_exact : (len pos n k : ℕ) → pos + (k + n) ≤ len →
   (k ≤ len - pos) × (n ≤ (len - pos) - k)
 chunk_check_is_exact len pos n k h = (omega h, omega h)
 
 -- 3. The next chunk starts after this chunk, so the loop ends.
 --@ forall pos n k: 0 < k => pos < pos + (k + n)
---@ engine ?studio5::project::container::read_trailer
+--@ engine studio5::project::container::read_trailer
 pub chunk_walk_advances : (pos n k : ℕ) → 0 < k → pos < pos + (k + n)
 chunk_walk_advances pos n k h = omega h
 
 -- 4. A file with `len` bytes has at most `len / k` chunks.
 --@ forall len k count: 0 < k; count * k <= len => count <= len / k
---@ engine ?studio5::project::container::read_trailer
+--@ engine studio5::project::container::read_trailer
 pub chunk_count_limit : (len k count : ℕ) → 0 < k → count * k ≤ len → count ≤ len / k
 chunk_count_limit len k count hk h = div_lower len count k hk h
 
@@ -110,7 +110,7 @@ bmp_size_fits_u32 w h hw hh =
 
 -- 10. A TIFF or PSD row holds all bits and has less than 8 bits of padding.
 --@ forall bits: bits <= packed_row(bits) * 8 < bits + 8
---@ engine ?studio5::psd::codec::row_bytes
+--@ engine studio5::psd::codec::row_bytes
 pub packed_row_fits : (bits : ℕ) → (bits ≤ packed_row bits * 8) × (packed_row bits * 8 < bits + 8)
 packed_row_fits bits = (omega, omega)
 
@@ -154,7 +154,7 @@ packbits_fits_u16 n h = omega h
 
 -- 17. The limit of 16 is exact. A row of 30000 pixels with 32 bits needs the 32-bit field of a PSB file.
 --@ forall : 65535 < packbits_max(65027) and 65535 < packbits_max(30000 * 4)
---@ engine ?studio5::psd::codec::encode_with_code
+--@ engine studio5::psd::codec::encode_with_code
 pub packbits_u16_limit_is_exact : (65535 < packbits_max 65027) × (65535 < packbits_max (30000 * 4))
 packbits_u16_limit_is_exact = (omega, omega)
 
@@ -168,31 +168,31 @@ psd_channel_fits_u32 h c hh hc =
 
 -- 19. A channel of the largest PSB file does not fit in 32 bits. So the format has 64-bit lengths.
 --@ forall : 4294967295 < 300000 * 300000
---@ engine ?studio5::psd::bytes
+--@ engine studio5::psd::bytes::Reader::length
 pub psb_needs_u64 : 4294967295 < 300000 * 300000
 psb_needs_u64 = omega
 
 -- 20. WAV samples: the number of frames times the block size gives the number of frames again.
 --@ forall frames block: 0 < block => block * frames / block == frames
---@ engine ?studio5::motion::audio::write_wav
+--@ engine studio5::motion::audio::write_wav
 pub wav_frames_round_trip : (frames block : ℕ) → 0 < block → (block * frames) / block ≡ frames
 wav_frames_round_trip frames block h = mul-div_cancel_left frames h
 
 -- 21. The data of a WAV file with an added byte has an even length.
 --@ forall size: (size + size % 2) % 2 == 0
---@ engine ?studio5::motion::audio::write_wav
+--@ engine studio5::motion::audio::write_wav
 pub wav_padding_is_even : (size : ℕ) → (size + (size % 2)) % 2 ≡ 0
 wav_padding_is_even size = omega
 
 -- 22. The size field of a WAV file is large enough for 4294967256 bytes of samples.
 --@ forall head size: head <= 38; size <= 4294967256 => riff_size(head, size) <= 4294967295
---@ engine ?studio5::motion::audio::write_wav
+--@ engine studio5::motion::audio::write_wav
 pub wav_size_fits_u32 : (head size : ℕ) → head ≤ 38 → size ≤ 4294967256 → riff_size head size ≤ 4294967295
 wav_size_fits_u32 head size h1 h2 = omega (h1, h2)
 
 -- 23. One more byte does not fit, because its padding needs space too.
 --@ forall : 4294967295 < riff_size(38, 4294967257)
---@ engine ?studio5::motion::audio::write_wav
+--@ engine studio5::motion::audio::write_wav
 pub wav_limit_is_exact : 4294967295 < riff_size 38 4294967257
 wav_limit_is_exact = omega
 
@@ -223,13 +223,13 @@ zip_end_is_inside len pos h = omega h
 -- the reader checks the name and then the value, the attribute ends inside the message.
 --@ forall len pos n v: pos <= len; 3 + n <= len - pos; 2 + v <= monus(monus(len, pos), 3 + n) =>
 --@   pos + (5 + n + v) <= len
---@ engine ?studio5::print::ipp::Message::decode
+--@ engine studio5::print::ipp::Message::decode
 pub ipp_attribute_ends_inside : (len pos n v : ℕ) →
   pos ≤ len → 3 + n ≤ len - pos → 2 + v ≤ (len - pos) - (3 + n) → pos + (5 + n + v) ≤ len
 ipp_attribute_ends_inside len pos n v h1 h2 h3 = omega (h1, h2, h3)
 
 -- 28. The next attribute starts after this one, so the loop ends.
 --@ forall pos n v: pos < pos + (5 + n + v)
---@ engine ?studio5::print::ipp::Message::decode
+--@ engine studio5::print::ipp::Message::decode
 pub ipp_walk_advances : (pos n v : ℕ) → pos < pos + (5 + n + v)
 ipp_walk_advances pos n v = omega

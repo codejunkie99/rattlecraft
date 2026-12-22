@@ -8,6 +8,7 @@ use rattlecraft_engine::mcp::tools::{self, Content, Context};
 use rattlecraft_engine::mcp::{formats, run::Failure};
 use rattlecraft_engine::rt_core::color::Rgba8;
 use rattlecraft_engine::session::StudioSession;
+use rattlecraft_engine::studio5::project::file::check_scale;
 use serde_json::{Value, json};
 
 use super::args::{Args, CliResult, FAILED, INPUT, Item, OUTPUT, error, usage};
@@ -175,10 +176,11 @@ pub fn save_params(args: &Args) -> CliResult<Value> {
     Ok(params)
 }
 
-/// Checks the format of each output before the work starts.
-pub fn check_outputs(io: &IoPolicy, paths: &[&str]) -> CliResult {
+/// Checks the format of each output and its options before the work starts.
+pub fn check_outputs(io: &IoPolicy, paths: &[&str], params: &Value) -> CliResult {
     for path in paths {
         formats::check_output(Path::new(path)).map_err(usage)?;
+        check_scale(Path::new(path), params).map_err(usage)?;
         io.resolve_write(path).map_err(|e| error(OUTPUT, e))?;
     }
     Ok(())

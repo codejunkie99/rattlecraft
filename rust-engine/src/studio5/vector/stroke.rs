@@ -551,7 +551,8 @@ mod tests {
     #[test]
     fn a_thick_stroke_of_small_letters_has_few_pieces_and_the_same_area_as_a_path() {
         // Six small letters with tight curves, and a stroke that is wider than their radius.
-        let text: String = (0..6).map(|i| format!("M{x} 20 C{x} 11 {b} 11 {b} 20 C{b} 29 {x} 29 {x} 20 Z", x = 20 + i * 14, b = 29 + i * 14)).collect();
+        let text: String =
+            (0..6).map(|i| format!("M{x} 20 C{x} 11 {b} 11 {b} 20 C{b} 29 {x} 29 {x} 20 Z", x = 20 + i * 14, b = 29 + i * 14)).collect();
         let path = Path::from_svg(&text).unwrap();
         for width in [2.0, 9.0, 24.0] {
             let st = StrokeStyle { width, ..Default::default() };

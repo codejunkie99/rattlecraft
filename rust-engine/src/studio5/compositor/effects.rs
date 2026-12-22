@@ -518,7 +518,8 @@ impl Fx {
             }
             let size = finite(g.size, 0.0, 0.0, MAX_SIZE);
             let full = size * unit(g.spread, 0.0);
-            let job = if g.precise { Job::Precise { inside, full, size } } else { Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: soft(size - full) } };
+            let job =
+                if g.precise { Job::Precise { inside, full, size } } else { Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: soft(size - full) } };
             fx.jobs.push(job);
             let out = FxGlow {
                 job: fx.jobs.len() - 1,
@@ -866,13 +867,13 @@ mod tests {
     }
 
     #[test]
-    fn the_smooth_bevels_are_symmetric_and_end_at_the_size() {
+    fn the_smooth_bevels_are_symmetric_and_end_near_the_size() {
         for style in [BevelStyle::InnerBevel, BevelStyle::OuterBevel, BevelStyle::Emboss] {
             for technique in [BevelTechnique::Smooth, BevelTechnique::ChiselSoft] {
                 let mut job = bevel(style, technique, (0.0, 0.0));
-                if let (Job::Bevel(b), BevelTechnique::ChiselSoft) = (&mut job, technique) {
-                    // The smoothing reads 3 more pixels. With a size of 4, the center of the
-                    // square is outside its reach.
+                if let Job::Bevel(b) = &mut job {
+                    // The smoothing reads more pixels than the size. With a size of 4, the center
+                    // of the square is outside its reach.
                     (b.size, b.height) = (4.0, 4.0);
                 }
                 let p = run(job, OUT);

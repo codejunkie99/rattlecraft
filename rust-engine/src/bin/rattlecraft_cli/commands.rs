@@ -107,7 +107,7 @@ fn convert(args: &Args, needs_output: bool) -> CliResult {
         return Err(usage("missing <out>"));
     }
     let params = chain::save_params(args)?;
-    chain::check_outputs(&io, &outputs)?;
+    chain::check_outputs(&io, &outputs, &params)?;
     let session = chain::open(&io, input)?;
     if outputs.is_empty() {
         let mut value = document::info(&session, false);
@@ -146,7 +146,7 @@ fn run_chain(args: &Args) -> CliResult {
     // All checks come before the work, so a wrong last command does not waste time.
     chain::check_all(&steps)?;
     let params = chain::save_params(args)?;
-    chain::check_outputs(&io, &args.all("out"))?;
+    chain::check_outputs(&io, &args.all("out"), &params)?;
     let mut session = match &input {
         Some(path) => chain::open(&io, path).map_err(|mut e| {
             let similar = catalog::similar(path);
@@ -174,7 +174,7 @@ fn script(args: &Args) -> CliResult {
     let steps = chain::from_script(&text)?;
     chain::check_all(&steps)?;
     let params = chain::save_params(args)?;
-    chain::check_outputs(&io, &args.all("out"))?;
+    chain::check_outputs(&io, &args.all("out"), &params)?;
     let mut session = match args.one("in")? {
         Some(path) => chain::open(&io, path)?,
         None => chain::new_session(&io),
@@ -190,7 +190,7 @@ fn demo(args: &Args) -> CliResult {
         return Err(usage("missing <out>"));
     }
     let params = chain::save_params(args)?;
-    chain::check_outputs(&io, &outputs)?;
+    chain::check_outputs(&io, &outputs, &params)?;
     let mut session = StudioSession::new_showcase_doc();
     session.io = io;
     for output in outputs {

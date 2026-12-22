@@ -148,11 +148,7 @@ fn flyout(ui: &Ui, tools: &'static [Tool], rail: Rect, y: f32) {
     let y = y.min(ui.win[1] - h - 12.0);
     let x = rail.right();
     let outside = |key: &str, at: [f32; 2], dim: [f32; 2]| {
-        el().key(key.to_string())
-            .absolute(at[0], at[1])
-            .size(dim[0], dim[1])
-            .hit()
-            .on_press(|st: &mut AppState| st.controls.open_select = None)
+        el().key(key.to_string()).absolute(at[0], at[1]).size(dim[0], dim[1]).hit().on_press(|st: &mut AppState| st.controls.open_select = None)
     };
     ui.overlay(outside("tool-flyout-above", [0.0, 0.0], [x, rail.y]));
     ui.overlay(outside("tool-flyout-below", [0.0, rail.bottom()], [x, (ui.win[1] - rail.bottom()).max(0.0)]));

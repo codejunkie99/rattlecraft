@@ -456,7 +456,16 @@ impl LiveGradient {
             })
             .collect();
         let angle = (self.from.1 - self.to.1).atan2(self.to.0 - self.from.0).to_degrees() as f32;
-        GradientFill { stops, style: g.style, angle_deg: angle, scale: 1.0, reverse: g.reverse, align_with_layer: false, dither: g.dither, smoothness: 0.0 }
+        GradientFill {
+            stops,
+            style: g.style,
+            angle_deg: angle,
+            scale: 1.0,
+            reverse: g.reverse,
+            align_with_layer: false,
+            dither: g.dither,
+            smoothness: 0.0,
+        }
     }
 }
 

@@ -304,14 +304,14 @@ impl SelectMask {
     }
 
     fn select_object(&mut self, st: &mut AppState, hint: Hint) {
-        let found = Object::select(self.model(), vec![hint]);
+        let found = Object::select(self.model(), vec![hint]).and_then(|o| o.check().map(|()| o));
         match found {
             Ok(o) => {
                 self.remember();
                 let m = o.mask().clone();
                 self.combine(st, &m);
             }
-            Err(e) => st.error(format!("No object found. {e}")),
+            Err(e) => st.error(e),
         }
     }
 

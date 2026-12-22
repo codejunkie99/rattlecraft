@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rattlecraft_engine::mcp::formats;
+use rattlecraft_engine::studio5::project::file::check_scale;
 
 use super::args::{Args, CliResult, FAILED, INPUT, OUTPUT, error, print, usage};
 use super::chain::{self, Step};
@@ -107,7 +108,9 @@ pub fn run(args: &Args) -> CliResult {
         format: args.one("format")?.map(|f| f.trim_start_matches('.')),
     };
     if let Some(ext) = batch.format {
-        formats::check_output(Path::new(&format!("x.{ext}"))).map_err(usage)?;
+        let name = format!("x.{ext}");
+        formats::check_output(Path::new(&name)).map_err(usage)?;
+        check_scale(Path::new(&name), &params).map_err(usage)?;
     }
     let (mut done, mut failed) = (0, 0);
     let files = batch.files(&io)?;

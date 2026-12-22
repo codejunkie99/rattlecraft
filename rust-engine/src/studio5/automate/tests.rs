@@ -297,7 +297,7 @@ fn a_document_that_a_step_opens_goes_away_after_an_error() {
 fn an_action_does_not_replace_a_document_with_unsaved_changes() {
     let dir = TempDir::new("replace");
     let mut s = sample(8, 8, 1);
-    let new = cmd("file.new", json!({"w": 3, "h": 3}));
+    let new = cmd("file.new", json!({"width": 3, "height": 3}));
     let save = cmd("file.save", json!({"path": dir.path("saved.rcraft")}));
     let invert = cmd("image.adjustments.invert", json!({}));
     new_action(&mut s, "Lose", vec![invert.clone(), new.clone()]);

@@ -334,7 +334,15 @@ const MAX_CROSSINGS: usize = 256;
 
 impl Scratch {
     fn new(width: usize, parts: usize) -> Self {
-        Self { cuts: Vec::new(), starts: Vec::new(), spans: Vec::new(), piece: Vec::new(), crossings: Vec::new(), winding: vec![0; parts], acc: vec![0.0; width + 1] }
+        Self {
+            cuts: Vec::new(),
+            starts: Vec::new(),
+            spans: Vec::new(),
+            piece: Vec::new(),
+            crossings: Vec::new(),
+            winding: vec![0; parts],
+            acc: vec![0.0; width + 1],
+        }
     }
 }
 

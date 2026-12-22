@@ -479,9 +479,7 @@ fn select_object(s: &mut StudioSession, p: &Params) -> Result<Value, String> {
     let image = source_image(s, p)?;
     let model = model_of(s, image);
     let object = Object::select(model, hints)?;
-    if object.mask().data.iter().all(|v| *v < 128) {
-        return Err("There is no object in this area. Draw the rectangle around a complete object, or press on the object.".into());
-    }
+    object.check()?;
     let mask = soft_mask(s, p, &object)?;
     let mut out = write_mask(s, p, "Select Object", &mask)?;
     out["borderQuality"] = json!(round3(object.border_quality()));
@@ -1175,7 +1173,9 @@ mod tests {
         fails(&mut s, "ai.selectObject", json!({"rect": [1, 2, 3]}), "rect");
         fails(&mut s, "ai.selectObject", json!({"rect": [900, 900, 5, 5]}), "outside");
         let mut empty = StudioSession::new_blank("t", 80, 60, Rgba8::white());
-        fails(&mut empty, "ai.selectObject", json!({"rect": [20, 20, 30, 20]}), "no object");
+        for hint in [json!({"rect": [20, 20, 30, 20]}), json!({"rect": [2, 30, 5, 9]}), json!({"lasso": [[9, 9], [60, 12], [30, 50]]})] {
+            fails(&mut empty, "ai.selectObject", hint, "no object");
+        }
         assert!(empty.past.is_empty() && !empty.doc.has_selection);
         fails(&mut s, "ai.refineObject", json!({}), "Missing `points`");
         fails(&mut s, "ai.selectObject", json!({"points": [[10, 10]], "mode": "other"}), "mode");

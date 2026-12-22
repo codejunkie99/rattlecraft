@@ -137,10 +137,14 @@ fn convert_writes_each_format_and_open_reads_it() {
     }
     assert!(checked >= 8, "{checked}");
 
-    let (a, b) = (base.at("a.png"), base.at("b.psd"));
+    let (a, b, c) = (base.at("a.png"), base.at("b.bmp"), base.at("c.psd"));
+    // A file with layers keeps its size. The program reports this before it writes the first file.
+    let error = fails(cli(&["convert", &input, &a, "--out", &c, "--scale=50"]), 2);
+    assert!(error.contains("not with .psd") && !Path::new(&a).exists(), "{error}");
     let text = ok(cli(&["convert", &input, &a, "--out", &b, "--scale=50"]));
     assert_eq!(text.lines().count(), 2);
-    assert_eq!(load(&a).dimensions(), (20, 15));
+    assert_eq!((load(&a).dimensions(), load(&b).dimensions()), ((20, 15), (20, 15)));
+    ok(cli(&["convert", &input, &c, "--scale=100"]));
 }
 
 #[test]

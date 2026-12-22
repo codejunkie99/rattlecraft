@@ -15,7 +15,7 @@ page_count len step overlap = div_up (len - overlap) step
 
 -- 1. The last page reaches the end of the poster.
 --@ forall len step overlap: 0 < step => len <= page_count(len, step, overlap) * step + overlap
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub pages_reach_end : (len step overlap : ℕ) → 0 < step →
   len ≤ page_count len step overlap * step + overlap
 pages_reach_end len step overlap hs =
@@ -24,7 +24,7 @@ pages_reach_end len step overlap hs =
 
 -- 2. No smaller number of pages is enough.
 --@ forall len step overlap n: 0 < step; len <= n * step + overlap => page_count(len, step, overlap) <= n
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub page_count_is_least : (len step overlap n : ℕ) → 0 < step → len ≤ n * step + overlap →
   page_count len step overlap ≤ n
 page_count_is_least len step overlap n hs h =
@@ -34,7 +34,7 @@ page_count_is_least len step overlap n hs h =
 -- 3. A poster that is longer than the overlap has a page. A shorter poster gives 0 pages, so the
 -- program must use at least one page.
 --@ forall len step overlap: 0 < step; overlap < len => 1 <= page_count(len, step, overlap)
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub page_count_is_positive : (len step overlap : ℕ) → 0 < step → overlap < len →
   1 ≤ page_count len step overlap
 page_count_is_positive len step overlap hs h =
@@ -44,7 +44,7 @@ page_count_is_positive len step overlap hs h =
 -- 4. The last page is not only overlap: it starts before `len - overlap`.
 --@ forall len step overlap: 0 < step; overlap < len =>
 --@   (page_count(len, step, overlap) - 1) * step < len - overlap
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub last_page_is_needed : (len step overlap : ℕ) → 0 < step → overlap < len →
   (page_count len step overlap - 1) * step < len - overlap
 last_page_is_needed len step overlap hs h =
@@ -60,7 +60,7 @@ last_page_is_needed len step overlap hs h =
 
 -- 5. A point before the last overlap is on the page `p / step`, and this page exists.
 --@ forall p step n: 0 < step; p < n * step => p / step < n and p / step * step <= p
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub point_has_a_page : (p step n : ℕ) → 0 < step → p < n * step → (p / step < n) × (p / step * step ≤ p)
 point_has_a_page p step n hs h = ((div-lt_iff_lt-mul hs).1 h, div_mul_le p step hs)
 
@@ -68,7 +68,7 @@ point_has_a_page p step n hs h = ((div-lt_iff_lt-mul hs).1 h, div_mul_le p step 
 -- show each point.
 --@ forall p len step overlap: 0 < step; p < len; page_count(len, step, overlap) * step <= p =>
 --@   p < page_count(len, step, overlap) * step + overlap
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub rest_is_on_last_page : (p len step overlap : ℕ) → 0 < step → p < len →
   page_count len step overlap * step ≤ p → p < page_count len step overlap * step + overlap
 rest_is_on_last_page p len step overlap hs hp h =
@@ -77,7 +77,7 @@ rest_is_on_last_page p len step overlap hs hp h =
 
 -- 7. Two neighbor pages share exactly the overlap.
 --@ forall k step overlap: k * step + (step + overlap) - (k + 1) * step == overlap
---@ engine ?studio5::print::layout::tiles
+--@ engine studio5::print::layout::tiles
 pub neighbor_pages_share : (k step overlap : ℕ) →
   (k * step + (step + overlap)) - (k + 1) * step ≡ overlap
 neighbor_pages_share k step overlap =

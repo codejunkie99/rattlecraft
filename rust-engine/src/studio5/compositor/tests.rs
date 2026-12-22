@@ -259,7 +259,7 @@ fn a_gradient_overlay_of_a_shape_uses_the_box_of_the_shape() {
     (20..40).for_each(|y| (30..50).for_each(|x| l.mask.set(x, y, 255)));
     let i = s.doc.add_layer(l);
     let id = s.doc.layers[i].id;
-    let stops = json!([{"position": 0, "color": "#000000"}, {"position": 100, "color": "#ffffff"}]);
+    let stops = json!([[0, "#000000", 1], [1, "#ffffff", 1]]);
     style(&mut s, "gradientOverlay", json!({"layer": id, "stops": stops, "angle": 0, "scale": 100, "blend": "normal", "opacity": 100}));
     let (a, b) = (at(&s, 31, 30)[0], at(&s, 48, 30)[0]);
     assert!(a < 30 && b > 225, "{a} {b}");
