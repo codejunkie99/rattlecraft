@@ -76,12 +76,14 @@ def main():
             request(2, "tools/list"),
             call(3, "get_document_info"),
             call(4, "list_commands"),
-            call(5, "paint_stroke", x0=20, y0=20, x1=120, y1=80, radius=8),
-            command(6, "filter.blur.gaussianBlur", radius=2),
-            command(7, "file.export.exportAs", path=outside),
-            command(8, "file.export.exportAs", path=psd),
-            command(9, "file.export.exportAs", path=png),
-            call(10, "get_preview", maxSize=200),
+            # The first document has an adjustment layer as its active layer. A stroke needs a layer with pixels.
+            call(5, "select_layer", name="Twilight Sky"),
+            call(6, "paint_stroke", x0=20, y0=20, x1=120, y1=80, radius=8),
+            command(7, "filter.blur.gaussianBlur", radius=2),
+            command(8, "file.export.exportAs", path=outside),
+            command(9, "file.export.exportAs", path=psd),
+            command(10, "file.export.exportAs", path=png),
+            call(11, "get_preview", maxSize=200),
             request(12, "resources/list"),
             request(13, "no/method"),
         ]
@@ -104,14 +106,16 @@ def main():
         assert (info["width"], info["height"]) == (960, 600)
         commands = json.loads(answers[4]["content"][0]["text"])
         assert len(commands) >= 240, len(commands)
-        assert all(not answers[n].get("isError") for n in (5, 6, 8, 9, 10)), answers
-        assert answers[7]["isError"] is True and not os.path.exists(outside)
+        for n in (5, 6, 7, 9, 10, 11):
+            assert not answers[n].get("isError"), answers[n]
+        assert json.loads(answers[7]["content"][0]["text"])["changedPixels"] > 0
+        assert answers[8]["isError"] is True and not os.path.exists(outside)
         with open(psd, "rb") as f:
             signature, version, _, channels, height, width = struct.unpack(">4sH6sHII", f.read(22))
         assert (signature, version, height, width) == (b"8BPS", 1, 600, 960) and channels >= 3
         with open(png, "rb") as f:
             assert png_size(f.read()) == (960, 600)
-        picture = next(c for c in answers[10]["content"] if c["type"] == "image")
+        picture = next(c for c in answers[11]["content"] if c["type"] == "image")
         assert png_size(base64.b64decode(picture["data"], validate=True)) == (200, 125)
         assert len(answers[12]["resources"]) >= 5
         assert answers[13]["code"] == -32601

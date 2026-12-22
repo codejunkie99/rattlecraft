@@ -4,6 +4,7 @@
 //! direction. They can overlap. The nonzero rule fills them correctly, and the Boolean engine
 //! joins them when a stroke becomes a path.
 
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::boolean::{boolean, unite};
@@ -148,12 +149,42 @@ pub fn aligned(path: &Path, style: &StrokeStyle) -> Result<(Path, Option<(Path, 
     Ok((outline(path, &wide), Some((area, op))))
 }
 
+/// Joins the pieces of a stroke. Neighbours in the list are neighbours on the path. So small groups come first: their inner
+/// edges go away early, and the last union has only the edges at the border.
+fn unite_pieces(band: Path) -> Result<Path, String> {
+    const GROUP: usize = 24;
+    if band.subpaths.len() <= GROUP * 4 {
+        return unite(&band);
+    }
+    let whole = |subpaths: Vec<Subpath>| unite(&Path { subpaths, rule: FillRule::NonZero });
+    let grouped = || -> Result<Path, String> {
+        let mut list: Vec<Path> = band.subpaths.par_chunks(GROUP).map(|c| whole(c.to_vec())).collect::<Result<_, _>>()?;
+        while list.len() > 1 {
+            list = list.par_chunks(4).map(|c| whole(c.iter().flat_map(|p| p.subpaths.iter().cloned()).collect())).collect::<Result<_, _>>()?;
+        }
+        Ok(list.pop().unwrap_or_else(Path::new))
+    };
+    grouped().or_else(|_| unite(&band))
+}
+
+/// The parts of [`aligned`] for a drawing. A thick stroke on tight curves has very many pieces above each other, and the union is
+/// then faster than a drawing of all pieces.
+pub fn drawn(path: &Path, style: &StrokeStyle) -> Result<(Path, Option<(Path, PathOp)>), String> {
+    let (band, limit) = aligned(path, style)?;
+    if band.subpaths.len() < 8000 {
+        return Ok((band, limit));
+    }
+    let one = unite_pieces(band.clone()).unwrap_or(band);
+    Ok((one, limit))
+}
+
 /// The stroke as a path without overlaps.
 pub fn to_path(path: &Path, style: &StrokeStyle) -> Result<Path, String> {
     let (band, limit) = aligned(path, style)?;
+    let band = unite_pieces(band)?;
     match limit {
         Some((area, op)) => boolean(&band, &area, op),
-        None => unite(&band),
+        None => Ok(band),
     }
 }
 
@@ -168,7 +199,7 @@ pub fn offset(path: &Path, distance: f64, join: Join) -> Result<Path, String> {
         return unite(&closed);
     }
     let area = unite(&closed)?;
-    boolean(&area, &outline(&area, &style), if distance > 0.0 { PathOp::Combine } else { PathOp::Subtract })
+    boolean(&area, &unite_pieces(outline(&area, &style))?, if distance > 0.0 { PathOp::Combine } else { PathOp::Subtract })
 }
 
 fn left(d: Pt) -> Pt {
@@ -254,9 +285,13 @@ fn join(p: Pt, d0: Pt, d1: Pt, h: f64, join: Join, limit: f64, out: &mut Vec<Vec
     }
 }
 
+/// The largest distance between a tight curve and the straight pieces that replace it, in pixels.
+const STRAIGHT: f64 = 5e-3;
+
 /// The area that a line of length 2h covers when it moves along a curve.
 fn band(c: &Cubic, h: f64, out: &mut Vec<Vec<Cubic>>) {
     let tolerance = 1e-3f64.min(h * 1e-2).max(1e-6);
+    let straight = STRAIGHT.min(h * 1e-2).max(1e-6);
     let mut stack = vec![(*c, 0u32)];
     while let Some((c, depth)) = stack.pop() {
         let (Some(d0), Some(d1)) = (c.start_dir(), c.end_dir()) else { continue };
@@ -268,10 +303,17 @@ fn band(c: &Cubic, h: f64, out: &mut Vec<Vec<Cubic>>) {
         let tight = (0..=4).any(|i| c.curvature(i as f64 * 0.25).abs() * h > 0.9);
         let turn = d0.cross(d1).atan2(d0.dot(d1)).abs();
         let small = c.extent() < h * 0.02 || c.extent() < 1e-3;
-        if small && (tight || depth >= 14) || depth >= 18 {
+        // The outer side of a straight piece is `h turn^2 / 8` below the exact edge. A loop has the same direction at both ends,
+        // so the complete turn is the sum of its parts.
+        let bend = || -> f64 {
+            let d: Vec<Pt> = (0..=4).filter_map(|i| c.dir(i as f64 * 0.25)).collect();
+            d.windows(2).map(|w| w[0].cross(w[1]).atan2(w[0].dot(w[1])).abs()).sum()
+        };
+        let flat = tight && c.flat_steps(straight) == 1 && h * bend().powi(2) / 8.0 <= straight;
+        if flat || small && (tight || depth >= 14) || depth >= 18 {
             // The inner side of a tight curve turns back. Straight parts with a wedge between
             // them cover the same area without a contour that runs backwards.
-            let n = ((turn / 0.1).ceil() as usize).clamp(1, 32);
+            let n = if flat { 1 } else { ((turn / 0.1).ceil() as usize).clamp(1, 32) };
             for i in 0..n {
                 let (t0, t1) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
                 let (a, b) = (c.eval(t0), c.eval(t1));
@@ -439,8 +481,9 @@ fn dash(run: &Run, pattern: &[f64], offset: f64) -> Vec<Run> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::geom::pt;
+    use super::super::geom::{Matrix, pt};
     use super::*;
+    use crate::studio5::outline::Window;
 
     fn area(p: &Path) -> f64 {
         p.subpaths.iter().map(Subpath::area).sum()
@@ -503,6 +546,24 @@ mod tests {
         let square = Path::rect(0.0, 0.0, 40.0, 40.0);
         let p = to_path(&square, &StrokeStyle { width: 2.0, dashes: vec![20.0, 20.0], dash_offset: 10.0, ..Default::default() }).unwrap();
         assert_eq!(p.subpaths.len(), 4);
+    }
+
+    #[test]
+    fn a_thick_stroke_of_small_letters_has_few_pieces_and_the_same_area_as_a_path() {
+        // Six small letters with tight curves, and a stroke that is wider than their radius.
+        let text: String = (0..6).map(|i| format!("M{x} 20 C{x} 11 {b} 11 {b} 20 C{b} 29 {x} 29 {x} 20 Z", x = 20 + i * 14, b = 29 + i * 14)).collect();
+        let path = Path::from_svg(&text).unwrap();
+        for width in [2.0, 9.0, 24.0] {
+            let st = StrokeStyle { width, ..Default::default() };
+            let pieces = outline(&path, &st);
+            assert!(pieces.subpaths.len() < 4000, "{width}: {}", pieces.subpaths.len());
+            let one = to_path(&path, &st).unwrap();
+            let window = Window { x: 0, y: 0, w: 130, h: 44 };
+            let (a, b) = (pieces.coverage(Matrix::IDENTITY, window), one.coverage(Matrix::IDENTITY, window));
+            let largest = a.iter().zip(&b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max);
+            assert!(largest < 0.006, "{width}: {largest}");
+            assert!(a.iter().sum::<f32>() > 6.0 * 28.0 * 2.0_f32.min(width as f32) * 0.9);
+        }
     }
 
     #[test]

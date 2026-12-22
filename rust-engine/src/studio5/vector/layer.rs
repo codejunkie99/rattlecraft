@@ -9,7 +9,7 @@ use super::boolean::unite;
 use super::geom::{Bounds, Matrix, Pt, pt};
 use super::path::{FLATNESS, FillRule, Path, PathOp};
 use super::shapes::Shape;
-use super::stroke::{StrokeStyle, aligned};
+use super::stroke::{StrokeStyle, drawn};
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::studio5::outline::{Window, coverage};
 
@@ -265,7 +265,7 @@ impl ShapeLayer {
         let empty = || Ok((Surface::blank(1, 1), 0, 0));
         let Some(bounds) = path.bounds() else { return empty() };
         let stroke = match &self.stroke {
-            Some(s) if s.style.width > 0.0 && s.paint != Paint::None => Some((aligned(&path, &s.style)?, &s.paint)),
+            Some(s) if s.style.width > 0.0 && s.paint != Paint::None => Some((drawn(&path, &s.style)?, &s.paint)),
             _ => None,
         };
         let mut area = bounds;

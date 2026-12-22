@@ -99,7 +99,13 @@ the [test report](../TEST_REPORT.md). No other program checked the SVG files yet
 
 ## Performance
 
-Not measured.
+The stroke of a text with 55 contours and 362 points, on the computer of the [test report](../TEST_REPORT.md):
+
+| Width | Pieces | Drawing | Union to one path |
+|---|---:|---:|---:|
+| 1 px | 1,995 | 0.05 s | 0.13 s |
+| 3 px | 5,406 | 0.13 s | 0.15 s |
+| 12 px | 18,898 | 0.4 s | 0.36 s |
 
 ## Limits
 

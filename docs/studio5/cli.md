@@ -32,8 +32,9 @@ a command writes itself, and the files for `--params @file`, `--script` and `--a
 ### Steps
 
 A step is a command id or a tool of the MCP server, for example `new_document`, `select_layer`
-or `paint_stroke`. The program checks the names and the parameters of all steps before it runs
-the first step. Without an input file, the document is empty and has 1280x720 pixels.
+or `paint_stroke`. Before the first step, the program checks the names of all steps, and the
+parameters of tools and filters. Other commands check their parameters when they run, and an error
+then gives the exit code 1. Without an input file, the document is empty and has 1280x720 pixels.
 
 These commands need no picture:
 

@@ -55,7 +55,11 @@ pub fn check(id: &str, params: &Value) -> Result<Value, Failure> {
             return Err(Failure::new("The parameters of a command must be a JSON object"));
         }
     };
-    // An area checks its parameters. Its description can be less exact than its code.
+    // The filters have one exact description of their parameters, and the command uses the same check.
+    if let Some(filter) = crate::studio5::filters::find(id) {
+        filter.values(&params).map_err(|message| Failure { message, schema: Some(catalog::input_schema(id)), internal: false })?;
+    }
+    // Another area checks its parameters when the command runs. Its description can be less exact than its code.
     if catalog::is_area_command(id) {
         return Ok(params);
     }

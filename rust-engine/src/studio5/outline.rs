@@ -312,6 +312,7 @@ struct Span {
 
 struct Scratch {
     cuts: Vec<f64>,
+    starts: Vec<usize>,
     spans: Vec<Span>,
     piece: Vec<Span>,
     crossings: Vec<f64>,
@@ -320,13 +321,20 @@ struct Scratch {
     acc: Vec<f64>,
 }
 
-/// Limit for the crossings between two cuts. More crossings occur only in outlines that no
-/// one can see as separate lines. The coverage then has a small error.
-const MAX_CROSSINGS: usize = 4096;
+/// The exact method cuts a pixel row at each vertex and at each crossing. Its time grows with the third power of the number of
+/// edges. The stroke of a text has thousands of small pieces, and one row needed minutes. So a row that needs more than
+/// [`EXACT_WORK`] is cut into this number of strips with an equal height. The position of an edge in a strip is exact, and the
+/// height of an end point has an error of at most half a strip. This is half a level of 8 bits.
+const STRIPS: usize = 256;
+/// The largest number of cuts multiplied by edges for the exact method.
+const EXACT_WORK: usize = 60_000;
+/// The largest number of edges and of crossings in one strip for the exact method.
+const MAX_PAIRS: usize = 128;
+const MAX_CROSSINGS: usize = 256;
 
 impl Scratch {
     fn new(width: usize, parts: usize) -> Self {
-        Self { cuts: Vec::new(), spans: Vec::new(), piece: Vec::new(), crossings: Vec::new(), winding: vec![0; parts], acc: vec![0.0; width + 1] }
+        Self { cuts: Vec::new(), starts: Vec::new(), spans: Vec::new(), piece: Vec::new(), crossings: Vec::new(), winding: vec![0; parts], acc: vec![0.0; width + 1] }
     }
 }
 
@@ -399,6 +407,11 @@ impl EdgeTable {
             s.cuts.sort_unstable_by(f64::total_cmp);
             s.cuts.dedup();
         }
+        if s.cuts.len() > STRIPS && s.cuts.len() * list.len() > EXACT_WORK {
+            self.strips(list, top, parts, rule, s);
+            s.cuts.clear();
+            s.cuts.push(top);
+        }
         for c in 0..s.cuts.len() - 1 {
             let (ya, yb) = (s.cuts[c], s.cuts[c + 1]);
             s.spans.clear();
@@ -417,19 +430,28 @@ impl EdgeTable {
             // Two edges changed their order, so they cross. Cut the strip at each crossing.
             s.crossings.clear();
             s.crossings.extend([0.0, 1.0]);
-            'pairs: for i in 0..s.spans.len() {
+            let mut exact = s.spans.len() <= MAX_PAIRS;
+            'pairs: for i in 0..if exact { s.spans.len() } else { 0 } {
                 for j in i + 1..s.spans.len() {
                     let (d0, d1) = (s.spans[j].top - s.spans[i].top, s.spans[i].bottom - s.spans[j].bottom);
                     if d1 > 0.0 && d0 > 0.0 {
                         s.crossings.push(d0 / (d0 + d1));
                         if s.crossings.len() > MAX_CROSSINGS {
+                            exact = false;
                             break 'pairs;
                         }
                     }
                 }
             }
-            s.crossings.sort_unstable_by(f64::total_cmp);
-            s.crossings.dedup();
+            if exact {
+                s.crossings.sort_unstable_by(f64::total_cmp);
+                s.crossings.dedup();
+            } else {
+                // Many crossings: low strips with the order that the edges have in the middle of each strip.
+                let n = ((yb - ya) * STRIPS as f64).ceil().max(1.0) as usize;
+                s.crossings.clear();
+                s.crossings.extend((0..=n).map(|i| i as f64 / n as f64));
+            }
             for k in 0..s.crossings.len() - 1 {
                 let (t0, t1) = (s.crossings[k], s.crossings[k + 1]);
                 s.piece.clear();
@@ -447,6 +469,44 @@ impl EdgeTable {
             *o = run.clamp(0.0, 1.0) as f32;
         }
         true
+    }
+
+    /// The area of a row with very many edges: [`STRIPS`] strips, each with the edges that cross its middle.
+    fn strips(&self, list: &[u32], top: f64, parts: &[Part], rule: FillRule, s: &mut Scratch) {
+        let n = STRIPS as f64;
+        // The first strip with a middle at or below the height `y`.
+        let strip = |y: f64| ((y - top) * n - 0.5).ceil().clamp(0.0, n) as usize;
+        s.starts.clear();
+        s.starts.resize(STRIPS + 1, 0);
+        for &i in list {
+            let e = &self.edges[i as usize];
+            for count in &mut s.starts[strip(e.y0)..strip(e.y1)] {
+                *count += 1;
+            }
+        }
+        let mut sum = 0;
+        for v in &mut s.starts {
+            sum += std::mem::replace(v, sum);
+        }
+        s.spans.clear();
+        s.spans.resize(sum, Span { top: 0.0, bottom: 0.0, dir: 0, part: 0 });
+        for &i in list {
+            let e = &self.edges[i as usize];
+            let x = |y: f64| e.x0 + (y.clamp(e.y0, e.y1) - e.y0) * e.slope;
+            for k in strip(e.y0)..strip(e.y1) {
+                let ya = top + k as f64 / n;
+                s.spans[s.starts[k]] = Span { top: x(ya), bottom: x(ya + 1.0 / n), dir: e.dir, part: e.part };
+                s.starts[k] += 1;
+            }
+        }
+        // `starts[k]` is now the end of strip `k`.
+        let mut from = 0;
+        for k in 0..STRIPS {
+            let spans = &mut s.spans[from..s.starts[k]];
+            from = s.starts[k];
+            spans.sort_unstable_by(|a, b| (a.top + a.bottom).total_cmp(&(b.top + b.bottom)));
+            emit(spans, 1.0 / n, parts, rule, &mut s.winding, &mut s.acc);
+        }
     }
 }
 
@@ -636,6 +696,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn thousands_of_overlapping_pieces_have_the_coverage_of_the_complete_shape() {
+        // A ring as one shape, and the same ring from 6000 pieces that overlap. With the exact method for all pairs, this test
+        // would run for hours.
+        let (c, r0, r1) = (20.0, 12.3, 17.9);
+        let at = |r: f64, i: f64, n: f64| {
+            let (sin, cos) = (i / n * std::f64::consts::TAU).sin_cos();
+            (c + r * cos, c + r * sin)
+        };
+        let circle = |r: f64, turn: f64| -> Vec<(f64, f64)> { (0..6000).map(|i| at(r, i as f64 * turn, 6000.0)).collect() };
+        let ring = [Part { polygons: vec![circle(r1, 1.0), circle(r0, -1.0)], op: PartOp::Combine }];
+        let piece = |i: usize| {
+            let (a, b) = (i as f64 - 1.0, i as f64 + 2.0);
+            vec![at(r1, a, 6000.0), at(r1, b, 6000.0), at(r0, b, 6000.0), at(r0, a, 6000.0)]
+        };
+        let pieces = [Part { polygons: (0..6000).map(piece).collect(), op: PartOp::Combine }];
+        let window = Window { x: 0, y: 0, w: 40, h: 40 };
+        let (a, b) = (coverage(&ring, window, FillRule::NonZero), coverage(&pieces, window, FillRule::NonZero));
+        let area = |v: &[f32]| v.iter().map(|v| *v as f64).sum::<f64>();
+        let exact = std::f64::consts::PI * (r1 * r1 - r0 * r0);
+        assert!((area(&a) - exact).abs() < 0.05 && (area(&b) - exact).abs() < 0.05, "{} {} {exact}", area(&a), area(&b));
+        let largest = a.iter().zip(&b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max);
+        assert!(largest < 0.006, "{largest}");
     }
 
     #[test]

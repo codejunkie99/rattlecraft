@@ -124,8 +124,8 @@ fn convert_writes_each_format_and_open_reads_it() {
             if format["read"] == true {
                 let info = json_of(&ok(cli(&["open", &out])));
                 checked += 1;
-                // The size of a page depends on the resolution.
-                if !["pdf", "eps", "svg"].contains(&ext) {
+                // The size of a page depends on the resolution, and an icon has square sizes.
+                if !["pdf", "eps", "svg", "ico"].contains(&ext) {
                     assert_eq!((&info["width"], &info["height"]), (&json!(40), &json!(30)), "{ext}");
                 }
             }
