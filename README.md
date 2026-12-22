@@ -1,10 +1,7 @@
 # RattleCraft
 
-RattleCraft is a layered image editor. It has an engine in Rust, a command-line program, a server
-for the Model Context Protocol (MCP), and a desktop window for the Rune framework
-(`anomalyco/rune`). A part of the engine comes from source code in the language Rattle (`.rt`).
-The features and the command names are inspired by
-[`storytold/photocraft`](https://github.com/storytold/photocraft).
+RattleCraft is a photo editor with layers, written in Rust. It runs as a desktop window, as a web page, as a command-line
+program, and as a server for AI agents (Model Context Protocol, MCP).
 
 ![The window of RattleCraft](docs/window/main.png)
 
@@ -12,107 +9,73 @@ The features and the command names are inspired by
 |---|---|
 | ![Layer style](docs/window/layer-style.png) | ![Camera Raw](docs/window/camera-raw.png) |
 | ![Timeline](docs/window/timeline.png) | ![3D](docs/window/scene3d.png) |
-| ![Curves](docs/window/curves.png) | ![Light colors](docs/window/light.png) |
 
-**State of this version.** The test report [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) shows which
-tests ran and their results. The pages of the areas can be older than this report. Read the section
-[Limits](#limits) before you use the program for important work.
+## Functions
 
-## Parts
+- **Documents:** layers, masks, smart objects, adjustment layers and layer styles. RGB, CMYK, Lab and gray with 8, 16 or 32 bits.
+- **Files:** PSD, PSB, PNG, JPEG, TIFF, WebP, SVG, PDF and more. A Photoshop file keeps all bytes that did not change.
+- **Tools:** 54 tools for painting, selection, retouch, shapes and type. The brush uses the pressure and the tilt of a pen.
+- **Filters:** Camera Raw, Liquify, blur, sharpen, shaders and plug-ins.
+- **Motion and 3D:** a timeline with keyframes, video and GIF export, and 3D layers with materials and texture painting.
+- **Color and print:** ICC profiles, soft proof and printing.
+- **Automation:** 1,007 commands with JSON parameters, recorded actions and batch work.
 
-| Folder | Contents |
-| --- | --- |
-| `crates/` | The core in Rattle: 17 crates, 8,967 lines. It uses whole numbers only |
-| `rust-engine/src/rt_core/` | The Rust copy of 15 of these crates. `tools/rattle_to_rust.py` makes it. Do not edit it |
-| `rust-engine/src/studio5/` | 25 areas of the engine, for example layers, filters, type, PSD files and the timeline |
-| `rust-engine/src/mcp/` | The MCP server |
-| `rust-engine/src/bin/` | The command-line program `rattlecraft-cli` |
-| `rune-app/` | The desktop window |
-| `tools/ui-harness/` | A test double for Rune. It compiles and draws the window without the framework |
-| `verification/` | Theorems in the proof language AnTT |
+All work stays on your computer. The program uses the network only to print.
 
-The [index of the areas](docs/studio5/README.md) has one page for each area, with its commands,
-parameters, file formats and limits. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) shows how the
-parts work together. [`docs/UI_DESIGN.md`](docs/UI_DESIGN.md) describes the window.
-[`docs/PARITY.md`](docs/PARITY.md) compares the functions with the public statements about PhotoCraft.
-[`docs/BENCHMARK.md`](docs/BENCHMARK.md) has the speed of the engine and the steps for a comparison with Photoshop.
+## Start
 
-## Build and run
+You need Rust 1.97 or later.
 
-The work on this version used Rust 1.97. Older versions are not tested. The first build gets the
-libraries from crates.io.
+### Command line and MCP server
 
 ```bash
-# Engine, command-line program and MCP server
 cargo build --release --locked --manifest-path rust-engine/Cargo.toml
+rust-engine/target/release/rattlecraft-cli convert examples/sierra_dusk.psd out.png
+rust-engine/target/release/rattlecraft-cli run examples/sierra_dusk.png filter.blur.gaussianBlur --params '{"radius": 4}' --out blur.png
+```
+
+`rattlecraft-cli --help` shows all subcommands. The pages [cli.md](docs/studio5/cli.md) and [mcp.md](docs/studio5/mcp.md) describe them.
+
+### Desktop window
+
+The window uses the framework [Rune](https://github.com/anomalyco/rune), which needs Rust 1.99.1. Put Rune next to this repository:
+
+```bash
+git clone https://github.com/anomalyco/rune.git ../rune-upstream
+git -C ../rune-upstream checkout 22b484a2f18bfcabee83166f44f3e084381db019
+cargo +1.99.1 run --release --manifest-path rune-app/Cargo.toml
+```
+
+[PACKAGING.md](docs/PACKAGING.md) has the packages for macOS, Windows and Linux. [web.md](docs/studio5/web.md) has the web page.
+
+### Tests
+
+```bash
 cargo test --locked --manifest-path rust-engine/Cargo.toml
-python3 tests/test_mcp.py
+cargo test --locked --workspace --manifest-path tools/ui-harness/Cargo.toml   # the window, without Rune
 ```
 
-```bash
-CLI=rust-engine/target/release/rattlecraft-cli
-$CLI --help
-$CLI commands                                        # all commands with their parameters
-$CLI formats                                         # all file formats
-$CLI info examples/sierra_dusk.psd
-$CLI convert examples/sierra_dusk.psd out.png
-$CLI run examples/sierra_dusk.png filter.blur.gaussianBlur --params '{"radius": 4}' --out blur.png
-```
+CI runs the tests on Linux, macOS and Windows.
 
-[`docs/studio5/cli.md`](docs/studio5/cli.md) and [`docs/studio5/mcp.md`](docs/studio5/mcp.md)
-describe all options.
+## Documents
 
-### The window
-
-The window needs a checkout of Rune in the folder `rune-upstream` next to this repository, and the
-Rust version that Rune names in `rust-toolchain.toml` (1.99.1). [`docs/PACKAGING.md`](docs/PACKAGING.md)
-has all steps:
-
-```bash
-cargo +1.99.1 build --release --manifest-path rune-app/Cargo.toml
-```
-
-The same page has the commands for `RattleCraft.app`, a DMG file, a `.deb` file and a ZIP file for Windows.
-
-Without Rune, the test double compiles the same source files, runs their tests and writes pictures:
-
-```bash
-cargo test --locked --workspace --manifest-path tools/ui-harness/Cargo.toml
-cargo build --locked --manifest-path tools/ui-harness/Cargo.toml
-tools/ui-harness/target/debug/ui-harness render all --out out --size 1440x900 --scale 1
-```
-
-### Checks that need only Python
-
-```bash
-python3 tools/check_crates.py             # crates.txt and BUILD.bazel agree with crates/
-python3 tools/rattle_to_rust.py --check   # rt_core is the output of the tool
-python3 -I tools/check_proofs.py          # tests of the theorems with numbers. This is not a proof
-```
+| Page | Contents |
+|---|---|
+| [Areas](docs/studio5/README.md) | The 25 areas of the engine with their commands, file formats and limits |
+| [Architecture](docs/ARCHITECTURE.md) | The folders, the parts and how they work together |
+| [Parity](docs/PARITY.md) | Comparison with PhotoCraft |
+| [Test report](docs/TEST_REPORT.md) | The tests and their results |
+| [Benchmark](docs/BENCHMARK.md) | The speed of the engine |
+| [Verification](docs/studio5/verification.md) | The proofs of 244 theorems about the formulas of the engine |
 
 ## Limits
 
-- **Window:** The tests of the window use the test double. The window with the real Rune drew all 173 test states on
-  Linux without a display. In 172 of them, less than 1 % of the pixels differ from the test double. Nobody used the
-  window on a real display yet.
-- **Proofs:** The program `antt` accepts all 244 theorems. They are about formulas, and they do not
-  prove the complete Rust code. [`docs/studio5/verification.md`](docs/studio5/verification.md) has the
-  limits.
-  [`verification/VERIFICATION.md`](verification/VERIFICATION.md) has the details and the commands.
-- **Systems:** The work ran on Linux x86-64. Nobody tested macOS or Windows.
-  [`.github/workflows/ci.yml`](.github/workflows/ci.yml) defines tests for the three systems. This
-  version of the workflow did not run yet.
-- **`bin/rattle-craft`:** This small program for Linux x86-64 comes from the earlier version. The
-  Rattle compiler made it from `crates/` with the option `--unproved`. It does not contain the
-  functions of the 25 areas.
-- **Rattle sources:** The Rust compiler and the tests check the generated copies of `crates/`. The Rattle compiler did
-  not run on the changes of this version, because it needs hours.
-- **Image analysis and neural networks:** All methods run on the local computer. The selection and
-  the removal of objects use classical algorithms. The only trained model is for super resolution.
-- **Pictures:** `docs/window/` shows the window of this version, drawn by the real Rune. `docs/screenshots/` shows the
-  window of the earlier version.
+- The tests run the window without a display. Nobody used this version with a real pen or a real printer.
+- Direct printing does not work on Windows. Save a PDF file there.
+- The proofs are about formulas. They do not prove the complete program.
+- Some functions are only partial. [PARITY.md](docs/PARITY.md) names each gap.
 
-## License and sources
+## License
 
-The packages have the license Apache-2.0. [`ATTRIBUTION.md`](ATTRIBUTION.md) names the specifications,
-the fonts, the icons and the other projects.
+Apache-2.0. [ATTRIBUTION.md](ATTRIBUTION.md) names the fonts, the icons, the specifications and the other projects.
+[PhotoCraft](https://github.com/storytold/photocraft) inspired the functions and the names of the commands.

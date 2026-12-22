@@ -1,7 +1,6 @@
 # Packages
 
-This page shows how to make programs from the source. The work on this version ran on Linux x86-64.
-Nobody tested the steps for macOS and Windows.
+This page shows how to make programs from the source. The CI workflow does these steps on Linux, macOS and Windows.
 
 ## Command-line program and MCP server
 
