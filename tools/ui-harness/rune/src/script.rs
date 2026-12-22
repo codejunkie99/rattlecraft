@@ -7,7 +7,7 @@ use crate::event::{Key, KeyEvent, Mods};
 use crate::layout::Tree;
 use crate::runtime::{KeyFn, Runtime};
 
-const FRAME: f32 = 1.0 / 60.0;
+const FRAME: f64 = 1.0 / 60.0;
 
 /// Finds an element by its key, then by its visible text, then by its help text. A text that is
 /// not complete is accepted only if no element has the complete text.
@@ -95,7 +95,7 @@ pub(crate) fn step<S: 'static>(rt: &mut Runtime<S>, on_key: Option<KeyFn<S>>, st
             rt.frame(FRAME);
         }
     } else if has("wait") {
-        let frames = (step["wait"].as_f64().ok_or("`wait` needs seconds")? as f32 / FRAME).ceil() as usize;
+        let frames = (step["wait"].as_f64().ok_or("`wait` needs seconds")? / FRAME).ceil() as usize;
         for _ in 0..frames {
             rt.frame(FRAME);
         }

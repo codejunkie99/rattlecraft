@@ -1642,10 +1642,10 @@ mod tests {
     /// Presses an element. The position is the distance from its center.
     fn press_near(rt: &mut Runtime<AppState>, key: &str, by: [f32; 2], mods: Mods) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the window has no element {key}"));
-        rt.set_mods(mods);
+        rt.physical_input(rune::PhysicalInput::Modifiers(mods));
         rt.pointer_down(x + by[0], y + by[1]);
         rt.pointer_up(x + by[0], y + by[1]);
-        rt.set_mods(NONE);
+        rt.physical_input(rune::PhysicalInput::Modifiers(NONE));
         rt.frame(0.0);
     }
 

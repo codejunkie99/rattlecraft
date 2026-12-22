@@ -45,11 +45,22 @@ pub struct PointerMetrics {
     pub eraser: bool,
 }
 
-impl PointerMetrics {
-    /// The harness only: a pen with these values. The real type has a `const fn` for each value.
-    pub fn pen(pressure: f32, tilt: [f32; 2], twist: f32) -> Self {
-        Self { pressure: Some(pressure), tilt_x: tilt[0], tilt_y: tilt[1], twist, ..Self::default() }
-    }
+/// The device that makes a pointer event.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PointerKind {
+    #[default]
+    Mouse,
+    Touch,
+    Pen,
+}
+
+/// A key of the keyboard before the window gives it a meaning. The harness has only the modifier keys.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PhysicalInput {
+    /// The modifier keys that are down now.
+    Modifiers(Mods),
 }
 
 /// The modifier keys of a [`KeyEvent`].

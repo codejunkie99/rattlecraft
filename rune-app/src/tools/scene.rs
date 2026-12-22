@@ -664,7 +664,7 @@ mod tests {
         let mut rt = rune::Runtime::new(s, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         let r = crate::shell::stage_rect(&rt.state);
-        rt.set_mods(Mods { alt: true, ..Default::default() });
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods { alt: true, ..Default::default() }));
         rt.pointer_move(r.x + 300.0, r.y + 300.0);
         rt.pointer_down(r.x + 300.0, r.y + 300.0);
         rt.pointer_move(r.x + 340.0, r.y + 330.0);

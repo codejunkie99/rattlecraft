@@ -575,9 +575,9 @@ mod tests {
             (r.x + p[0], r.y + p[1])
         };
         let (a, b) = (at(from), at(to));
-        rt.set_mods(press);
+        rt.physical_input(rune::PhysicalInput::Modifiers(press));
         rt.pointer_down(a.0, a.1);
-        rt.set_mods(later);
+        rt.physical_input(rune::PhysicalInput::Modifiers(later));
         rt.pointer_move(b.0, b.1);
         rt.pointer_up(b.0, b.1);
         std::mem::replace(&mut rt.state, AppState::new(true))

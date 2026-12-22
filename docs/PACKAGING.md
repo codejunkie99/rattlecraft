@@ -83,6 +83,6 @@ The file in the repository comes from the earlier version. It does not contain t
 | Repository checks | Paths, crate lists, `rt_core`, theorems with numbers, scripts, format |
 | Engine, CLI and MCP | Build, tests and a program file for Linux, macOS and Windows |
 | Window with the test double | The tests of the window without Rune |
-| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. It runs only if the repository variable `RUNE_REF` has a revision of Rune |
+| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
 
 This version of the workflow did not run yet.

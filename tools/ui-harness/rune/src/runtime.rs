@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::marker::PhantomData;
 use std::path::PathBuf;
 
+use crate::clipboard::MemoryClipboard;
 use crate::el::{El, PressFn};
-use crate::event::{ClipboardContent, Drag, FileDialogResult, Key, KeyEvent, Mods, Phase, PointerEvent, PointerMetrics, Tx, WheelEvent};
+use crate::event::{Drag, FileDialogResult, Key, KeyEvent, Mods, Phase, PhysicalInput, PointerEvent, PointerKind, PointerMetrics, Tx, WheelEvent};
 use crate::layout::Tree;
 use crate::paint::{self, Options};
 use crate::raster::Surface;
@@ -67,12 +68,12 @@ pub(crate) struct Core {
     pub clock: f32,
     /// The answers for the next file dialogs.
     pub files: VecDeque<PathBuf>,
-    /// The pen that makes the next pointer events.
-    pen: Option<PointerMetrics>,
+    /// The data of the pen that makes the current pointer event.
+    metrics: Option<PointerMetrics>,
     /// The modifier keys that are down.
     mods: Mods,
     /// The clipboard of the system.
-    clipboard: ClipboardContent,
+    clipboard: MemoryClipboard,
 }
 
 /// The element that got the last press, until the release.
@@ -98,20 +99,24 @@ impl<S: 'static> Runtime<S> {
                 focus: None,
                 clock: 0.0,
                 files: VecDeque::new(),
-                clipboard: ClipboardContent::default(),
+                clipboard: MemoryClipboard::default(),
                 mods: Mods::default(),
-                pen: None,
+                metrics: None,
             },
         }
     }
 
-    /// Lets `dt` seconds pass, runs the view and lays out the result.
-    pub fn frame(&mut self, dt: f32) {
-        self.core.clock += dt;
+    /// Lets `dt` seconds pass, runs the view and lays out the result. True when the picture can have a change.
+    pub fn frame(&mut self, dt: f64) -> bool {
+        self.core.clock += dt as f32;
         let mut cx = Cx { size: self.core.size, state: PhantomData };
         let root = (self.view)(&self.state, &mut cx);
         self.core.tree = Tree::new(root, self.core.size, &mut self.core.scroll);
+        true
     }
+
+    /// The next frame must run the view, because a test changed `state` directly. The harness always runs the view.
+    pub fn invalidate(&mut self) {}
 
     /// The center of the element with this key in the last frame.
     pub fn find(&self, key: &str) -> Option<(f32, f32)> {
@@ -120,50 +125,59 @@ impl<S: 'static> Runtime<S> {
     }
 
     /// Changes the state in the same way as a handler.
-    pub fn update<R>(&mut self, change: impl FnOnce(&mut S, &mut Tx) -> R) -> R {
+    pub fn update(&mut self, change: impl FnOnce(&mut S, &mut Tx)) {
         let mut tx = Tx::default();
-        let result = change(&mut self.state, &mut tx);
+        change(&mut self.state, &mut tx);
         self.finish(tx);
-        result
     }
 
-    /// The harness only: the modifier keys that are down for the next pointer events.
-    pub fn set_mods(&mut self, mods: Mods) {
+    /// The modifier keys that are down for the next pointer events.
+    pub fn physical_input(&mut self, event: PhysicalInput) {
+        let PhysicalInput::Modifiers(mods) = event;
         self.core.mods = mods;
     }
 
-    /// The harness only: the clipboard of the system.
-    pub fn clipboard(&self) -> &ClipboardContent {
-        &self.core.clipboard
+    /// Uses this clipboard as the clipboard of the system.
+    pub fn use_clipboard(&mut self, clipboard: &MemoryClipboard) {
+        self.core.clipboard = clipboard.clone();
     }
 
-    /// The harness only: another program writes to the clipboard of the system.
-    pub fn set_clipboard(&mut self, content: ClipboardContent) {
-        self.core.clipboard = content;
-    }
-
-    /// The harness only: a person drops files of another program at this point. False when no element takes them.
-    pub fn drop_files(&mut self, x: f32, y: f32, files: &[PathBuf]) -> bool {
+    /// A person drops files of another program at this point.
+    pub fn drop_files(&mut self, files: Vec<PathBuf>, at: Option<(f32, f32)>) {
+        let Some((x, y)) = at.or(self.core.pointer) else { return };
         // A drop target takes no pointer events, so elements above it do not hide it.
         let tree = &self.core.tree;
         let target = (0..tree.items.len()).rev().find(|&i| {
             let item = &tree.items[i];
             item.handlers.drop_files.is_some() && item.rect.contains(x, y) && !tree.is_inert(i)
         });
-        let Some(index) = target else { return false };
+        let Some(index) = target else { return };
         let handlers = &self.core.tree.items[index].handlers;
-        let (Some(drop), hover) = (handlers.drop_files.clone(), handlers.drop_hover.clone()) else { return false };
+        let (Some(drop), hover) = (handlers.drop_files.clone(), handlers.drop_hover.clone()) else { return };
         if let Some(hover) = &hover {
             self.call(|state, tx| hover(state, true, tx));
             self.call(|state, tx| hover(state, false, tx));
         }
-        self.call(|state, tx| drop(state, files, tx));
-        true
+        self.call(|state, tx| drop(state, &files, tx));
     }
 
-    /// The harness only: the next pointer events come from this pen, or from a mouse for `None`.
-    pub fn set_pen(&mut self, pen: Option<PointerMetrics>) {
-        self.core.pen = pen;
+    /// A press of a pen or of a different device. The handler gets `metrics`.
+    pub fn pointer_down_with(&mut self, x: f32, y: f32, _kind: PointerKind, _pointer_id: u64, metrics: Option<PointerMetrics>) {
+        self.core.metrics = metrics;
+        self.pointer_down(x, y);
+        self.core.metrics = None;
+    }
+
+    pub fn pointer_move_with(&mut self, x: f32, y: f32, _kind: PointerKind, _pointer_id: u64, metrics: Option<PointerMetrics>) {
+        self.core.metrics = metrics;
+        self.pointer_move(x, y);
+        self.core.metrics = None;
+    }
+
+    pub fn pointer_up_with(&mut self, x: f32, y: f32, _kind: PointerKind, _pointer_id: u64, metrics: Option<PointerMetrics>) {
+        self.core.metrics = metrics;
+        self.pointer_up(x, y);
+        self.core.metrics = None;
     }
 
     pub fn pointer_down(&mut self, x: f32, y: f32) {
@@ -215,7 +229,7 @@ impl<S: 'static> Runtime<S> {
     }
 
     fn drag(&mut self, x: f32, y: f32, phase: Phase, cancelled: bool) {
-        let metrics = self.core.pen;
+        let metrics = self.core.metrics;
         let Some(pressed) = &mut self.core.pressed else { return };
         let (dx, dy) = (x - pressed.start.0, y - pressed.start.1);
         pressed.last = (x, y);
@@ -238,14 +252,14 @@ impl<S: 'static> Runtime<S> {
     fn finish(&mut self, mut tx: Tx) {
         loop {
             if let Some(content) = tx.clipboard_write.take() {
-                self.core.clipboard = content;
+                self.core.clipboard.set_content(content);
             }
             if tx.file_requests.is_empty() && tx.clipboard_reads.is_empty() {
                 break;
             }
             let mut next = Tx::default();
             for read in tx.clipboard_reads {
-                read(&mut self.state, &self.core.clipboard, &mut next);
+                read(&mut self.state, &self.core.clipboard.content().unwrap_or_default(), &mut next);
             }
             for request in tx.file_requests {
                 let result: FileDialogResult = Ok(self.core.files.pop_front());
@@ -303,7 +317,9 @@ impl<S: 'static> Runtime<S> {
             return true;
         }
         let Some(on_key) = on_key else { return false };
-        self.update(|state, tx| on_key(state, event, tx))
+        let mut used = false;
+        self.update(|state, tx| used = on_key(state, event, tx));
+        used
     }
 
     fn edit_focused(&mut self, event: &KeyEvent) -> bool {

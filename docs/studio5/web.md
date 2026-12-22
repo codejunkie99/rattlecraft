@@ -16,7 +16,7 @@ The first build can show errors.
 folder `rune-upstream` next to this repository, and it calls `scripts/web-build.sh` of Rune. The result is in `dist/web`.
 Send the complete folder with HTTPS, or use `localhost`. The type of the `.wasm` file must be `application/wasm`.
 
-The CI job `web` does the same steps. It runs only when the repository variable `RUNE_REF` exists.
+The CI job `web` does the same steps. It uses the revision of Rune in `RUNE_REF`, and it keeps the page as the artifact `rattlecraft-web`.
 
 ## What is different in the browser
 

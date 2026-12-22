@@ -13,7 +13,8 @@ use rattlecraft_engine::raster::Surface;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio5::motion::model::Timeline;
 use rattlecraft_engine::studio5::project::clipboard::Clipboard;
-use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, PointerMetrics, Runtime};
+use rune::clipboard::{MemoryClipboard, memory};
+use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, PointerKind, PointerMetrics, Runtime};
 use serde_json::{Value, json};
 
 use crate::app::AppState;
@@ -25,6 +26,10 @@ use crate::{commands, keymap, scenes, shell};
 struct App {
     rt: Runtime<AppState>,
     dir: PathBuf,
+    /// The clipboard of the system.
+    clipboard: MemoryClipboard,
+    /// The pen that draws. `None` is the mouse.
+    pen: Option<PointerMetrics>,
 }
 
 const CMD: Mods = Mods { cmd: true, ctrl: true, ..Mods::NONE };
@@ -46,15 +51,19 @@ impl App {
             d.session.io = IoPolicy::confined(dir, dir).expect("the folder of the test exists");
         }
         let mut rt = Runtime::new(s, shell::view, (1440.0, 900.0), Env { system_dark: true, scale: 1.0 });
+        let clipboard = memory();
+        rt.use_clipboard(&clipboard);
         rt.frame(0.0);
-        Self { rt, dir: dir.to_path_buf() }
+        Self { rt, dir: dir.to_path_buf(), clipboard, pen: None }
     }
 
     fn frame(&mut self) {
         self.rt.frame(1.0 / 60.0);
     }
 
+    /// The state for a direct change. The next frame shows it.
     fn st(&mut self) -> &mut AppState {
+        self.rt.invalidate();
         &mut self.rt.state
     }
 
@@ -88,7 +97,9 @@ impl App {
 
     fn chord(&mut self, key: Key, mods: Mods) {
         let ev = KeyEvent { key, mods };
-        self.rt.update(|s, tx| keymap::on_key(s, &ev, tx));
+        self.rt.update(|s, tx| {
+            keymap::on_key(s, &ev, tx);
+        });
         self.frame();
     }
 
@@ -102,13 +113,14 @@ impl App {
     fn drag(&mut self, points: &[[f32; 2]]) {
         let (r, xf) = (shell::stage_rect(&self.rt.state), self.rt.state.xform());
         let at: Vec<(f32, f32)> = points.iter().map(|p| xf.to_stage(*p)).map(|p| (r.x + p[0], r.y + p[1])).collect();
-        self.rt.pointer_move(at[0].0, at[0].1);
-        self.rt.pointer_down(at[0].0, at[0].1);
+        let kind = if self.pen.is_some() { PointerKind::Pen } else { PointerKind::Mouse };
+        self.rt.pointer_move_with(at[0].0, at[0].1, kind, 1, self.pen);
+        self.rt.pointer_down_with(at[0].0, at[0].1, kind, 1, self.pen);
         for p in &at[1..] {
-            self.rt.pointer_move(p.0, p.1);
+            self.rt.pointer_move_with(p.0, p.1, kind, 1, self.pen);
         }
         let last = at[at.len() - 1];
-        self.rt.pointer_up(last.0, last.1);
+        self.rt.pointer_up_with(last.0, last.1, kind, 1, self.pen);
         self.frame();
     }
 
@@ -162,18 +174,20 @@ impl App {
     }
 
     fn run(&mut self, id: &str, params: Value) {
-        self.rt.update(|s, _| s.run(id, params));
+        self.rt.update(|s, _| {
+            s.run(id, params);
+        });
         self.frame();
     }
 
     fn engine(&mut self, id: &str, params: Value) -> Value {
-        let r = self.rt.update(|s, _| {
-            let r = s.session_mut().dispatch(id, &params);
+        let mut result = Err("the runtime does not run the change".to_string());
+        self.rt.update(|s, _| {
+            result = s.session_mut().dispatch(id, &params);
             s.touch();
-            r
         });
         self.frame();
-        r.unwrap_or_else(|e| panic!("{id}: {e}"))
+        result.unwrap_or_else(|e| panic!("{id}: {e}"))
     }
 
     fn dialog(&self) -> bool {
@@ -182,7 +196,9 @@ impl App {
 
     fn ok(&mut self) {
         assert!(self.dialog(), "no dialog is open");
-        self.rt.update(|s, _| s.confirm_dialog());
+        self.rt.update(|s, _| {
+            s.confirm_dialog();
+        });
         self.frame();
         assert!(!self.dialog(), "the dialog stays open: {:?}", self.messages());
     }
@@ -534,19 +550,20 @@ const STEPS: &[Step] = &[
         a.menu("Layer", "layer.new.layer");
         a.tool(Tool::Brush);
         a.st().tools.paint.pressure_size = true;
-        let stroke = |a: &mut App, pen: PointerMetrics| {
-            a.rt.set_pen(Some(pen));
+        let stroke = |a: &mut App, pressure: f32, eraser: bool| {
+            let mut pen = PointerMetrics::default();
+            pen.pressure = Some(pressure);
+            pen.eraser = eraser;
+            a.pen = Some(pen);
             a.drag(&[[200.0, 150.0], [300.0, 150.0], [420.0, 150.0]]);
-            a.rt.set_pen(None);
+            a.pen = None;
             a.layer().pixels.data.chunks(4).filter(|p| p[3] > 127).count()
         };
-        let light = stroke(a, PointerMetrics::pen(0.3, [0.0; 2], 0.0));
+        let light = stroke(a, 0.3, false);
         a.chord(Key::Command('z'), CMD);
-        let strong = stroke(a, PointerMetrics::pen(1.0, [0.0; 2], 0.0));
+        let strong = stroke(a, 1.0, false);
         assert!(light * 3 < strong * 2, "{light} pixels with little pressure, {strong} with full pressure");
-        let mut end = PointerMetrics::pen(1.0, [0.0; 2], 0.0);
-        end.eraser = true;
-        let rest = stroke(a, end);
+        let rest = stroke(a, 1.0, true);
         assert!(rest * 2 < strong, "the eraser end leaves {rest} of {strong} pixels");
     }),
     ("the timeline plays with the clock of the window", |a| {
@@ -557,7 +574,9 @@ const STEPS: &[Step] = &[
         assert!(timeline::is_playing(a.st()));
         let mut seen = HashSet::new();
         for i in 0..30 {
-            a.rt.update(|s, tx| s.poll(i as f64 / 30.0, tx));
+            a.rt.update(|s, tx| {
+                s.poll(i as f64 / 30.0, tx);
+            });
             a.frame();
             if let Timeline::Video(v) = &a.s().v5.motion.timeline {
                 seen.insert(v.current);
@@ -603,14 +622,14 @@ const STEPS: &[Step] = &[
         a.drag(&[[200.0, 150.0], [400.0, 300.0]]);
         // Copy Merged, because the active layer can be empty here.
         a.chord(Key::Command('c'), Mods { shift: true, ..CMD });
-        let own = a.rt.clipboard().image().expect("the system gets the copy").clone();
+        let own = a.clipboard.content().and_then(|c| c.image().cloned()).expect("the system gets the copy");
         assert!(own.png().starts_with(b"\x89PNG"));
         let at = a.s().clipboard.as_ref().map(|c| (c.x, c.y));
         // Another program writes a red picture. Paste must use it.
         let mut red = Surface::blank(32, 20);
         red.data.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[230, 20, 20, 255]));
         let png = Clipboard::from_surface(&red).unwrap().to_png().unwrap();
-        a.rt.set_clipboard(ClipboardContent::default().with_image(ClipboardImage::from_png(png).unwrap()));
+        a.clipboard.set_content(ClipboardContent::default().with_image(ClipboardImage::from_png(png).unwrap()));
         let layers = a.s().doc.layers.len();
         a.chord(Key::Command('v'), CMD);
         assert_eq!(a.s().doc.layers.len(), layers + 1, "{:?}", a.messages());
@@ -621,10 +640,10 @@ const STEPS: &[Step] = &[
         let file = a.path("dropped.png");
         std::fs::write(&file, own.png()).unwrap();
         let (tabs, layers, r) = (a.rt.state.docs.len(), a.s().doc.layers.len(), shell::stage_rect(&a.rt.state));
-        assert!(a.rt.drop_files(r.x + r.w * 0.5, r.y + r.h * 0.5, std::slice::from_ref(&file)));
+        a.rt.drop_files(vec![file.clone()], Some((r.x + r.w * 0.5, r.y + r.h * 0.5)));
         a.frame();
         assert_eq!((a.rt.state.docs.len(), a.s().doc.layers.len()), (tabs, layers + 1), "{:?}", a.messages());
-        assert!(a.rt.drop_files(300.0, 4.0, std::slice::from_ref(&file)));
+        a.rt.drop_files(vec![file], Some((300.0, 4.0)));
         a.frame();
         assert_eq!(a.rt.state.docs.len(), tabs + 1, "{:?}", a.messages());
     }),
@@ -681,9 +700,13 @@ fn each_command_works_or_gives_a_reason() {
                 assert!(!a.dialog(), "Escape does not close the dialog");
                 assert_eq!(a.picture(), before, "a dialog that is cancelled changes the picture");
                 a.run(c.id, json!({}));
-                a.rt.update(|s, _| s.confirm_dialog());
+                a.rt.update(|s, _| {
+                    s.confirm_dialog();
+                });
                 a.frame();
-                a.rt.update(|s, _| s.cancel_dialog());
+                a.rt.update(|s, _| {
+                    s.cancel_dialog();
+                });
             }
             a.frame();
             assert!(!a.st().gesture_active(), "an edit stays open");
@@ -746,7 +769,7 @@ fn each_scene_and_each_tool_draws_in_each_window_size() {
     }
     for tool in GROUPS.iter().flat_map(|(_, t)| t.iter().copied()) {
         check(&mut problems, tool.name(), || {
-            let mut a = App::new(Path::new("/tmp"));
+            let mut a = App::new(&std::env::temp_dir());
             a.st().set_tool(tool);
             a.frame();
             a.st().select_layer(0);
@@ -758,7 +781,7 @@ fn each_scene_and_each_tool_draws_in_each_window_size() {
     }
     for lower in [Lower::Layers, Lower::Channels, Lower::Paths] {
         check(&mut problems, lower.name(), || {
-            let mut a = App::new(Path::new("/tmp"));
+            let mut a = App::new(&std::env::temp_dir());
             a.click(&format!("lower-{}", lower.name()));
             assert_eq!(a.st().lower, lower);
         });

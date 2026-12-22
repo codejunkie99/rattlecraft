@@ -12,6 +12,7 @@
 
 mod app;
 mod cli;
+pub mod clipboard;
 mod color;
 mod dump;
 mod el;
@@ -33,8 +34,8 @@ pub use app::{App, AppHandle, AppSpec, is_headless, set_app_id};
 pub use color::Color;
 pub use el::{El, PressHandler, canvas, col, el, icon, row, text};
 pub use event::{
-    ClipboardContent, ClipboardImage, Drag, FileDialogOptions, Key, KeyEvent, Mods, Phase, PointerEvent, PointerMetrics, QuitResponse, TextEdit, Tx,
-    WheelEvent,
+    ClipboardContent, ClipboardImage, Drag, FileDialogOptions, Key, KeyEvent, Mods, Phase, PhysicalInput, PointerEvent, PointerKind, PointerMetrics,
+    QuitResponse, TextEdit, Tx, WheelEvent,
 };
 pub use motion::{Anim, Curve, Easing, ElementShader, ShaderSpec, Transition};
 pub use runtime::{Cx, Env, Runtime};

@@ -2454,8 +2454,21 @@ mod tests {
         drag_from(rt, x, y, by);
     }
 
-    fn read<T>(rt: &mut Runtime<AppState>, f: impl FnOnce(&AppState) -> T) -> T {
-        rt.update(|s, _| f(s))
+    fn read<T>(rt: &Runtime<AppState>, f: impl FnOnce(&AppState) -> T) -> T {
+        f(&rt.state)
+    }
+
+    fn undo(rt: &mut Runtime<AppState>) {
+        rt.update(|s, _| {
+            s.cmd("edit.undo");
+        });
+    }
+
+    /// Sends Backspace to the timeline. True when the timeline uses the key.
+    fn backspace(rt: &mut Runtime<AppState>) -> bool {
+        let mut used = false;
+        rt.update(|s, _| used = key(s, &KeyEvent { key: KeyName::Backspace, mods: Default::default() }));
+        used
     }
 
     fn times(s: &AppState, layer: u32, prop: Prop) -> Vec<Ticks> {
@@ -2477,27 +2490,27 @@ mod tests {
             create(s, false);
             id = s.session().doc.layers[i].id;
         });
-        let before = read(&mut rt, steps);
+        let before = read(&rt, steps);
         press(&mut rt, &format!("tl-add-{id}-position"));
-        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Position)), [0]);
-        assert_eq!(read(&mut rt, steps), before + 1);
-        rt.update(|s, _| s.cmd("edit.undo"));
-        assert!(read(&mut rt, |s| times(s, id, Prop::Position)).is_empty());
+        assert_eq!(read(&rt, |s| times(s, id, Prop::Position)), [0]);
+        assert_eq!(read(&rt, steps), before + 1);
+        undo(&mut rt);
+        assert!(read(&rt, |s| times(s, id, Prop::Position)).is_empty());
     }
 
     #[test]
     fn a_drag_moves_a_keyframe_in_one_undo_step() {
         let mut id = 0;
         let mut rt = window(|s| id = sample(s));
-        let before = read(&mut rt, steps);
+        let before = read(&rt, steps);
         drag(&mut rt, &format!("tl-key-{id}-position-1"), 60.0);
-        let moved = read(&mut rt, |s| times(s, id, Prop::Position));
+        let moved = read(&rt, |s| times(s, id, Prop::Position));
         assert_eq!(moved.len(), 2);
         assert!(moved[1] > 2 * SECOND, "{moved:?}");
-        assert_eq!(read(&mut rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Position, time: moved[1] }]);
-        assert_eq!(read(&mut rt, steps), before + 1);
-        rt.update(|s, _| s.cmd("edit.undo"));
-        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Position)), [0, 2 * SECOND]);
+        assert_eq!(read(&rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Position, time: moved[1] }]);
+        assert_eq!(read(&rt, steps), before + 1);
+        undo(&mut rt);
+        assert_eq!(read(&rt, |s| times(s, id, Prop::Position)), [0, 2 * SECOND]);
     }
 
     #[test]
@@ -2505,11 +2518,11 @@ mod tests {
         let mut id = 0;
         let mut rt = window(|s| id = sample(s));
         press(&mut rt, &format!("tl-key-{id}-opacity-1"));
-        assert_eq!(read(&mut rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Opacity, time: 2 * SECOND }]);
-        assert!(rt.update(|s, _| key(s, &KeyEvent { key: KeyName::Backspace, mods: Default::default() })));
-        assert_eq!(read(&mut rt, |s| times(s, id, Prop::Opacity)), [0]);
+        assert_eq!(read(&rt, |s| s.panels.timeline.selected.clone()), [KeyRef { layer: id, prop: Prop::Opacity, time: 2 * SECOND }]);
+        assert!(backspace(&mut rt));
+        assert_eq!(read(&rt, |s| times(s, id, Prop::Opacity)), [0]);
         // Without a selected keyframe the key does nothing here.
-        assert!(!rt.update(|s, _| key(s, &KeyEvent { key: KeyName::Backspace, mods: Default::default() })));
+        assert!(!backspace(&mut rt));
     }
 
     #[test]
@@ -2520,14 +2533,14 @@ mod tests {
             Timeline::Video(v) => v.clip(id).value_at(Prop::Position, SECOND / 2),
             _ => None,
         };
-        let eased = read(&mut rt, at_one_second);
-        let before = read(&mut rt, steps);
+        let eased = read(&rt, at_one_second);
+        let before = read(&rt, steps);
         press(&mut rt, EASE);
         press(&mut rt, "tl-ease-1");
-        let held = read(&mut rt, at_one_second);
+        let held = read(&rt, at_one_second);
         assert!(held.is_some() && held != eased);
-        assert_eq!(read(&mut rt, steps), before + 1);
-        let first = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+        assert_eq!(read(&rt, steps), before + 1);
+        let first = read(&rt, |s| match &s.session().v5.motion.timeline {
             Timeline::Video(v) => v.clip(id).value_at(Prop::Position, 0),
             _ => None,
         });
@@ -2540,14 +2553,14 @@ mod tests {
             sample(s);
             s.controls.open_select = Some(EASE.into());
         });
-        let before = read(&mut rt, steps);
+        let before = read(&rt, steps);
         drag(&mut rt, "tl-handle-0", 30.0);
-        let easing = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+        let easing = read(&rt, |s| match &s.session().v5.motion.timeline {
             Timeline::Video(v) => easing_of(v, &s.panels.timeline.selected),
             _ => None,
         });
         assert!(matches!(easing, Some(Interp::Bezier(h)) if h[0] > 0.6), "{easing:?}");
-        assert_eq!(read(&mut rt, steps), before + 1);
+        assert_eq!(read(&rt, steps), before + 1);
     }
 
     #[test]
@@ -2556,19 +2569,19 @@ mod tests {
             sample(s);
             go(s, 0);
         });
-        let before = read(&mut rt, steps);
-        let first = read(&mut rt, |s| s.flat().data.clone());
+        let before = read(&rt, steps);
+        let first = read(&rt, |s| s.flat().data.clone());
         // The ruler is as wide as the time area, so its center is near the middle of the five seconds.
         let (x, y) = place(&rt, "tl-ruler");
         drag_from(&mut rt, x - 60.0, y + 6.0, 60.0);
-        let time = read(&mut rt, |s| match &s.session().v5.motion.timeline {
+        let time = read(&rt, |s| match &s.session().v5.motion.timeline {
             Timeline::Video(v) => v.current,
             _ => 0,
         });
         assert!((2 * SECOND..3 * SECOND).contains(&time), "{time}");
-        assert!(read(&mut rt, |s| s.flat().data != first));
-        assert!(read(&mut rt, |s| s.override_view.is_none()));
-        assert_eq!(read(&mut rt, steps), before);
+        assert!(read(&rt, |s| s.flat().data != first));
+        assert!(read(&rt, |s| s.override_view.is_none()));
+        assert_eq!(read(&rt, steps), before);
     }
 
     #[test]
@@ -2581,15 +2594,15 @@ mod tests {
         };
         let (x, y) = place(&rt, &format!("tl-clip-{id}"));
         drag_from(&mut rt, x, y, 80.0);
-        let moved = read(&mut rt, clip);
+        let moved = read(&rt, clip);
         assert!(moved.0 > 0 && moved.1 - moved.0 == 5 * SECOND, "{moved:?}");
-        rt.update(|s, _| s.cmd("edit.undo"));
+        undo(&mut rt);
         rt.frame(0.0);
-        assert_eq!(read(&mut rt, clip), (0, 5 * SECOND));
+        assert_eq!(read(&rt, clip), (0, 5 * SECOND));
         // The left end of the bar is at the free space before the time zero.
-        let left = read(&mut rt, |s| area(s).x) + LEFT + 1.0 + PAD_X + 2.0;
+        let left = read(&rt, |s| area(s).x) + LEFT + 1.0 + PAD_X + 2.0;
         drag_from(&mut rt, left, y, 80.0);
-        let trimmed = read(&mut rt, clip);
+        let trimmed = read(&rt, clip);
         assert!(trimmed.0 > 0 && trimmed.1 == 5 * SECOND, "{trimmed:?}");
     }
 
@@ -2600,13 +2613,13 @@ mod tests {
             Timeline::Frames(a) => a.frames.iter().map(|f| f.id).collect::<Vec<_>>(),
             _ => Vec::new(),
         };
-        let before = read(&mut rt, ids);
+        let before = read(&rt, ids);
         assert_eq!(before.len(), 6);
         drag(&mut rt, "tl-frame-0", FRAME_STEP);
-        let after = read(&mut rt, ids);
+        let after = read(&rt, ids);
         assert_eq!((after[0], after[1]), (before[1], before[0]));
         press(&mut rt, "tl-duplicate-frame");
-        assert_eq!(read(&mut rt, ids).len(), 7);
+        assert_eq!(read(&rt, ids).len(), 7);
     }
 
     #[test]
@@ -2620,11 +2633,11 @@ mod tests {
             id = sample_sound(s);
         });
         let start = |s: &AppState| s.session().v5.motion.audio[0].start;
-        assert!(read(&mut rt, |s| s.panels.timeline.waves.borrow().values().any(Option::is_some)));
+        assert!(read(&rt, |s| s.panels.timeline.waves.borrow().values().any(Option::is_some)));
         drag(&mut rt, &format!("tl-sound-{id}"), 40.0);
-        assert!(read(&mut rt, start) > SECOND / 2);
+        assert!(read(&rt, start) > SECOND / 2);
         press(&mut rt, &format!("tl-mute-{id}"));
-        assert!(read(&mut rt, |s| s.session().v5.motion.audio[0].mute));
+        assert!(read(&rt, |s| s.session().v5.motion.audio[0].mute));
     }
 
     #[test]

@@ -373,7 +373,7 @@ mod tests {
         rt.frame(0.0);
         let mut press = |key: &str, mods: Mods| {
             let (x, y) = rt.find(key).unwrap_or_else(|| panic!("the window has no element {key}"));
-            rt.set_mods(mods);
+            rt.physical_input(rune::PhysicalInput::Modifiers(mods));
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             rt.frame(0.0);

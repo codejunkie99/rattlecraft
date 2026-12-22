@@ -294,7 +294,7 @@ mod tests {
         let mut rt = rune::Runtime::new(st, crate::shell::view, (1440.0, 900.0), rune::Env { system_dark: true, scale: 1.0 });
         rt.frame(0.0);
         let (x, y) = rt.find("path-row-0").expect("the row of the first path");
-        rt.set_mods(Mods { ctrl: true, ..Mods::default() });
+        rt.physical_input(rune::PhysicalInput::Modifiers(Mods { ctrl: true, ..Mods::default() }));
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         assert!(rt.state.session().doc.has_selection);
