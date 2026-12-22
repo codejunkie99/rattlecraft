@@ -61,7 +61,7 @@ Windows give the file on the command line.
 
 On Linux x86-64, the command made all these packages except the DMG file. It used the settings of this repository and a
 program for Linux. This checked the contents of `Info.plist`, the file types and the menu entry of Linux. Nobody started
-a package on macOS or Windows.
+a package on a Mac or on a Windows computer with a display.
 
 ## Small program for Linux (`bin/rattle-craft`)
 
@@ -84,5 +84,7 @@ The file in the repository comes from the earlier version. It does not contain t
 | Engine, CLI and MCP | Build, tests and a program file for Linux, macOS and Windows |
 | Window with the test double | The tests of the window without Rune |
 | Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
+| Web page | The web page, and its start in Chrome |
 
-This version of the workflow did not run yet.
+The workflow runs for each pull request and for each change on `main`. The packages, the programs and the web page are artifacts of
+the run.

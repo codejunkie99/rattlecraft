@@ -89,11 +89,11 @@ In these tables, each statement in the column "PhotoCraft" comes from the
 | Function | PhotoCraft | RattleCraft | State |
 |---|---|---|---|
 | GPU canvas | [Yes](https://getartcraft.com/apps/photocraft) | The GPU moves, scales and turns the picture as tiles, `rune-app/src/render.rs` | complete. Note: the compositor and the filters calculate the picture on the CPU |
-| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: the settings for `RattleCraft.app` and a DMG file exist, but nobody built or started the program on macOS |
-| Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: the settings for a ZIP file exist, but nobody built or started the program on Windows. Direct printing does not work there |
-| Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: built only on x86-64. The settings for `.tar.gz` and `.deb` files exist, but nobody published a package |
+| macOS | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: CI builds the program, runs its tests and makes `RattleCraft.app` and a DMG file. Nobody used it on a Mac with a display |
+| Windows | [Yes](https://getartcraft.com/apps/photocraft) | `.github/workflows/ci.yml`, [PACKAGING.md](PACKAGING.md) | partial: CI builds the program, runs its tests and makes a ZIP file. Nobody used it on a Windows computer with a display. Direct printing does not work there |
+| Linux | [Yes](https://getartcraft.com/apps/photocraft) | [PACKAGING.md](PACKAGING.md) | partial: only for x86-64. CI makes `.tar.gz` and `.deb` files, but nobody published a package |
 | FreeBSD | [Yes](https://getartcraft.com/apps/photocraft) | The window and the engine use the code for Linux there, and Rune has code for FreeBSD | partial: nobody built or started the program on FreeBSD, and no CI job tests it |
-| Web | [Yes](https://getartcraft.com/apps/photocraft) | `tools/build-web.sh`, [web.md](studio5/web.md) | partial: the code is written, but nobody compiled it for the web or opened it in a browser |
+| Web | [Yes](https://getartcraft.com/apps/photocraft) | `tools/build-web.sh`, [web.md](studio5/web.md) | complete. Note: CI builds the page and starts it in Chrome. Nobody used it in Firefox or Safari |
 
 ### Automation
 
