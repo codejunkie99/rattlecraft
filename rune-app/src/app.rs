@@ -198,12 +198,14 @@ struct OpenEdit {
 
 impl AppState {
     pub fn new(headless: bool) -> Self {
+        let blank = || StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent());
+        Self::with_document(headless, if headless { StudioSession::new_showcase_doc() } else { blank() })
+    }
+
+    /// The state with one document. Without a window, the document is open. Else the window shows its start screen.
+    pub fn with_document(headless: bool, session: StudioSession) -> Self {
         let mut s = Self {
-            docs: vec![DocTab::new(if headless {
-                StudioSession::new_showcase_doc()
-            } else {
-                StudioSession::new_blank("Untitled", 1, 1, Rgba8::transparent())
-            })],
+            docs: vec![DocTab::new(session)],
             active: 0,
             home: !headless,
             palette: Palette::default(),

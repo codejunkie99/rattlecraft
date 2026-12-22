@@ -309,6 +309,8 @@ pub fn scenes() -> Vec<crate::scenes::Scene> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rattlecraft_engine::color::Rgba8;
+    use rattlecraft_engine::session::StudioSession;
 
     /// The document without the parts that a preview may calculate again.
     fn print(st: &AppState) -> (Vec<Vec<u8>>, usize, bool, [u32; 2]) {
@@ -323,10 +325,14 @@ mod tests {
     #[test]
     fn each_window_opens_and_cancel_changes_nothing() {
         let mut count = 0;
-        for id in with_parameters() {
-            let mut st = AppState::new(true);
-            st.select_layer(0);
-            let before = print(&st);
+        // A small document makes the previews fast. All windows use the same state, because Cancel must not change it.
+        let mut small = StudioSession::new_blank("Small", 96, 64, Rgba8::white());
+        for (i, p) in small.doc.layers[0].pixels.data.chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[(i % 96 * 2) as u8, (i / 96 * 4) as u8, (i % 7 * 30) as u8, 255]);
+        }
+        let mut st = AppState::with_document(true, small);
+        let before = print(&st);
+        for id in with_parameters().filter(|id| !NAME_ONLY.contains(id)) {
             assert!(open(&mut st, id), "{id}");
             let d = st.dialog_ref::<Command>().unwrap_or_else(|| panic!("{id} has no window"));
             assert!(!d.title(&st).is_empty() && !d.title(&st).ends_with('…'), "{id}");

@@ -38,10 +38,7 @@ impl App {
 
     /// The window with a small white document. Slow commands are fast on it.
     fn small(dir: &Path) -> Self {
-        let mut s = AppState::new(true);
-        s.add_doc(small_document());
-        s.close_doc(0);
-        Self::with(dir, s)
+        Self::with(dir, AppState::with_document(true, small_document()))
     }
 
     fn with(dir: &Path, mut s: AppState) -> Self {
@@ -231,7 +228,7 @@ const STEPS: &[Step] = &[
         a.menu("Layer", "layer.layerMask.revealAll");
         assert!(a.layer().has_mask);
         let clipped = a.layer().flags.clipped;
-        a.run("layer.toggleClip", json!({}));
+        a.run("layer.clippingMask", json!({}));
         assert_ne!(a.layer().flags.clipped, clipped);
         a.menu("Layer", "layer.mergeDown");
         assert_eq!(a.s().doc.layers.len(), n + 1);
@@ -245,10 +242,11 @@ const STEPS: &[Step] = &[
     ("painting tools change pixels and make one step for each stroke", |a| {
         a.menu("Layer", "layer.new.layer");
         let line = [[200.0, 150.0], [300.0, 220.0], [420.0, 260.0], [520.0, 300.0]];
-        for tool in [Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::PatternStamp] {
+        for (i, tool) in [Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::PatternStamp].into_iter().enumerate() {
             a.tool(tool);
             let (n, before) = (a.steps(), a.layer().pixels.data.clone());
-            a.drag(&line);
+            // Each stroke has its own place, because a stroke that changes no pixel makes no undo step.
+            a.drag(&line.map(|p| [p[0], p[1] + i as f32 * 60.0]));
             assert_eq!(a.steps(), n + 1, "{tool:?} makes one undo step");
             assert_ne!(a.layer().pixels.data, before, "{tool:?} changes pixels");
         }

@@ -239,7 +239,7 @@ fn a_failing_step_restores_the_document() {
     let before = print(&s);
     assert_eq!(before.history.1, 1, "one redo step exists");
     for undo_steps in ["one", "each"] {
-        let e = fail(&mut s, "actions.play", json!({"name": "Fails", "undoSteps": undo_steps}));
+        let e = fail(&mut s, "actions.play", json!({"name": "Fails", "undoSteps": undo_steps, "replaceChanged": true}));
         assert!(e.starts_with("Step 8 (file.open): Cannot read"), "{e}");
         assert_eq!(print(&s), before);
     }
@@ -298,7 +298,7 @@ fn an_action_does_not_replace_a_document_with_unsaved_changes() {
     let dir = TempDir::new("replace");
     let mut s = sample(8, 8, 1);
     let new = cmd("file.new", json!({"w": 3, "h": 3}));
-    let save = cmd("file.saveAs", json!({"path": dir.path("saved.rcraft")}));
+    let save = cmd("file.save", json!({"path": dir.path("saved.rcraft")}));
     let invert = cmd("image.adjustments.invert", json!({}));
     new_action(&mut s, "Lose", vec![invert.clone(), new.clone()]);
     new_action(&mut s, "Keep", vec![invert, save, new]);
