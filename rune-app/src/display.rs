@@ -152,7 +152,7 @@ const MAX_OUTPUT: u64 = 64 << 20;
 /// macOS and a browser: the window is marked as sRGB, and the system changes its colors, so nothing is necessary here.
 /// Windows: the function of the system needs `unsafe` code, which this project does not use. A person can select the file.
 fn from_system() -> Option<Monitor> {
-    if !cfg!(target_os = "linux") {
+    if !cfg!(all(unix, not(target_os = "macos"))) {
         return None;
     }
     let end = Instant::now() + LIMIT;

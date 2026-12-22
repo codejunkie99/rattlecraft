@@ -1,15 +1,12 @@
 //! The Blur Gallery workspace: blur that changes from place to place, with pins and rings on the picture.
 //!
-//! The engine makes some copies of the picture with a different blur. The workspace mixes these copies with the amount of
-//! blur at each pixel. Spin and path take the mean of positions along a circle or a line.
+//! Each mode is one filter command of the engine. The handles on the picture give its parameters. So an action can record the
+//! result, and a smart object gets a smart filter.
 
-use rattlecraft_engine::algo::gaussian_blur;
-use rattlecraft_engine::raster::Surface;
-use rattlecraft_engine::studio5::edit::edit_active;
-use rayon::prelude::*;
 use rune::{El, Key, KeyEvent, Shape, col, row};
+use serde_json::{Value, json};
 
-use super::workspace::{self as ws, DragSize, INNER, Live, Source, W};
+use super::workspace::{self as ws, INNER, Live, Source, W};
 use super::{Dialog, Place};
 use crate::app::AppState;
 use crate::geometry::{ViewXform, distance, distance_to_segment};
@@ -22,9 +19,6 @@ const IRIS: usize = 1;
 const TILT: usize = 2;
 const PATH: usize = 3;
 const SPIN: usize = 4;
-/// Copies of the picture with a different blur.
-const LEVELS: usize = 5;
-
 /// One pin of the field blur, in document pixels.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Pin {
@@ -62,14 +56,17 @@ enum Part {
 }
 
 pub struct BlurGallery {
-    src: Source,
+    /// The place and the size of the layer in the document.
+    at: [i32; 2],
+    size: [f32; 2],
     v: Values,
     start: Values,
     undo: Vec<Values>,
     selected: usize,
     held: Option<(Part, Values)>,
     live: Live,
-    drag: DragSize,
+    /// Why the engine cannot show the blur.
+    problem: Option<String>,
 }
 
 pub fn open(st: &mut AppState) {
@@ -90,14 +87,15 @@ pub fn open(st: &mut AppState) {
             path: [at(0.35, 0.6), at(0.65, 0.4)],
         };
         let mut d = BlurGallery {
-            drag: DragSize::new(src.long_side()),
-            src,
+            at: src.at,
+            size: [w, h],
             start: v.clone(),
             v,
             undo: Vec::new(),
             selected: 0,
             held: None,
             live: Live::default(),
+            problem: None,
         };
         d.refresh(st, Edit::End);
         Ok(d)
@@ -121,35 +119,47 @@ fn placed(p: [f32; 2], center: [f32; 2], angle: f32) -> [f32; 2] {
     [center[0] + p[0] * c - p[1] * s, center[1] + p[0] * s + p[1] * c]
 }
 
-fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 impl Values {
-    /// The radius of the blur at a position of the document.
-    fn radius(&self, p: [f32; 2]) -> f32 {
+    /// The command of the engine and its parameters. The engine uses percent of the size of the layer. `at` and `size` are the
+    /// place and the size of the layer.
+    fn command(&self, at: [i32; 2], size: [f32; 2]) -> (&'static str, Value) {
+        let x = |p: [f32; 2]| ((p[0] - at[0] as f32) / size[0] * 100.0).clamp(-100.0, 200.0);
+        let y = |p: [f32; 2]| ((p[1] - at[1] as f32) / size[1] * 100.0).clamp(-100.0, 200.0);
+        let part = |v: f32, of: f32| (v / of * 100.0).clamp(0.0, 400.0);
+        let ellipse = json!({
+            "centerX": x(self.center),
+            "centerY": y(self.center),
+            "radiusX": part(self.size[0], size[0]).max(1.0),
+            "radiusY": part(self.size[1], size[1]).max(1.0),
+            // The engine turns to the left, and the handles turn to the right.
+            "rotation": -self.angle,
+        });
+        let with = |mut p: Value, more: &[(&str, f32)]| {
+            more.iter().for_each(|(k, v)| p[*k] = json!(v));
+            p
+        };
         match self.mode {
             FIELD => {
-                // The weight of a pin becomes smaller with the square of the distance.
-                let mut sum = [0.0f32; 2];
-                for pin in &self.pins {
-                    let w = 1.0 / ((pin.at[0] - p[0]).powi(2) + (pin.at[1] - p[1]).powi(2)).max(1.0);
-                    sum = [sum[0] + pin.blur * w, sum[1] + w];
-                }
-                if sum[1] > 0.0 { sum[0] / sum[1] } else { 0.0 }
+                let pins: Vec<Value> = self.pins.iter().map(|p| json!({"x": x(p.at), "y": y(p.at), "blur": p.blur})).collect();
+                ("filter.blur.fieldBlur", json!({"pins": pins}))
             }
-            IRIS => {
-                let q = turned(p, self.center, self.angle);
-                let d = (q[0] / self.size[0].max(1.0)).hypot(q[1] / self.size[1].max(1.0));
-                let sharp = self.sharp / 100.0;
-                self.blur * smooth((d - sharp) / (1.0 - sharp).max(0.01))
+            IRIS => ("filter.blur.irisBlur", with(ellipse, &[("radius", self.blur), ("sharpArea", self.sharp)])),
+            TILT => (
+                "filter.blur.tiltShift",
+                json!({
+                    "radius": self.blur,
+                    "centerX": x(self.center),
+                    "focus": y(self.center),
+                    "band": part(self.band[0] * 2.0, size[1]),
+                    "transition": part(self.band[1] - self.band[0], size[1]),
+                    "angle": -self.angle,
+                }),
+            ),
+            PATH => {
+                let ends = self.path.map(|p| [x(p), y(p)]);
+                ("filter.blur.pathBlur", json!({"path": ends, "speed": distance(self.path[0], self.path[1]).min(500.0)}))
             }
-            TILT => {
-                let d = turned(p, self.center, self.angle)[1].abs();
-                self.blur * smooth((d - self.band[0]) / (self.band[1] - self.band[0]).max(1.0))
-            }
-            _ => 0.0,
+            _ => ("filter.blur.spinBlur", with(ellipse, &[("angle", self.turn), ("fullArea", 75.0)])),
         }
     }
 
@@ -167,117 +177,26 @@ impl Values {
     }
 }
 
-/// Reads a position between pixels. Colors have the weight of their alpha value.
-fn sample(s: &Surface, x: f32, y: f32) -> [f32; 4] {
-    let (x, y) = (x.clamp(0.0, s.w as f32 - 1.0), y.clamp(0.0, s.h as f32 - 1.0));
-    let (x0, y0) = (x as usize, y as usize);
-    let (x1, y1) = ((x0 + 1).min(s.w as usize - 1), (y0 + 1).min(s.h as usize - 1));
-    let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let mut out = [0.0; 4];
-    for (x, y, w) in [(x0, y0, (1.0 - fx) * (1.0 - fy)), (x1, y0, fx * (1.0 - fy)), (x0, y1, (1.0 - fx) * fy), (x1, y1, fx * fy)] {
-        let c = &s.data[(y * s.w as usize + x) * 4..][..4];
-        let a = c[3] as f32 * w;
-        for k in 0..3 {
-            out[k] += c[k] as f32 * a;
-        }
-        out[3] += a;
-    }
-    out
-}
-
-fn finish(sum: [f32; 4], n: f32) -> [u8; 4] {
-    if sum[3] <= 0.0 {
-        return [0; 4];
-    }
-    let c = |k: usize| (sum[k] / sum[3] + 0.5) as u8;
-    [c(0), c(1), c(2), (sum[3] / n + 0.5) as u8]
-}
-
-/// Calculates the blur. `at` is the position of the picture in the document, and `scale` is its size for one document pixel.
-fn render(src: &Surface, at: [i32; 2], scale: f32, v: &Values) -> Surface {
-    let mut out = src.clone_surface();
-    if src.w == 0 || src.h == 0 || !v.has_effect() {
-        return out;
-    }
-    let w = src.w as usize;
-    let doc = |x: usize, y: usize| [(x as f32 + 0.5) / scale + at[0] as f32, (y as f32 + 0.5) / scale + at[1] as f32];
-    let local = |p: [f32; 2]| [(p[0] - at[0] as f32) * scale, (p[1] - at[1] as f32) * scale];
-    if v.mode < PATH {
-        let most = (v.largest() * scale).max(0.5);
-        let radii: Vec<u32> = (1..=LEVELS).map(|i| ((most * (i as f32 / LEVELS as f32).powi(2)).round() as u32).max(1)).collect();
-        let levels: Vec<Surface> = radii.par_iter().map(|r| gaussian_blur(src, *r)).collect();
-        out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, line)| {
-            for (x, o) in line.chunks_exact_mut(4).enumerate() {
-                // The level is the reverse of the square above.
-                let t = (v.radius(doc(x, y)) * scale / most).clamp(0.0, 1.0).sqrt() * LEVELS as f32;
-                let i = (t as usize).min(LEVELS - 1);
-                let k = t - i as f32;
-                let at = (y * w + x) * 4;
-                let low = if i == 0 { &src.data[at..at + 4] } else { &levels[i - 1].data[at..at + 4] };
-                let high = &levels[i].data[at..at + 4];
-                for c in 0..4 {
-                    o[c] = (low[c] as f32 + (high[c] as f32 - low[c] as f32) * k + 0.5) as u8;
-                }
-            }
-        });
-        return out;
-    }
-    let c = local(v.center);
-    let delta = [(v.path[1][0] - v.path[0][0]) * scale, (v.path[1][1] - v.path[0][1]) * scale];
-    let length = delta[0].hypot(delta[1]);
-    out.data.par_chunks_mut(w * 4).enumerate().for_each(|(y, line)| {
-        for (x, o) in line.chunks_exact_mut(4).enumerate() {
-            let (px, py) = (x as f32 - c[0], y as f32 - c[1]);
-            let (n, angle) = if v.mode == SPIN {
-                let q = turned(doc(x, y), v.center, v.angle);
-                let d = (q[0] / v.size[0].max(1.0)).hypot(q[1] / v.size[1].max(1.0));
-                let a = v.turn.to_radians() * smooth((1.0 - d) * 4.0);
-                // One position for each pixel of the arc is sufficient.
-                ((a * px.hypot(py)).clamp(0.0, 64.0) as usize, a)
-            } else {
-                (length.clamp(1.0, 64.0) as usize, 0.0)
-            };
-            if n == 0 {
-                continue;
-            }
-            let mut sum = [0.0f32; 4];
-            for i in 0..=n {
-                let t = i as f32 / n as f32 - 0.5;
-                let p = if v.mode == SPIN {
-                    let (s, k) = (t * angle).sin_cos();
-                    [c[0] + px * k - py * s, c[1] + px * s + py * k]
-                } else {
-                    [x as f32 + delta[0] * t, y as f32 + delta[1] * t]
-                };
-                let s = sample(src, p[0], p[1]);
-                (0..4).for_each(|k| sum[k] += s[k]);
-            }
-            o.copy_from_slice(&finish(sum, n as f32 + 1.0));
-        }
-    });
-    out
-}
-
 impl BlurGallery {
     fn refresh(&mut self, st: &mut AppState, phase: Edit) {
         if phase == Edit::Begin || !self.live.due(phase) {
             return;
         }
+        self.problem = None;
         if !self.v.has_effect() {
             st.preview_cancel();
             return;
         }
-        let side = if phase == Edit::End { self.src.long_side() } else { self.drag.side() };
-        let (px, at, v) = (&self.src.px, self.src.at, &self.v);
-        let out = self.live.time(|| {
-            let small = ws::reduced(px, side);
-            let scale = small.w as f32 / px.w.max(1) as f32;
-            ws::resized(&render(&small, at, scale, v), px.w, px.h)
+        let (id, params) = self.v.command(self.at, self.size);
+        // Without a window, tests and scenes get the exact result at once.
+        let result = self.live.time(|| {
+            let quick = !st.headless && st.quick_preview(id, &params, phase == Edit::End);
+            if quick { Ok(Value::Null) } else { st.preview(id, &params) }
         });
-        if phase == Edit::Change {
-            self.drag.adapt(self.live.cost());
+        if let Err(e) = result {
+            st.preview_reset();
+            self.problem = Some(e);
         }
-        self.src.show(st, out);
     }
 
     fn remember(&mut self) {
@@ -399,6 +318,9 @@ impl Dialog for BlurGallery {
             });
         });
         let mut body = ws::group_body();
+        if let Some(e) = &self.problem {
+            body = body.child(ui.paragraph(format!("No preview. {e}"), INNER));
+        }
         body = match v.mode {
             FIELD => {
                 let blur = v.pins.get(self.selected).map_or(0.0, |p| p.blur);
@@ -452,18 +374,14 @@ impl Dialog for BlurGallery {
     }
 
     fn confirm(&mut self, st: &mut AppState) -> bool {
-        st.preview_cancel();
         if !self.v.has_effect() {
             return true;
         }
-        let (at, v) = (self.src.at, &self.v);
-        match edit_active(st.session_mut(), "Blur Gallery", |s| Ok(render(s, at, 1.0, v))) {
-            Ok(_) => {
-                st.touch();
-                true
-            }
+        let (id, params) = self.v.command(self.at, self.size);
+        match st.preview_commit(id, &params) {
+            Ok(_) => true,
             Err(e) => {
-                st.error(format!("The blur did not run. {e}."));
+                st.error(format!("The blur did not run. {e}"));
                 false
             }
         }
@@ -543,7 +461,7 @@ impl Dialog for BlurGallery {
             SPIN => shape = handles::clear_line(shape, &ring(1.0), true),
             TILT => {
                 // The lines are longer than the picture at each rotation.
-                let far = (self.src.px.w + self.src.px.h) as f32;
+                let far = self.size[0] + self.size[1];
                 for (i, y) in [v.band[0], -v.band[0], v.band[1], -v.band[1]].into_iter().enumerate() {
                     let line = [at(placed([-far, y], v.center, v.angle)), at(placed([far, y], v.center, v.angle))];
                     shape = if i < 2 { handles::clear_line(shape, &line, false) } else { handles::dashes(shape, &line, false) };
@@ -654,14 +572,62 @@ mod tests {
     #[test]
     fn the_center_of_the_iris_stays_sharp() {
         let mut st = ws::picture();
+        let old = st.session().doc.layers[0].pixels.clone_surface();
         open(&mut st);
-        with(&mut st, |d, _| {
-            let v = &d.v;
-            assert_eq!(v.radius(v.center), 0.0);
-            assert_eq!(v.radius([v.center[0] + v.size[0] * 1.01, v.center[1]]), v.blur);
+        let mut center = [0.0; 2];
+        with(&mut st, |d, st| {
+            let v = &mut d.v;
             let far = placed([0.0, v.size[1]], v.center, 40.0);
             assert!((turned(far, v.center, 40.0)[1] - v.size[1]).abs() < 0.01);
+            (v.angle, center) = (30.0, v.center);
+            d.refresh(st, Edit::End);
         });
+        let new = &st.session().doc.layers[0].pixels;
+        for k in 0..5 {
+            let (x, y) = (center[0] as u32 + k * 9, center[1] as u32 + k * 7);
+            assert_eq!(new.get_pixel(x, y), old.get_pixel(x, y));
+        }
+        let changed = (0..new.w).filter(|x| new.get_pixel(*x, 3) != old.get_pixel(*x, 3)).count();
+        assert!(changed > new.w as usize / 4, "{changed} pixels of the upper edge change");
+    }
+
+    #[test]
+    fn the_lines_on_the_picture_are_the_limits_of_the_blur() {
+        // Columns with a width of one pixel lose their contrast in each blur.
+        let mut st = ws::picture();
+        let l = &mut st.session_mut().doc.layers[0].pixels;
+        let w = l.w;
+        l.data.chunks_exact_mut(4).enumerate().for_each(|(i, p)| p.copy_from_slice(if i as u32 % w % 2 == 0 { &[0, 0, 0, 255] } else { &[255; 4] }));
+        open(&mut st);
+        with(&mut st, |d, st| {
+            // A vertical band to the left of the middle.
+            (d.v.mode, d.v.center, d.v.angle, d.v.band) = (TILT, [300.0, 200.0], 90.0, [50.0, 100.0]);
+            d.refresh(st, Edit::End);
+        });
+        let px = &st.session().doc.layers[0].pixels;
+        let contrast = |x: u32| px.get_pixel(x, 300).r.abs_diff(px.get_pixel(x + 1, 300).r);
+        assert_eq!([260, 300, 340].map(contrast), [255; 3], "the band is sharp");
+        assert!([150, 190, 410, 700].map(contrast).iter().all(|c| *c < 60), "{:?}", [150, 190, 410, 700].map(contrast));
+    }
+
+    #[test]
+    fn a_smart_object_gets_a_smart_filter() {
+        let mut st = ws::picture();
+        st.cmd("layer.smartObjects.convertToSmartObject");
+        let steps = st.session().past.len();
+        for mode in 0..MODES.len() {
+            open(&mut st);
+            with(&mut st, |d, st| {
+                d.v.mode = mode;
+                d.refresh(st, Edit::End);
+                assert_eq!(d.problem, None);
+            });
+            assert!(st.confirm_dialog());
+        }
+        let s = st.session();
+        let l = &s.doc.layers[s.active_layer_idx()];
+        assert_eq!((l.kind, s.past.len()), (rattlecraft_engine::doc::LayerKind::SmartObject, steps + MODES.len()));
+        assert_eq!(s.v5.smart.objects[&l.id].filters.filters.len(), MODES.len());
     }
 
     #[test]

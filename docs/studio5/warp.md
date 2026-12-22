@@ -244,7 +244,8 @@ No time is measured. The target is 16 ms for one stroke step with a 200 px brush
 - Puppet warp, perspective warp and warp grids have no session object. The UI uses their public functions.
 - The Liquify preview has the full size of the document. A smaller preview does not exist.
 - The area outside several quads is an estimate from the nearest quads. The area inside the quads is exact.
-- Smart objects give an error. Vector masks do not follow a warp.
+- Liquify on a smart object makes a smart filter with the mesh. The other warps give an error for a smart object.
+- Vector masks do not follow a warp.
 - The layers have no flag for the link of a mask, so the parameter `linkMask` replaces it.
 - The mesh file does not contain the freeze mask.
 - The formulas of the styles are not compared with another program.

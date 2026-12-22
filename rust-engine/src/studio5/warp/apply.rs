@@ -56,6 +56,15 @@ impl Target {
     /// warp that can move the complete layer. `rasterize` permits the conversion of a text
     /// layer to pixels.
     pub fn find(session: &StudioSession, moves: bool, rasterize: bool) -> Result<Target, String> {
+        let t = Self::find_any(session, moves, rasterize)?;
+        if session.doc.layers[t.index].kind == LayerKind::SmartObject {
+            return Err("The active layer is a Smart Object. Rasterize the layer before you warp its pixels.".into());
+        }
+        Ok(t)
+    }
+
+    /// The same as [`Self::find`], but the layer can be a smart object. The caller must not change its pixels.
+    pub fn find_any(session: &StudioSession, moves: bool, rasterize: bool) -> Result<Target, String> {
         let index = session.active_layer_idx();
         let l = session.doc.layers.get(index).ok_or("The document has no layer")?;
         if !l.has_pixels {
@@ -68,9 +77,6 @@ impl Target {
             return Err("The position of the active layer is locked".into());
         }
         match l.kind {
-            LayerKind::SmartObject => {
-                return Err("The active layer is a Smart Object. Rasterize the layer before you warp its pixels.".into());
-            }
             LayerKind::Text if !rasterize => {
                 return Err("The active layer is a text layer. Set `rasterize` to true to convert it to pixels.".into());
             }

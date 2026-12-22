@@ -9,6 +9,7 @@ use super::field::{Field, from_base64, to_base64};
 use super::geom::{IRect, V2};
 use super::liquify::{Brush, Liquify, MaskOp, StrokeData, Tool};
 use super::sampler::{Edge, Image, Rgba8Texture};
+use crate::rt_core::doc::LayerKind;
 use crate::rt_core::raster::{Mask8, Surface};
 use crate::session::StudioSession;
 use crate::studio5::params::Params;
@@ -72,7 +73,7 @@ pub struct LiquifySession {
 impl LiquifySession {
     /// Starts Liquify for the active layer.
     pub fn begin(session: &StudioSession) -> Result<Self, String> {
-        let target = Target::find(session, false, false)?;
+        let target = Target::find_any(session, false, false)?;
         let liquify = Liquify::new(target.rect, target.canvas)?;
         let source = session.doc.layers[target.index].pixels.clone_surface();
         let mut s = Self {
@@ -230,12 +231,15 @@ impl LiquifySession {
         json!({"mesh": to_base64(&self.mesh_bytes())})
     }
 
-    /// Writes the result into the document as one undo step.
+    /// Writes the result into the document as one undo step. A smart object gets a smart filter with the mesh.
     pub fn commit(mut self, session: &mut StudioSession) -> Result<Value, String> {
         self.liquify.end();
-        let now = Target::find(session, false, false)?;
+        let now = Target::find_any(session, false, false)?;
         if now != self.target || session.doc.layers[now.index].pixels.data != self.source.data {
             return Err("The layer changed after Liquify started".into());
+        }
+        if session.doc.layers[now.index].kind == LayerKind::SmartObject {
+            return session.dispatch("filter.liquify", &self.to_params());
         }
         write(session, &now, self.liquify.field(), true)
     }
@@ -360,6 +364,37 @@ mod tests {
         s.dispatch("filter.liquify", &json!({"mesh": "last", "strokes": []})).unwrap();
         let again = s.doc.layers[0].pixels.get_pixel(90, 66);
         assert_eq!(again, p);
+    }
+
+    #[test]
+    fn a_smart_object_gets_a_smart_filter() {
+        let mut s = session();
+        s.dispatch("layer.smartObjects.convertToSmartObject", &json!({})).unwrap();
+        let i = s.active_layer_idx();
+        let (id, before, steps) = (s.doc.layers[i].id, s.doc.layers[i].pixels.data.clone(), s.past.len());
+        let mut l = LiquifySession::begin(&s).unwrap();
+        l.begin_stroke(Tool::ForwardWarp, Brush { size: 60.0, ..Brush::default() }, v2(60.0, 60.0), 1.0);
+        l.stroke_to(v2(90.0, 66.0), 1.0);
+        l.end_stroke();
+        let (shown, rect) = (l.preview().px.clone(), l.preview().rect);
+        l.commit(&mut s).unwrap();
+        let layer = &s.doc.layers[i];
+        assert_eq!((layer.kind, s.past.len()), (LayerKind::SmartObject, steps + 1));
+        assert_eq!(s.v5.smart.objects[&id].filters.filters.len(), 1);
+        assert_ne!(layer.pixels.data, before);
+        // The mesh in the filter has a small rounding error, and the picture must look the same.
+        let (mut sum, mut n) = (0u64, 0u64);
+        for y in 5..115 {
+            for x in 5..155 {
+                let want = shown[((y - rect.y0) * rect.w() + x - rect.x0) as usize];
+                let c = layer.pixels.get_pixel((x - layer.offset_x) as u32, (y - layer.offset_y) as u32);
+                sum += want.iter().zip([c.r, c.g, c.b, c.a]).map(|(a, b)| a.abs_diff(b) as u64).sum::<u64>();
+                n += 4;
+            }
+        }
+        assert!((sum as f64) < n as f64 * 0.6, "mean difference {}", sum as f64 / n as f64);
+        assert!(s.undo());
+        assert_eq!(s.doc.layers[i].pixels.data, before);
     }
 
     #[test]

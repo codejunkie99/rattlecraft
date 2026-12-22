@@ -4,7 +4,7 @@
 
 This area opens and saves Adobe Photoshop files (PSD and PSB). The writer keeps the bytes of each part that the user did not change.
 
-**Status:** The file model and the conversions of colors, paths, gradients, patterns and effects are tested. The tests of the adjustments, the import, the export and the commands did not run when this page was written.
+The results of the tests are in the test report [`TEST_REPORT.md`](../TEST_REPORT.md).
 
 ## Commands
 
@@ -64,16 +64,20 @@ Decisions:
 - A new smart object with a missing linked file goes into the file as a pixel layer.
 - A shape uses the parameters in `vogk` only for one subpath without the entry `keyShapeInvalidated`.
 - `auto` selects PSB if a side is larger than 30,000 pixels or if the file is larger than 2 GB.
+- A layer with damaged pixels opens as an empty layer, with a warning. The file keeps its bytes until the user changes the layer.
+
+Four rules come from measurements of files that Photoshop wrote:
+
+- Photoshop mixes the merged image of a transparent document with white. For the color `C` and the opacity `a`, the file has `C * a + (1 - a)`. A document with 8 or 16 bits mixes encoded values. A document with 32 bits mixes linear light. The reader removes the white, and the writer adds it.
+- The colors of effects and fill layers in a file with 32 bits are linear light, multiplied by 255. The reader converts them to encoded values, and the writer converts them back.
+- The value "Smoothness" of a gradient (`Intr`, 0 to 4096) selects a point between straight lines and a cubic curve. Between two stops, the curve is `f(t) = -t^3 + 1.5 t^2 + 0.5 t`. The largest difference to a file of Photoshop was 0.00014. A document with 32 bits calculates the gradient in linear light.
+- A gradient fill layer with the option "Align with Layer" uses the box of its mask.
 
 ## Checks
 
-These checks ran on the code of the first two commits:
-
-- Model: 24 files gave the same bytes after a read and a write. This includes all truncations of small files, 400 damaged variants of each file, and the change from PSD to PSB and back.
-- In the first complete test run, 7 tests of the area failed: CMYK samples and unchanged CMYK files (3), the reverse fit of a curve, the auto leading of text, and 2 tests with a wrong expected value. The corrections are written, but these tests did not run again.
+- Model: 24 files give the same bytes after a read and a write. The tests also read all truncations of small files and 400 damaged variants of each file, and they change PSD to PSB and back.
 - ImageMagick read the 15 generated test files with the correct size, depth and color space. For one PSB file it read only the merged image. Pillow read all PSD files with 1 and 8 bits. It does not support the other files.
-
-These checks did not run: all tests in `adjust.rs` and `document_tests.rs`, the check of exported files with other programs, and the performance measurement.
+- Nobody opened a file of RattleCraft in Photoshop.
 
 ### Real files
 
@@ -99,6 +103,6 @@ Not measured.
 - Vector masks become a separate pixel mask in the document. If the user changes such a mask, the path is lost.
 - The appearance (style, opacity and blend mode) in a layer comp is not read. The comp gets the appearance of the layer in the file.
 - The texture of a bevel is only kept.
-- The merged image has a precision of 8 bits, except for files without layers.
+- The merged image of a document with artboards has a precision of 8 bits. All other documents write it with the precision of the document.
 - The document can have up to 16,384 pixels on a side. The decoded layers can use up to 4 GB.
 - The first item of a list with more than one effect is the top effect. This is an assumption.

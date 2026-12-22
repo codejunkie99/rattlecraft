@@ -116,16 +116,17 @@ pub const LIST: &[CoreFilter] = &[
             category: "Blur Gallery",
             description: "Keep a band sharp and blur both sides, like a photo of a small model",
             params: gallery![
-                ParamSpec::float("focus", "Focus Position", Unit::Percent, 0.0, 100.0, 55.0),
-                ParamSpec::float("band", "Sharp Band", Unit::Percent, 0.0, 100.0, 24.0),
-                ParamSpec::float("transition", "Transition", Unit::Percent, 0.0, 100.0, 22.0),
+                CENTER_X,
+                ParamSpec::float("focus", "Focus Position", Unit::Percent, -100.0, 200.0, 55.0),
+                ParamSpec::float("band", "Sharp Band", Unit::Percent, 0.0, 400.0, 24.0),
+                ParamSpec::float("transition", "Transition", Unit::Percent, 0.0, 400.0, 22.0),
                 ParamSpec::float("radius", "Blur", Unit::Pixels, 0.0, 500.0, 6.0),
                 ParamSpec::float("angle", "Angle", Unit::Degrees, -360.0, 360.0, 0.0),
             ],
             run: |s, v, ctx| {
                 let f = ctx.frame_for(s.w as usize, s.h as usize);
                 let (sin, cos) = v.float("angle").to_radians().sin_cos();
-                let (cx, cy) = (f.w / 2.0 - f.x, f.h * v.float("focus") / 100.0 - f.y);
+                let (cx, cy) = (f.w * v.float("centerX") / 100.0 - f.x, f.h * v.float("focus") / 100.0 - f.y);
                 let half = f.h * v.float("band") / 200.0;
                 let soft = (f.h * v.float("transition") / 100.0).max(1.0);
                 gallery_blur(s, v, ctx, v.float("radius"), |x, y| {

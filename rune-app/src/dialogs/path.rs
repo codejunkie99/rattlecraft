@@ -128,10 +128,10 @@ pub(super) fn home() -> Option<PathBuf> {
     var("HOME").or_else(|| var("USERPROFILE")).filter(|p| crate::platform::is_dir(p))
 }
 
-/// A folder of the user, for example the pictures folder. Linux systems keep the names in a small text file.
+/// A folder of the user, for example the pictures folder. Linux and FreeBSD keep the names in a small text file.
 fn user_folder(kind: &str, usual: &str) -> Option<PathBuf> {
     let home = home()?;
-    if cfg!(target_os = "linux") {
+    if cfg!(all(unix, not(target_os = "macos"))) {
         let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map_or_else(|| home.join(".config"), PathBuf::from);
         let key = format!("XDG_{kind}_DIR=");
         let named = std::fs::read_to_string(config.join("user-dirs.dirs")).ok().and_then(|t| {

@@ -186,7 +186,7 @@ Not measured.
 - Liquify cannot move color over the edge of the object. It cannot read the selection, the layer mask or the last
   mesh of the document.
 - A shader that reads other layers as textures gives an error. The texture "composite" is the object itself.
-- The Blur Gallery and Liquify windows change pixels directly, so they refuse a smart object.
+- The Puppet Warp, Perspective Warp and Warp windows refuse a smart object.
 - Convert to Layers does not keep smart filters. With a transform that is not a move by whole pixels, text and
   shapes become pixels. The result `notes` reports both.
 - The conversion of an adjustment layer changes the look where the layers below are partly transparent.
