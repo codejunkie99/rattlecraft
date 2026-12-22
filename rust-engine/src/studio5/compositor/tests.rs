@@ -365,6 +365,26 @@ fn a_drop_shadow_and_an_outer_glow_show_together() {
 }
 
 #[test]
+fn a_glow_has_its_strength_at_the_edge_and_a_blur_of_two_fifths_of_its_size() {
+    // A large square, so that its other edges change nothing.
+    let mut s = session(300, 300, Rgba8::white());
+    let id = add(&mut s, 100, 50, 200, 200, Rgba8::black());
+    let strength = |s: &StudioSession, d: u32| 1.0 - at(s, 100 - d, 150)[0] as f32 / 255.0;
+    // The part of a normal distribution that is more than `x` standard deviations away.
+    let tail = |x: f32| 1.0 / (1.0 + (1.5976 * x + 0.070565992 * x * x * x).exp());
+    style(&mut s, "outerGlow", json!({"layer": id, "color": "#0000ff", "size": 40, "spread": 0, "opacity": 100, "blend": "normal", "range": 50}));
+    assert!(strength(&s, 1) > 0.95, "{}", strength(&s, 1));
+    for d in [5, 10, 20, 30] {
+        let want = 2.0 * tail((d as f32 - 0.5) / 16.0);
+        assert!((strength(&s, d) - want).abs() < 0.03, "{d}: {} and {want}", strength(&s, d));
+    }
+    // The range changes only the scale of these values.
+    let half = strength(&s, 20);
+    style(&mut s, "outerGlow", json!({"layer": id, "color": "#0000ff", "size": 40, "spread": 0, "opacity": 100, "blend": "normal", "range": 100}));
+    assert!((strength(&s, 20) * 2.0 - half).abs() < 0.02, "{} {half}", strength(&s, 20));
+}
+
+#[test]
 fn stroke_and_overlay_have_the_exact_geometry() {
     let (mut s, id) = square();
     style(&mut s, "stroke", json!({"layer": id, "size": 3, "color": [0, 128, 0]}));

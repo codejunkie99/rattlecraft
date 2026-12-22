@@ -17,6 +17,15 @@ use crate::rt_core::raster::Surface;
 pub const MAX_SIZE: f32 = 500.0;
 /// The height of a white texture pixel in document pixels at a texture depth of 100 %.
 const TEXTURE_HEIGHT: f32 = 4.0;
+/// The size for [`field::blur`] that gives the blur of Photoshop for a shadow, a glow or a satin with this size.
+///
+/// [`field::blur`] ends a hard edge at the distance `size`, and its standard deviation is a third of this distance. The standard
+/// deviation of Photoshop is 0.4 of the size. Two files that Photoshop wrote agree with this rule: a glow with a size of 40
+/// pixels and a shadow with a size of 9 pixels. See `docs/studio5/psd.md`.
+fn soft(size: f32) -> f32 {
+    (size * 1.2 - 0.9).max(size)
+}
+
 /// The value of a flat surface in the coverage of a bevel.
 pub const FLAT: u16 = 0x8000;
 
@@ -210,14 +219,14 @@ impl BevelJob {
         self.technique == BevelTechnique::Smooth && self.style != BevelStyle::StrokeEmboss
     }
 
-    /// The size for [`field::blur`], which gives a standard deviation of a third of the size. A measurement of an inner bevel
-    /// that Photoshop drew (a circle with a size of 100 pixels) gave 0.58 to 0.6 of the size.
+    /// The size for [`field::blur`]. The blur of a bevel is 1.5 times the blur of a shadow with the same size. An inner bevel
+    /// that Photoshop drew (a circle with a size of 100 pixels) agrees with this rule. The other styles have no measurement.
     fn blur_size(&self) -> f32 {
-        match self.style {
-            BevelStyle::InnerBevel => self.size * 1.75,
-            BevelStyle::OuterBevel => self.size,
+        let size = match self.style {
+            BevelStyle::OuterBevel | BevelStyle::InnerBevel => self.size,
             _ => self.size * 0.5,
-        }
+        };
+        soft(size * 1.5)
     }
 
     /// The largest distance from the edge that changes the height.
@@ -510,7 +519,7 @@ impl Fx {
             }
             let size = finite(g.size, 0.0, 0.0, MAX_SIZE);
             let full = size * unit(g.spread, 0.0);
-            let job = if g.precise { Job::Precise { inside, full, size } } else { Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: size - full } };
+            let job = if g.precise { Job::Precise { inside, full, size } } else { Job::Soft { inside, dx: 0, dy: 0, grow: full, blur: soft(size - full) } };
             fx.jobs.push(job);
             let out = FxGlow {
                 job: fx.jobs.len() - 1,
@@ -540,7 +549,7 @@ impl Fx {
             let opacity = unit(s.opacity, 1.0);
             let (dx, dy) = offset(s.angle_deg, finite(s.distance, 0.0, 0.0, 1000.0));
             if opacity > 0.0 {
-                fx.jobs.push(Job::Satin { dx, dy, blur: finite(s.size, 0.0, 0.0, MAX_SIZE) });
+                fx.jobs.push(Job::Satin { dx, dy, blur: soft(finite(s.size, 0.0, 0.0, MAX_SIZE)) });
                 fx.satin = Some(FxSatin {
                     job: fx.jobs.len() - 1,
                     blend: s.blend,
@@ -632,7 +641,7 @@ impl Fx {
         let (dx, dy) = offset(angle, s.distance);
         let size = finite(s.size, 0.0, 0.0, MAX_SIZE);
         let grow = size * unit(s.spread, 0.0);
-        self.jobs.push(Job::Soft { inside, dx, dy, grow, blur: size - grow });
+        self.jobs.push(Job::Soft { inside, dx, dy, grow, blur: soft(size - grow) });
         Some(FxShadow {
             job: self.jobs.len() - 1,
             blend: s.blend,
@@ -666,7 +675,7 @@ impl Fx {
                 Job::Soft { inside: false, dx, dy, grow, blur } => bounds.shift(*dx, *dy).expand((grow + blur).ceil() as i32 + 4),
                 Job::Precise { inside: false, size, .. } => bounds.expand(size.ceil() as i32 + 2),
                 Job::Stroke { outer, .. } => bounds.expand(outer.ceil() as i32 + 2),
-                Job::Bevel(b) => bounds.expand((b.size + b.soften).ceil() as i32 + 8),
+                Job::Bevel(b) => bounds.expand((b.size.max(b.blur_size()) + b.soften).ceil() as i32 + 8),
                 _ => bounds,
             });
         }

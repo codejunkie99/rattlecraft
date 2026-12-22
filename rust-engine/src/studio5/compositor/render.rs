@@ -747,9 +747,9 @@ fn glow_row(g: &FxGlow, to: &mut Buf, y: i32, hdr: bool, p: &[f32; W], k: &[f32;
     let x0 = to.rect.x0;
     for i in 0..W {
         let x = x0 + i as i32;
-        // Range: which part of the glow the contour uses. 50 % is the neutral value.
-        let v = mn(1.0, p[i] * 0.5 / g.range);
-        let v = if g.range >= 1.0 { p[i] } else { v };
+        // Range: the part of the glow that the contour uses. The blur has the value 0.5 at a straight edge, so the usual range
+        // of 50 % gives the complete strength there. A glow that Photoshop drew agrees with this formula.
+        let v = mn(1.0, p[i] / g.range);
         let (color, alpha) = match &g.fill {
             GlowFill::Color(c) => (*c, shaped(&g.contour, v)),
             GlowFill::Ramp(r) => {

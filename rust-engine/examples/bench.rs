@@ -3,10 +3,14 @@
 //! ```text
 //! cargo run --release --example bench
 //! cargo run --release --example bench -- --json --size 1920x1080 --repeats 3
+//! cargo run --release --example bench -- --write bench.psd
 //! ```
 //!
 //! The document has 20 layers. The default run takes less than one minute: after
 //! [`TIME_LIMIT`], each case that is left runs only one time. The column "runs" shows this.
+//!
+//! `--write` only writes the document. `tools/benchmark/photoshop.jsx` times the same operations with this file in Adobe
+//! Photoshop. See `docs/BENCHMARK.md`.
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -238,6 +242,7 @@ fn measure(b: &mut Bench) -> Result<(), String> {
     b.command("Gaussian blur, radius 20", "filter.blur.gaussianBlur", json!({"radius": 20}))?;
     b.command("Unsharp mask, radius 2", "filter.sharpen.unsharpMask", json!({"amount": 100, "radius": 2, "threshold": 0}))?;
     b.command("Image size to 50 %", "image.imageSize", json!({"width": w / 2, "height": h / 2}))?;
+    b.command("Flatten image", "layer.flattenImage", json!({}))?;
 
     b.session.dispatch("filter.blur.gaussianBlur", &json!({"radius": 3}))?;
     b.case("Undo of a filter", |s| {
@@ -264,22 +269,34 @@ fn measure(b: &mut Bench) -> Result<(), String> {
         let t = time(|| result = other.open_bytes("bench.rcraft", &file, None));
         result.map(|_| t)
     })?;
-    drop((other, file));
-    for (name, ext) in [("PSD save", "psd"), ("PNG export", "png")] {
+    drop(file);
+    // These cases include the disk, because another program cannot leave it out.
+    let folder = std::env::temp_dir().join(format!("rattlecraft-bench-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let psd = folder.join("bench.psd");
+    for (name, path) in [("PSD save", psd.clone()), ("PNG export", folder.join("bench.png"))] {
+        let ext = if name == "PSD save" { "psd" } else { "png" };
         b.case(name, |s| {
             // The export includes the composite, so it starts without finished tiles.
             s.v5.compositor.cache.clear();
-            let mut result = Ok(Vec::new());
-            let t = time(|| result = encode(s, ext));
+            let mut result = Ok(());
+            let t = time(|| result = encode(s, ext).and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string())));
             result.map(|_| t)
         })?;
     }
+    b.case("PSD open", |_| {
+        let mut result = Ok(());
+        let t = time(|| result = std::fs::read(&psd).map_err(|e| e.to_string()).and_then(|bytes| other.open_bytes("bench.psd", &bytes, None)));
+        result.map(|_| t)
+    })?;
+    let _ = std::fs::remove_dir_all(folder);
     Ok(())
 }
 
 fn main() -> Result<(), String> {
-    let usage = "Use: bench [--json] [--size <width>x<height>] [--repeats <number>]";
+    let usage = "Use: bench [--json] [--size <width>x<height>] [--repeats <number>] [--write <file.psd>]";
     let (mut as_json, mut size, mut repeats) = (false, (3840u32, 2160u32), 5usize);
+    let mut write = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -290,6 +307,7 @@ fn main() -> Result<(), String> {
                 size = (w.parse().map_err(|_| usage)?, h.parse().map_err(|_| usage)?);
             }
             "--repeats" => repeats = args.next().and_then(|v| v.parse().ok()).ok_or(usage)?,
+            "--write" => write = Some(args.next().ok_or(usage)?),
             _ => return Err(usage.into()),
         }
     }
@@ -299,13 +317,19 @@ fn main() -> Result<(), String> {
     let start = Instant::now();
     let session = document(size.0, size.1);
     let layers = session.doc.layers.len();
+    if let Some(path) = write {
+        let bytes = encode(&session, "psd")?;
+        std::fs::write(&path, &bytes).map_err(|e| format!("Cannot write {path}: {e}"))?;
+        println!("{path}: {} x {} pixels, {layers} layers, {} bytes", size.0, size.1, bytes.len());
+        return Ok(());
+    }
     let mut b = Bench { session, repeats, start, cases: Vec::new() };
     measure(&mut b)?;
     let (threads, total) = (rayon::current_num_threads(), start.elapsed().as_secs_f64());
     if as_json {
         let cases: Vec<Value> =
             b.cases.iter().map(|c| json!({"name": c.name, "medianMs": c.median(), "minMs": c.runs[0], "runs": c.runs.len()})).collect();
-        let out = json!({"width": size.0, "height": size.1, "layers": layers, "threads": threads, "cases": cases, "totalSeconds": total});
+        let out = json!({"program": concat!("RattleCraft ", env!("CARGO_PKG_VERSION")), "width": size.0, "height": size.1, "layers": layers, "threads": threads, "cases": cases, "totalSeconds": total});
         println!("{out:#}");
         return Ok(());
     }
