@@ -412,16 +412,13 @@ mod tests {
     #[test]
     fn names_are_unique_and_stay_in_the_folder() {
         let mut f = Folder { dir: "/out".into(), conflict: Conflict::Rename, existing: ["old.png".to_string()].into(), used: HashSet::new() };
-        let mut name = |stem: &str| match f.name(stem, "png") {
-            Named::Write(p) => p.display().to_string(),
-            Named::Skip(p) => format!("skip {}", p.display()),
-        };
-        assert_eq!(name("a"), "/out/a.png");
-        assert_eq!(name("A"), "/out/A_2.png");
-        assert_eq!(name("Old"), "/out/Old_2.png");
+        let file = |name: &str| Named::Write(Path::new("/out").join(name));
+        assert_eq!(f.name("a", "png"), file("a.png"));
+        assert_eq!(f.name("A", "png"), file("A_2.png"));
+        assert_eq!(f.name("Old", "png"), file("Old_2.png"));
         for bad in ["../../etc/x", "a/b", "c:\\d", "..", "", "\u{0}"] {
-            let n = name(bad);
-            assert_eq!(Path::new(&n).parent(), Some(Path::new("/out")), "{bad:?} gives {n}");
+            let Named::Write(p) = f.name(bad, "png") else { panic!("{bad:?} is not written") };
+            assert_eq!(p.parent(), Some(Path::new("/out")), "{bad:?} gives {}", p.display());
         }
         f.conflict = Conflict::Skip;
         assert_eq!(f.name("old", "png"), Named::Skip("/out/old.png".into()));

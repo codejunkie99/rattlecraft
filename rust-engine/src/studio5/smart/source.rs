@@ -138,9 +138,12 @@ fn absolute(p: &Path) -> PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
+/// The path of a file from the folder of the project. It has the separator `/` on each system, so the folder of a project can
+/// move from Windows to macOS or Linux.
 fn relative_path(project: Option<&Path>, file: &Path) -> Option<String> {
-    let dir = absolute(project?);
-    file.strip_prefix(dir.parent()?).ok()?.to_str().map(String::from)
+    let (project, file) = (absolute(project?), absolute(file));
+    let parts: Option<Vec<&str>> = file.strip_prefix(project.parent()?).ok()?.components().map(|c| c.as_os_str().to_str()).collect();
+    Some(parts?.join("/"))
 }
 
 pub fn file_key(bytes: &[u8]) -> u64 {
@@ -406,7 +409,8 @@ mod tests {
     #[test]
     fn a_relative_path_exists_only_below_the_project_folder() {
         let p = Path::new("/work/job/poster.rcraft");
-        assert_eq!(relative_path(Some(p), Path::new("/work/job/links/a.png")).as_deref(), Some("links/a.png"));
+        let file = Path::new("/work/job").join("links").join("a.png");
+        assert_eq!(relative_path(Some(p), &file).as_deref(), Some("links/a.png"), "the same text on each system");
         assert_eq!(relative_path(Some(p), Path::new("/work/other/a.png")), None);
         assert_eq!(relative_path(None, Path::new("/work/job/a.png")), None);
     }
