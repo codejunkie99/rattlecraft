@@ -5,13 +5,14 @@
 `tools/ui-harness` compiles the unchanged files in `rune-app/src`, runs their tests and draws each
 scene of the user interface into a PNG file. It needs no window, no GPU and no network.
 
-The source of the framework "Rune" is not available. The crates `tools/ui-harness/rune` and
-`tools/ui-harness/rune-kit` are **test doubles, not Rune**. They were written only from the way
-`rune-app/src` uses the API, and from the pictures in `docs/screenshots`. A successful build here
-is not a proof that the user interface compiles with the real framework.
+The crates `tools/ui-harness/rune` and `tools/ui-harness/rune-kit` are **test doubles, not Rune**.
+They contain no code of Rune. They were written from the way `rune-app/src` uses the API, and from
+the pictures in `docs/screenshots`. A successful build here is not a proof that the user interface
+compiles with the real framework. The build with the real Rune is a separate check. See
+[`PACKAGING.md`](../PACKAGING.md) and the [test report](../TEST_REPORT.md).
 
-`tools/ui-harness/API.md` lists all functions and types with the place in the old user interface
-that proves each one. New UI code must use only this list.
+`tools/ui-harness/API.md` lists the functions and types of the first version of the doubles, with the
+place in the old user interface that uses each one.
 
 ## Commands
 

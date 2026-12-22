@@ -386,7 +386,7 @@ mod tests {
         let (mut sum, mut n) = (0u64, 0u64);
         for y in 5..115 {
             for x in 5..155 {
-                let want = shown[((y - rect.y0) * rect.w() + x - rect.x0) as usize];
+                let want = shown[((y - rect.y0) * rect.w() as i32 + x - rect.x0) as usize];
                 let c = layer.pixels.get_pixel((x - layer.offset_x) as u32, (y - layer.offset_y) as u32);
                 sum += want.iter().zip([c.r, c.g, c.b, c.a]).map(|(a, b)| a.abs_diff(b) as u64).sum::<u64>();
                 n += 4;

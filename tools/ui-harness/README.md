@@ -4,8 +4,9 @@ This directory compiles the unchanged files in `rune-app/src`, runs their tests 
 interface into PNG files. It needs no window, no GPU and no network.
 
 `rune/` and `rune-kit/` are **test doubles. They are not the Rune framework**, and they contain no
-code of it. They were written only from the way `rune-app/src` uses the API. `API.md` lists every
-function and type with the place that proves it. Use only this list in new UI code.
+code of it. They were written from the way `rune-app/src` uses the API. `API.md` lists the functions
+and types of the first version. When new UI code uses another function of Rune, add it to the double,
+and also compile the window with the real Rune.
 
 ## Commands
 

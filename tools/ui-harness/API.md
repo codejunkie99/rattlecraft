@@ -1,9 +1,10 @@
 # Proven API of the test doubles
 
 The crates `rune` and `rune-kit` in this directory are **test doubles, not the Rune framework**.
-They were written only from the way `rune-app/src` uses the API. This list has every public
-function and type. New UI code must use only this list: then it also has a chance to compile with
-the real framework, because each entry has a use in the old UI, which was built with it.
+They were written from the way `rune-app/src` uses the API. This list has the public functions and
+types of the first version. Each entry has a use in the old UI, which was built with the real
+framework. Later functions are not in this list. The build of the window with the real Rune checks
+them.
 
 The places are lines of the files in `rune-app/src` at commit `f97581d`, because newer commits
 replace these files. Read one with `git show f97581d:rune-app/src/FILE`. "Uses" is the number of
