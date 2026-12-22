@@ -309,7 +309,7 @@ const STEPS: &[Step] = &[
         a.tool(Tool::Lasso);
         a.drag(&[[400.0, 100.0], [600.0, 120.0], [560.0, 300.0], [420.0, 280.0]]);
         assert_eq!(a.s().doc.selection.get(500, 200), 255);
-        for tool in [Tool::MagicWand, Tool::QuickSelect, Tool::ObjectSelect] {
+        for tool in [Tool::MagicWand, Tool::QuickSelect] {
             a.run("select.deselect", json!({}));
             a.tool(tool);
             a.drag(&[[560.0, 200.0], [580.0, 220.0], [600.0, 240.0]]);
@@ -321,6 +321,14 @@ const STEPS: &[Step] = &[
         a.drag(&[[100.0, 400.0], [200.0, 400.0]]);
         a.menu("View", "view.toggleQuickMask");
         assert!(!a.st().quick_mask);
+        // The object tool finds the disc of the small document.
+        a.st().add_doc(small_document());
+        a.frame();
+        a.tool(Tool::ObjectSelect);
+        a.drag(&[[14.0, 3.0], [48.0, 30.0], [82.0, 61.0]]);
+        assert!(a.s().doc.has_selection, "{:?}", a.messages());
+        let at = |x, y| a.s().doc.selection.get(x, y);
+        assert!(at(48, 32) > 200 && at(17, 6) < 60, "{} {}", at(48, 32), at(17, 6));
     }),
     ("fill, gradient, sample and measure", |a| {
         a.menu("Layer", "layer.new.layer");
@@ -482,9 +490,9 @@ const STEPS: &[Step] = &[
         let before = a.picture();
         a.engine("filter.blur.gaussianBlur", json!({"radius": 4}));
         assert_ne!(a.picture(), before);
-        let sets = a.s().action_sets.len();
+        let sets = a.s().v5.automate.library.sets.len();
         a.engine("actions.newSet", json!({"name": "Test"}));
-        assert_eq!(a.s().action_sets.len(), sets + 1);
+        assert_eq!(a.s().v5.automate.library.sets.len(), sets + 1);
     }),
     ("motion, scene, print and shaders", |a| {
         a.st().timeline_open = true;

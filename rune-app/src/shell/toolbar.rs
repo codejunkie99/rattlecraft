@@ -10,7 +10,7 @@ use crate::geometry::Rect;
 use crate::tools::{self, GROUPS, Group, RAIL_GAPS, Tool};
 use crate::ui::kit::alpha;
 use crate::ui::tokens::*;
-use crate::ui::{Bar, Ui, measure};
+use crate::ui::{Bar, Ui, measure, motion};
 
 const COLORS_H: f32 = 56.0;
 
@@ -41,7 +41,7 @@ pub fn view(ui: &Ui, r: Rect) -> El {
         let key = flyout_key(*group);
         let open = ui.is_open(&key);
         if open {
-            flyout(ui, tools, [r.right() + 4.0, y - 5.0]);
+            flyout(ui, tools, r, y - 5.0);
         }
         list = list.child(row().h(step).items_center().child(button(ui, tool, on, tools.len() > 1, open, key, step)));
         y += step;
@@ -112,7 +112,9 @@ fn button(ui: &Ui, tool: Tool, on: bool, many: bool, open: bool, key: String, st
     b
 }
 
-fn flyout(ui: &Ui, tools: &'static [Tool], at: [f32; 2]) {
+/// The tools of a group beside the rail. A press outside closes the list, but the rail stays free: one press selects another
+/// tool while the list is open.
+fn flyout(ui: &Ui, tools: &'static [Tool], rail: Rect, y: f32) {
     let t = ui.t;
     let w = tools.iter().map(|x| measure::ty(x.name())).fold(120.0, f32::max).ceil() + 74.0;
     let mut list = col().w(w - 10.0);
@@ -143,8 +145,19 @@ fn flyout(ui: &Ui, tools: &'static [Tool], at: [f32; 2]) {
         );
     }
     let h = tools.len() as f32 * 28.0 + 12.0;
-    let y = at[1].min(ui.win[1] - h - 12.0);
-    ui.popover("tool-flyout", [at[0], y], [w, h], list, |st| st.controls.open_select = None);
+    let y = y.min(ui.win[1] - h - 12.0);
+    let x = rail.right();
+    let outside = |key: &str, at: [f32; 2], dim: [f32; 2]| {
+        el().key(key.to_string())
+            .absolute(at[0], at[1])
+            .size(dim[0], dim[1])
+            .hit()
+            .on_press(|st: &mut AppState| st.controls.open_select = None)
+    };
+    ui.overlay(outside("tool-flyout-above", [0.0, 0.0], [x, rail.y]));
+    ui.overlay(outside("tool-flyout-below", [0.0, rail.bottom()], [x, (ui.win[1] - rail.bottom()).max(0.0)]));
+    let layer = motion::layer(outside("tool-flyout-layer", [x, 0.0], [ui.win[0] - x, ui.win[1]]));
+    ui.overlay(layer.child(ui.card("tool-flyout", [4.0, y], [w, h], 5.0, list)));
 }
 
 /// The options bar: the controls of the active tool, or of a dialog that works in the bar.
