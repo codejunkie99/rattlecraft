@@ -51,4 +51,29 @@ graphics processor. RattleCraft calculates on the processor. So the cases "Compo
 
 ## Results of RattleCraft
 
-@BENCH@
+Measured three times on 22 December 2026 with the release build, on a virtual computer without other work: Intel Xeon with
+2.10 GHz, 4 threads, 16 GB memory, no graphics processor. The document has 3840 x 2160 pixels and 20 layers. Its PSD file
+has 234,400,525 bytes. This computer shares its processor with other virtual computers, so the times change from one measurement to
+the next.
+
+| Case | Middle of the three results (ms) | Range (ms) |
+|---|---:|---:|
+| Composite, empty cache | 800 | 771 to 859 |
+| Composite after a change of 20 x 20 pixels | 65 | 55 to 67 |
+| Composite of 256 x 256 pixels, empty cache | 21 | 20 to 21 |
+| Composite with 16 bits per channel, empty cache | 1,695 | 1,632 to 1,735 |
+| Brush stroke, 200 points, size 100 | 53 | 51 to 54 |
+| Gaussian blur, radius 20 | 424 | 420 to 455 |
+| Unsharp mask, radius 2 | 616 | 556 to 646 |
+| Image size to 50 % | 512 | 470 to 574 |
+| Flatten image | 335 | 317 to 355 |
+| Undo of a filter | 30 | 24 to 32 |
+| Redo of a filter | 28 | 23 to 30 |
+| Project save | 196 | 194 to 212 |
+| Project open | 170 | 154 to 181 |
+| PSD save | 1,692 | 1,610 to 1,724 |
+| PNG export | 900 | 874 to 916 |
+| PSD open | 571 | 528 to 1,107 |
+
+"Composite" draws all layers. "Empty cache" means that no part of the picture is ready. After a small change, the compositor
+draws only the changed parts again. The times to open and to save include the file on the disk.

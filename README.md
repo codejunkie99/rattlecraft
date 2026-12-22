@@ -92,8 +92,8 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
 
 ## Limits
 
-- **Window:** The tests of the window use the test double. The window with the real Rune drew all 172 test states on
-  Linux without a display. In 170 of them, less than 1 % of the pixels differ from the test double. Nobody used the
+- **Window:** The tests of the window use the test double. The window with the real Rune drew all 173 test states on
+  Linux without a display. In 172 of them, less than 1 % of the pixels differ from the test double. Nobody used the
   window on a real display yet.
 - **Proofs:** The program `antt` accepts all 244 theorems. They are about formulas, and they do not
   prove the complete Rust code. [`docs/studio5/verification.md`](docs/studio5/verification.md) has the
