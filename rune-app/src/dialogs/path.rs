@@ -569,6 +569,12 @@ impl Files {
         };
         ui.hint(note)
     }
+
+    /// Left side and width of the list. In the browser, there are no places at its left side.
+    fn list_place(&self) -> [f32; 2] {
+        let x = if self.spots.is_empty() { 0.0 } else { SPOTS + 12.0 };
+        [x, INNER - x]
+    }
 }
 
 impl Dialog for Files {
@@ -641,7 +647,7 @@ impl Dialog for Files {
             }
             spots = spots.child(line);
         }
-        let list_w = INNER - SPOTS - 12.0;
+        let [list_x, list_w] = self.list_place();
         let list = col()
             .key("save-list")
             .role("listbox")
@@ -658,7 +664,7 @@ impl Dialog for Files {
             .child(first.absolute(0.0, 0.0))
             .child(second.absolute(0.0, 40.0))
             .child(spots.absolute(0.0, LIST_Y))
-            .child(list.absolute(SPOTS + 12.0, LIST_Y))
+            .child(list.absolute(list_x, LIST_Y))
             .child(row().w(INNER).h(28.0).items_center().child(self.message(ui)).absolute(0.0, LIST_Y + LIST_H + 12.0));
         if self.saves()
             && let Some(l) = select_list(ui, "save-format", &names, current, [LABEL + 348.0, 2.0], INNER - LABEL - 348.0, [W, H], |st, i| {
@@ -1005,6 +1011,18 @@ mod tests {
         let mut again = StudioSession::new_blank("x", 1, 1, Rgba8::white());
         again.open_path(&file).unwrap();
         assert_eq!(again.doc.layers[0].opacity, 90);
+    }
+
+    #[test]
+    fn without_places_the_list_uses_the_complete_width() {
+        let (mut st, _) = state("places");
+        save_as(&mut st);
+        st.with_dialog::<Files>(|d, _| {
+            assert_eq!(d.list_place(), [SPOTS + 12.0, INNER - SPOTS - 12.0]);
+            // The browser has no places.
+            d.spots.clear();
+            assert_eq!(d.list_place(), [0.0, INNER]);
+        });
     }
 
     #[test]

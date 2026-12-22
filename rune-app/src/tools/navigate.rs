@@ -78,8 +78,9 @@ pub fn wheel(st: &mut AppState, d: [f32; 2], touchpad: bool, m: Mods) {
 }
 
 /// Makes the picture `k` times as large at a position of the stage. Two fingers that move apart on a touchpad do this.
+/// One event changes the size by at most a quarter: in a browser, one step of the wheel with Ctrl is a pinch by half.
 pub fn pinch(st: &mut AppState, k: f32, at: [f32; 2]) {
-    st.change_view(|v, stage, _| v.zoom_at(v.zoom * k.clamp(0.1, 10.0), at, stage));
+    st.change_view(|v, stage, _| v.zoom_at(v.zoom * k.clamp(0.8, 1.25), at, stage));
 }
 
 pub fn input(st: &mut AppState, tool: Tool, e: &StageInput) {
@@ -211,7 +212,10 @@ mod tests {
         let after = s.xform().to_doc(at);
         assert!((view(&s).0 / zoom - 1.25).abs() < 1e-3);
         assert!((0..2).all(|k| (after[k] - point[k]).abs() * view(&s).0 <= 1.0), "{point:?} {after:?}");
-        pinch(&mut s, 0.8, at);
+        // In a browser, one step of the wheel with Ctrl is a large pinch.
+        let large = view(&s).0;
+        pinch(&mut s, 0.5, at);
+        assert!((view(&s).0 / large - 0.8).abs() < 1e-3);
         // Many small steps in both directions end at the start.
         (0..200).for_each(|_| pinch(&mut s, 1.005, at));
         (0..200).for_each(|_| pinch(&mut s, 1.0 / 1.005, at));

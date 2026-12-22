@@ -31,13 +31,13 @@ build: `libxcb1-dev libxkbcommon-dev libvulkan-dev libwayland-dev libdbus-1-dev`
 ### Application packages
 
 Rune has the command `rune bundle` for packages. Its settings are in `rune-app/Cargo.toml`: the name, the icon
-`rune-app/assets/icon.png` and the file types. The command also builds the program. Run it in the folder of this
+`rune-app/assets/icon.png` and the file types. A Mac uses the same icon as an ICNS file. The command also builds the program. Run it in the folder of this
 repository, on the system of the package.
 
 macOS, `RattleCraft.app`, a ZIP file and a DMG file:
 
 ```bash
-cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,app-zip --category public.app-category.photography --sign-identity -
+cargo +1.99.1 run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format app,app-zip --icon rune-app/assets/icon.icns --category public.app-category.photography --sign-identity -
 tools/make-dmg.sh dist/RattleCraft.app dist/RattleCraft.dmg
 ```
 
@@ -84,9 +84,9 @@ The file in the repository comes from the earlier version. It does not contain t
 | Job | Contents |
 | --- | --- |
 | Repository checks | Paths, crate lists, `rt_core`, theorems with numbers, scripts, format |
-| Engine, CLI and MCP | Build, tests and a program file for Linux, macOS and Windows |
+| Engine, CLI and MCP | Build, tests and a program file for Linux and Windows |
 | Window with the test double | The tests of the window without Rune |
-| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
+| Rune GPU UI | The window with Rune on Linux, macOS and Windows, its tests and the packages. On macOS, this job also has the tests of the engine and the command-line program. The workflow file has the tested revision of Rune in `RUNE_REF`. A repository variable with this name selects another revision |
 | Web page | The web page, and its start in Chrome |
 
 The workflow runs for each pull request and for each change on `main`. The packages, the programs and the web page are artifacts of

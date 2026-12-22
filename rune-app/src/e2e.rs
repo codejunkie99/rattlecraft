@@ -617,9 +617,9 @@ const STEPS: &[Step] = &[
         send(a, WheelEvent::new(-30.0, -20.0).at(x, y).precise(true));
         let after = view(a);
         assert!(after.0 == before.0 && after.1[0] > before.1[0] && after.1[1] > before.1[1], "{before:?} {after:?}");
-        a.rt.magnify_event(MagnifyEvent::new(0.5).at(x, y));
+        a.rt.magnify_event(MagnifyEvent::new(0.2).at(x, y));
         a.frame();
-        assert!((view(a).0 / after.0 - 1.5).abs() < 0.01, "a pinch zooms: {after:?} {:?}", view(a));
+        assert!((view(a).0 / after.0 - 1.2).abs() < 0.01, "a pinch zooms: {after:?} {:?}", view(a));
     }),
     ("a message does not cover an open menu", |a| {
         a.st().error("This layer has no pixels to paint on. Add a new layer, or rasterize this one.");

@@ -12,8 +12,8 @@ The other numbers come from the last complete local run with commit `4770ea9`.
 | Check | Result |
 |---|---|
 | Tests of the engine | 2,142 passed, 0 failed, 14 do not run by default (2,156 in total) |
-| Tests of the window with the test double of Rune | 441 passed, 0 failed (441 in total) |
-| The same tests of the window with the real Rune, without a display | 441 passed, 0 failed |
+| Tests of the window with the test double of Rune | 442 passed, 0 failed (442 in total) |
+| The same tests of the window with the real Rune, without a display | 442 passed, 0 failed |
 | Tests of the command-line program (`tests/cli.rs`) | 14 passed, 0 failed |
 | Tests of the MCP server (`tests/mcp_server.rs`) | 6 passed, 0 failed |
 | Comparison of the theorems with the engine (`tests/verification_formulas.rs`) | 33 passed, 0 failed |
@@ -107,13 +107,13 @@ The largest mean differences: `layer_params.psd` 1.06, `layer-larger.psd` 1.00, 
 The workflow `.github/workflows/ci.yml` builds the engine and the window on Linux, macOS and Windows, runs all their tests, and makes
 the packages. It also builds the web page and starts it in Chrome. The checks of a commit on GitHub show the result for each system.
 
-Results of the tests of the window with the real Rune, with commit `188bea2`:
+Results of the tests of the window with the real Rune, with commit `dcdc9bb`:
 
 | System | Tests | Packages |
 |---|---|---|
-| Linux x86-64 | 440 passed, 0 failed | `.tar.gz` and `.deb`, 41 MB each. The program has 103 MB |
-| Windows x86-64 | 439 passed, 0 failed. One test is only for Linux and macOS | ZIP, 40 MB |
-| macOS, Apple processor | 440 passed, 0 failed | `RattleCraft.app` and a ZIP file. The DMG file failed, and `tools/make-dmg.sh` corrects this |
+| Linux x86-64 | 441 passed, 0 failed | `.tar.gz` and `.deb`, 41 MB each. The program has 103 MB |
+| Windows x86-64 | 440 passed, 0 failed. One test is only for Linux and macOS | ZIP, 40 MB |
+| macOS, Apple processor | 441 passed, 0 failed | ZIP, 35 MB, and DMG, 40 MB |
 
 The first complete run on Windows, with commit `f663046`, passed 2,134 of 2,136 tests of the engine and 427 of 437 tests of the
 window. The later commits correct these errors. One of them was an error of the program: a project had the path of a linked file with
