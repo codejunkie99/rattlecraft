@@ -12,6 +12,7 @@ use image::{Delay, Frame, RgbaImage};
 use crate::formats_pro::{PrintSettings, export_print_pdf};
 use crate::rt_core::color::Rgba8;
 use crate::rt_core::doc::Document;
+use crate::rt_core::geom::MAX_DIM;
 use crate::rt_core::raster::{Mask8, Surface};
 
 #[inline]
@@ -485,10 +486,10 @@ pub fn render_3d_scene(texture: &Surface, w: u32, h: u32, st: &Scene3DState) -> 
 /// Outpaints the canvas outward by `pad_pct` on all 4 sides using mirrored boundary texture + grain synthesis.
 pub fn ai_generative_expand(src: &Surface, pad_pct: u8) -> Surface {
     let pct = pad_pct.clamp(5, 50) as f32 / 100.0;
-    let pw = ((src.w as f32 * pct).round() as u32).max(8);
-    let ph = ((src.h as f32 * pct).round() as u32).max(8);
-    let nw = (src.w + pw * 2).min(4096);
-    let nh = (src.h + ph * 2).min(4096);
+    // The margins become smaller at the largest document size. The picture itself keeps its size.
+    let margin = |side: u32| ((side as f32 * pct).round() as u32).max(8).min(MAX_DIM.saturating_sub(side) / 2);
+    let (pw, ph) = (margin(src.w), margin(src.h));
+    let (nw, nh) = (src.w + pw * 2, src.h + ph * 2);
     let mut out = Surface::new(nw, nh, Rgba8::transparent());
     for y in 0..nh {
         let sy = if y < ph {
@@ -586,8 +587,10 @@ pub fn ai_auto_subject_mask(src: &Surface) -> Mask8 {
 
 /// 2× Edge-Directed Super-Resolution Upscale (high-quality resize + edge-aware unsharp refinement).
 pub fn ai_super_res_2x(src: &Surface) -> Surface {
-    let nw = (src.w * 2).min(4096);
-    let nh = (src.h * 2).min(4096);
+    // Both sides use the same factor, also at the largest document size.
+    let factor = (MAX_DIM as f64 / src.w.max(src.h).max(1) as f64).min(2.0);
+    let side = |v: u32| ((v as f64 * factor).round() as u32).max(1);
+    let (nw, nh) = (side(src.w), side(src.h));
     let up = crate::studio5::transform::resample::resize_surface(src, nw, nh, &Default::default()).unwrap_or_else(|_| src.resample_bilinear(nw, nh));
     let mut out = up.clone_surface();
     if nw >= 3 && nh >= 3 {

@@ -5,7 +5,7 @@
 
 use alloc::vec::Vec;
 use color::{Rgba8, clamp_u8_i32, clamp_u8_u32, lerp_u8};
-use geom::{abs_diff_u32, canvas_coord, clamp_i32, clamp_u32, isqrt_u64};
+use geom::{abs_diff_u32, canvas_coord, clamp_i32, clamp_u32, isqrt_u64, min_u32};
 use raster::{Mask8, Surface};
 
 #[derive(Clone, Copy)]
@@ -144,7 +144,9 @@ pub fn stroke_segment(surf: &mut Surface, x0: i32, y0: i32, x1: i32, y1: i32, bp
     let dy = (y1 as i64) - (y0 as i64);
     let dist = isqrt_u64((dx * dx + dy * dy) as u64) as u32;
     let sp = clamp_u32(bp.spacing_pct as u32, 5, 200);
-    let step = if (bp.radius * sp) / 100 < 1 { 1 } else { (bp.radius * sp) / 100 };
+    // A dab has a radius of 250 pixels at most. The distance of the dabs uses the same limit.
+    let gap = (min_u32(bp.radius, 250) * sp) / 100;
+    let step = if gap < 1 { 1 } else { gap };
     if dist == 0 {
         stamp_dab(surf, x0, y0, bp, has_sel, sel);
         return;

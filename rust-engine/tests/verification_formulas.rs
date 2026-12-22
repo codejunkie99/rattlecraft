@@ -6,17 +6,19 @@
 //! comment above each test names the theorems. These tests are not proofs.
 
 use rattlecraft_engine::io_policy::IoPolicy;
-use rattlecraft_engine::rt_core::algo::{apply_invert_pixel, apply_posterize_ch, apply_threshold_pixel};
+use rattlecraft_engine::rt_core::algo::{add_noise, apply_invert_pixel, apply_posterize_ch, apply_threshold_pixel, render_clouds};
 use rattlecraft_engine::rt_core::color::{BlendMode, Rgba8, blend_channel, clamp_u8_u32, lerp_u8, luma_u8};
-use rattlecraft_engine::rt_core::doc::{Document, Layer};
+use rattlecraft_engine::rt_core::doc::{Document, Layer, ShapeKind, ShapeStyle};
 use rattlecraft_engine::rt_core::engine::HistoryStack;
 use rattlecraft_engine::rt_core::format::{bmp_row_stride, decode_rcraft, encode_bmp24, encode_png_rgba, encode_rcraft};
 use rattlecraft_engine::rt_core::geom::{
     Anchor, MAX_DIM, Rect, TILE_SIZE, canvas_resize_offset, clamp_u32, intersect_rect, max_u32, min_u32, tile_of_pixel, tiles_needed,
 };
+use rattlecraft_engine::rt_core::paint::{BrushMode, BrushParams, stroke_segment};
 use rattlecraft_engine::rt_core::psd::{encode_psd, packbits_decode, packbits_encode_row};
-use rattlecraft_engine::rt_core::raster::{Surface, rgba_index};
-use rattlecraft_engine::rt_core::retouch::{solarize_channel, stretch_channel_u8};
+use rattlecraft_engine::rt_core::raster::{Mask8, Surface, rgba_index};
+use rattlecraft_engine::rt_core::retouch::{clone_stamp_segment, solarize_channel, stretch_channel_u8};
+use rattlecraft_engine::rt_core::vector::rasterize_shape;
 use rattlecraft_engine::session::StudioSession;
 use rattlecraft_engine::studio_pro3::Lut3D;
 use rattlecraft_engine::studio5::edit::mix;
@@ -932,4 +934,61 @@ fn a_shader_with_an_endless_loop_stops() {
     assert!(error.contains("line 2") && error.contains("steps"), "{error}");
     let result = run("float a = 0.0;\nwhile (a < 100.0) { a += 1.0; }\ncolor.r = a / 200.0;").unwrap();
     assert!(result.data.chunks_exact(4).all(|p| p[0] == 127 || p[0] == 128), "a loop inside the budget gives its result");
+}
+
+/// The corrections in the table "Defects in the engine" of docs/studio5/verification.md. A test
+/// build stops at an overflow, so these calls show that the functions accept the largest values.
+#[test]
+fn values_at_the_limits_do_not_overflow() {
+    // The whole part of the resolution in a PSD file has 16 bits.
+    let mut doc = Document::new(2, 2, Rgba8::white());
+    for (ppi, stored) in [(300, 300u32), (65_535, 65_535), (65_536, 65_535), (u32::MAX, 65_535)] {
+        doc.ppi = ppi;
+        let bytes = encode_psd(&doc);
+        let at = bytes.windows(6).position(|b| b == b"8BIM\x03\xED").unwrap();
+        assert_eq!(bytes[at + 12..at + 16], (stored << 16).to_be_bytes(), "{ppi}");
+    }
+
+    let white = Surface::new(12, 9, Rgba8::white());
+    let shape = |kind, x, y, side| ShapeStyle {
+        kind,
+        fill: Rgba8::black(),
+        stroke: Rgba8::black(),
+        stroke_width: 3,
+        corner_radius: 9,
+        sides: 6,
+        x,
+        y,
+        w: side,
+        h: side,
+    };
+    use ShapeKind::{Ellipse, Line, Polygon, Rect as Box, RoundedRect, Star, Triangle};
+    for kind in [Box, RoundedRect, Ellipse, Triangle, Polygon, Star, Line] {
+        for (x, y) in [(-50, -50), (-50, 3), (3, -50), (50, 50), (i32::MIN, i32::MIN), (i32::MAX, i32::MAX)] {
+            let mut s = white.clone_surface();
+            rasterize_shape(&mut s, shape(kind, x, y, 10));
+            assert!(s.data == white.data, "{kind:?} at {x}, {y} is outside of the picture");
+        }
+        rasterize_shape(&mut white.clone_surface(), shape(kind, i32::MIN, i32::MIN, u32::MAX));
+    }
+
+    let brush =
+        |radius| BrushParams { mode: BrushMode::Brush, radius, hardness: 50, opacity: 255, flow: 255, color: Rgba8::black(), spacing_pct: 200 };
+    let unused = Mask8::new(1, 1, 0);
+    let ends = [(0, 0, 11, 8), (i32::MIN, i32::MIN, i32::MAX, i32::MAX), (i32::MAX, 4, i32::MIN, 4)];
+    for (x0, y0, x1, y1) in ends {
+        for radius in [0, 1, 250, 251, 21_474_837, u32::MAX] {
+            let mut s = white.clone_surface();
+            stroke_segment(&mut s, x0, y0, x1, y1, brush(radius), false, &unused);
+            // A stroke with a radius above the limit is equal to a stroke at the limit.
+            let mut limit = white.clone_surface();
+            stroke_segment(&mut limit, x0, y0, x1, y1, brush(radius.min(250)), false, &unused);
+            assert!(s.data == limit.data, "radius {radius}");
+        }
+        clone_stamp_segment(&mut white.clone_surface(), &white, x0, y0, x1, y1, x1, y0, 9, 255, false, &unused);
+    }
+    for seed in [0, u32::MAX - 1, u32::MAX] {
+        assert_eq!(add_noise(&white, 100, false, seed).data.len(), white.data.len());
+        assert_eq!(render_clouds(12, 9, Rgba8::white(), Rgba8::black(), seed).data.len(), white.data.len());
+    }
 }

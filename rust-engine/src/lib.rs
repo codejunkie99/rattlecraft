@@ -393,6 +393,11 @@ mod tests {
         assert_eq!((subj.w, subj.h), (64, 48));
         let sr = studio_pro4::ai_super_res_2x(&s.doc.layers[0].pixels);
         assert_eq!((sr.w, sr.h), (128, 96));
+        let wide = |w, h| rt_core::raster::Surface::new(w, h, rt_core::color::Rgba8::white());
+        let sr = [wide(3000, 2), wide(12_000, 40)].map(|s| studio_pro4::ai_super_res_2x(&s)).map(|s| (s.w, s.h));
+        assert_eq!(sr, [(6000, 4), (16_384, 55)], "both sides use the same factor");
+        let exp = [wide(5000, 10), wide(16_384, 10)].map(|s| studio_pro4::ai_generative_expand(&s, 20)).map(|s| (s.w, s.h));
+        assert_eq!(exp, [(7000, 26), (16_384, 26)], "the picture keeps its size");
         let dn = studio_pro4::ai_denoise_bilateral(&s.doc.layers[0].pixels, 40);
         assert_eq!((dn.w, dn.h), (64, 48));
 
