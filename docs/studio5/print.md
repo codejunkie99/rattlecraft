@@ -139,9 +139,11 @@ These checks ran on 21 December 2026:
 
 - The complete test run of the merged engine includes all tests of this area. The result is in the [test report](../TEST_REPORT.md). These tests cover the layout, the marks, the PDF writer, the JPEG encoder, the color profile, the IPP messages, the printer connection and the queue. The connection tests use a small IPP server in the test module, on a TCP port and on a Unix socket.
 
+- `pdfinfo` and `pdftoppm` read the 27 correct sample files without a message. `pdfimages` read the pictures in them. The difference to the source is 0 for RGB pictures and for pictures with an ICC profile, at most 1 level for 16-bit pictures, and at most 2 levels for JPEG pictures.
+
 These checks did not run:
 
-- All checks with other programs: `pdfinfo`, `pdftoppm`, `pdfimages`, a separate reader for the cross-reference table, LittleCMS, and the frequency analysis of the halftone screens.
+- A separate reader for the cross-reference table, LittleCMS, and the frequency analysis of the halftone screens.
 
 To make the sample files for these checks, set `PRINT_SAMPLES` to an empty folder and run the ignored test `write_sample_files`. This test checks nothing itself.
 

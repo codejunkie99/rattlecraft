@@ -346,7 +346,8 @@ window of the program for a place and a name. All file operations go through the
 ## 10. Limits
 
 - **The tests use a test double of the framework.** It is in `tools/ui-harness/rune` and `tools/ui-harness/rune-kit`. The
-  screenshots come from the double too, so text and shadows can look different in the program.
+  pictures of the double and of the real Rune are almost equal. The page
+  [UI test harness](studio5/ui-harness.md#checks) has the comparison.
 - **Motion has no test.** The double has no clock. It draws only the end state.
 - **Pen data is not proven.** The program has no proven function for the pressure or the tilt of a pen.
 - **A field for a folder accepts text.** Its button takes the folder of a file that the person selects.

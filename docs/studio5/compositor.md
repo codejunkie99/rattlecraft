@@ -6,8 +6,8 @@ The compositor draws the layer tree. It uses 32-bit floating point values. It dr
 clipping groups, masks, blend modes, blending options, layer effects, adjustment layers and
 fill layers. It also has the commands for layers, masks, fill layers, layer styles and channels.
 
-**Status:** The last change is the connection to the other areas (see "Connections"). No test ran
-after this change. This page describes the code. It does not describe verified behaviour.
+The [test report](../TEST_REPORT.md) has the results of the tests. The page [psd](psd.md#real-files) compares the
+pictures of the compositor with 75 real Photoshop files.
 
 ## Commands
 

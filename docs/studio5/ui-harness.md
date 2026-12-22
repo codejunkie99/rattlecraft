@@ -59,6 +59,19 @@ by the scale.
   pixels in these eight pictures differed by more than 8 of 255 levels, and the mean difference was
   0.4 to 1.0 levels.
 
+- **Comparison with the real Rune.** The window was compiled with Rune (commit `22b484a2`) on Linux. This program drew all
+  172 states of `scenes.rs` with 1440x900 pixels, without a display and without a graphics processor. A pixel differs
+  when a channel has a difference of more than 40 of 255 levels. In 170 states, less than 1 % of the pixels differ from
+  the pictures of the harness. The two other states:
+
+  | State | Pixels with a difference | Cause |
+  | --- | ---: | --- |
+  | `rotated` | 23 % | Without a graphics processor, Rune does not turn the view |
+  | `menu` | 2.1 % | The menu got a new entry between the two pictures |
+
+  This Rune was a copy with other dependency lines in its `Cargo.toml` files, and the compiler was Rust 1.97. The
+  official version is Rust 1.99.1 with the unchanged source.
+
 ## Performance
 
 Measured with the dev profile on a shared machine with four cores: `render all --scale 2` writes 56

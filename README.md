@@ -6,7 +6,13 @@ for the Model Context Protocol (MCP), and a desktop window for the Rune framewor
 The features and the command names are inspired by
 [`storytold/photocraft`](https://github.com/storytold/photocraft).
 
-![Example picture](examples/sierra_dusk.png)
+![The window of RattleCraft](docs/window/main.png)
+
+| | |
+|---|---|
+| ![Layer style](docs/window/layer-style.png) | ![Camera Raw](docs/window/camera-raw.png) |
+| ![Timeline](docs/window/timeline.png) | ![3D](docs/window/scene3d.png) |
+| ![Curves](docs/window/curves.png) | ![Light colors](docs/window/light.png) |
 
 **State of this version.** The test report [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md) shows which
 tests ran and their results. The pages of the areas can be older than this report. Read the section
@@ -66,6 +72,8 @@ has all steps:
 cargo +1.99.1 build --release --manifest-path rune-app/Cargo.toml
 ```
 
+The same page has the commands for `RattleCraft.app`, a DMG file, a `.deb` file and a ZIP file for Windows.
+
 Without Rune, the test double compiles the same source files, runs their tests and writes pictures:
 
 ```bash
@@ -84,8 +92,9 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
 
 ## Limits
 
-- **Window:** The window compiles with the source of Rune, and also with the test double. The pictures
-  and the tests of the window use the test double.
+- **Window:** The tests of the window use the test double. The window with the real Rune drew all 172 test states on
+  Linux without a display. In 170 of them, less than 1 % of the pixels differ from the test double. Nobody used the
+  window on a real display yet.
 - **Proofs:** The program `antt` accepts all 244 theorems. They are about formulas, and they do not
   prove the complete Rust code. [`docs/studio5/verification.md`](docs/studio5/verification.md) has the
   limits.
@@ -98,7 +107,8 @@ python3 -I tools/check_proofs.py          # tests of the theorems with numbers. 
   functions of the 25 areas.
 - **Image analysis and neural networks:** All methods run on the local computer. The selection and
   the removal of objects use classical algorithms. The only trained model is for super resolution.
-- **Pictures in `docs/screenshots/`:** They show the window of the earlier version.
+- **Pictures:** `docs/window/` shows the window of this version, drawn by the real Rune. `docs/screenshots/` shows the
+  window of the earlier version.
 
 ## License and sources
 
