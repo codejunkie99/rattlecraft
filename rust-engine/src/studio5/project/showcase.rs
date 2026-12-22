@@ -7,8 +7,26 @@ use crate::pro_tools::{BezierNode, VectorPath};
 use crate::rt_core::algo::render_clouds;
 use crate::rt_core::color::{BlendMode, Rgba8, lerp_u8};
 use crate::rt_core::doc::{AdjustmentParams, Document, Layer, LayerKind, ShapeKind, ShapeStyle};
+use crate::rt_core::raster::Surface;
 use crate::session::StudioSession;
 use crate::text_engine::{TextAlign, TypeFont, TypeLayerSpec, rasterize_type_layer};
+
+/// Fills the area below a curve. The colors go from the first value at the curve to the second value at the bottom. The
+/// edge is smooth, because each pixel column has eight positions of the curve.
+fn mountains(out: &mut Surface, curve: impl Fn(f32) -> f32, colors: [(u8, u8); 3]) {
+    const STEPS: u32 = 8;
+    let h = out.h;
+    for x in 0..out.w {
+        let tops: Vec<f32> = (0..STEPS).map(|k| curve(x as f32 + (k as f32 + 0.5) / STEPS as f32)).collect();
+        let top = tops.iter().copied().fold(h as f32, f32::min).max(0.0) as u32;
+        for y in top..h {
+            let covered: f32 = tops.iter().map(|t| (y as f32 + 1.0 - t).clamp(0.0, 1.0)).sum();
+            let d = ((y - top) * 255 / (h - top).max(1)) as u8;
+            let [r, g, b] = colors.map(|(from, to)| lerp_u8(from, to, d));
+            out.set_pixel(x, y, Rgba8::new(r, g, b, (covered * 255.0 / STEPS as f32).round() as u8));
+        }
+    }
+}
 
 impl StudioSession {
     /// Creates the rich flagship showcase document ("Sierra Dusk.rcraft") demonstrating
@@ -66,38 +84,25 @@ impl StudioSession {
 
         // Layer 4: Far Mountain Ridge
         let mut ridge1 = Layer::new_raster(4, b"Distant Ridge", w, h, Rgba8::transparent());
-        for x in 0..w {
-            let xf = x as f32;
-            let peak = 335.0 + (xf * 0.0085).sin() * 48.0 + (xf * 0.023 + 1.2).cos() * 24.0 - (xf - 480.0).abs().max(0.0) * -0.02;
-            let py = peak.clamp(180.0, h as f32) as u32;
-            for y in py..h {
-                let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
-                let col = Rgba8::new(lerp_u8(67, 28, d), lerp_u8(48, 25, d), lerp_u8(94, 58, d), 255);
-                ridge1.pixels.set_pixel(x, y, col);
-            }
-        }
+        let far = |x: f32| 335.0 + (x * 0.0085).sin() * 48.0 + (x * 0.023 + 1.2).cos() * 24.0 + (x - 480.0).abs() * 0.02;
+        mountains(&mut ridge1.pixels, far, [(67, 28), (48, 25), (94, 58)]);
         doc.add_layer(ridge1);
 
         // Layer 5: Foreground Peak + Lake Reflection
         let mut ridge2 = Layer::new_raster(5, b"Alpine Foreground", w, h, Rgba8::transparent());
-        for x in 0..w {
-            let xf = x as f32;
-            let peak = 420.0 + (xf * 0.011 + 2.5).sin() * 54.0 + (xf * 0.031).sin() * 19.0 - ((xf - 210.0).abs() * 0.01);
-            let py = peak.clamp(260.0, h as f32) as u32;
-            for y in py..h {
-                let d = ((((y - py) as u32) * 255) / (h - py).max(1)).min(255) as u8;
-                let col = Rgba8::new(lerp_u8(20, 8, d), lerp_u8(24, 12, d), lerp_u8(48, 26, d), 255);
-                ridge2.pixels.set_pixel(x, y, col);
-            }
-        }
+        let near = |x: f32| 420.0 + (x * 0.011 + 2.5).sin() * 54.0 + (x * 0.031).sin() * 19.0 - (x - 210.0).abs() * 0.01;
+        mountains(&mut ridge2.pixels, near, [(20, 8), (24, 12), (48, 26)]);
         // A warm mist in the valley, behind the foreground. Its opacity ends smoothly on all sides.
         for y in 312..=408u32 {
             let high = 1.0 - ((y as f32 - 360.0) / 48.0).powi(2);
             for x in 0..w {
                 let wide = 1.0 - ((x as f32 - 480.0) / 400.0).powi(2);
-                let a = (high.max(0.0).powi(2) * wide.max(0.0).powi(2) * 46.0).round() as u8;
-                if a > 0 && ridge2.pixels.get_pixel(x, y).a == 0 {
-                    ridge2.pixels.set_pixel(x, y, Rgba8::new(253, 186, 116, a));
+                let t = ridge2.pixels.get_pixel(x, y);
+                let mist = high.max(0.0).powi(2) * wide.max(0.0).powi(2) * 46.0 * (255 - t.a) as f32 / 255.0;
+                let sum = t.a as f32 + mist;
+                if mist >= 0.5 {
+                    let mix = |front: u8, back: f32| ((front as f32 * t.a as f32 + back * mist) / sum).round() as u8;
+                    ridge2.pixels.set_pixel(x, y, Rgba8::new(mix(t.r, 253.0), mix(t.g, 186.0), mix(t.b, 116.0), sum.round() as u8));
                 }
             }
         }

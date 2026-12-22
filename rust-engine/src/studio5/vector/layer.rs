@@ -295,7 +295,7 @@ impl ShapeLayer {
             (coverage(&parts, window, FillRule::NonZero), paint)
         });
         let (fill_at, line_at) = (self.fill.painter(bounds), line.as_ref().map(|l| l.1.painter(bounds)));
-        let inside = self.stroke.as_ref().is_some_and(|s| s.style.align == Align::Inside);
+        let align = self.stroke.as_ref().map(|s| s.style.align);
         let mut out = Surface::blank(window.w, window.h);
         let row = window.w as usize;
         out.data.par_chunks_mut(row * 4).enumerate().for_each(|(y, pixels)| {
@@ -314,8 +314,13 @@ impl ShapeLayer {
                 };
                 let (wa, wb) = (a[3] / 255.0 * f, b[3] / 255.0 * s);
                 // The visible part of the fill. An inner stroke is always a part of the filled area, so the edge of the
-                // shape stays as soft as without a stroke.
-                let below = if inside { a[3] / 255.0 * (s * (1.0 - b[3] / 255.0) + (f - s).max(0.0)) } else { wa * (1.0 - wb) };
+                // shape stays as soft as without a stroke. An outer stroke covers no part of the fill, so no line of the
+                // background shows between them.
+                let below = match align {
+                    Some(Align::Inside) => a[3] / 255.0 * (s * (1.0 - b[3] / 255.0) + (f - s).max(0.0)),
+                    Some(Align::Outside) => wa.min(1.0 - wb),
+                    _ => wa * (1.0 - wb),
+                };
                 let sum = wb + below;
                 if sum <= 0.0 {
                     continue;
@@ -445,6 +450,21 @@ mod tests {
             assert_eq!(at(first), Rgba8::new(0, 0, 255, 255), "{align:?}");
             assert_eq!(at(inside), Rgba8::new(0, 0, 255, 255), "{align:?}");
             assert_eq!(at(inside + 1), Rgba8::new(255, 0, 0, 255), "{align:?}");
+        }
+    }
+
+    #[test]
+    fn no_line_shows_between_a_fill_and_its_stroke() {
+        use super::super::stroke::Align;
+        let circle = Shape::Ellipse { x: 10.3, y: 12.6, w: 60.0, h: 60.0 };
+        for (align, outer) in [(Align::Outside, 35.0), (Align::Center, 32.0), (Align::Inside, 29.0)] {
+            let stroke = ShapeStroke { style: StrokeStyle { width: 6.0, align, ..Default::default() }, paint: Paint::solid([0, 0, 255, 255]) };
+            let (s, x, y) = ShapeLayer::new(circle.clone(), RED, Some(stroke)).render(90, 90).unwrap();
+            for (px, py) in (0..s.h).flat_map(|py| (0..s.w).map(move |px| (px, py))) {
+                let (dx, dy) = ((x + px as i32) as f64 + 0.5 - 40.3, (y + py as i32) as f64 + 0.5 - 42.6);
+                let a = s.get_pixel(px, py).a;
+                assert!(dx.hypot(dy) > outer || a >= 254, "{align:?}: the opacity at {px}, {py} is {a}");
+            }
         }
     }
 
