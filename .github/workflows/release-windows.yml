@@ -1,0 +1,117 @@
+name: Windows Portable Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (for example 1.2.3). Leave empty to use 0.1.<run number>."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUNE_REF: ${{ vars.RUNE_REF || '22b484a2f18bfcabee83166f44f3e084381db019' }}
+
+jobs:
+  build-release:
+    name: Build Windows x64 portable packages
+    runs-on: windows-latest
+    steps:
+      - name: Checkout RattleCraft
+        uses: actions/checkout@v4
+        with:
+          path: rattlecraft
+          fetch-depth: 0
+
+      - name: Checkout pinned Rune framework
+        uses: actions/checkout@v4
+        with:
+          repository: anomalyco/rune
+          ref: ${{ env.RUNE_REF }}
+          path: rune-upstream
+
+      - name: Install Rune Rust toolchain
+        shell: pwsh
+        working-directory: .
+        run: |
+          $version = (Select-String -Path rune-upstream/rust-toolchain.toml -Pattern '^channel\s*=\s*"([^"]+)"').Matches.Groups[1].Value
+          if (-not $version) { throw "Could not read Rust toolchain from Rune." }
+          rustup toolchain install $version --profile minimal
+          rustup default $version
+          "RUST_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\registry\index
+            ~\.cargo\registry\cache
+            ~\.cargo\git\db
+            rattlecraft\rust-engine\target
+            rattlecraft\rune-app\target
+          key: windows-release-${{ runner.arch }}-${{ env.RUST_VERSION }}-${{ env.RUNE_REF }}-${{ hashFiles('rattlecraft/rust-engine/Cargo.lock', 'rattlecraft/rune-app/Cargo.lock', 'rattlecraft/rune-app/Cargo.toml') }}
+
+      - name: Build CLI and MCP executable
+        working-directory: rattlecraft
+        run: cargo build --release --locked --manifest-path rust-engine/Cargo.toml
+
+      - name: Build desktop application
+        working-directory: rattlecraft
+        run: cargo build --release --manifest-path rune-app/Cargo.toml
+
+      - name: Package portable Windows application
+        working-directory: rattlecraft
+        run: |
+          cargo run --release --manifest-path ../rune-upstream/Cargo.toml -p rune-cli --bin rune -- bundle --manifest-path rune-app/Cargo.toml --out-dir dist --format win-zip
+
+      - name: Stage standalone CLI executable
+        working-directory: rattlecraft
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/cli | Out-Null
+          Copy-Item rust-engine/target/release/rattlecraft-cli.exe dist/cli/rattlecraft-cli.exe
+          Copy-Item README.md dist/cli/README.md
+
+      - name: Determine release version
+        id: version
+        shell: pwsh
+        run: |
+          $requested = "${{ inputs.version }}"
+          if ($requested) {
+            $version = $requested.Trim()
+            if ($version -notmatch '^v?\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$') {
+              throw "Version must look like 1.2.3 or 1.2.3-rc.1"
+            }
+            if ($version.StartsWith('v')) { $version = $version.Substring(1) }
+          } else {
+            $version = "0.1.${{ github.run_number }}"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Create portable CLI archive
+        working-directory: rattlecraft
+        shell: pwsh
+        run: Compress-Archive -Path dist/cli/* -DestinationPath dist/rattlecraft-cli-windows-x64.zip -Force
+
+      - name: Publish GitHub Release and auto-tag
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: RattleCraft ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            rattlecraft/dist/*.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
