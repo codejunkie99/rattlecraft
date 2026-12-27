@@ -1,5 +1,7 @@
 # RattleCraft
 
+[English](README.md) | [فارسی](README.fa.md)
+
 RattleCraft is a photo editor with layers, written in Rust. It runs as a desktop window, as a web page, as a command-line
 program, and as a server for AI agents (Model Context Protocol, MCP).
 
